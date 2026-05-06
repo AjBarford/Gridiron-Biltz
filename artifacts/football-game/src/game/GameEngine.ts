@@ -68,20 +68,6 @@ const WGT: Record<string, number> = {
   WR: 1.4,
 };
 
-// SPRINT LOGIC
-const isSprinting = this.keys.has('ShiftLeft') || this.keys.has('Space');
-// Scramblers (like Lamar/Allen) get a bigger boost
-const sprintBoost = p.style === 'Scrambler' ? 1.45 : 1.25;
-
-if (isSprinting && p.stamina > 0 && p.isUserControlled) {
-    p.vx *= sprintBoost;
-    p.vy *= sprintBoost;
-    p.stamina -= 0.7; // Drain stamina while running
-} else {
-    p.stamina = Math.min(100, p.stamina + 0.25); // Recover while walking/standing
-}
-
-
 const ACCEL = 720;
 const FRICTION = 0.8;
 
@@ -237,8 +223,8 @@ export class GameEngine {
 
   // ─── STATE INIT ──────────────────────────
   private initState() {
-    this.state = {
-      phase: "team_select",
+    this.state =
+      phase: "team _select",
       down: 1,
       distance: 10,
       fieldPosition: 20,
@@ -281,6 +267,10 @@ export class GameEngine {
     this.ball = this.mkBall(FW / 2, FH / 2);
     this.players = [];
     this.particles = [];
+
+      function newFunction() {
+          return this.state;
+      }
   }
 
   private startGame() {
@@ -355,33 +345,37 @@ export class GameEngine {
       isOff: boolean,
       num: number,
     ): ColoredPlayer => ({
-      id,
-      x,
-      y,
-      vx: 0,
-      vy: 0,
-      role,
-      isOffense: isOff,
-      weight: WGT[role] ?? 2,
-      maxSpeed: SPD[role] ?? 200,
-      isCarrier: false,
-      isTackled: false,
-      tackleTimer: 0,
-      routePoints: [],
-      routeIndex: 0,
-      routeActive: false,
-      number: num,
-      isUserControlled: false,
-      blockTarget: null,
-      coverTarget: null,
-      engaged: false,
-      engagedTimer: 0,
-      facingRight: isOff,
-      animFrame: 0,
-      animTimer: 0,
-      tc: isOff ? oTeam.primary : dTeam.primary,
-      ac: isOff ? oTeam.secondary : dTeam.secondary,
-      txc: isOff ? oTeam.textColor : dTeam.textColor,
+        id,
+        x,
+        y,
+        vx: 0,
+        vy: 0,
+        role,
+        isOffense: isOff,
+        weight: WGT[role] ?? 2,
+        maxSpeed: SPD[role] ?? 200,
+        isCarrier: false,
+        isTackled: false,
+        tackleTimer: 0,
+        routePoints: [],
+        routeIndex: 0,
+        routeActive: false,
+        number: num,
+        isUserControlled: false,
+        blockTarget: null,
+        coverTarget: null,
+        engaged: false,
+        engagedTimer: 0,
+        facingRight: isOff,
+        animFrame: 0,
+        animTimer: 0,
+        tc: isOff ? oTeam.primary : dTeam.primary,
+        ac: isOff ? oTeam.secondary : dTeam.secondary,
+        txc: isOff ? oTeam.textColor : dTeam.textColor,
+        name: "",
+        style: "Cannon Arm",
+        strength: 0,
+        stamina: 0
     });
 
     // OFFENSE
