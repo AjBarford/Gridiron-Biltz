@@ -60,7 +60,8 @@ export type DefPlayId = 'man_coverage'|'zone_blitz'|'engage_8'|'cover_3';
 export interface DefPlay { id: DefPlayId; name: string; description: string; }
 
 export type GamePhase =
-  | 'landing' | 'team_select' | 'match_prep'
+  | 'landing' | 'guest_warning' | 'favorite_team' | 'tutorial'
+  | 'team_select' | 'match_prep' | 'sliders' | 'player_customize'
   | 'commentary' | 'coin_toss' | 'kickoff'
   | 'play_call' | 'pre_snap' | 'live' | 'pass_mode' | 'ball_in_air'
   | 'tackle_anim' | 'result' | 'touchdown' | 'turnover' | 'pause' | 'game_over';
@@ -68,6 +69,15 @@ export type GamePhase =
 export type Difficulty = 'Rookie' | 'Pro' | 'All-Star' | 'Champion' | 'Hall of Fame';
 export type Weather = 'Clear' | 'Rain' | 'Snow';
 export type TimeOfDay = 'Day' | 'Afternoon' | 'Night';
+export type JerseyMode = 'home' | 'away';
+
+export interface GameSliders {
+  qbAccuracy: number;       // 1-100 — affects pass spread/accuracy
+  aiPassRush: number;       // 1-100 — defensive rush aggressiveness
+  speedThreshold: number;   // 1-100 — global speed multiplier
+  commentaryVolume: number; // 0-100 — future audio
+  commentaryEnabled: boolean;
+}
 
 export interface GameSettings {
   weather: Weather;
@@ -90,6 +100,12 @@ export interface GameState {
   selectedDefPlay: DefPlay | null;
   difficulty: Difficulty;
   settings: GameSettings;
+  sliders: GameSliders;
+  jerseyMode: JerseyMode;
+  customPlayerStyles: Partial<Record<PlayerRole, PlayerStyle>>;
+  favoriteTeamIdx: number;
+  guestMode: boolean;
+  tutorialStep: number;
   phaseTimer: number; resultText: string; firstDownMarker: number;
   selectedTeam1: number; selectedTeam2: number; selectedDifficulty: number;
   menuCursor: number; lastGainYards: number;

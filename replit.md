@@ -16,52 +16,59 @@ A 2D side-scrolling American Football game playable in the browser, featuring 32
 
 ## Where things live
 
-- `artifacts/football-game/src/game/GameEngine.ts` — main game engine (~1700 lines): physics, AI, rendering, camera, particles, all phases
-- `artifacts/football-game/src/game/types.ts` — TypeScript interfaces (Player, GameState, DefPlay, etc.)
-- `artifacts/football-game/src/game/teams.ts` — 32 NFL-inspired teams
+- `artifacts/football-game/src/game/GameEngine.ts` — main game engine (~2300 lines): all logic, physics, AI, rendering
+- `artifacts/football-game/src/game/types.ts` — TypeScript interfaces (Player, GameState, GameSliders, etc.)
+- `artifacts/football-game/src/game/teams.ts` — 32 NFL-inspired teams (city names + initials, correct hex codes)
 - `artifacts/football-game/src/game/plays.ts` — 8 offensive + 4 defensive play definitions
-- `artifacts/football-game/src/game/commentary.ts` — dynamic commentary phrases per context
-- `artifacts/football-game/src/pages/Game.tsx` — React canvas wrapper
+- `artifacts/football-game/src/game/commentary.ts` — 8 event types × 7+ unique phrases
+- `artifacts/football-game/src/pages/Game.tsx` — React canvas wrapper (stable, rarely changes)
 
 ## Architecture decisions
 
 - All game logic in a single `GameEngine` class with phase-based state machine
-- Phases: `landing → team_select → match_prep → commentary → coin_toss → kickoff → play_call → pre_snap → live → pass_mode → ball_in_air → tackle_anim → result → touchdown/turnover → kickoff → …`
+- Phases: `landing → guest_warning / favorite_team → tutorial → team_select → match_prep → sliders/player_customize → commentary → coin_toss → kickoff → play_call → pre_snap → live → pass_mode → ball_in_air → tackle_anim → result → touchdown/turnover → kickoff → …`
 - Canvas coordinate system: field 1200×480px, offense always attacks RIGHT
 - Camera smoothly follows ball carrier with lerp; zooms out (0.80×) on long passes; screen shake on tackles
-- Pass aiming via mouse: hold LMB in pre_snap or live → pass_mode with parabolic trajectory shown
-- AI uses intercept-angle pursuit scaled by difficulty. When user is on defense, MLB #54 is user-controlled
-- Weather affects friction constant: Clear=0.80, Rain=0.87, Snow=0.90 (higher = more slide)
-- Sprint: Shift key — Scramblers get +45% speed boost, others +25%; drains stamina bar
-- Cannon Arm QB: pass speed ×1.25; Tank: 30% tackle break chance; Scrambler: +45% sprint
-- 1.5s AI reaction delay for DL/LB on run plays (allows offense to get yards)
-- CPU auto-snaps after 2 seconds when user is on defense
-- Defensive play selection affects AI formation: man, zone_blitz, engage_8, cover_3
+- Pass aiming via mouse: hold LMB → pass_mode with parabolic trajectory arc shown as dots
+- AI uses intercept-angle pursuit scaled by difficulty + aiPassRush slider. MLB #54 is user-controlled on defense
+- Weather affects friction: Clear=0.80, Rain=0.87, Snow=0.90 (higher = more slide)
+- Sprint: Shift key — Scramblers +45% speed, others +25%; drains stamina bar shown above player
+- Tank tackle break: 30% base + up to 25% momentum bonus (speed/maxSpeed ratio) = max 55% at full speed
+- O-line blocks are effective for 2.5s (extended from 1.5s); defenders slowed 55% when engaged
+- AI defenders approach run plays from angled pursuit paths (not straight beeline) to give carrier running lanes
+- Defenders wait 1.5s before pursuing on run plays; CPU auto-snaps after 2s when user on defense
+- Player names drawn above each player using initials pool per role (e.g. "J. Allen", "C. McCaffrey")
+- Sliders: speedThreshold maps to [0.75,1.25]× speed mult; aiPassRush scales DL/LB pursuit 0.6–1.4×
 
 ## Product
 
-- 32 NFL-inspired teams; 5 difficulty levels (Rookie → Hall of Fame)
-- Landing screen: "Log in with Replit" + "Play as Guest" buttons
-- Match Prep: configure Weather (Clear/Rain/Snow), Time (Day/Afternoon/Night), Difficulty, Controlling Team
-- Game flow: Commentary intro → Coin toss → Kickoff → 4 quarters × 3 min
-- Space/Enter hikes the ball (offense only; CPU auto-hikes on defense after 2s)
-- Hold LMB to aim pass; release to throw; Cannon Arm QB gets 25% speed bonus
-- Play defense: user controls MLB #54 (cyan highlight); WASD to chase/tackle; Shift to sprint
-- Stamina bar (green→orange→red) drawn above user-controlled player's head
-- Pause: P or Escape → Resume / Restart / Quit to Menu (pause button below scoreboard)
-- 8 offensive plays: Dive, Option, Counter, Stretch, Quick Out, Fly, Crossing, Slants
-- 4 defensive formations: Man Coverage, Zone Blitz, Engage 8, Cover 3
-- Dynamic commentary: TD, sack, big run, interception, first down, incomplete calls
-- Weather visuals: rain streaks, snow particles, night overlay, afternoon tint
+- Landing: "Log in with Replit" + "Create Account" → go to Favorite Team picker → Tutorial → Team Select
+- "Play as Guest" → Guest Warning overlay (progress won't save) → Team Select
+- Favorite Team picker: 32-team grid, pick and confirm before entering tutorial
+- Tutorial: 4 control scheme panels (WASD, Arrows, Mouse, Gamepad) + role reference table + SKIP button
+- Match Prep: Weather / Time of Day / Difficulty / Controlled Team / Jersey Mode
+  - "⚙ SLIDERS" → Gameplay Sliders screen (QB Accuracy, AI Pass Rush, Speed Threshold, Commentary Vol.)
+  - "👤 PLAYERS" → Player Customize screen (toggle Cannon Arm / Scrambler / Tank per position)
+- Jersey Mode: "Home Colors" = full team palette; "Away (White)" = white jersey with team accent
+- Player Styles: Cannon Arm (+25% throw speed), Scrambler (+45% sprint), Tank (30-55% tackle break)
+- QB style is deterministic per team index (% 3) but overridable in Player Customize screen
+- 8 offensive plays: HB Dive, QB Option, Counter, Stretch, Quick Out, Fly Route, Crossing, Slants
+- 4 defensive formations: Man Coverage, Zone Blitz, Engage 8, Cover 3 — each changes AI behavior
+- Dynamic commentary via ESPN-style bottom ticker bar (red accent, gold text)
+- Commentary events: touchdown, sack, big_run, big_pass, interception, first_down, incomplete, kickoff
+- TV scoreboard: full-width dark bar, exact team color blocks, possession arrow, colored down indicator
+- Mini-map below scoreboard shows field position + first-down marker + possession dot
 
 ## Gotchas
 
 - Field x range: 0–1200; playing field: 100–1100; end zones: 0–100 and 1100–1200
-- `ColoredPlayer` extends `Player` with `tc`, `ac`, `txc` color fields set at formation time
+- `ColoredPlayer` extends `Player` with `tc` (team color), `ac` (accent), `txc` (text) set in setupPlay
 - Do NOT split GameEngine into multiple files — too many circular dependencies
-- Stamina drain/recovery is in applyInput (user input) AND doLive (all user-controlled players)
-- Sprint multiplier applied inside applyInput only — keeps all `p` references inside their loops
-- QB style is deterministic: `TEAMS[selectedTeam1] index % 3` maps to Cannon Arm / Scrambler / Tank
+- `activeSlider` tracked as private string|null; set on mouseDown, updated on mouseMove (if mouse.down), cleared on mouseUp
+- `customPlayerStyles: Partial<Record<PlayerRole, PlayerStyle>>` in GameState — applied per role in setupPlay
+- `jerseyMode === 'away'` → controlled team's players get tc='#f2f2ee', ac=team.primary, txc=team.primary
+- `GameSliders` cast via `as unknown as Record<string, number>` when indexing by string key (TS limitation)
+- `resetNames()` called at start of each setupPlay to reset the name-pool index for fresh formation names
 
 ## Pointers
 

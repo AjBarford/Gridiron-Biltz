@@ -1,16 +1,17 @@
-import type { Ball, Camera, DefPlay, GameState, Particle, Player, PlayerRole, PlayerStyle, Vec2 } from './types';
+import type { Ball, Camera, DefPlay, GamePhase, GameState, Particle, Player, PlayerRole, PlayerStyle, Vec2 } from './types';
 import { TEAMS } from './teams';
 import { PLAYS, DEF_PLAYS } from './plays';
 import { getCommentary } from './commentary';
 
-// ═══════════════════════════════════════════
+// ═══════════════════════════════════════════════════════
 //  CONSTANTS
-// ═══════════════════════════════════════════
+// ═══════════════════════════════════════════════════════
 const CW = 960, CH = 540, FW = 1200, FH = 480;
 const EZW = 100, YARD = 10, PF_X0 = EZW, PF_X1 = FW - EZW;
 const GRAVITY = 900, PASS_SPD = 560;
 const PW = 14, PH = 18;
 const BASE_FRICTION = 0.80;
+const ACCEL = 720;
 
 type DiffKey = 'Rookie'|'Pro'|'All-Star'|'Champion'|'Hall of Fame';
 const DIFF: Record<DiffKey, { speed: number; pursuit: number }> = {
@@ -20,7 +21,6 @@ const DIFF: Record<DiffKey, { speed: number; pursuit: number }> = {
   'Champion':     { speed: 0.92, pursuit: 0.88 },
   'Hall of Fame': { speed: 1.00, pursuit: 1.00 },
 };
-
 const BASE_SPD: Record<string, number> = {
   WR:290, CB:280, RB:268, S:272, LB:258, QB:232,
   TE:250, DL:230, C:172, LG:170, RG:170, LT:168, RT:168,
@@ -29,16 +29,40 @@ const WGT: Record<string, number> = {
   C:3.2, LG:3.1, RG:3.1, LT:3.0, RT:3.0, DL:2.8, TE:2.3,
   LB:2.1, RB:2.0, S:1.7, QB:1.6, CB:1.5, WR:1.4,
 };
-const STYLE_BY_ROLE: Record<string, PlayerStyle> = {
+const DEF_STYLE_BY_ROLE: Record<string, PlayerStyle> = {
   QB:'Cannon Arm', RB:'Tank', WR:'Scrambler', CB:'Scrambler',
   S:'Scrambler', TE:'Tank', LB:'Tank', DL:'Tank', C:'Tank',
   LG:'Tank', RG:'Tank', LT:'Tank', RT:'Tank',
 };
-const ACCEL = 720;
 
-// ═══════════════════════════════════════════
+// Player name pools (initials + last name style)
+const NAMES: Record<string, string[]> = {
+  QB:  ['J. Allen','L. Jackson','P. Mahomes','D. Prescott','J. Burrow','K. Murray'],
+  RB:  ['D. Henry','C. McCaffrey','J. Gibbs','T. Pollard','A. Jones','S. Barkley'],
+  WR:  ['J. Chase','S. Diggs','T. Hill','D. Adams','C. Lamb','J. Jefferson'],
+  TE:  ['T. Kelce','M. Andrews','D. Waller','T. Hockenson','D. Goedert','S. LaPorta'],
+  CB:  ['J. Ramsey','D. Gardner','C. Sutton','P. Peterson','T. Diggs','D. James'],
+  S:   ['D. Ward','M. Fitzpatrick','K. Fuller','J. Adams','A. Winfield','J. Byard'],
+  LB:  ['F. Warner','T. Edmunds','D. Leonard','J. Walker','M. Parsons','Z. Cunningham'],
+  DL:  ['M. Garrett','N. Bosa','C. Jones','A. Donald','Q. Williams','D. Tomlinson'],
+  C:   ['C. Linderbaum','E. Brown','T. Humphrey','R. Hennessy','C. Hughes','F. Ragnow'],
+  LG:  ['Q. Nelson','J. Zeitler','W. Gates','D. Andrews','B. Powers','A. Wylie'],
+  RG:  ['Z. Martin','T. Roullier','B. Hall','M. Feiler','P. Herbert','C. Jurgens'],
+  LT:  ['T. Smith','D. Bakhtiari','C. McGovern','R. Armstead','A. Thomas','G. Bradbury'],
+  RT:  ['L. Collins','B. Scherff','M. Onwenu','L. Nix','G. Little','J. Conklin'],
+};
+const nameIdx: Record<string, number> = {};
+function nextName(role: string): string {
+  const pool = NAMES[role] ?? ['P. Player'];
+  const i = (nameIdx[role] ?? 0) % pool.length;
+  nameIdx[role] = i + 1;
+  return pool[i];
+}
+function resetNames() { Object.keys(nameIdx).forEach(k => delete nameIdx[k]); }
+
+// ═══════════════════════════════════════════════════════
 //  HELPERS
-// ═══════════════════════════════════════════
+// ═══════════════════════════════════════════════════════
 const lerp = (a:number,b:number,t:number) => a+(b-a)*t;
 const clamp = (v:number,lo:number,hi:number) => Math.max(lo,Math.min(hi,v));
 const d2 = (ax:number,ay:number,bx:number,by:number) => Math.sqrt((bx-ax)**2+(by-ay)**2);
@@ -47,9 +71,12 @@ const rnd = (lo:number,hi:number) => lo+Math.random()*(hi-lo);
 
 interface ColoredPlayer extends Player { tc:string; ac:string; txc:string; }
 
-// ═══════════════════════════════════════════
+// Slider definition helper
+interface SliderDef { key: keyof import('./types').GameSliders; label: string; desc: string; y: number; }
+
+// ═══════════════════════════════════════════════════════
 //  GAME ENGINE
-// ═══════════════════════════════════════════
+// ═══════════════════════════════════════════════════════
 export class GameEngine {
   private ctx: CanvasRenderingContext2D;
   private keys = new Set<string>();
@@ -66,9 +93,19 @@ export class GameEngine {
   private commentaryText = '';
   private commentaryTimer = 0;
   private weatherTimer = 0;
+  private activeSlider: string|null = null;
+  private prevModalPhase: GamePhase = 'match_prep';
 
   private boundKD!: (e:KeyboardEvent)=>void;
   private boundKU!: (e:KeyboardEvent)=>void;
+
+  // Slider positions (y relative to CH/2)
+  private readonly SLIDERS: SliderDef[] = [
+    { key:'qbAccuracy',       label:'QB Accuracy',     desc:'Affects pass precision for you and AI',    y:-100 },
+    { key:'aiPassRush',       label:'AI Pass Rush',     desc:'How aggressively defenders rush the QB',   y: -40 },
+    { key:'speedThreshold',   label:'Speed Threshold',  desc:'Overall movement speed multiplier',        y:  20 },
+    { key:'commentaryVolume', label:'Commentary Vol.',  desc:'Volume for future audio integration',      y:  80 },
+  ];
 
   constructor(canvas:HTMLCanvasElement, ctx:CanvasRenderingContext2D) {
     void canvas; this.ctx = ctx;
@@ -80,14 +117,16 @@ export class GameEngine {
     window.removeEventListener('keyup', this.boundKU);
   }
 
-  // ─── INPUT ───────────────────────────────
+  // ─── INPUT ───────────────────────────────────────────
   private setupListeners() {
     this.boundKD = (e:KeyboardEvent) => {
       if (!this.keys.has(e.key)) this.keysJP.add(e.key);
       this.keys.add(e.key);
       if ([' ','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key)) e.preventDefault();
       if (e.key==='Escape'||e.key==='p'||e.key==='P') {
-        if (!['landing','team_select','match_prep','commentary','coin_toss','game_over'].includes(this.state.phase))
+        if (!['landing','guest_warning','favorite_team','tutorial',
+              'team_select','match_prep','sliders','player_customize',
+              'commentary','coin_toss','game_over'].includes(this.state.phase))
           this.togglePause();
       }
     };
@@ -96,30 +135,40 @@ export class GameEngine {
     window.addEventListener('keyup', this.boundKU);
   }
 
-  onMouseMove(x:number,y:number) { this.mouse.x=x; this.mouse.y=y; }
+  onMouseMove(x:number,y:number) {
+    this.mouse.x=x; this.mouse.y=y;
+    if (this.activeSlider && this.mouse.down) this.applySliderValue(this.activeSlider,x);
+  }
 
   onMouseDown(x:number,y:number,btn:number) {
     if (btn!==0) return;
-    this.mouse = {x,y,down:true};
-    const ph = this.state.phase;
-    const userOnOffense = this.state.possession===this.state.controlledTeam;
+    this.mouse={x,y,down:true};
+    const ph=this.state.phase;
+    const userOnOffense=this.state.possession===this.state.controlledTeam;
 
-    // Pause button area (below scoreboard, right side: y=52-74, x=CW-70..CW-10)
+    // Pause button (below scoreboard, right side)
     if (y>52&&y<74&&x>CW-72&&x<CW-10) {
-      if (!['landing','team_select','match_prep','commentary','coin_toss','kickoff','game_over'].includes(ph)) {
+      if (!['landing','guest_warning','favorite_team','tutorial',
+            'team_select','match_prep','sliders','player_customize',
+            'commentary','coin_toss','kickoff','game_over'].includes(ph)) {
         this.togglePause(); return;
       }
     }
 
-    if (ph==='pause')      { this.checkPauseClick(x,y); return; }
-    if (ph==='landing')    { this.checkLandingClick(x,y); return; }
-    if (ph==='team_select'){ this.checkTeamSelectClick(x,y); }
-    if (ph==='match_prep') { this.checkMatchPrepClick(x,y); }
-    if (ph==='play_call')  { this.checkPlayCallClick(x,y); }
-    if (ph==='commentary') { this.state.phase='coin_toss'; this.state.phaseTimer=0; }
+    if (ph==='pause')            { this.checkPauseClick(x,y); return; }
+    if (ph==='landing')          { this.checkLandingClick(x,y); return; }
+    if (ph==='guest_warning')    { this.checkGuestWarningClick(x,y); return; }
+    if (ph==='favorite_team')    { this.checkFavoriteTeamClick(x,y); return; }
+    if (ph==='tutorial')         { this.checkTutorialClick(x,y); return; }
+    if (ph==='team_select')      { this.checkTeamSelectClick(x,y); }
+    if (ph==='match_prep')       { this.checkMatchPrepClick(x,y); }
+    if (ph==='sliders')          { this.checkSlidersClick(x,y); }
+    if (ph==='player_customize') { this.checkCustomizeClick(x,y); }
+    if (ph==='play_call')        { this.checkPlayCallClick(x,y); }
+    if (ph==='commentary')       { this.state.phase='coin_toss'; this.state.phaseTimer=0; }
     if (ph==='coin_toss'&&this.state.coinTossWinner) { this.state.phase='kickoff'; this.state.phaseTimer=0; }
     if (ph==='kickoff'&&this.state.phaseTimer>1.5)   { this.endKickoff(); }
-    if (ph==='game_over')  { this.initState(); }
+    if (ph==='game_over')        { this.initState(); }
     if (ph==='result'||ph==='turnover') { this.state.phaseTimer=99; }
     if (ph==='live'&&userOnOffense) { this.state.phase='pass_mode'; }
   }
@@ -127,37 +176,53 @@ export class GameEngine {
   onMouseUp(x:number,y:number,btn:number) {
     if (btn!==0) return;
     this.mouse={x,y,down:false};
+    this.activeSlider=null;
     if (this.state.phase==='pass_mode') this.throwBall();
   }
 
-  // ─── STATE INIT ──────────────────────────
+  // ─── SLIDER HELPER ───────────────────────────────────
+  private applySliderValue(key:string,mx:number) {
+    const cx=CW/2, lo=cx-190, hi=cx+190;
+    const v=Math.round(clamp((mx-lo)/(hi-lo)*100,0,100));
+    const sl=this.state.sliders as unknown as Record<string,number|boolean>;
+    if (key in sl && typeof sl[key]==='number') sl[key]=v;
+  }
+
+  private getSpeedMult():number { return 1.0+(this.state.sliders.speedThreshold-50)/200; }
+
+  // ─── STATE INIT ──────────────────────────────────────
   private initState() {
     this.state = {
-      phase: 'landing',
+      phase:'landing',
       down:1, distance:10, fieldPosition:20, snapFieldPosition:20,
       homeScore:0, awayScore:0, quarter:1, timeRemaining:180,
       homeTeam:TEAMS[13], awayTeam:TEAMS[17],
       possession:'home', selectedPlay:null, selectedDefPlay:null,
       difficulty:'Pro',
       settings:{ weather:'Clear', timeOfDay:'Day' },
+      sliders:{ qbAccuracy:75, aiPassRush:60, speedThreshold:50, commentaryVolume:80, commentaryEnabled:true },
+      jerseyMode:'home',
+      customPlayerStyles:{},
+      favoriteTeamIdx:0,
+      guestMode:false, tutorialStep:0,
       phaseTimer:0, resultText:'', firstDownMarker:30,
       selectedTeam1:13, selectedTeam2:17, selectedDifficulty:1,
       menuCursor:0, lastGainYards:0, tdAnimTimer:0, turnoverText:'',
       controlledTeam:'home', pausePrevPhase:'play_call',
       commentaryStep:0, coinTossWinner:null, kickingTeam:'away',
     };
-    this.camera = { x:FW/2, y:FH/2, zoom:1.0, targetZoom:1.0, shakeX:0, shakeY:0, shakeMag:0, shakeFade:0.82 };
-    this.ball = this.mkBall(FW/2,FH/2);
+    this.camera={x:FW/2,y:FH/2,zoom:1.0,targetZoom:1.0,shakeX:0,shakeY:0,shakeMag:0,shakeFade:0.82};
+    this.ball=this.mkBall(FW/2,FH/2);
     this.players=[]; this.particles=[];
     this.commentaryText=''; this.commentaryTimer=0;
+    this.activeSlider=null;
   }
 
   private startGame() {
-    const s = this.state;
-    const diffs:DiffKey[] = ['Rookie','Pro','All-Star','Champion','Hall of Fame'];
-    s.difficulty = diffs[s.selectedDifficulty];
-    s.homeTeam = TEAMS[s.selectedTeam1];
-    s.awayTeam = TEAMS[s.selectedTeam2];
+    const s=this.state;
+    const diffs:DiffKey[]=['Rookie','Pro','All-Star','Champion','Hall of Fame'];
+    s.difficulty=diffs[s.selectedDifficulty];
+    s.homeTeam=TEAMS[s.selectedTeam1]; s.awayTeam=TEAMS[s.selectedTeam2];
     s.homeScore=0; s.awayScore=0; s.quarter=1; s.timeRemaining=180;
     s.possession='home'; s.fieldPosition=20; s.down=1; s.distance=10;
     s.firstDownMarker=30; s.commentaryStep=0; s.coinTossWinner=null; s.kickingTeam='away';
@@ -171,106 +236,108 @@ export class GameEngine {
   }
 
   private getFriction():number {
-    const w = this.state.settings.weather;
-    if (w==='Rain')  return 0.87;
-    if (w==='Snow')  return 0.90;
+    const w=this.state.settings.weather;
+    if (w==='Snow') return 0.90;
+    if (w==='Rain') return 0.87;
     return BASE_FRICTION;
   }
 
-  // ─── FORMATION SETUP ─────────────────────
+  // ─── FORMATION SETUP ─────────────────────────────────
   private setupPlay() {
     this.players=[]; this.particles=[];
-    const s = this.state;
-    const sx = PF_X0 + s.fieldPosition*YARD;
-    const cy = FH/2;
-    const play = s.selectedPlay!;
-    const userOnOffense = s.possession===s.controlledTeam;
+    resetNames();
+    const s=this.state;
+    const sx=PF_X0+s.fieldPosition*YARD, cy=FH/2;
+    const play=s.selectedPlay!;
+    const userOnOffense=s.possession===s.controlledTeam;
+    const oTeam=s.possession==='home'?s.homeTeam:s.awayTeam;
+    const dTeam=s.possession==='home'?s.awayTeam:s.homeTeam;
+    const speedMult=this.getSpeedMult();
 
-    const oTeam = s.possession==='home' ? s.homeTeam : s.awayTeam;
-    const dTeam = s.possession==='home' ? s.awayTeam : s.homeTeam;
+    // QB style: deterministic per team + customization override
+    const qbStyles:PlayerStyle[]=['Cannon Arm','Scrambler','Tank'];
+    const qbDefaultStyle=qbStyles[s.selectedTeam1%3];
 
-    // Determine QB style from team selection (consistent per team)
-    const qbStyles:PlayerStyle[] = ['Cannon Arm','Scrambler','Tank'];
-    const qbStyle = qbStyles[s.selectedTeam1 % 3];
+    const mk=(id:number,role:PlayerRole,x:number,y:number,isOff:boolean,num:number):ColoredPlayer=>{
+      const defStyle=role==='QB'?qbDefaultStyle:(DEF_STYLE_BY_ROLE[role]??'Tank');
+      const style=(s.customPlayerStyles[role]??defStyle);
+      // Jersey mode: controlled team wears away (white) if jerseyMode==='away'
+      const isControlledSide=isOff===(s.possession===s.controlledTeam);
+      const useAway=s.jerseyMode==='away'&&isControlledSide;
+      const tc=useAway?'#f2f2ee':(isOff?oTeam.primary:dTeam.primary);
+      const ac=useAway?oTeam.primary:(isOff?oTeam.secondary:dTeam.secondary);
+      const txc=useAway?oTeam.primary:(isOff?oTeam.textColor:dTeam.textColor);
+      return {
+        id,name:nextName(role),x,y,vx:0,vy:0,role,isOffense:isOff,
+        weight:WGT[role]??2, maxSpeed:(BASE_SPD[role]??200)*speedMult,
+        isCarrier:false,isTackled:false,tackleTimer:0,
+        routePoints:[],routeIndex:0,routeActive:false,
+        number:num,isUserControlled:false,
+        blockTarget:null,coverTarget:null,
+        engaged:false,engagedTimer:0,facingRight:isOff,
+        animFrame:0,animTimer:0, style, stamina:100,
+        tc,ac,txc,
+      };
+    };
 
-    const mk = (id:number,role:PlayerRole,x:number,y:number,isOff:boolean,num:number):ColoredPlayer => ({
-      id,name:`${role}${num}`,x,y,vx:0,vy:0,role,isOffense:isOff,
-      weight:WGT[role]??2, maxSpeed:BASE_SPD[role]??200,
-      isCarrier:false,isTackled:false,tackleTimer:0,
-      routePoints:[],routeIndex:0,routeActive:false,
-      number:num,isUserControlled:false,
-      blockTarget:null,coverTarget:null,
-      engaged:false,engagedTimer:0,facingRight:isOff,
-      animFrame:0,animTimer:0,
-      style: role==='QB' ? qbStyle : (STYLE_BY_ROLE[role]??'Tank'),
-      stamina:100,
-      tc:  isOff?oTeam.primary  :dTeam.primary,
-      ac:  isOff?oTeam.secondary:dTeam.secondary,
-      txc: isOff?oTeam.textColor:dTeam.textColor,
-    });
-
-    const C  = mk(0,  'C',  sx,      cy,      true, 55);
-    const LG = mk(1,  'LG', sx,      cy-20,   true, 67);
-    const RG = mk(2,  'RG', sx,      cy+20,   true, 73);
-    const LT = mk(3,  'LT', sx,      cy-40,   true, 74);
-    const RT = mk(4,  'RT', sx,      cy+40,   true, 76);
-    const TE = mk(5,  'TE', sx,      cy-62,   true, 89);
-    const QB = mk(6,  'QB', sx-58,   cy,      true, 12);
-    const RB = mk(7,  'RB', sx-108,  cy,      true, 28);
-    const WL = mk(8,  'WR', sx-12,   cy-190,  true, 88);
-    const WR2= mk(9,  'WR', sx-12,   cy+190,  true, 80);
-    const WM = mk(10, 'WR', sx-12,   cy-120,  true, 84);
-
-    const D1 = mk(11, 'DL', sx+24,   cy-28,   false, 92);
-    const D2 = mk(12, 'DL', sx+24,   cy-9,    false, 96);
-    const D3 = mk(13, 'DL', sx+24,   cy+9,    false, 99);
-    const D4 = mk(14, 'DL', sx+24,   cy+28,   false, 91);
-    const MB = mk(15, 'LB', sx+72,   cy,      false, 54);
-    const LL = mk(16, 'LB', sx+72,   cy-55,   false, 58);
-    const LR = mk(17, 'LB', sx+72,   cy+55,   false, 51);
-    const CL = mk(18, 'CB', sx+26,   cy-190,  false, 23);
-    const CR = mk(19, 'CB', sx+26,   cy+190,  false, 27);
-    const FS = mk(20, 'S',  sx+155,  cy,      false, 39);
-    const SS = mk(21, 'S',  sx+155,  cy-80,   false, 33);
+    const C  =mk(0, 'C',  sx,      cy,       true, 55);
+    const LG =mk(1, 'LG', sx,      cy-20,    true, 67);
+    const RG =mk(2, 'RG', sx,      cy+20,    true, 73);
+    const LT =mk(3, 'LT', sx,      cy-40,    true, 74);
+    const RT =mk(4, 'RT', sx,      cy+40,    true, 76);
+    const TE =mk(5, 'TE', sx,      cy-62,    true, 89);
+    const QB =mk(6, 'QB', sx-58,   cy,       true, 12);
+    const RB =mk(7, 'RB', sx-108,  cy,       true, 28);
+    const WL =mk(8, 'WR', sx-12,   cy-190,   true, 88);
+    const WR2=mk(9, 'WR', sx-12,   cy+190,   true, 80);
+    const WM =mk(10,'WR', sx-12,   cy-120,   true, 84);
+    const D1 =mk(11,'DL', sx+24,   cy-28,    false,92);
+    const D2 =mk(12,'DL', sx+24,   cy-9,     false,96);
+    const D3 =mk(13,'DL', sx+24,   cy+9,     false,99);
+    const D4 =mk(14,'DL', sx+24,   cy+28,    false,91);
+    const MB =mk(15,'LB', sx+72,   cy,       false,54);
+    const LL =mk(16,'LB', sx+72,   cy-55,    false,58);
+    const LR =mk(17,'LB', sx+72,   cy+55,    false,51);
+    const CL =mk(18,'CB', sx+26,   cy-190,   false,23);
+    const CR =mk(19,'CB', sx+26,   cy+190,   false,27);
+    const FS =mk(20,'S',  sx+155,  cy,       false,39);
+    const SS =mk(21,'S',  sx+155,  cy-80,    false,33);
 
     C.blockTarget=D2.id; LG.blockTarget=D1.id; RG.blockTarget=D3.id;
     LT.blockTarget=D4.id; RT.blockTarget=MB.id;
     CL.coverTarget=WL.id; CR.coverTarget=WR2.id; SS.coverTarget=WM.id;
 
-    // Routes by play
     if (!play.isRun) {
       if (play.id==='short_out') {
-        WL.routePoints =[{x:sx+80,y:WL.y},{x:sx+80,y:45}];
+        WL.routePoints=[{x:sx+80,y:WL.y},{x:sx+80,y:45}];
         WR2.routePoints=[{x:sx+80,y:WR2.y},{x:sx+80,y:FH-45}];
-        WM.routePoints =[{x:sx+65,y:WM.y},{x:sx+65,y:cy-40}];
+        WM.routePoints=[{x:sx+65,y:WM.y},{x:sx+65,y:cy-40}];
       } else if (play.id==='go_route') {
-        WL.routePoints =[{x:sx+400,y:WL.y}];
+        WL.routePoints=[{x:sx+400,y:WL.y}];
         WR2.routePoints=[{x:sx+400,y:WR2.y}];
-        WM.routePoints =[{x:sx+360,y:WM.y}];
+        WM.routePoints=[{x:sx+360,y:WM.y}];
       } else if (play.id==='crossing') {
-        WL.routePoints =[{x:sx+80,y:WL.y},{x:sx+260,y:cy-25}];
+        WL.routePoints=[{x:sx+80,y:WL.y},{x:sx+260,y:cy-25}];
         WR2.routePoints=[{x:sx+80,y:WR2.y},{x:sx+260,y:cy+25}];
-        WM.routePoints =[{x:sx+60,y:WM.y},{x:sx+190,y:cy}];
+        WM.routePoints=[{x:sx+60,y:WM.y},{x:sx+190,y:cy}];
       } else if (play.id==='slant') {
-        WL.routePoints =[{x:sx+55,y:WL.y},{x:sx+160,y:cy-60}];
+        WL.routePoints=[{x:sx+55,y:WL.y},{x:sx+160,y:cy-60}];
         WR2.routePoints=[{x:sx+55,y:WR2.y},{x:sx+160,y:cy+60}];
-        WM.routePoints =[{x:sx+50,y:WM.y},{x:sx+140,y:cy-20}];
+        WM.routePoints=[{x:sx+50,y:WM.y},{x:sx+140,y:cy-20}];
       }
       WL.routeActive=WR2.routeActive=WM.routeActive=true;
     } else {
-      if (play.id==='hb_dive')   RB.routePoints=[{x:sx+240,y:cy}];
-      if (play.id==='option')    RB.routePoints=[{x:sx+60,y:cy+110},{x:sx+340,y:cy+130}];
-      if (play.id==='counter')   RB.routePoints=[{x:sx+30,y:cy+60},{x:sx+280,y:cy-90}];
-      if (play.id==='stretch')   RB.routePoints=[{x:sx+20,y:cy+200},{x:sx+350,y:cy+180}];
+      if (play.id==='hb_dive')  RB.routePoints=[{x:sx+240,y:cy}];
+      if (play.id==='option')   RB.routePoints=[{x:sx+60,y:cy+110},{x:sx+340,y:cy+130}];
+      if (play.id==='counter')  RB.routePoints=[{x:sx+30,y:cy+60},{x:sx+280,y:cy-90}];
+      if (play.id==='stretch')  RB.routePoints=[{x:sx+20,y:cy+200},{x:sx+350,y:cy+180}];
     }
 
     this.players=[C,LG,RG,LT,RT,TE,QB,RB,WL,WR2,WM,D1,D2,D3,D4,MB,LL,LR,CL,CR,FS,SS];
     QB.isCarrier=true;
-    if (userOnOffense) { QB.isUserControlled=true; }
-    else { MB.isUserControlled=true; }
-
-    this.ball=this.mkBall(QB.x,QB.y);
-    this.ball.carrier=QB;
+    if (userOnOffense) QB.isUserControlled=true;
+    else MB.isUserControlled=true;
+    this.ball=this.mkBall(QB.x,QB.y); this.ball.carrier=QB;
     s.snapFieldPosition=s.fieldPosition;
     s.phase='pre_snap'; s.phaseTimer=0;
     const hz=CW/2/this.camera.zoom;
@@ -278,39 +345,40 @@ export class GameEngine {
     this.camera.y=FH/2; this.camera.targetZoom=1.0; this.camera.zoom=1.0;
   }
 
-  // ═══════════════════════════════════════════
+  // ═══════════════════════════════════════════════════════
   //  MAIN UPDATE
-  // ═══════════════════════════════════════════
+  // ═══════════════════════════════════════════════════════
   update(dt:number) {
     this.pollGamepad();
     if (this.commentaryTimer>0) { this.commentaryTimer-=dt; if (this.commentaryTimer<0) this.commentaryTimer=0; }
-    switch (this.state.phase) {
-      case 'landing':     this.doLanding(dt);    break;
-      case 'team_select': this.doTeamSelect(dt); break;
-      case 'match_prep':  this.doMatchPrep(dt);  break;
-      case 'commentary':  this.doCommentary(dt); break;
-      case 'coin_toss':   this.doCoinToss(dt);   break;
-      case 'kickoff':     this.doKickoff(dt);    break;
-      case 'play_call':   this.doPlayCall(dt);   break;
-      case 'pre_snap':    this.doPreSnap(dt);    break;
-      case 'live':        this.doLive(dt);       break;
-      case 'pass_mode':   this.doPassMode(dt);   break;
-      case 'ball_in_air': this.doBallInAir(dt);  break;
-      case 'tackle_anim': this.doTackleAnim(dt); break;
-      case 'result':      this.doResult(dt);     break;
-      case 'touchdown':   this.doTouchdown(dt);  break;
-      case 'turnover':    this.doTurnover(dt);   break;
-      case 'pause': break;
-      case 'game_over': break;
+    switch(this.state.phase) {
+      case 'landing':          this.doLanding(dt);         break;
+      case 'guest_warning':    /* handled by clicks */      break;
+      case 'favorite_team':    this.doFavoriteTeam(dt);    break;
+      case 'tutorial':         this.doTutorial(dt);         break;
+      case 'team_select':      this.doTeamSelect(dt);       break;
+      case 'match_prep':       this.doMatchPrep(dt);        break;
+      case 'sliders':          /* handled by clicks */      break;
+      case 'player_customize': /* handled by clicks */      break;
+      case 'commentary':       this.doCommentary(dt);       break;
+      case 'coin_toss':        this.doCoinToss(dt);         break;
+      case 'kickoff':          this.doKickoff(dt);          break;
+      case 'play_call':        this.doPlayCall(dt);         break;
+      case 'pre_snap':         this.doPreSnap(dt);          break;
+      case 'live':             this.doLive(dt);             break;
+      case 'pass_mode':        this.doPassMode(dt);         break;
+      case 'ball_in_air':      this.doBallInAir(dt);        break;
+      case 'tackle_anim':      this.doTackleAnim(dt);       break;
+      case 'result':           this.doResult(dt);           break;
+      case 'touchdown':        this.doTouchdown(dt);        break;
+      case 'turnover':         this.doTurnover(dt);         break;
+      case 'pause': case 'game_over': break;
     }
-    this.doParticles(dt);
-    this.doCamera(dt);
-    this.weatherTimer+=dt;
-    this.keysJP.clear();
+    this.doParticles(dt); this.doCamera(dt); this.weatherTimer+=dt; this.keysJP.clear();
   }
 
   private pollGamepad() {
-    const pads = navigator.getGamepads?.();
+    const pads=navigator.getGamepads?.();
     if (!pads) return;
     for (const pad of pads) {
       if (!pad) continue;
@@ -323,17 +391,59 @@ export class GameEngine {
     }
   }
 
-  // ─── LANDING ─────────────────────────────
+  // ─── PHASE: LANDING ──────────────────────────────────
   private doLanding(_dt:number) {
     if (this.keysJP.has(' ')||this.keysJP.has('Enter')) this.state.phase='team_select';
   }
   private checkLandingClick(mx:number,my:number) {
-    const cx=CW/2, cy=CH/2;
-    if (mx>cx-130&&mx<cx+130&&my>cy+20&&my<cy+62) { this.state.phase='team_select'; }
-    if (mx>cx-130&&mx<cx+130&&my>cy+75&&my<cy+117){ this.state.phase='team_select'; }
+    const cx=CW/2,cy=CH/2;
+    if (mx>cx-130&&mx<cx+130&&my>cy+30&&my<cy+72) {
+      // Log in with Replit → treat as guest + team select
+      this.state.guestMode=false; this.state.phase='favorite_team'; return;
+    }
+    if (mx>cx-130&&mx<cx+130&&my>cy+82&&my<cy+124) {
+      // Create Account → same (no backend)
+      this.state.guestMode=false; this.state.phase='favorite_team'; return;
+    }
+    if (mx>cx-130&&mx<cx+130&&my>cy+134&&my<cy+162) {
+      // Play as Guest
+      this.state.guestMode=true; this.state.phase='guest_warning'; return;
+    }
   }
 
-  // ─── TEAM SELECT ─────────────────────────
+  // ─── PHASE: GUEST WARNING ────────────────────────────
+  private checkGuestWarningClick(mx:number,my:number) {
+    const cx=CW/2,cy=CH/2;
+    if (mx>cx-110&&mx<cx+10&&my>cy+60&&my<cy+98)  { this.state.phase='team_select'; return; }
+    if (mx>cx+10 &&mx<cx+130&&my>cy+60&&my<cy+98) { this.state.phase='landing'; this.state.guestMode=false; return; }
+  }
+
+  // ─── PHASE: FAVORITE TEAM ────────────────────────────
+  private doFavoriteTeam(_dt:number) {
+    if (this.keysJP.has('Enter')||this.keysJP.has(' ')) { this.state.phase='tutorial'; }
+  }
+  private checkFavoriteTeamClick(mx:number,my:number) {
+    const cx=CW/2,sy=100,cols=8,rows=4,bw=108,bh=52,gap=6;
+    const totalW=cols*(bw+gap)-gap, startX=cx-totalW/2;
+    for (let r=0;r<rows;r++) for (let c=0;c<cols;c++) {
+      const ti=r*cols+c; if(ti>=TEAMS.length) continue;
+      const bx=startX+c*(bw+gap), by2=sy+r*(bh+gap);
+      if (mx>bx&&mx<bx+bw&&my>by2&&my<by2+bh) { this.state.favoriteTeamIdx=ti; break; }
+    }
+    if (mx>cx-110&&mx<cx+110&&my>CH-58&&my<CH-18) { this.state.phase='tutorial'; }
+  }
+
+  // ─── PHASE: TUTORIAL ─────────────────────────────────
+  private doTutorial(dt:number) {
+    this.state.phaseTimer+=dt;
+    if (this.keysJP.has('Enter')||this.keysJP.has(' ')) this.state.phase='team_select';
+  }
+  private checkTutorialClick(mx:number,my:number) {
+    const cx=CW/2;
+    if (mx>cx-130&&mx<cx+130&&my>CH-58&&my<CH-18) this.state.phase='team_select';
+  }
+
+  // ─── PHASE: TEAM SELECT ──────────────────────────────
   private doTeamSelect(_dt:number) {
     const s=this.state;
     if (this.keysJP.has('ArrowLeft'))  s.menuCursor=Math.max(0,s.menuCursor-1);
@@ -349,7 +459,7 @@ export class GameEngine {
   }
   private checkTeamSelectClick(mx:number,my:number) {
     const s=this.state;
-    const panelW=240,panelH=300,panelY=80,visCount=6,rowH=38;
+    const panelW=240,panelY=80,visCount=6,rowH=38;
     const leftX=CW/2-panelW-28, rightX=CW/2+28;
     if (mx>CW/2-110&&mx<CW/2+110&&my>CH-52&&my<CH-14) { s.phase='match_prep'; return; }
     for (let col=0;col<2;col++) {
@@ -358,24 +468,29 @@ export class GameEngine {
       const start=Math.max(0,Math.min(TEAMS.length-visCount,tidx-Math.floor(visCount/2)));
       if (mx>px&&mx<px+panelW) {
         for (let i=0;i<visCount;i++) {
-          const ti=start+i;
-          const ry=panelY+28+i*rowH;
+          const ti=start+i; const ry=panelY+28+i*rowH;
           if (my>ry&&my<ry+rowH) { if(col===0) s.selectedTeam1=ti; else s.selectedTeam2=ti; s.menuCursor=col; break; }
         }
       }
     }
   }
 
-  // ─── MATCH PREP ──────────────────────────
+  // ─── PHASE: MATCH PREP ───────────────────────────────
   private doMatchPrep(_dt:number) {
-    const s=this.state;
     if (this.keysJP.has('Enter')||this.keysJP.has(' ')) this.startGame();
   }
   private checkMatchPrepClick(mx:number,my:number) {
-    const s=this.state;
-    const cx=CW/2;
-    // Start button
-    if (mx>cx-120&&mx<cx+120&&my>CH-56&&my<CH-18) { this.startGame(); return; }
+    const s=this.state, cx=CW/2;
+    if (mx>cx-120&&mx<cx+120&&my>CH-58&&my<CH-18) { this.startGame(); return; }
+    // Sliders button
+    if (mx>cx-225&&mx<cx-130&&my>CH-58&&my<CH-18) { this.prevModalPhase='match_prep'; s.phase='sliders'; return; }
+    // Customize button
+    if (mx>cx+130&&mx<cx+225&&my>CH-58&&my<CH-18) { this.prevModalPhase='match_prep'; s.phase='player_customize'; return; }
+    // Jersey toggle row y~400
+    if (my>395&&my<423) {
+      if (mx>cx-140&&mx<cx) s.jerseyMode='home';
+      else if (mx>cx&&mx<cx+140) s.jerseyMode='away';
+    }
     // Weather row y~200
     if (my>195&&my<223) {
       if (mx>cx-200&&mx<cx-70) s.settings.weather='Clear';
@@ -388,12 +503,9 @@ export class GameEngine {
       else if (mx>cx-60&&mx<cx+60) s.settings.timeOfDay='Afternoon';
       else if (mx>cx+70&&mx<cx+200) s.settings.timeOfDay='Night';
     }
-    // Difficulty row y~300 (5 buttons)
+    // Difficulty row y~300
     if (my>295&&my<323) {
-      for (let i=0;i<5;i++) {
-        const bx=cx-260+i*130;
-        if (mx>bx&&mx<bx+118) { s.selectedDifficulty=i; break; }
-      }
+      for (let i=0;i<5;i++) { const bx=cx-260+i*130; if (mx>bx&&mx<bx+118) { s.selectedDifficulty=i; break; } }
     }
     // Control row y~350
     if (my>345&&my<373) {
@@ -402,36 +514,61 @@ export class GameEngine {
     }
   }
 
-  // ─── COMMENTARY ──────────────────────────
-  private doCommentary(dt:number) {
-    const s=this.state;
-    s.phaseTimer+=dt;
-    s.commentaryStep=Math.min(Math.floor(s.phaseTimer/1.4),3);
-    if (s.phaseTimer>6.0||this.keysJP.has(' ')||this.keysJP.has('Enter')) {
-      s.phase='coin_toss'; s.phaseTimer=0;
+  // ─── PHASE: SLIDERS ──────────────────────────────────
+  private checkSlidersClick(mx:number,my:number) {
+    const cx=CW/2, cy=CH/2;
+    // Back button
+    if (mx>cx-100&&mx<cx+100&&my>CH-60&&my<CH-20) { this.state.phase=this.prevModalPhase; return; }
+    // Commentary toggle
+    if (mx>cx-60&&mx<cx+60&&my>cy+140&&my<cy+170) { this.state.sliders.commentaryEnabled=!this.state.sliders.commentaryEnabled; return; }
+    // Check slider bars
+    for (const sl of this.SLIDERS) {
+      const by=cy+sl.y, bx0=cx-190, bx1=cx+190;
+      if (my>by+8&&my<by+32&&mx>bx0-10&&mx<bx1+10) {
+        this.activeSlider=sl.key; this.applySliderValue(sl.key,mx); return;
+      }
     }
   }
 
-  // ─── COIN TOSS ───────────────────────────
+  // ─── PHASE: PLAYER CUSTOMIZE ─────────────────────────
+  private checkCustomizeClick(mx:number,my:number) {
+    const cx=CW/2, cy=CH/2;
+    if (mx>cx-100&&mx<cx+100&&my>CH-60&&my<CH-20) { this.state.phase=this.prevModalPhase; return; }
+    const customizable:PlayerRole[]=['QB','RB','WR','TE','LB','CB','S'];
+    const styles:PlayerStyle[]=['Cannon Arm','Scrambler','Tank'];
+    customizable.forEach((role,i)=>{
+      const row=cy-120+i*60;
+      styles.forEach((style,j)=>{
+        const bx=cx-80+j*140;
+        if (mx>bx-60&&mx<bx+60&&my>row-2&&my<row+32) {
+          this.state.customPlayerStyles[role]=style; return;
+        }
+      });
+    });
+  }
+
+  // ─── PHASE: COMMENTARY ───────────────────────────────
+  private doCommentary(dt:number) {
+    const s=this.state; s.phaseTimer+=dt;
+    s.commentaryStep=Math.min(Math.floor(s.phaseTimer/1.4),3);
+    if (s.phaseTimer>6.0||this.keysJP.has(' ')||this.keysJP.has('Enter')) { s.phase='coin_toss'; s.phaseTimer=0; }
+  }
+
+  // ─── PHASE: COIN TOSS ────────────────────────────────
   private doCoinToss(dt:number) {
-    const s=this.state;
-    s.phaseTimer+=dt;
+    const s=this.state; s.phaseTimer+=dt;
     if (s.phaseTimer>1.2&&!s.coinTossWinner) {
       s.coinTossWinner=Math.random()<0.5?'home':'away';
       s.possession=s.coinTossWinner;
       s.kickingTeam=s.coinTossWinner==='home'?'away':'home';
     }
-    if (s.coinTossWinner&&(s.phaseTimer>4.5||this.keysJP.has(' ')||this.keysJP.has('Enter'))) {
-      s.phase='kickoff'; s.phaseTimer=0;
-    }
+    if (s.coinTossWinner&&(s.phaseTimer>4.5||this.keysJP.has(' ')||this.keysJP.has('Enter'))) { s.phase='kickoff'; s.phaseTimer=0; }
   }
 
-  // ─── KICKOFF ─────────────────────────────
+  // ─── PHASE: KICKOFF ──────────────────────────────────
   private doKickoff(dt:number) {
     this.state.phaseTimer+=dt;
-    if (this.state.phaseTimer>3.5||this.keysJP.has(' ')||this.keysJP.has('Enter')) {
-      this.endKickoff();
-    }
+    if (this.state.phaseTimer>3.5||this.keysJP.has(' ')||this.keysJP.has('Enter')) this.endKickoff();
   }
   private endKickoff() {
     const s=this.state;
@@ -439,53 +576,48 @@ export class GameEngine {
     s.phase='play_call'; s.phaseTimer=0; this.players=[];
   }
 
-  // ─── PAUSE ───────────────────────────────
+  // ─── PAUSE ───────────────────────────────────────────
   private togglePause() {
     const s=this.state;
-    if (s.phase==='pause') { s.phase=s.pausePrevPhase; }
+    if (s.phase==='pause') s.phase=s.pausePrevPhase;
     else { s.pausePrevPhase=s.phase; s.phase='pause'; }
   }
   private checkPauseClick(mx:number,my:number) {
     const cx=CW/2,cy=CH/2;
-    if (mx>cx-100&&mx<cx+100&&my>cy-20&&my<cy+10)  { this.togglePause(); return; }
-    if (mx>cx-100&&mx<cx+100&&my>cy+30&&my<cy+60)  { this.startGame(); return; }
-    if (mx>cx-100&&mx<cx+100&&my>cy+80&&my<cy+110) { this.initState(); return; }
+    if (mx>cx-100&&mx<cx+100&&my>cy-40&&my<cy-8)  { this.togglePause(); return; }
+    if (mx>cx-100&&mx<cx+100&&my>cy+12&&my<cy+44)  { this.startGame(); return; }
+    if (mx>cx-100&&mx<cx+100&&my>cy+60&&my<cy+92)  { this.initState(); return; }
   }
 
-  // ─── PLAY CALL ────────────────────────────
+  // ─── PHASE: PLAY CALL ────────────────────────────────
   private doPlayCall(_dt:number) {
-    const s=this.state;
-    const userOnOffense=s.possession===s.controlledTeam;
+    const s=this.state, userOnOffense=s.possession===s.controlledTeam;
     if (userOnOffense) {
-      const maxPlay=PLAYS.length-1;
       for (let i=1;i<=PLAYS.length;i++) if (this.keysJP.has(String(i))) { s.menuCursor=i-1; s.selectedPlay=PLAYS[i-1]; }
-      if (this.keysJP.has('ArrowUp'))    s.menuCursor=Math.max(0,s.menuCursor-1);
-      if (this.keysJP.has('ArrowDown'))  s.menuCursor=Math.min(maxPlay,s.menuCursor+1);
+      if (this.keysJP.has('ArrowUp'))   s.menuCursor=Math.max(0,s.menuCursor-1);
+      if (this.keysJP.has('ArrowDown')) s.menuCursor=Math.min(PLAYS.length-1,s.menuCursor+1);
       if (this.keysJP.has('ArrowLeft')||this.keysJP.has('ArrowRight'))
         s.menuCursor=s.menuCursor<4?s.menuCursor+4:s.menuCursor-4;
       s.selectedPlay=PLAYS[s.menuCursor];
-      if (this.keysJP.has('Enter')||this.keysJP.has(' ')) { if (s.selectedPlay) this.setupPlay(); }
+      if (this.keysJP.has('Enter')||this.keysJP.has(' ')) { if(s.selectedPlay) this.setupPlay(); }
     } else {
-      const maxDef=DEF_PLAYS.length-1;
       for (let i=1;i<=DEF_PLAYS.length;i++) if (this.keysJP.has(String(i))) { s.menuCursor=i-1; s.selectedDefPlay=DEF_PLAYS[i-1]; }
       if (this.keysJP.has('ArrowUp'))   s.menuCursor=Math.max(0,s.menuCursor-1);
-      if (this.keysJP.has('ArrowDown')) s.menuCursor=Math.min(maxDef,s.menuCursor+1);
+      if (this.keysJP.has('ArrowDown')) s.menuCursor=Math.min(DEF_PLAYS.length-1,s.menuCursor+1);
       s.selectedDefPlay=DEF_PLAYS[s.menuCursor];
-      // Auto-pick a random offensive play for CPU
       if (!s.selectedPlay) s.selectedPlay=PLAYS[Math.floor(Math.random()*PLAYS.length)];
-      if (this.keysJP.has('Enter')||this.keysJP.has(' ')) { if (s.selectedDefPlay) this.setupPlay(); }
+      if (this.keysJP.has('Enter')||this.keysJP.has(' ')) { if(s.selectedDefPlay) this.setupPlay(); }
     }
   }
   private checkPlayCallClick(mx:number,my:number) {
-    const cx=CW/2,cy=CH/2;
-    const userOnOffense=this.state.possession===this.state.controlledTeam;
+    const cx=CW/2,cy=CH/2, userOnOffense=this.state.possession===this.state.controlledTeam;
     if (userOnOffense) {
       const top=cy-100;
       for (let i=0;i<4;i++) {
         const y0=top+50+i*56;
         if (my>y0&&my<y0+50) {
-          if (mx>cx-228&&mx<cx-8)   { this.state.menuCursor=i;   this.state.selectedPlay=PLAYS[i];   this.setupPlay(); return; }
-          if (mx>cx+8&&mx<cx+228)   { this.state.menuCursor=i+4; this.state.selectedPlay=PLAYS[i+4]; this.setupPlay(); return; }
+          if (mx>cx-228&&mx<cx-8)  { this.state.menuCursor=i;   this.state.selectedPlay=PLAYS[i];   this.setupPlay(); return; }
+          if (mx>cx+8&&mx<cx+228)  { this.state.menuCursor=i+4; this.state.selectedPlay=PLAYS[i+4]; this.setupPlay(); return; }
         }
       }
     } else {
@@ -501,24 +633,19 @@ export class GameEngine {
     }
   }
 
-  // ─── PRE-SNAP ────────────────────────────
+  // ─── PHASE: PRE-SNAP ─────────────────────────────────
   private doPreSnap(dt:number) {
-    const s=this.state;
-    s.phaseTimer+=dt;
+    const s=this.state; s.phaseTimer+=dt;
     const userOnOffense=s.possession===s.controlledTeam;
     if (userOnOffense) {
       if (this.keysJP.has(' ')||this.keysJP.has('Enter')) this.snapBall();
       else if (this.mouse.down) { this.snapBall(); s.phase='pass_mode'; }
     } else {
-      // CPU auto-hikes after 2 seconds when user is on defense
       if (s.phaseTimer>2.0) this.snapBall();
     }
   }
-
   private snapBall() {
-    const play=this.state.selectedPlay!;
-    const QB=this.players.find(p=>p.role==='QB')!;
-    const RB=this.players.find(p=>p.role==='RB')!;
+    const play=this.state.selectedPlay!, QB=this.players.find(p=>p.role==='QB')!, RB=this.players.find(p=>p.role==='RB')!;
     const userOnOffense=this.state.possession===this.state.controlledTeam;
     if (play.isRun) {
       QB.isCarrier=false; QB.isUserControlled=false;
@@ -529,52 +656,39 @@ export class GameEngine {
     this.state.phase='live'; this.state.phaseTimer=0;
   }
 
-  // ─── LIVE ────────────────────────────────
+  // ─── PHASE: LIVE ─────────────────────────────────────
   private doLive(dt:number) {
-    const s=this.state;
-    s.phaseTimer+=dt;
+    const s=this.state; s.phaseTimer+=dt;
     const userOnOffense=s.possession===s.controlledTeam;
     const carrier=this.players.find(p=>p.isCarrier&&!p.isTackled);
-
     if (carrier) {
       if (userOnOffense) this.applyInput(carrier,dt);
       else this.doOffenseAI(dt);
       this.ball.x=carrier.x; this.ball.y=carrier.y;
     }
     if (!userOnOffense) {
-      const userDef=this.players.find(p=>p.isUserControlled&&!p.isOffense&&!p.isTackled);
-      if (userDef) this.applyInput(userDef,dt);
+      const ud=this.players.find(p=>p.isUserControlled&&!p.isOffense&&!p.isTackled);
+      if (ud) this.applyInput(ud,dt);
     }
-
-    // Stamina recovery for non-sprinting controlled players
+    // Stamina recovery for user-controlled non-sprinting
     for (const p of this.players) {
-      if (p.isUserControlled && !p.isTackled) {
-        const moving=Math.sqrt(p.vx**2+p.vy**2)>30;
-        const sprinting=this.keys.has('Shift')||this.keys.has('ShiftLeft')||this.keys.has('ShiftRight');
-        if (!sprinting||!moving) p.stamina=Math.min(100,p.stamina+8*dt);
-      }
+      if (!p.isUserControlled||p.isTackled) continue;
+      const sprinting=this.keys.has('Shift')||this.keys.has('ShiftLeft')||this.keys.has('ShiftRight');
+      if (!sprinting) p.stamina=Math.min(100,p.stamina+8*dt);
     }
-
-    this.doPhysics(dt);
-    this.doAI(dt,false);
-    this.doBlockers(dt);
-    this.doRoutes(dt);
-    this.doAnimations(dt);
+    this.doPhysics(dt); this.doAI(dt,false); this.doBlockers(dt); this.doRoutes(dt); this.doAnimations(dt);
     this.checkTackle();
-
     if (carrier&&!carrier.isTackled) {
       if (carrier.x>=PF_X1) { this.onTouchdown(); return; }
-      if (carrier.x<PF_X0) { carrier.x=PF_X0; carrier.vx=0; }
+      if (carrier.x<PF_X0)  { carrier.x=PF_X0; carrier.vx=0; }
     }
   }
 
-  // ─── OFFENSE AI ──────────────────────────
+  // ─── OFFENSE AI ──────────────────────────────────────
   private doOffenseAI(dt:number) {
-    const s=this.state;
-    const carrier=this.players.find(p=>p.isCarrier&&!p.isTackled);
+    const s=this.state, carrier=this.players.find(p=>p.isCarrier&&!p.isTackled);
     if (!carrier) return;
-    const isPassPlay=s.selectedPlay&&!s.selectedPlay.isRun;
-    if (carrier.role==='QB'&&isPassPlay) {
+    if (carrier.role==='QB'&&s.selectedPlay&&!s.selectedPlay.isRun) {
       const sx=PF_X0+s.snapFieldPosition*YARD;
       this.moveToward(carrier,sx-40,FH/2,carrier.maxSpeed*0.35,dt);
       if (s.phaseTimer>2.2+rnd(0,0.8)) this.doOffensePassAI();
@@ -591,20 +705,22 @@ export class GameEngine {
     const target=WRs.reduce((b,w)=>w.x>b.x?w:b,WRs[0]);
     const dx=target.x-QB.x, dy=target.y-QB.y;
     const dist_=Math.sqrt(dx**2+dy**2)||1;
+    // AI accuracy affected by qbAccuracy slider
+    const inaccuracy=(100-this.state.sliders.qbAccuracy)*0.6;
+    const jx=rnd(-inaccuracy,inaccuracy), jy=rnd(-inaccuracy,inaccuracy);
     QB.isCarrier=false; QB.isUserControlled=false;
     this.ball.carrier=null; this.ball.inFlight=true;
     this.ball.x=QB.x; this.ball.y=QB.y; this.ball.z=12;
     const t=dist_/PASS_SPD;
-    this.ball.vx=dx/t; this.ball.vy=dy/t; this.ball.vz=(GRAVITY*t)/2;
+    this.ball.vx=(dx+jx)/t; this.ball.vy=(dy+jy)/t; this.ball.vz=(GRAVITY*t)/2;
     this.ball.spin=18; this.ball.spinDir=dx>0?1:-1;
     this.state.phase='ball_in_air'; this.state.phaseTimer=0;
-    if (dist_>280) this.camera.targetZoom=0.80;
+    if (dist_>280) { this.camera.targetZoom=0.80; this.showCommentary(getCommentary('big_pass')); }
   }
 
-  // ─── PASS MODE ───────────────────────────
+  // ─── PASS MODE ───────────────────────────────────────
   private doPassMode(dt:number) {
-    const s=this.state;
-    s.phaseTimer+=dt;
+    const s=this.state; s.phaseTimer+=dt;
     if (s.possession!==s.controlledTeam) { s.phase='live'; return; }
     const QB=this.players.find(p=>p.role==='QB'&&p.isCarrier);
     if (!QB) { s.phase='live'; return; }
@@ -615,14 +731,10 @@ export class GameEngine {
     if (this.keys.has('s')||this.keys.has('ArrowDown'))  qay+=380;
     QB.vx=lerp(QB.vx,qax*0.22,0.25); QB.vy=lerp(QB.vy,qay*0.22,0.25);
     this.passTarget=this.s2w(this.mouse.x,this.mouse.y);
-    this.doPhysics(dt); this.doAI(dt,false);
-    this.doBlockers(dt); this.doRoutes(dt); this.doAnimations(dt);
+    this.doPhysics(dt); this.doAI(dt,false); this.doBlockers(dt); this.doRoutes(dt); this.doAnimations(dt);
     this.ball.x=QB.x; this.ball.y=QB.y;
     this.checkTackle();
-    if (QB.isTackled) {
-      this.passTarget=null;
-      this.showCommentary(getCommentary('sack'));
-    }
+    if (QB.isTackled) { this.passTarget=null; this.showCommentary(getCommentary('sack')); }
     this.camera.targetZoom=1.0;
   }
 
@@ -630,9 +742,7 @@ export class GameEngine {
     const QB=this.players.find(p=>p.role==='QB'&&p.isCarrier);
     if (!QB||QB.isTackled) return;
     const target=this.passTarget??this.s2w(this.mouse.x,this.mouse.y);
-    const dx=target.x-QB.x, dy=target.y-QB.y;
-    const dist_=Math.sqrt(dx*dx+dy*dy)||1;
-    // Cannon Arm QB gets 25% pass speed boost
+    const dx=target.x-QB.x, dy=target.y-QB.y, dist_=Math.sqrt(dx*dx+dy*dy)||1;
     const spd=QB.style==='Cannon Arm'?PASS_SPD*1.25:PASS_SPD;
     QB.isCarrier=false;
     this.ball.carrier=null; this.ball.inFlight=true;
@@ -642,18 +752,14 @@ export class GameEngine {
     this.ball.spin=18; this.ball.spinDir=dx>0?1:-1;
     this.passTarget=null;
     this.state.phase='ball_in_air'; this.state.phaseTimer=0;
-    if (dist_>280) this.camera.targetZoom=0.80;
+    if (dist_>280) { this.camera.targetZoom=0.80; this.showCommentary(getCommentary('big_pass')); }
   }
 
-  // ─── BALL IN AIR ─────────────────────────
+  // ─── BALL IN AIR ─────────────────────────────────────
   private doBallInAir(dt:number) {
-    const s=this.state;
-    s.phaseTimer+=dt;
+    const s=this.state; s.phaseTimer+=dt;
     const userOnOffense=s.possession===s.controlledTeam;
-    this.doBallPhysics(dt);
-    this.doAI(dt,true); this.doPhysics(dt);
-    this.doRoutes(dt); this.doAnimations(dt);
-
+    this.doBallPhysics(dt); this.doAI(dt,true); this.doPhysics(dt); this.doRoutes(dt); this.doAnimations(dt);
     if (this.ball.landed) {
       const WRs=this.players.filter(p=>p.role==='WR'&&p.isOffense&&!p.isTackled);
       let caught=false;
@@ -667,8 +773,6 @@ export class GameEngine {
       }
       if (!caught) { this.showCommentary(getCommentary('incomplete')); this.endPlay(0,'Incomplete Pass'); return; }
     }
-
-    // Interception
     const defs=this.players.filter(p=>!p.isOffense&&(p.role==='CB'||p.role==='S'));
     for (const def of defs) {
       if (d2(def.x,def.y,this.ball.x,this.ball.y)<20&&this.ball.z<28) {
@@ -677,21 +781,18 @@ export class GameEngine {
         this.ball.inFlight=false; this.ball.carrier=def;
         this.spawnParts(def.x,def.y,14,'#ff4444','hit');
         this.showCommentary(getCommentary('interception'));
-        const st=this.state;
-        st.turnoverText='⚡ INTERCEPTION!';
-        this.switchPossession();
-        st.resultText='Intercepted!'; st.phase='turnover'; st.phaseTimer=0; return;
+        s.turnoverText='⚡ INTERCEPTION!'; this.switchPossession();
+        s.resultText='Intercepted!'; s.phase='turnover'; s.phaseTimer=0; return;
       }
     }
     if (s.phaseTimer>6.5) { this.showCommentary(getCommentary('incomplete')); this.endPlay(0,'Incomplete Pass'); }
   }
 
-  // ─── TACKLE ANIM ─────────────────────────
+  // ─── TACKLE ANIM ─────────────────────────────────────
   private doTackleAnim(dt:number) {
     this.state.phaseTimer+=dt;
     if (this.state.phaseTimer>1.1) {
       const gain=Math.round((this.ball.x-(PF_X0+this.state.snapFieldPosition*YARD))/YARD);
-      // Sack detection: carrier was QB and ball is behind snap line
       const carrier=this.players.find(p=>p.isCarrier);
       if (carrier?.role==='QB'&&gain<0) this.showCommentary(getCommentary('sack'));
       else if (gain>=15) this.showCommentary(getCommentary('big_run'));
@@ -699,33 +800,30 @@ export class GameEngine {
     }
   }
 
-  // ─── END PLAY ────────────────────────────
+  // ─── END PLAY ────────────────────────────────────────
   private endPlay(gainYds:number,overrideText:string) {
     const s=this.state;
     s.lastGainYards=gainYds;
     s.fieldPosition=clamp(s.snapFieldPosition+gainYds,0,100);
     let txt=overrideText;
     if (!txt) {
-      if (gainYds>0) txt=`+${gainYds} yard${gainYds!==1?'s':''}`;
-      else if (gainYds<0) txt=`${gainYds} yard${gainYds!==-1?'s':''} loss`;
+      if (gainYds>0) txt=`+${gainYds} yd${gainYds!==1?'s':''}`;
+      else if (gainYds<0) txt=`${gainYds} yd${gainYds!==-1?'s':''} loss`;
       else txt='No gain';
     }
     if (s.fieldPosition>=100) { this.onTouchdown(); return; }
     if (s.fieldPosition<=0) {
       if (s.possession==='home') s.awayScore+=2; else s.homeScore+=2;
-      txt='⚠️ SAFETY!';
+      txt='⚠ SAFETY — 2 pts!';
     }
     s.distance-=gainYds;
     if (s.distance<=0) {
-      s.down=1; s.distance=10;
-      s.firstDownMarker=Math.min(100,s.fieldPosition+10);
-      txt+='\u2014FIRST DOWN!';
-      this.showCommentary(getCommentary('first_down'));
+      s.down=1; s.distance=10; s.firstDownMarker=Math.min(100,s.fieldPosition+10);
+      txt+='\u2014FIRST DOWN!'; this.showCommentary(getCommentary('first_down'));
     } else {
       s.down++;
       if (s.down>4) {
-        s.turnoverText='TURNOVER ON DOWNS';
-        this.switchPossession();
+        s.turnoverText='TURNOVER ON DOWNS'; this.switchPossession();
         s.resultText=txt; s.phase='turnover'; s.phaseTimer=0; return;
       }
     }
@@ -736,12 +834,10 @@ export class GameEngine {
       if (s.quarter===3) {
         s.kickingTeam=s.kickingTeam==='home'?'away':'home';
         s.possession=s.kickingTeam==='home'?'away':'home';
-        s.down=1; s.distance=10;
-        s.phase='kickoff'; s.phaseTimer=0; this.players=[]; return;
+        s.down=1; s.distance=10; s.phase='kickoff'; s.phaseTimer=0; this.players=[]; return;
       }
     }
-    s.resultText=txt; s.phase='result'; s.phaseTimer=0;
-    this.camera.targetZoom=1.0;
+    s.resultText=txt; s.phase='result'; s.phaseTimer=0; this.camera.targetZoom=1.0;
   }
 
   private onTouchdown() {
@@ -750,28 +846,21 @@ export class GameEngine {
     s.fieldPosition=100;
     this.spawnParts(this.ball.x,this.ball.y,55,'#FFD700','confetti');
     this.spawnParts(this.ball.x,this.ball.y,25,'#fff','star');
-    this.camera.shakeMag=10;
-    this.showCommentary(getCommentary('touchdown'));
-    s.phase='touchdown'; s.tdAnimTimer=0; s.phaseTimer=0;
-    this.camera.targetZoom=0.85;
+    this.camera.shakeMag=10; this.showCommentary(getCommentary('touchdown'));
+    s.phase='touchdown'; s.tdAnimTimer=0; s.phaseTimer=0; this.camera.targetZoom=0.85;
   }
-
   private switchPossession() {
     const s=this.state;
     s.possession=s.possession==='home'?'away':'home';
     s.fieldPosition=clamp(100-s.fieldPosition,5,95);
-    s.down=1; s.distance=10;
-    s.firstDownMarker=Math.min(100,s.fieldPosition+10);
+    s.down=1; s.distance=10; s.firstDownMarker=Math.min(100,s.fieldPosition+10);
   }
-
   private doResult(dt:number) {
     this.state.phaseTimer+=dt;
     if (this.state.phaseTimer>2.2) { this.state.phase='play_call'; this.state.phaseTimer=0; this.players=[]; }
   }
-
   private doTouchdown(dt:number) {
-    const s=this.state;
-    s.phaseTimer+=dt; s.tdAnimTimer+=dt;
+    const s=this.state; s.phaseTimer+=dt; s.tdAnimTimer+=dt;
     if (Math.random()<0.4) {
       const cols=['#FFD700','#FF4444','#4444FF','#44FF44','#FF8800','#FF44FF'];
       this.spawnParts(rnd(200,800),rnd(100,300),2,cols[Math.floor(Math.random()*cols.length)],'confetti');
@@ -780,34 +869,26 @@ export class GameEngine {
       this.switchPossession();
       s.kickingTeam=s.possession==='home'?'away':'home';
       s.fieldPosition=20; s.down=1; s.distance=10; s.firstDownMarker=30;
-      s.phase='kickoff'; s.phaseTimer=0;
-      this.players=[]; this.camera.targetZoom=1.0;
+      s.phase='kickoff'; s.phaseTimer=0; this.players=[]; this.camera.targetZoom=1.0;
     }
   }
-
   private doTurnover(dt:number) {
     this.state.phaseTimer+=dt;
     if (this.state.phaseTimer>2.8) { this.state.phase='play_call'; this.state.phaseTimer=0; this.players=[]; }
   }
 
-  // ─── PHYSICS ─────────────────────────────
+  // ─── PHYSICS ─────────────────────────────────────────
   private applyInput(p:ColoredPlayer,dt:number) {
     let ax=0,ay=0;
     if (this.keys.has('a')||this.keys.has('ArrowLeft'))  ax-=ACCEL;
     if (this.keys.has('d')||this.keys.has('ArrowRight')) ax+=ACCEL;
     if (this.keys.has('w')||this.keys.has('ArrowUp'))    ay-=ACCEL;
     if (this.keys.has('s')||this.keys.has('ArrowDown'))  ay+=ACCEL;
-
     const isSprinting=(this.keys.has('Shift')||this.keys.has('ShiftLeft')||this.keys.has('ShiftRight'))&&p.stamina>5;
     const sprintBoost=p.style==='Scrambler'?1.45:1.25;
     const effectiveMax=isSprinting?p.maxSpeed*sprintBoost:p.maxSpeed;
-
-    if (isSprinting&&(ax!==0||ay!==0)) {
-      p.stamina=Math.max(0,p.stamina-18*dt);
-    } else {
-      p.stamina=Math.min(100,p.stamina+8*dt);
-    }
-
+    if (isSprinting&&(ax!==0||ay!==0)) p.stamina=Math.max(0,p.stamina-18*dt);
+    else p.stamina=Math.min(100,p.stamina+8*dt);
     p.vx+=ax*dt; p.vy+=ay*dt;
     const spd=Math.sqrt(p.vx**2+p.vy**2);
     if (spd>effectiveMax) { p.vx=p.vx/spd*effectiveMax; p.vy=p.vy/spd*effectiveMax; }
@@ -839,116 +920,122 @@ export class GameEngine {
     this.ball.shadow=this.ball.z;
   }
 
-  // ─── AI ──────────────────────────────────
+  // ─── AI ──────────────────────────────────────────────
   private doAI(dt:number,ballInAir:boolean) {
     const ds=DIFF[this.state.difficulty];
     const carrier=this.players.find(p=>p.isCarrier&&!p.isTackled);
     const defFormation=this.state.selectedDefPlay?.id??'man_coverage';
     const isRunPlay=this.state.selectedPlay?.isRun??false;
-    // 1.5s reaction delay for defenders on run plays
     const runDelay=isRunPlay&&this.state.phaseTimer<1.5;
+    // aiPassRush slider affects rush speed (0.6-1.4x multiplier)
+    const rushMult=0.6+(this.state.sliders.aiPassRush/100)*0.8;
 
     for (const p of this.players) {
       if (p.isUserControlled||p.isTackled||p.isOffense) continue;
-      const spd=p.maxSpeed*ds.speed;
+      const spd=p.maxSpeed*ds.speed*rushMult;
 
-      if (runDelay&&(p.role==='DL'||p.role==='LB')) {
-        p.vx*=0.88; p.vy*=0.88; continue;
-      }
+      if (runDelay&&(p.role==='DL'||p.role==='LB')) { p.vx*=0.82; p.vy*=0.82; continue; }
 
       if (defFormation==='engage_8') {
-        // All DL and LBs rush hard
         if (p.role==='DL'||p.role==='LB') {
           const tgt=carrier??this.players.find(q=>q.role==='QB');
-          if (tgt) { const ip=this.intercept(p,tgt,spd*1.15,ds.pursuit); this.moveToward(p,ip.x,ip.y,spd*1.15,dt); }
-        } else if (p.role==='CB'||p.role==='S') {
-          if (carrier) this.moveToward(p,carrier.x,carrier.y,spd*0.8,dt);
-        }
+          if (tgt) { const ip=this.intercept(p,tgt,spd*1.2,ds.pursuit); this.moveToward(p,ip.x,ip.y,spd*1.2,dt); }
+        } else if (carrier) this.moveToward(p,carrier.x,carrier.y,spd*0.8,dt);
         continue;
       }
-
       if (defFormation==='zone_blitz') {
         if (p.role==='DL') { const tgt=carrier??this.players.find(q=>q.role==='QB'); if(tgt){const ip=this.intercept(p,tgt,spd,ds.pursuit);this.moveToward(p,ip.x,ip.y,spd,dt);} }
-        else if (p.role==='LB') {
-          // LBs blitz QB
-          const QB=this.players.find(q=>q.role==='QB');
-          if (QB) { const ip=this.intercept(p,QB,spd,ds.pursuit); this.moveToward(p,ip.x,ip.y,spd,dt); }
-        } else if (p.role==='CB') {
-          // CBs drop to zone
-          const zoneX=PF_X0+this.state.fieldPosition*YARD+100;
-          this.moveToward(p,zoneX,p.y,spd*0.6,dt);
-        } else if (p.role==='S') {
-          if (ballInAir) { const [lx,ly]=this.landingZone(); this.moveToward(p,lx,ly,spd,dt); }
-          else if (carrier) this.moveToward(p,carrier.x,carrier.y,spd*0.9,dt);
-        }
+        else if (p.role==='LB') { const QB=this.players.find(q=>q.role==='QB'); if(QB){const ip=this.intercept(p,QB,spd,ds.pursuit);this.moveToward(p,ip.x,ip.y,spd,dt);} }
+        else if (p.role==='CB') { const zx=PF_X0+this.state.fieldPosition*YARD+100; this.moveToward(p,zx,p.y,spd*0.55,dt); }
+        else if (p.role==='S') { if(ballInAir){const[lx,ly]=this.landingZone();this.moveToward(p,lx,ly,spd,dt);}else if(carrier)this.moveToward(p,carrier.x,carrier.y,spd*0.9,dt); }
         continue;
       }
-
       if (defFormation==='cover_3') {
         if (p.role==='DL') { const tgt=carrier??this.players.find(q=>q.role==='QB'); if(tgt){const ip=this.intercept(p,tgt,spd,ds.pursuit);this.moveToward(p,ip.x,ip.y,spd,dt);} }
-        else if (p.role==='LB') {
-          if (carrier) { const ip=this.intercept(p,carrier,spd*0.9,ds.pursuit); this.moveToward(p,ip.x,ip.y,spd*0.9,dt); }
-        } else if (p.role==='CB'||p.role==='S') {
-          // Drop deep in thirds
-          const deepX=PF_X0+this.state.fieldPosition*YARD+200;
-          this.moveToward(p,deepX,p.y,spd*0.55,dt);
-        }
+        else if (p.role==='LB') { if(carrier){const ip=this.intercept(p,carrier,spd*0.9,ds.pursuit);this.moveToward(p,ip.x,ip.y,spd*0.9,dt);} }
+        else { const deepX=PF_X0+this.state.fieldPosition*YARD+200; this.moveToward(p,deepX,p.y,spd*0.5,dt); }
         continue;
       }
-
-      // Default: man coverage
+      // Man coverage (default)
       if (p.role==='DL') {
         const tgt=carrier??this.players.find(q=>q.role==='QB');
         if (!tgt) continue;
-        const ip=this.intercept(p,tgt,spd,ds.pursuit);
-        this.moveToward(p,ip.x,ip.y,spd,dt);
+        // Approach from angle on run plays (not a direct beeline)
+        if (isRunPlay&&!runDelay) {
+          const angleBias=p.id%2===0?-35:35;
+          const ip=this.intercept(p,tgt,spd,ds.pursuit);
+          this.moveToward(p,ip.x,ip.y+angleBias,spd,dt);
+        } else {
+          const ip=this.intercept(p,tgt,spd,ds.pursuit); this.moveToward(p,ip.x,ip.y,spd,dt);
+        }
       } else if (p.role==='LB') {
-        if (carrier) { const ip=this.intercept(p,carrier,spd*0.9,ds.pursuit); this.moveToward(p,ip.x,ip.y,spd*0.9,dt); }
+        if (carrier) {
+          const ip=this.intercept(p,carrier,spd*0.9,ds.pursuit);
+          const yOff=isRunPlay?(p.id%2===0?-28:28):0;
+          this.moveToward(p,ip.x,ip.y+yOff,spd*0.9,dt);
+        }
       } else if (p.role==='CB') {
-        const cid=p.coverTarget;
-        const cov=cid!==null?this.players.find(q=>q.id===cid):null;
-        if (ballInAir) { const [lx,ly]=this.landingZone(); this.moveToward(p,lx,ly,spd,dt); }
+        const cid=p.coverTarget, cov=cid!==null?this.players.find(q=>q.id===cid):null;
+        if (ballInAir) { const[lx,ly]=this.landingZone(); this.moveToward(p,lx,ly,spd,dt); }
         else if (cov) this.moveToward(p,cov.x+22,cov.y,spd*0.93,dt);
         else if (carrier) this.moveToward(p,carrier.x,carrier.y,spd*0.7,dt);
       } else if (p.role==='S') {
-        if (ballInAir) { const [lx,ly]=this.landingZone(); this.moveToward(p,lx,ly,spd,dt); }
+        if (ballInAir) { const[lx,ly]=this.landingZone(); this.moveToward(p,lx,ly,spd,dt); }
         else if (carrier) { const ip=this.intercept(p,carrier,spd*0.88,ds.pursuit); this.moveToward(p,ip.x,ip.y,spd*0.88,dt); }
       }
     }
   }
 
   private landingZone():[number,number] {
-    if (!this.ball.inFlight) return [this.ball.x,this.ball.y];
+    if (!this.ball.inFlight) return[this.ball.x,this.ball.y];
     const t=this.ball.vz>0?(this.ball.vz*2)/GRAVITY:0.4;
-    return [clamp(this.ball.x+this.ball.vx*t,PF_X0,PF_X1),clamp(this.ball.y+this.ball.vy*t,30,FH-30)];
+    return[clamp(this.ball.x+this.ball.vx*t,PF_X0,PF_X1),clamp(this.ball.y+this.ball.vy*t,30,FH-30)];
   }
   private intercept(p:ColoredPlayer,tgt:ColoredPlayer,spd:number,pursuit:number):Vec2 {
-    const dist_=d2(p.x,p.y,tgt.x,tgt.y); const t=dist_/(spd+1);
-    return {x:tgt.x+tgt.vx*t*pursuit, y:tgt.y+tgt.vy*t*pursuit};
+    const dist_=d2(p.x,p.y,tgt.x,tgt.y), t=dist_/(spd+1);
+    return{x:tgt.x+tgt.vx*t*pursuit,y:tgt.y+tgt.vy*t*pursuit};
   }
   private moveToward(p:ColoredPlayer,tx:number,ty:number,spd:number,dt:number) {
     const dx=tx-p.x,dy=ty-p.y;
     if (Math.sqrt(dx*dx+dy*dy)<5) return;
-    const [nx,ny]=norm(dx,dy);
+    const[nx,ny]=norm(dx,dy);
     p.vx+=nx*ACCEL*1.6*dt; p.vy+=ny*ACCEL*1.6*dt;
     const s=Math.sqrt(p.vx**2+p.vy**2);
     if (s>spd) { p.vx=p.vx/s*spd; p.vy=p.vy/s*spd; }
     p.facingRight=dx>0;
   }
+
+  // Improved blocking: OL blocks for 2.5 seconds with high effectiveness
   private doBlockers(dt:number) {
     const olRoles=new Set(['C','LG','RG','LT','RT']);
     const QB=this.players.find(p=>p.role==='QB');
+    const carrier=this.players.find(p=>p.isCarrier&&!p.isTackled);
+    const blockTime=this.state.phaseTimer;
+    const blockEffective=blockTime<2.5; // Extended block window
+
     for (const ol of this.players) {
       if (!olRoles.has(ol.role)) continue;
       const def=this.players.find(p=>p.id===ol.blockTarget);
       if (!def) continue;
       const dist_=d2(ol.x,ol.y,def.x,def.y);
-      if (dist_<28) {
-        def.vx*=0.65; def.vy*=0.65;
-        if (QB) { const mx=(def.x+QB.x)/2,my=(def.y+QB.y)/2; this.moveToward(ol,mx,my,110,dt); }
-      } else this.moveToward(ol,def.x,def.y,90,dt);
+      if (dist_<30&&blockEffective) {
+        // Stronger block — slow defender significantly
+        def.vx*=0.55; def.vy*=0.55;
+        ol.engaged=true; ol.engagedTimer=blockTime;
+        // Position OL between carrier/QB and defender
+        const ref=carrier??QB;
+        if (ref) {
+          const mx=(def.x+ref.x)/2, my=(def.y+ref.y)/2;
+          this.moveToward(ol,mx,my,100,dt);
+        }
+      } else if (dist_<55) {
+        this.moveToward(ol,def.x,def.y,85,dt);
+      } else {
+        ol.engaged=false;
+      }
     }
   }
+
   private doRoutes(dt:number) {
     for (const p of this.players) {
       if (!p.routeActive||p.routeIndex>=p.routePoints.length) continue;
@@ -957,6 +1044,7 @@ export class GameEngine {
       else this.moveToward(p,tgt.x,tgt.y,p.maxSpeed,dt);
     }
   }
+
   private checkTackle() {
     const carrier=this.players.find(p=>p.isCarrier&&!p.isTackled);
     if (!carrier) return;
@@ -965,11 +1053,17 @@ export class GameEngine {
       const defSpd=Math.sqrt(def.vx**2+def.vy**2);
       const wRatio=def.weight/carrier.weight;
       const tackle=wRatio*(0.55+(defSpd/(carrier.maxSpeed+1))*0.45);
-      // Tank carriers have 30% break chance
-      const breakChance=carrier.style==='Tank'?0.30:0.15;
-      if (carrier.weight>def.weight+0.35&&Math.random()<breakChance) {
-        this.spawnParts(carrier.x,carrier.y,4,'#ffe066','hit');
-        def.vx*=-0.25; def.vy*=-0.25; continue;
+      // Tank momentum-based break: faster = higher break chance (up to 55% at full speed)
+      if (carrier.style==='Tank') {
+        const speedRatio=clamp(Math.sqrt(carrier.vx**2+carrier.vy**2)/carrier.maxSpeed,0,1);
+        const breakChance=0.30+speedRatio*0.25; // 30-55% based on momentum
+        if (Math.random()<breakChance) {
+          this.spawnParts(carrier.x,carrier.y,6,'#ffe066','hit');
+          def.vx*=-0.3; def.vy*=-0.3; continue;
+        }
+      } else if (carrier.weight>def.weight+0.35&&Math.random()<0.08) {
+        // Non-tank still has small chance if much heavier
+        def.vx*=-0.2; def.vy*=-0.2; continue;
       }
       if (tackle>0.38) {
         carrier.isTackled=true; carrier.vx=0; carrier.vy=0;
@@ -981,101 +1075,88 @@ export class GameEngine {
       }
     }
   }
+
   private doAnimations(dt:number) {
     for (const p of this.players) {
       p.animTimer+=dt;
-      if (p.animTimer>0.1) {
-        p.animTimer=0;
-        if (Math.sqrt(p.vx**2+p.vy**2)>18) p.animFrame=(p.animFrame+1)%4;
-        else p.animFrame=0;
-      }
+      if (p.animTimer>0.1) { p.animTimer=0; if(Math.sqrt(p.vx**2+p.vy**2)>18) p.animFrame=(p.animFrame+1)%4; else p.animFrame=0; }
     }
   }
 
-  // ─── PARTICLES ───────────────────────────
+  // ─── PARTICLES ───────────────────────────────────────
   private spawnParts(x:number,y:number,n:number,color:string,type:Particle['type']) {
     for (let i=0;i<n;i++) {
       const ang=rnd(0,Math.PI*2),spd=rnd(55,220);
-      this.particles.push({
-        x,y,vx:Math.cos(ang)*spd,vy:Math.sin(ang)*spd,
-        life:rnd(0.35,0.85),maxLife:0.85,color,size:rnd(2,5),
-        type,gravity:type==='turf'?320:type==='confetti'?180:75,
-      });
+      this.particles.push({x,y,vx:Math.cos(ang)*spd,vy:Math.sin(ang)*spd,life:rnd(0.35,0.85),maxLife:0.85,color,size:rnd(2,5),type,gravity:type==='turf'?320:type==='confetti'?180:75});
     }
   }
   private doParticles(dt:number) {
     for (let i=this.particles.length-1;i>=0;i--) {
-      const p=this.particles[i];
-      p.life-=dt; if (p.life<=0) { this.particles.splice(i,1); continue; }
-      p.x+=p.vx*dt; p.y+=p.vy*dt;
-      p.vy+=p.gravity*dt; p.vx*=0.95; p.vy*=0.96;
+      const p=this.particles[i]; p.life-=dt;
+      if (p.life<=0) { this.particles.splice(i,1); continue; }
+      p.x+=p.vx*dt; p.y+=p.vy*dt; p.vy+=p.gravity*dt; p.vx*=0.95; p.vy*=0.96;
     }
   }
 
-  // ─── COMMENTARY TEXT ─────────────────────
-  private showCommentary(text:string) { this.commentaryText=text; this.commentaryTimer=3.5; }
+  private showCommentary(text:string) {
+    if (!this.state.sliders.commentaryEnabled) return;
+    this.commentaryText=text; this.commentaryTimer=3.5;
+  }
 
-  // ─── CAMERA ──────────────────────────────
+  // ─── CAMERA ──────────────────────────────────────────
   private doCamera(dt:number) {
-    const cam=this.camera;
-    const ph=this.state.phase;
-    if (['landing','team_select','match_prep','commentary','coin_toss','kickoff','pause'].includes(ph)) {
-      cam.x=FW/2; cam.y=FH/2; cam.zoom=1.0; cam.targetZoom=1.0;
-      cam.shakeX=0; cam.shakeY=0; cam.shakeMag=0; return;
+    const cam=this.camera, ph=this.state.phase;
+    if (['landing','guest_warning','favorite_team','tutorial','team_select','match_prep','sliders','player_customize','commentary','coin_toss','kickoff','pause'].includes(ph)) {
+      cam.x=FW/2; cam.y=FH/2; cam.zoom=1.0; cam.targetZoom=1.0; cam.shakeX=0; cam.shakeY=0; cam.shakeMag=0; return;
     }
-    if (cam.shakeMag>0.5) {
-      cam.shakeX=rnd(-cam.shakeMag,cam.shakeMag); cam.shakeY=rnd(-cam.shakeMag,cam.shakeMag);
-      cam.shakeMag*=cam.shakeFade;
-    } else { cam.shakeX=0; cam.shakeY=0; cam.shakeMag=0; }
+    if (cam.shakeMag>0.5) { cam.shakeX=rnd(-cam.shakeMag,cam.shakeMag); cam.shakeY=rnd(-cam.shakeMag,cam.shakeMag); cam.shakeMag*=cam.shakeFade; }
+    else { cam.shakeX=0; cam.shakeY=0; cam.shakeMag=0; }
     cam.zoom=lerp(cam.zoom,cam.targetZoom,7*dt);
     let tx=FW/2;
     const carrier=this.players.find(p=>p.isCarrier&&!p.isTackled);
     if (carrier) tx=carrier.x;
     else if (this.ball.inFlight) tx=this.ball.x;
-    else { const QB=this.players.find(p=>p.role==='QB'); if (QB) tx=QB.x; }
+    else { const QB=this.players.find(p=>p.role==='QB'); if(QB) tx=QB.x; }
     const hz=(CW/2)/cam.zoom;
     tx=clamp(tx,hz+30,FW-hz-30);
     cam.x=lerp(cam.x,tx,5.5*dt); cam.y=lerp(cam.y,FH/2,5.5*dt);
   }
   private w2s(wx:number,wy:number):Vec2 {
-    const cam=this.camera;
-    return {x:(wx-cam.x)*cam.zoom+CW/2+cam.shakeX,y:(wy-cam.y)*cam.zoom+CH/2+cam.shakeY};
+    const c=this.camera;
+    return{x:(wx-c.x)*c.zoom+CW/2+c.shakeX,y:(wy-c.y)*c.zoom+CH/2+c.shakeY};
   }
   private s2w(sx:number,sy:number):Vec2 {
-    const cam=this.camera;
-    return {x:(sx-CW/2-cam.shakeX)/cam.zoom+cam.x,y:(sy-CH/2-cam.shakeY)/cam.zoom+cam.y};
+    const c=this.camera;
+    return{x:(sx-CW/2-c.shakeX)/c.zoom+c.x,y:(sy-CH/2-c.shakeY)/c.zoom+c.y};
   }
 
-  // ═══════════════════════════════════════════
-  //  RENDER
-  // ═══════════════════════════════════════════
+  // ═══════════════════════════════════════════════════════
+  //  RENDER — MAIN DISPATCH
+  // ═══════════════════════════════════════════════════════
   render() {
     const ctx=this.ctx;
     ctx.fillStyle='#0a0e18'; ctx.fillRect(0,0,CW,CH);
-
     const ph=this.state.phase;
-    if (ph==='landing')    { this.rLanding(); return; }
-    if (ph==='team_select'){ this.rTeamSelect(); return; }
-    if (ph==='match_prep') { this.rMatchPrep(); return; }
-    if (ph==='commentary') { this.rCommentary(); return; }
-    if (ph==='coin_toss')  { this.rCoinToss(); return; }
+    if (ph==='landing')          { this.rLanding(); return; }
+    if (ph==='guest_warning')    { this.rLanding(); this.rGuestWarning(); return; }
+    if (ph==='favorite_team')    { this.rFavoriteTeam(); return; }
+    if (ph==='tutorial')         { this.rTutorial(); return; }
+    if (ph==='team_select')      { this.rTeamSelect(); return; }
+    if (ph==='match_prep')       { this.rMatchPrep(); return; }
+    if (ph==='sliders')          { this.rSliders(); return; }
+    if (ph==='player_customize') { this.rPlayerCustomize(); return; }
+    if (ph==='commentary')       { this.rCommentary(); return; }
+    if (ph==='coin_toss')        { this.rCoinToss(); return; }
 
-    // World
     ctx.save();
     ctx.translate(CW/2+this.camera.shakeX,CH/2+this.camera.shakeY);
     ctx.scale(this.camera.zoom,this.camera.zoom);
     ctx.translate(-this.camera.x,-this.camera.y);
-    this.rField();
-    this.rFirstDown();
-    this.rWeather();
-    this.rParticles();
-    this.rPlayers();
-    this.rBall();
+    this.rField(); this.rFirstDown(); this.rWeather(); this.rParticles(); this.rPlayers(); this.rBall();
     ctx.restore();
 
     if (ph==='kickoff') { this.rHUD(); this.rKickoff(); return; }
-    this.rHUD();
-    this.rCommentaryOverlay();
+    this.rHUD(); this.rCommentaryOverlay();
     if (ph==='play_call')                          this.rPlayCall();
     else if (ph==='pre_snap')                      this.rPreSnap();
     else if (ph==='pass_mode')                     this.rPassMode();
@@ -1087,128 +1168,79 @@ export class GameEngine {
     else if (ph==='pause')                         this.rPause();
   }
 
-  // ─── FIELD ───────────────────────────────
+  // ─── FIELD ───────────────────────────────────────────
   private rField() {
-    const ctx=this.ctx;
+    const ctx=this.ctx, s=this.state;
     ctx.fillStyle='#2d7a2d'; ctx.fillRect(0,0,FW,FH);
-    for (let i=0;i<10;i++) {
-      ctx.fillStyle=i%2===0?'#2d7a2d':'#287228';
-      ctx.fillRect(PF_X0+i*100,22,100,FH-44);
-    }
+    for (let i=0;i<10;i++) { ctx.fillStyle=i%2===0?'#2d7a2d':'#287228'; ctx.fillRect(PF_X0+i*100,22,100,FH-44); }
     ctx.fillStyle='#235823'; ctx.fillRect(0,0,FW,22); ctx.fillRect(0,FH-22,FW,22);
-    const oTeam=this.state.possession==='home'?this.state.homeTeam:this.state.awayTeam;
-    const dTeam=this.state.possession==='home'?this.state.awayTeam:this.state.homeTeam;
+    const oTeam=s.possession==='home'?s.homeTeam:s.awayTeam;
+    const dTeam=s.possession==='home'?s.awayTeam:s.homeTeam;
     ctx.fillStyle=oTeam.primary; ctx.fillRect(0,0,EZW,FH);
     ctx.fillStyle=dTeam.primary; ctx.fillRect(PF_X1,0,EZW,FH);
-    ctx.save();
-    ctx.font='bold 20px "Courier New",monospace'; ctx.textAlign='center';
+    ctx.save(); ctx.font='bold 20px "Courier New",monospace'; ctx.textAlign='center';
     ctx.fillStyle=oTeam.secondary;
-    ctx.save(); ctx.translate(EZW/2,FH/2); ctx.rotate(-Math.PI/2);
-    ctx.fillText(oTeam.name.toUpperCase(),0,7); ctx.restore();
+    ctx.save(); ctx.translate(EZW/2,FH/2); ctx.rotate(-Math.PI/2); ctx.fillText(oTeam.name.toUpperCase(),0,7); ctx.restore();
     ctx.fillStyle=dTeam.secondary;
-    ctx.save(); ctx.translate(PF_X1+EZW/2,FH/2); ctx.rotate(Math.PI/2);
-    ctx.fillText(dTeam.name.toUpperCase(),0,7); ctx.restore();
+    ctx.save(); ctx.translate(PF_X1+EZW/2,FH/2); ctx.rotate(Math.PI/2); ctx.fillText(dTeam.name.toUpperCase(),0,7); ctx.restore();
     ctx.restore();
     ctx.strokeStyle='#fff'; ctx.lineWidth=3;
     ctx.beginPath(); ctx.moveTo(PF_X0,0); ctx.lineTo(PF_X0,FH); ctx.moveTo(PF_X1,0); ctx.lineTo(PF_X1,FH); ctx.stroke();
     ctx.strokeStyle='rgba(255,255,255,0.75)'; ctx.lineWidth=2;
-    for (let y=10;y<=100;y+=10) {
-      if (y===0||y===100) continue;
-      const lx=PF_X0+y*YARD;
-      ctx.beginPath(); ctx.moveTo(lx,22); ctx.lineTo(lx,FH-22); ctx.stroke();
-    }
+    for (let y=10;y<=100;y+=10) { if(y===0||y===100)continue; const lx=PF_X0+y*YARD; ctx.beginPath(); ctx.moveTo(lx,22); ctx.lineTo(lx,FH-22); ctx.stroke(); }
     ctx.strokeStyle='rgba(255,255,255,0.45)'; ctx.lineWidth=1.5;
-    for (let y=5;y<100;y+=5) {
-      if (y%10===0) continue;
-      const lx=PF_X0+y*YARD;
-      ctx.beginPath(); ctx.moveTo(lx-4,FH/2-60); ctx.lineTo(lx+4,FH/2-60); ctx.moveTo(lx-4,FH/2+60); ctx.lineTo(lx+4,FH/2+60); ctx.stroke();
-    }
+    for (let y=5;y<100;y+=5) { if(y%10===0)continue; const lx=PF_X0+y*YARD; ctx.beginPath(); ctx.moveTo(lx-4,FH/2-60); ctx.lineTo(lx+4,FH/2-60); ctx.moveTo(lx-4,FH/2+60); ctx.lineTo(lx+4,FH/2+60); ctx.stroke(); }
     ctx.fillStyle='rgba(255,255,255,0.65)'; ctx.font='bold 13px "Courier New",monospace'; ctx.textAlign='center';
-    [10,20,30,40,50,40,30,20,10].forEach((n,i)=>{
-      const lx=PF_X0+(i+1)*100;
-      ctx.fillText(String(n),lx,38); ctx.fillText(String(n),lx,FH-26);
-    });
+    [10,20,30,40,50,40,30,20,10].forEach((n,i)=>{ const lx=PF_X0+(i+1)*100; ctx.fillText(String(n),lx,38); ctx.fillText(String(n),lx,FH-26); });
     ctx.strokeStyle='#fff'; ctx.lineWidth=3; ctx.strokeRect(PF_X0,22,PF_X1-PF_X0,FH-44);
-
-    // Night overlay
-    if (this.state.settings.timeOfDay==='Night') {
+    if (s.settings.timeOfDay==='Night') {
       ctx.fillStyle='rgba(0,0,30,0.45)'; ctx.fillRect(0,0,FW,FH);
-      // Spotlight circles (simulated)
-      ctx.save(); ctx.globalCompositeOperation='lighter';
-      ctx.fillStyle='rgba(255,255,200,0.04)';
-      for (let lx=300;lx<=900;lx+=300) {
-        ctx.beginPath(); ctx.ellipse(lx,FH/2,200,FH/2,0,0,Math.PI*2); ctx.fill();
-      }
+      ctx.save(); ctx.globalCompositeOperation='lighter'; ctx.fillStyle='rgba(255,255,200,0.04)';
+      for (let lx=300;lx<=900;lx+=300) { ctx.beginPath(); ctx.ellipse(lx,FH/2,200,FH/2,0,0,Math.PI*2); ctx.fill(); }
       ctx.restore();
-    } else if (this.state.settings.timeOfDay==='Afternoon') {
-      ctx.fillStyle='rgba(255,180,80,0.07)'; ctx.fillRect(0,0,FW,FH);
-    }
+    } else if (s.settings.timeOfDay==='Afternoon') { ctx.fillStyle='rgba(255,180,80,0.07)'; ctx.fillRect(0,0,FW,FH); }
   }
 
   private rFirstDown() {
-    const ctx=this.ctx;
-    const fx=PF_X0+this.state.firstDownMarker*YARD;
+    const ctx=this.ctx, fx=PF_X0+this.state.firstDownMarker*YARD;
     if (fx<=PF_X0||fx>=PF_X1) return;
     ctx.strokeStyle='#FFE500'; ctx.lineWidth=3; ctx.setLineDash([7,5]);
     ctx.beginPath(); ctx.moveTo(fx,22); ctx.lineTo(fx,FH-22); ctx.stroke(); ctx.setLineDash([]);
   }
 
   private rWeather() {
-    const ctx=this.ctx;
-    const w=this.state.settings.weather;
-    const t=this.weatherTimer;
+    const ctx=this.ctx, w=this.state.settings.weather, t=this.weatherTimer;
     if (w==='Rain') {
       ctx.strokeStyle='rgba(150,180,255,0.25)'; ctx.lineWidth=1;
-      for (let i=0;i<35;i++) {
-        const rx=((i*137.5+t*320)%FW);
-        const ry=((i*71.3+t*480)%FH);
-        ctx.beginPath(); ctx.moveTo(rx,ry); ctx.lineTo(rx-6,ry+18); ctx.stroke();
-      }
+      for (let i=0;i<35;i++) { const rx=((i*137.5+t*320)%FW),ry=((i*71.3+t*480)%FH); ctx.beginPath(); ctx.moveTo(rx,ry); ctx.lineTo(rx-6,ry+18); ctx.stroke(); }
     } else if (w==='Snow') {
       ctx.fillStyle='rgba(230,240,255,0.55)';
-      for (let i=0;i<25;i++) {
-        const sx=((i*89.7+t*40)%FW);
-        const sy=((i*53.1+t*70)%FH);
-        ctx.beginPath(); ctx.arc(sx,sy,rnd(1,2.5),0,Math.PI*2); ctx.fill();
-      }
+      for (let i=0;i<25;i++) { const sx=((i*89.7+t*40)%FW),sy=((i*53.1+t*70)%FH); ctx.beginPath(); ctx.arc(sx,sy,rnd(1,2.5),0,Math.PI*2); ctx.fill(); }
     }
   }
 
-  // ─── PLAYERS ─────────────────────────────
+  // ─── PLAYERS ─────────────────────────────────────────
   private rPlayers() {
     const ctx=this.ctx;
-    const sorted=[...this.players].sort((a,b)=>(a.isOffense?-1:1)-(b.isOffense?-1:1));
-    for (const p of sorted) {
+    for (const p of this.players) {
       const px=p.x-PW/2, py=p.y-PH/2;
-      ctx.fillStyle='rgba(0,0,0,0.28)';
-      ctx.beginPath(); ctx.ellipse(p.x,p.y+PH/2+2,PW/2+1,3,0,0,Math.PI*2); ctx.fill();
+      ctx.fillStyle='rgba(0,0,0,0.28)'; ctx.beginPath(); ctx.ellipse(p.x,p.y+PH/2+2,PW/2+1,3,0,0,Math.PI*2); ctx.fill();
       ctx.fillStyle=p.isTackled?'#666':p.tc; ctx.fillRect(px,py,PW,PH);
       ctx.fillStyle=p.isTackled?'#555':p.ac; ctx.fillRect(px,py,PW,5); ctx.fillRect(px,py+PH-5,PW,5);
-      ctx.fillStyle=p.txc||'#fff'; ctx.font='bold 7px "Courier New",monospace'; ctx.textAlign='center';
-      ctx.fillText(String(p.number),p.x,p.y+4);
-      if (!p.isTackled&&Math.sqrt(p.vx**2+p.vy**2)>25) {
-        const lo=[0,3,0,-3][p.animFrame];
-        ctx.fillStyle=p.ac;
-        ctx.fillRect(px+1,py+PH-6,4,6+lo); ctx.fillRect(px+PW-5,py+PH-6,4,6-lo);
-      }
-      ctx.fillStyle='rgba(255,255,255,0.5)'; ctx.font='6px "Courier New",monospace'; ctx.textAlign='center';
-      ctx.fillText(p.role,p.x,py-2);
-      // Carrier highlight
+      ctx.fillStyle=p.txc||'#fff'; ctx.font='bold 7px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText(String(p.number),p.x,p.y+4);
+      if (!p.isTackled&&Math.sqrt(p.vx**2+p.vy**2)>25) { const lo=[0,3,0,-3][p.animFrame]; ctx.fillStyle=p.ac; ctx.fillRect(px+1,py+PH-6,4,6+lo); ctx.fillRect(px+PW-5,py+PH-6,4,6-lo); }
+      ctx.fillStyle='rgba(255,255,255,0.5)'; ctx.font='6px "Courier New",monospace'; ctx.fillText(p.role,p.x,py-2);
       if (p.isCarrier&&!p.isTackled) {
         ctx.strokeStyle='#FFE500'; ctx.lineWidth=2; ctx.strokeRect(px-2,py-2,PW+4,PH+4);
-        ctx.fillStyle='#8B4513';
-        ctx.beginPath();
-        ctx.ellipse(p.facingRight?p.x+PW/2+3:p.x-PW/2-3,p.y,5,3.5,0.4,0,Math.PI*2); ctx.fill();
+        ctx.fillStyle='#8B4513'; ctx.beginPath(); ctx.ellipse(p.facingRight?p.x+PW/2+3:p.x-PW/2-3,p.y,5,3.5,0.4,0,Math.PI*2); ctx.fill();
       }
-      // User defender highlight (cyan)
-      if (p.isUserControlled&&!p.isCarrier&&!p.isOffense&&!p.isTackled) {
-        ctx.strokeStyle='#00ddff'; ctx.lineWidth=2; ctx.strokeRect(px-2,py-2,PW+4,PH+4);
-      }
+      if (p.isUserControlled&&!p.isCarrier&&!p.isOffense&&!p.isTackled) { ctx.strokeStyle='#00ddff'; ctx.lineWidth=2; ctx.strokeRect(px-2,py-2,PW+4,PH+4); }
       if (p.isTackled) { ctx.fillStyle='rgba(255,80,80,0.35)'; ctx.fillRect(px-2,py-2,PW+4,PH+4); }
-
-      // Stamina bar (user-controlled player only)
+      // Player name on hover-style display (above head)
+      ctx.fillStyle='rgba(255,255,255,0.45)'; ctx.font='5.5px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText(p.name,p.x,py-8);
+      // Stamina bar
       if (p.isUserControlled&&!p.isTackled) {
-        const bw=PW+4, bx2=px-2, by2=py-8;
+        const bw=PW+4,bx2=px-2,by2=py-14;
         ctx.fillStyle='#222'; ctx.fillRect(bx2,by2,bw,3);
         const ratio=p.stamina/100;
         ctx.fillStyle=ratio>0.5?'#44ff44':ratio>0.25?'#ffaa00':'#ff4444';
@@ -1217,95 +1249,91 @@ export class GameEngine {
     }
   }
 
-  // ─── BALL ────────────────────────────────
   private rBall() {
     const ctx=this.ctx;
     if (this.ball.carrier) return;
     const bx=this.ball.x, by=this.ball.y-this.ball.z*0.38;
-    if (this.ball.z>2) {
-      const sr=Math.max(2.5,8-this.ball.z*0.04);
-      ctx.fillStyle=`rgba(0,0,0,${Math.max(0.05,0.3-this.ball.z*0.0025)})`;
-      ctx.beginPath(); ctx.ellipse(bx,this.ball.y,sr,sr*0.38,0,0,Math.PI*2); ctx.fill();
-    }
+    if (this.ball.z>2) { const sr=Math.max(2.5,8-this.ball.z*0.04); ctx.fillStyle=`rgba(0,0,0,${Math.max(0.05,0.3-this.ball.z*0.0025)})`; ctx.beginPath(); ctx.ellipse(bx,this.ball.y,sr,sr*0.38,0,0,Math.PI*2); ctx.fill(); }
     ctx.save(); ctx.translate(bx,by); ctx.rotate(this.ball.spin*0.13);
     ctx.fillStyle='#8B4513'; ctx.beginPath(); ctx.ellipse(0,0,9,5.5,0,0,Math.PI*2); ctx.fill();
-    ctx.strokeStyle='#fff'; ctx.lineWidth=1.2; ctx.beginPath();
-    ctx.moveTo(-3,-1.5); ctx.lineTo(3,-1.5); ctx.moveTo(-2.5,0); ctx.lineTo(2.5,0); ctx.moveTo(-3,1.5); ctx.lineTo(3,1.5);
-    ctx.stroke(); ctx.restore();
+    ctx.strokeStyle='#fff'; ctx.lineWidth=1.2; ctx.beginPath(); ctx.moveTo(-3,-1.5); ctx.lineTo(3,-1.5); ctx.moveTo(-2.5,0); ctx.lineTo(2.5,0); ctx.moveTo(-3,1.5); ctx.lineTo(3,1.5); ctx.stroke(); ctx.restore();
   }
 
-  // ─── PARTICLES ───────────────────────────
   private rParticles() {
     const ctx=this.ctx;
     for (const p of this.particles) {
-      ctx.globalAlpha=Math.max(0,p.life/p.maxLife);
-      ctx.fillStyle=p.color;
-      if (p.type==='confetti') {
-        ctx.save(); ctx.translate(p.x,p.y); ctx.rotate(p.life*5);
-        ctx.fillRect(-p.size/2,-p.size/4,p.size,p.size*0.5); ctx.restore();
-      } else { ctx.beginPath(); ctx.arc(p.x,p.y,p.size,0,Math.PI*2); ctx.fill(); }
+      ctx.globalAlpha=Math.max(0,p.life/p.maxLife); ctx.fillStyle=p.color;
+      if (p.type==='confetti') { ctx.save(); ctx.translate(p.x,p.y); ctx.rotate(p.life*5); ctx.fillRect(-p.size/2,-p.size/4,p.size,p.size*0.5); ctx.restore(); }
+      else { ctx.beginPath(); ctx.arc(p.x,p.y,p.size,0,Math.PI*2); ctx.fill(); }
     }
     ctx.globalAlpha=1;
   }
 
-  // ─── HUD ─────────────────────────────────
+  // ─── HUD (ESPN/FOX TV STYLE) ─────────────────────────
   private rHUD() {
-    const ctx=this.ctx;
-    const s=this.state;
+    const ctx=this.ctx, s=this.state;
     const home=s.homeTeam, away=s.awayTeam;
     const userOnOffense=s.possession===s.controlledTeam;
 
-    ctx.fillStyle='rgba(0,0,0,0.9)'; ctx.fillRect(0,0,CW,50);
-    ctx.strokeStyle='#2a2a2a'; ctx.lineWidth=1; ctx.strokeRect(0,0,CW,50);
+    // Scoreboard bar — full-width dark strip
+    ctx.fillStyle='rgba(8,10,20,0.95)'; ctx.fillRect(0,0,CW,50);
+    ctx.strokeStyle='rgba(255,255,255,0.08)'; ctx.lineWidth=1; ctx.strokeRect(0,0,CW,50);
+    // Network bug (top-left logo area)
+    ctx.fillStyle='#cc2200'; ctx.fillRect(0,0,5,50);
 
-    // Home block
-    ctx.fillStyle=home.primary; ctx.fillRect(6,5,110,40);
-    ctx.fillStyle=home.textColor; ctx.font='bold 10px "Courier New",monospace'; ctx.textAlign='center';
-    ctx.fillText(home.name,61,18);
-    ctx.font='bold 20px "Courier New",monospace'; ctx.fillText(String(s.homeScore),61,40);
-    if (s.controlledTeam==='home') { ctx.fillStyle='#00ddff'; ctx.font='bold 7px "Courier New",monospace'; ctx.fillText('YOU',61,6); }
+    // Home block — authentic team color
+    ctx.fillStyle=home.primary; ctx.fillRect(6,4,118,42);
+    ctx.fillStyle=home.secondary; ctx.fillRect(6,40,118,6); // accent stripe
+    ctx.fillStyle=home.textColor;
+    ctx.font='bold 9px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText(home.name,65,17);
+    ctx.font='bold 22px "Courier New",monospace'; ctx.fillText(String(s.homeScore),65,40);
+    if (s.controlledTeam==='home') { ctx.fillStyle='#00ddff'; ctx.font='bold 7px "Courier New",monospace'; ctx.fillText('YOU',65,6); }
+    if (s.possession==='home') { ctx.fillStyle='#FFE500'; ctx.font='8px sans-serif'; ctx.fillText('▶',126,28); }
 
     // Away block
-    ctx.fillStyle=away.primary; ctx.fillRect(CW-116,5,110,40);
-    ctx.fillStyle=away.textColor; ctx.font='bold 10px "Courier New",monospace'; ctx.textAlign='center';
-    ctx.fillText(away.name,CW-61,18);
-    ctx.font='bold 20px "Courier New",monospace'; ctx.fillText(String(s.awayScore),CW-61,40);
-    if (s.controlledTeam==='away') { ctx.fillStyle='#00ddff'; ctx.font='bold 7px "Courier New",monospace'; ctx.fillText('YOU',CW-61,6); }
+    ctx.fillStyle=away.primary; ctx.fillRect(CW-124,4,118,42);
+    ctx.fillStyle=away.secondary; ctx.fillRect(CW-124,40,118,6);
+    ctx.fillStyle=away.textColor;
+    ctx.font='bold 9px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText(away.name,CW-65,17);
+    ctx.font='bold 22px "Courier New",monospace'; ctx.fillText(String(s.awayScore),CW-65,40);
+    if (s.controlledTeam==='away') { ctx.fillStyle='#00ddff'; ctx.font='bold 7px "Courier New",monospace'; ctx.fillText('YOU',CW-65,6); }
+    if (s.possession==='away') { ctx.fillStyle='#FFE500'; ctx.font='8px sans-serif'; ctx.fillText('◀',CW-130,28); }
 
-    // Center
-    ctx.fillStyle='#fff'; ctx.font='bold 12px "Courier New",monospace'; ctx.textAlign='center';
-    ctx.fillText(`Q${s.quarter}`,CW/2,18);
+    // Center clock + quarter
+    ctx.fillStyle='#fff'; ctx.font='bold 11px "Courier New",monospace'; ctx.textAlign='center';
+    ctx.fillText(`Q${s.quarter}`,CW/2,16);
     const mm=Math.floor(s.timeRemaining/60), ss2=Math.floor(s.timeRemaining%60);
-    ctx.font='bold 17px "Courier New",monospace'; ctx.fillText(`${mm}:${ss2.toString().padStart(2,'0')}`,CW/2,40);
+    ctx.font='bold 19px "Courier New",monospace'; ctx.fillText(`${mm}:${ss2.toString().padStart(2,'0')}`,CW/2,40);
 
-    // Possession
-    const pTeam=s.possession==='home'?home:away;
-    ctx.fillStyle=pTeam.secondary; ctx.font='9px "Courier New",monospace'; ctx.textAlign='left';
-    ctx.fillText(`▶ ${pTeam.name}`,128,18);
-    ctx.fillStyle='#555'; ctx.fillText(s.difficulty,128,32);
+    // Difficulty badge
+    ctx.fillStyle='#444'; ctx.font='8px "Courier New",monospace'; ctx.textAlign='left';
+    ctx.fillText(s.difficulty,135,14);
+    // Weather badge
+    const wicon=s.settings.weather==='Rain'?'🌧':s.settings.weather==='Snow'?'❄':'☀';
+    const ticon=s.settings.timeOfDay==='Night'?'🌙':s.settings.timeOfDay==='Afternoon'?'🌅':'';
+    ctx.font='10px sans-serif'; ctx.fillText(wicon+ticon,135,30);
 
-    // Down/distance bar + pause button below scoreboard
-    ctx.fillStyle='rgba(0,0,0,0.78)'; ctx.fillRect(0,50,CW,24);
+    // Down & Distance bar
+    ctx.fillStyle='rgba(6,8,18,0.92)'; ctx.fillRect(0,50,CW,24);
+    ctx.strokeStyle='rgba(255,255,255,0.06)'; ctx.lineWidth=1; ctx.strokeRect(0,50,CW,24);
     const inPlay=['live','pass_mode','ball_in_air','tackle_anim','pre_snap','result'].includes(s.phase);
     if (inPlay) {
-      const dn=['1st','2nd','3rd','4th'][s.down-1]??`${s.down}th`;
-      const yl=s.fieldPosition<=50?`Own ${Math.round(s.fieldPosition)}`:`Opp ${Math.round(100-s.fieldPosition)}`;
-      ctx.fillStyle='#fff'; ctx.font='bold 11px "Courier New",monospace'; ctx.textAlign='center';
-      ctx.fillText(`${dn} & ${s.distance}  ·  ${yl}`,CW/2-30,67);
+      const dn=['1ST','2ND','3RD','4TH'][s.down-1]??`${s.down}TH`;
+      const yl=s.fieldPosition<=50?`OWN ${Math.round(s.fieldPosition)}`:`OPP ${Math.round(100-s.fieldPosition)}`;
+      // Down colored indicator
+      const dnColor=s.down===1?'#44ff44':s.down===2?'#ffcc00':s.down===3?'#ff8800':'#ff4444';
+      ctx.fillStyle=dnColor; ctx.font='bold 11px "Courier New",monospace'; ctx.textAlign='left';
+      ctx.fillText(dn,138,65);
+      ctx.fillStyle='#ccc'; ctx.font='bold 11px "Courier New",monospace'; ctx.textAlign='center';
+      ctx.fillText(`& ${s.distance}  ·  ${yl}`,CW/2-10,65);
     }
-    // Defense hint
     if (!userOnOffense&&['live','pre_snap','ball_in_air'].includes(s.phase)) {
-      ctx.fillStyle='#00ddff'; ctx.font='bold 8px "Courier New",monospace'; ctx.textAlign='left';
-      ctx.fillText('DEF MLB #54',128,45);
+      ctx.fillStyle='#00ddff'; ctx.font='bold 8px "Courier New",monospace'; ctx.textAlign='left'; ctx.fillText('DEF MLB #54',138,58);
     }
-    // Weather/time icon in corner
-    const wtxt=s.settings.weather==='Rain'?'🌧':s.settings.weather==='Snow'?'❄':'☀';
-    const ttxt=s.settings.timeOfDay==='Night'?'🌙':s.settings.timeOfDay==='Afternoon'?'🌅':'';
-    ctx.font='11px sans-serif'; ctx.textAlign='left'; ctx.fillText(wtxt+ttxt,128,48);
 
-    // Pause button — under scoreboard, right side
+    // Pause button below scoreboard
     ctx.fillStyle='#151a28'; ctx.fillRect(CW-72,52,62,20);
-    ctx.strokeStyle='#334'; ctx.lineWidth=1; ctx.strokeRect(CW-72,52,62,20);
+    ctx.strokeStyle='#2a3a4e'; ctx.lineWidth=1; ctx.strokeRect(CW-72,52,62,20);
     ctx.fillStyle='#556'; ctx.font='bold 9px "Courier New",monospace'; ctx.textAlign='center';
     ctx.fillText('⏸ PAUSE [P]',CW-41,65);
 
@@ -1313,102 +1341,74 @@ export class GameEngine {
   }
 
   private rMiniMap() {
-    const ctx=this.ctx;
-    const s=this.state;
-    const mw=180,mh=9,mx=CW/2-mw/2,my=76;
-    ctx.fillStyle='#111'; ctx.fillRect(mx-2,my-2,mw+4,mh+4);
-    ctx.fillStyle='#286628'; ctx.fillRect(mx,my,mw,mh);
-    const fdx=mx+(s.firstDownMarker/100)*mw;
-    ctx.fillStyle='#FFE500'; ctx.fillRect(fdx-1,my,2,mh);
-    const bpx=mx+(s.fieldPosition/100)*mw;
+    const ctx=this.ctx, s=this.state;
+    const mw=180,mh=9,mx2=CW/2-mw/2,my2=76;
+    ctx.fillStyle='#111'; ctx.fillRect(mx2-2,my2-2,mw+4,mh+4);
+    ctx.fillStyle='#286628'; ctx.fillRect(mx2,my2,mw,mh);
+    const fdx=mx2+(s.firstDownMarker/100)*mw;
+    ctx.fillStyle='#FFE500'; ctx.fillRect(fdx-1,my2,2,mh);
+    const bpx=mx2+(s.fieldPosition/100)*mw;
     const pt=s.possession==='home'?s.homeTeam:s.awayTeam;
-    ctx.fillStyle=pt.secondary; ctx.fillRect(bpx-3,my,6,mh);
+    ctx.fillStyle=pt.secondary; ctx.fillRect(bpx-3,my2,6,mh);
   }
 
-  // ─── COMMENTARY OVERLAY ───────────────────
+  // ─── COMMENTARY OVERLAY ──────────────────────────────
   private rCommentaryOverlay() {
     if (this.commentaryTimer<=0||!this.commentaryText) return;
     const ctx=this.ctx;
     const a=Math.min(1,this.commentaryTimer)*Math.min(1,(this.commentaryTimer/3.5)*4);
     ctx.globalAlpha=Math.max(0,a);
-    ctx.fillStyle='rgba(0,0,0,0.7)'; ctx.fillRect(0,88,CW,32);
+    // ESPN-style bottom ticker
+    ctx.fillStyle='rgba(0,0,0,0.82)'; ctx.fillRect(0,CH-40,CW,40);
+    ctx.fillStyle='#cc2200'; ctx.fillRect(0,CH-40,5,40);
     ctx.fillStyle='#ffe066'; ctx.font='bold 13px "Courier New",monospace'; ctx.textAlign='center';
-    ctx.fillText(this.commentaryText,CW/2,109);
+    ctx.fillText(this.commentaryText,CW/2,CH-17);
     ctx.globalAlpha=1;
   }
 
-  // ─── PLAY CALL ────────────────────────────
+  // ─── PLAY CALL ───────────────────────────────────────
   private rPlayCall() {
-    const ctx=this.ctx;
-    const s=this.state;
-    const cx=CW/2,cy=CH/2;
-    const userOnOffense=s.possession===s.controlledTeam;
+    const ctx=this.ctx, s=this.state, cx=CW/2,cy=CH/2, userOnOffense=s.possession===s.controlledTeam;
     ctx.fillStyle='rgba(0,0,0,0.88)'; ctx.fillRect(0,72,CW,CH-72);
-    ctx.fillStyle='#0d1322'; ctx.fillRect(cx-240,cy-120,480,280);
-    ctx.strokeStyle='#2a3a5e'; ctx.lineWidth=2; ctx.strokeRect(cx-240,cy-120,480,280);
-
+    ctx.fillStyle='#0d1322'; ctx.fillRect(cx-240,cy-120,480,280); ctx.strokeStyle='#2a3a5e'; ctx.lineWidth=2; ctx.strokeRect(cx-240,cy-120,480,280);
     if (userOnOffense) {
-      ctx.fillStyle='#fff'; ctx.font='bold 14px "Courier New",monospace'; ctx.textAlign='center';
-      ctx.fillText('◀  OFFENSIVE PLAY  ▶',cx,cy-97);
-      ctx.strokeStyle='#2a3a5e'; ctx.lineWidth=1;
-      ctx.beginPath(); ctx.moveTo(cx,cy-82); ctx.lineTo(cx,cy+130); ctx.stroke();
-      ctx.fillStyle='#778'; ctx.font='10px "Courier New",monospace';
-      ctx.fillText('RUN',cx-120,cy-82); ctx.fillText('PASS',cx+120,cy-82);
+      ctx.fillStyle='#fff'; ctx.font='bold 14px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('◀  OFFENSIVE PLAYBOOK  ▶',cx,cy-97);
+      ctx.strokeStyle='#2a3a5e'; ctx.lineWidth=1; ctx.beginPath(); ctx.moveTo(cx,cy-82); ctx.lineTo(cx,cy+130); ctx.stroke();
+      ctx.fillStyle='#778'; ctx.font='10px "Courier New",monospace'; ctx.fillText('RUN',cx-120,cy-82); ctx.fillText('PASS',cx+120,cy-82);
       for (let i=0;i<PLAYS.length;i++) {
-        const pl=PLAYS[i];
-        const col=i<4?-1:1;
-        const row=i%4;
-        const bx=cx+col*120, by=cy-67+row*56;
-        const sel=s.menuCursor===i;
-        ctx.fillStyle=sel?(pl.isRun?'#1a3060':'#3a1020'):'#131824';
-        ctx.fillRect(bx-108,by,216,50);
+        const pl=PLAYS[i], col=i<4?-1:1, row=i%4, bx=cx+col*120, by=cy-67+row*56, sel=s.menuCursor===i;
+        ctx.fillStyle=sel?(pl.isRun?'#1a3060':'#3a1020'):'#131824'; ctx.fillRect(bx-108,by,216,50);
         if (sel) { ctx.strokeStyle=pl.isRun?'#4488ee':'#ee4444'; ctx.lineWidth=2; ctx.strokeRect(bx-108,by,216,50); }
-        ctx.fillStyle=sel?'#fff':'#bbb'; ctx.font='bold 11px "Courier New",monospace'; ctx.textAlign='center';
-        ctx.fillText(`[${i+1}] ${pl.name}`,bx,by+17);
-        ctx.fillStyle='#778'; ctx.font='9px "Courier New",monospace';
-        ctx.fillText(pl.description,bx,by+33);
+        ctx.fillStyle=sel?'#fff':'#bbb'; ctx.font='bold 11px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText(`[${i+1}] ${pl.name}`,bx,by+18);
+        ctx.fillStyle='#778'; ctx.font='9px "Courier New",monospace'; ctx.fillText(pl.description,bx,by+34);
       }
-      ctx.fillStyle='#446'; ctx.font='9px "Courier New",monospace'; ctx.textAlign='center';
-      ctx.fillText('1-8 quick-select · ARROWS navigate · SPACE confirm',cx,cy+148);
-      ctx.fillStyle='#4488ee'; ctx.font='bold 10px "Courier New",monospace';
-      ctx.fillText('⚔ YOUR OFFENSE',cx,cy+163);
+      ctx.fillStyle='#4488ee'; ctx.font='bold 10px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('⚔ YOUR OFFENSE',cx,cy+163);
     } else {
-      ctx.fillStyle='#ee8844'; ctx.font='bold 14px "Courier New",monospace'; ctx.textAlign='center';
-      ctx.fillText('🛡 PICK DEFENSIVE FORMATION',cx,cy-97);
+      ctx.fillStyle='#ee8844'; ctx.font='bold 14px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('🛡 PICK DEFENSIVE FORMATION',cx,cy-97);
       for (let i=0;i<DEF_PLAYS.length;i++) {
-        const dp=DEF_PLAYS[i];
-        const by=cy-60+i*60;
-        const sel=s.menuCursor===i;
+        const dp=DEF_PLAYS[i], by=cy-60+i*60, sel=s.menuCursor===i;
         ctx.fillStyle=sel?'#1a2540':'#131824'; ctx.fillRect(cx-210,by,420,52);
         if (sel) { ctx.strokeStyle='#ee8844'; ctx.lineWidth=2; ctx.strokeRect(cx-210,by,420,52); }
-        ctx.fillStyle=sel?'#fff':'#bbb'; ctx.font='bold 12px "Courier New",monospace'; ctx.textAlign='center';
-        ctx.fillText(`[${i+1}] ${dp.name}`,cx,by+18);
-        ctx.fillStyle='#778'; ctx.font='9px "Courier New",monospace';
-        ctx.fillText(dp.description,cx,by+34);
+        ctx.fillStyle=sel?'#fff':'#bbb'; ctx.font='bold 12px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText(`[${i+1}] ${dp.name}`,cx,by+18);
+        ctx.fillStyle='#778'; ctx.font='9px "Courier New",monospace'; ctx.fillText(dp.description,cx,by+34);
       }
-      ctx.fillStyle='#ee8844'; ctx.font='bold 10px "Courier New",monospace'; ctx.textAlign='center';
-      ctx.fillText('1-4 quick-select · SPACE confirm',cx,cy+152);
+      ctx.fillStyle='#ee8844'; ctx.font='bold 10px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('[SPACE] to confirm',cx,cy+152);
     }
   }
 
-  // ─── PRE-SNAP ────────────────────────────
   private rPreSnap() {
-    const ctx=this.ctx;
-    const s=this.state;
-    const userOnOffense=s.possession===s.controlledTeam;
+    const ctx=this.ctx, s=this.state, userOnOffense=s.possession===s.controlledTeam;
     ctx.fillStyle='rgba(0,0,0,0.65)'; ctx.fillRect(0,CH-55,CW,55);
     ctx.fillStyle='#ffe066'; ctx.font='bold 13px "Courier New",monospace'; ctx.textAlign='center';
     if (userOnOffense) {
       ctx.fillText('PRESS [SPACE] TO SNAP — HOLD [LEFT CLICK] TO AIM PASS',CW/2,CH-28);
-      const pl=s.selectedPlay; if (pl) { ctx.fillStyle='#fff'; ctx.font='10px "Courier New",monospace'; ctx.fillText(`▶ ${pl.name} · ${pl.description}`,CW/2,CH-10); }
+      const pl=s.selectedPlay; if(pl){ctx.fillStyle='#fff';ctx.font='10px "Courier New",monospace';ctx.fillText(`▶ ${pl.name} · ${pl.description}`,CW/2,CH-10);}
     } else {
       ctx.fillText('CPU HIKING SOON — GET IN POSITION!',CW/2,CH-28);
-      ctx.fillStyle='#00ddff'; ctx.font='10px "Courier New",monospace';
-      ctx.fillText('WASD/ARROWS: Move MLB #54  ·  HOLD [SHIFT]: Sprint',CW/2,CH-10);
+      ctx.fillStyle='#00ddff'; ctx.font='10px "Courier New",monospace'; ctx.fillText('WASD: Move MLB #54  ·  SHIFT: Sprint',CW/2,CH-10);
     }
   }
 
-  // ─── PASS MODE ───────────────────────────
   private rPassMode() {
     const QB=this.players.find(p=>p.role==='QB');
     if (QB&&this.passTarget) this.rTrajectory(QB,this.passTarget);
@@ -1418,86 +1418,59 @@ export class GameEngine {
     ctx.fillText('AIM WITH MOUSE — RELEASE LEFT CLICK TO THROW',CW/2,CH-14);
   }
   private rTrajectory(QB:ColoredPlayer,target:Vec2) {
-    const ctx=this.ctx;
-    const start=this.w2s(QB.x,QB.y), end=this.w2s(target.x,target.y);
-    const dx=end.x-start.x,dy=end.y-start.y;
-    const arcH=Math.min(90,Math.sqrt(dx**2+dy**2)*0.28);
-    for (let i=0;i<=22;i++) {
-      const t=i/22;
-      ctx.globalAlpha=(1-t*0.55)*0.88; ctx.fillStyle='#ffe066';
-      ctx.beginPath(); ctx.arc(start.x+dx*t,start.y+dy*t-arcH*Math.sin(t*Math.PI),3-t*1.2,0,Math.PI*2); ctx.fill();
-    }
+    const ctx=this.ctx, start=this.w2s(QB.x,QB.y), end=this.w2s(target.x,target.y);
+    const dx=end.x-start.x,dy=end.y-start.y, arcH=Math.min(90,Math.sqrt(dx**2+dy**2)*0.28);
+    for (let i=0;i<=22;i++) { const t=i/22; ctx.globalAlpha=(1-t*0.55)*0.88; ctx.fillStyle='#ffe066'; ctx.beginPath(); ctx.arc(start.x+dx*t,start.y+dy*t-arcH*Math.sin(t*Math.PI),3-t*1.2,0,Math.PI*2); ctx.fill(); }
     ctx.globalAlpha=1;
     ctx.strokeStyle='rgba(255,224,102,0.75)'; ctx.lineWidth=1.5; ctx.setLineDash([4,3]);
     ctx.beginPath(); ctx.arc(end.x,end.y,15,0,Math.PI*2); ctx.stroke(); ctx.setLineDash([]);
     ctx.beginPath(); ctx.moveTo(end.x-20,end.y); ctx.lineTo(end.x+20,end.y); ctx.moveTo(end.x,end.y-20); ctx.lineTo(end.x,end.y+20); ctx.stroke();
   }
+
   private rLiveHint() {
-    const ctx=this.ctx;
-    const s=this.state;
-    const userOnOffense=s.possession===s.controlledTeam;
+    const ctx=this.ctx, s=this.state, userOnOffense=s.possession===s.controlledTeam;
     ctx.fillStyle='rgba(0,0,0,0.5)'; ctx.fillRect(0,CH-30,CW,30);
     ctx.fillStyle='#888'; ctx.font='10px "Courier New",monospace'; ctx.textAlign='center';
     if (userOnOffense) {
       const c=this.players.find(p=>p.isCarrier);
       if (c?.role==='QB') ctx.fillText('WASD: Move QB  ·  HOLD LMB: Aim pass  ·  SHIFT: Sprint',CW/2,CH-10);
-      else ctx.fillText('WASD: Run  ·  SHIFT: Sprint  ·  Break those tackles!',CW/2,CH-10);
-    } else {
-      ctx.fillStyle='#00ddff'; ctx.fillText('WASD: Move MLB  ·  SHIFT: Sprint  ·  Chase the ball carrier!',CW/2,CH-10);
-    }
+      else ctx.fillText('WASD: Run  ·  SHIFT: Sprint  ·  [TANK] breaks tackles — build momentum!',CW/2,CH-10);
+    } else { ctx.fillStyle='#00ddff'; ctx.fillText('WASD: Move MLB #54  ·  SHIFT: Sprint  ·  Chase the ball carrier!',CW/2,CH-10); }
   }
 
-  // ─── RESULT ──────────────────────────────
   private rResult() {
-    const ctx=this.ctx, s=this.state;
-    const a=Math.min(1,s.phaseTimer*3);
+    const ctx=this.ctx, s=this.state, a=Math.min(1,s.phaseTimer*3);
     ctx.fillStyle=`rgba(0,0,0,${a*0.72})`; ctx.fillRect(0,72,CW,CH-72);
-    ctx.fillStyle=`rgba(255,255,255,${a})`; ctx.font='bold 30px "Courier New",monospace'; ctx.textAlign='center';
-    ctx.fillText(s.resultText,CW/2,CH/2-10);
-    if (s.resultText.includes('FIRST DOWN')) {
-      ctx.fillStyle=`rgba(255,228,80,${a})`; ctx.font='bold 18px "Courier New",monospace';
-      ctx.fillText('⚡ FIRST DOWN!',CW/2,CH/2+30);
-    }
-    ctx.fillStyle=`rgba(150,150,150,${a*0.7})`; ctx.font='11px "Courier New",monospace';
-    ctx.fillText('Click or wait for next play...',CW/2,CH/2+68);
+    ctx.fillStyle=`rgba(255,255,255,${a})`; ctx.font='bold 30px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText(s.resultText,CW/2,CH/2-10);
+    if (s.resultText.includes('FIRST DOWN')) { ctx.fillStyle=`rgba(255,228,80,${a})`; ctx.font='bold 18px "Courier New",monospace'; ctx.fillText('⚡ FIRST DOWN!',CW/2,CH/2+30); }
+    ctx.fillStyle=`rgba(150,150,150,${a*0.7})`; ctx.font='11px "Courier New",monospace'; ctx.fillText('Click or wait for next play...',CW/2,CH/2+68);
   }
 
-  // ─── TOUCHDOWN ───────────────────────────
   private rTouchdown() {
     const ctx=this.ctx, s=this.state;
     ctx.fillStyle='rgba(0,0,0,0.7)'; ctx.fillRect(0,0,CW,CH);
     const pulse=1+Math.sin(s.tdAnimTimer*9)*0.045;
     ctx.save(); ctx.translate(CW/2,CH/2-20); ctx.scale(pulse,pulse);
-    ctx.fillStyle='#FFD700'; ctx.font='bold 52px "Courier New",monospace'; ctx.textAlign='center';
-    ctx.fillText('TOUCHDOWN!',0,0); ctx.restore();
+    ctx.fillStyle='#FFD700'; ctx.font='bold 52px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('TOUCHDOWN!',0,0); ctx.restore();
     const tm=s.possession==='home'?s.homeTeam:s.awayTeam;
-    ctx.fillStyle=tm.secondary; ctx.font='bold 20px "Courier New",monospace'; ctx.textAlign='center';
-    ctx.fillText(tm.name.toUpperCase(),CW/2,CH/2+30);
-    ctx.fillStyle='#ccc'; ctx.font='14px "Courier New",monospace';
-    ctx.fillText(`${s.homeTeam.abbr} ${s.homeScore}  ·  ${s.awayTeam.abbr} ${s.awayScore}`,CW/2,CH/2+58);
+    ctx.fillStyle=tm.secondary; ctx.font='bold 20px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText(tm.name.toUpperCase(),CW/2,CH/2+30);
+    ctx.fillStyle='#ccc'; ctx.font='14px "Courier New",monospace'; ctx.fillText(`${s.homeTeam.abbr} ${s.homeScore}  ·  ${s.awayTeam.abbr} ${s.awayScore}`,CW/2,CH/2+58);
   }
 
-  // ─── TURNOVER ────────────────────────────
   private rTurnover() {
-    const ctx=this.ctx, s=this.state;
-    const a=Math.min(1,s.phaseTimer*2.5);
+    const ctx=this.ctx, s=this.state, a=Math.min(1,s.phaseTimer*2.5);
     ctx.fillStyle=`rgba(0,0,0,${a*0.78})`; ctx.fillRect(0,72,CW,CH-72);
-    ctx.fillStyle=`rgba(255,80,80,${a})`; ctx.font='bold 28px "Courier New",monospace'; ctx.textAlign='center';
-    ctx.fillText(s.turnoverText,CW/2,CH/2-10);
+    ctx.fillStyle=`rgba(255,80,80,${a})`; ctx.font='bold 28px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText(s.turnoverText,CW/2,CH/2-10);
     const nt=s.possession==='home'?s.homeTeam:s.awayTeam;
-    ctx.fillStyle=`rgba(200,200,200,${a})`; ctx.font='bold 15px "Courier New",monospace';
-    ctx.fillText(`${nt.name.toUpperCase()} takes over`,CW/2,CH/2+30);
-    ctx.fillStyle=`rgba(160,160,160,${a})`; ctx.font='12px "Courier New",monospace';
-    ctx.fillText(s.resultText,CW/2,CH/2+58);
+    ctx.fillStyle=`rgba(200,200,200,${a})`; ctx.font='bold 15px "Courier New",monospace'; ctx.fillText(`${nt.name.toUpperCase()} takes over`,CW/2,CH/2+30);
+    ctx.fillStyle=`rgba(160,160,160,${a})`; ctx.font='12px "Courier New",monospace'; ctx.fillText(s.resultText,CW/2,CH/2+58);
   }
 
-  // ─── GAME OVER ───────────────────────────
   private rGameOver() {
     const ctx=this.ctx, s=this.state;
     ctx.fillStyle='rgba(0,0,0,0.93)'; ctx.fillRect(0,0,CW,CH);
     ctx.fillStyle='#FFE500'; ctx.font='bold 44px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('FINAL SCORE',CW/2,CH/2-90);
-    ctx.fillStyle=s.homeTeam.secondary; ctx.font='bold 22px "Courier New",monospace';
-    ctx.fillText(`${s.homeTeam.name}  ${s.homeScore}`,CW/2,CH/2-30);
+    ctx.fillStyle=s.homeTeam.secondary; ctx.font='bold 22px "Courier New",monospace'; ctx.fillText(`${s.homeTeam.name}  ${s.homeScore}`,CW/2,CH/2-30);
     ctx.fillStyle=s.awayTeam.secondary; ctx.fillText(`${s.awayTeam.name}  ${s.awayScore}`,CW/2,CH/2+10);
     const winner=s.homeScore>s.awayScore?s.homeTeam:s.homeScore<s.awayScore?s.awayTeam:null;
     if (winner) { ctx.fillStyle=winner.secondary; ctx.font='bold 20px "Courier New",monospace'; ctx.fillText(`${winner.name.toUpperCase()} WINS!`,CW/2,CH/2+60); }
@@ -1506,215 +1479,329 @@ export class GameEngine {
     ctx.fillStyle='#000'; ctx.font='bold 14px "Courier New",monospace'; ctx.fillText('PLAY AGAIN  [CLICK]',CW/2,CH/2+119);
   }
 
-  // ─── LANDING ─────────────────────────────
-  private rLanding() {
-    const ctx=this.ctx;
-    const grad=ctx.createLinearGradient(0,0,0,CH);
-    grad.addColorStop(0,'#04080f'); grad.addColorStop(1,'#0a1820');
-    ctx.fillStyle=grad; ctx.fillRect(0,0,CW,CH);
-    // Field silhouette
-    ctx.fillStyle='#0d2210'; ctx.fillRect(0,CH*0.55,CW,CH*0.45);
-    ctx.strokeStyle='rgba(255,255,255,0.1)'; ctx.lineWidth=2;
-    for (let i=0;i<10;i++) {
-      const lx=i*(CW/10);
-      ctx.beginPath(); ctx.moveTo(lx,CH*0.55); ctx.lineTo(lx,CH); ctx.stroke();
-    }
-    // Title
-    ctx.fillStyle='#FFE500'; ctx.font='bold 58px "Courier New",monospace'; ctx.textAlign='center';
-    ctx.fillText('GRIDIRON',CW/2,CH/2-60);
-    ctx.fillStyle='#fff'; ctx.font='bold 58px "Courier New",monospace';
-    ctx.fillText('BLITZ',CW/2,CH/2);
-    ctx.fillStyle='#556'; ctx.font='12px "Courier New",monospace';
-    ctx.fillText('2D American Football · 32 Teams · Physics-Based Gameplay',CW/2,CH/2+30);
-
-    const cx=CW/2, cy=CH/2;
-    // Log in with Replit button
-    ctx.fillStyle='#1d7fd4'; ctx.fillRect(cx-130,cy+40,260,42);
-    ctx.strokeStyle='#4aabff'; ctx.lineWidth=2; ctx.strokeRect(cx-130,cy+40,260,42);
-    ctx.fillStyle='#fff'; ctx.font='bold 13px "Courier New",monospace'; ctx.textAlign='center';
-    ctx.fillText('▶  LOG IN WITH REPLIT',cx,cy+66);
-    // Play as guest
-    ctx.fillStyle='#1a2535'; ctx.fillRect(cx-130,cy+95,260,42);
-    ctx.strokeStyle='#2a3a55'; ctx.lineWidth=2; ctx.strokeRect(cx-130,cy+95,260,42);
-    ctx.fillStyle='#aaa'; ctx.font='bold 13px "Courier New",monospace';
-    ctx.fillText('PLAY AS GUEST',cx,cy+121);
-
-    ctx.fillStyle='#334'; ctx.font='9px "Courier New",monospace';
-    ctx.fillText('[SPACE / ENTER / CLICK] to start',cx,cy+160);
+  private rPause() {
+    const ctx=this.ctx, s=this.state, cx=CW/2,cy=CH/2;
+    ctx.fillStyle='rgba(0,0,0,0.78)'; ctx.fillRect(0,0,CW,CH);
+    ctx.fillStyle='#0d1322'; ctx.fillRect(cx-140,cy-140,280,296); ctx.strokeStyle='#2a3a60'; ctx.lineWidth=2; ctx.strokeRect(cx-140,cy-140,280,296);
+    ctx.fillStyle='#FFE500'; ctx.font='bold 22px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('GAME PAUSED',cx,cy-100);
+    const mm2=Math.floor(s.timeRemaining/60),ss3=Math.floor(s.timeRemaining%60);
+    ctx.fillStyle='#889'; ctx.font='11px "Courier New",monospace';
+    ctx.fillText(`Q${s.quarter}  ${mm2}:${ss3.toString().padStart(2,'0')}  ·  ${s.homeTeam.name} ${s.homeScore} – ${s.awayTeam.name} ${s.awayScore}`,cx,cy-72);
+    const btn=(label:string,y:number,fg:string,bg:string,border:string)=>{ ctx.fillStyle=bg;ctx.fillRect(cx-100,y,200,38);ctx.strokeStyle=border;ctx.lineWidth=2;ctx.strokeRect(cx-100,y,200,38);ctx.fillStyle=fg;ctx.font='bold 13px "Courier New",monospace';ctx.textAlign='center';ctx.fillText(label,cx,y+24); };
+    btn('▶  RESUME  [P / ESC]',cy-50,'#fff','#1a3060','#4488ee');
+    btn('↺  RESTART GAME',cy+4,'#aaa','#1a2535','#3a5070');
+    btn('✕  QUIT TO MENU',cy+54,'#887','#1a1520','#504060');
   }
 
-  // ─── TEAM SELECT ─────────────────────────
+  // ─── LANDING ─────────────────────────────────────────
+  private rLanding() {
+    const ctx=this.ctx, cx=CW/2, cy=CH/2;
+    const grad=ctx.createLinearGradient(0,0,0,CH); grad.addColorStop(0,'#04080f'); grad.addColorStop(1,'#0a1820');
+    ctx.fillStyle=grad; ctx.fillRect(0,0,CW,CH);
+    ctx.fillStyle='#0d2210'; ctx.fillRect(0,CH*0.55,CW,CH*0.45);
+    ctx.strokeStyle='rgba(255,255,255,0.07)'; ctx.lineWidth=2;
+    for (let i=0;i<10;i++) { const lx=i*(CW/10); ctx.beginPath(); ctx.moveTo(lx,CH*0.55); ctx.lineTo(lx,CH); ctx.stroke(); }
+    ctx.fillStyle='#FFE500'; ctx.font='bold 58px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('GRIDIRON',cx,cy-62);
+    ctx.fillStyle='#fff'; ctx.font='bold 58px "Courier New",monospace'; ctx.fillText('BLITZ',cx,cy-2);
+    ctx.fillStyle='#445'; ctx.font='11px "Courier New",monospace'; ctx.fillText('2D American Football · 32 Teams · Physics-Based Gameplay',cx,cy+22);
+
+    // 3 buttons
+    ctx.fillStyle='#1d7fd4'; ctx.fillRect(cx-130,cy+42,260,40);
+    ctx.strokeStyle='#4aabff'; ctx.lineWidth=2; ctx.strokeRect(cx-130,cy+42,260,40);
+    ctx.fillStyle='#fff'; ctx.font='bold 12px "Courier New",monospace'; ctx.textAlign='center';
+    ctx.fillText('▶  LOG IN WITH REPLIT',cx,cy+67);
+
+    ctx.fillStyle='#1e4a7a'; ctx.fillRect(cx-130,cy+90,260,40);
+    ctx.strokeStyle='#2a6aaa'; ctx.lineWidth=2; ctx.strokeRect(cx-130,cy+90,260,40);
+    ctx.fillStyle='#ccc'; ctx.font='bold 12px "Courier New",monospace';
+    ctx.fillText('CREATE ACCOUNT',cx,cy+115);
+
+    ctx.fillStyle='#161e2e'; ctx.fillRect(cx-130,cy+138,260,32);
+    ctx.strokeStyle='#2a3a4e'; ctx.lineWidth=2; ctx.strokeRect(cx-130,cy+138,260,32);
+    ctx.fillStyle='#778'; ctx.font='11px "Courier New",monospace';
+    ctx.fillText('PLAY AS GUEST',cx,cy+159);
+
+    ctx.fillStyle='#334'; ctx.font='9px "Courier New",monospace'; ctx.fillText('[SPACE / ENTER] to start',cx,cy+188);
+  }
+
+  // ─── GUEST WARNING OVERLAY ───────────────────────────
+  private rGuestWarning() {
+    const ctx=this.ctx, cx=CW/2, cy=CH/2;
+    ctx.fillStyle='rgba(0,0,0,0.82)'; ctx.fillRect(0,0,CW,CH);
+    ctx.fillStyle='#0d1322'; ctx.fillRect(cx-200,cy-90,400,220); ctx.strokeStyle='#cc4400'; ctx.lineWidth=3; ctx.strokeRect(cx-200,cy-90,400,220);
+    ctx.fillStyle='#ff8800'; ctx.font='bold 18px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('⚠  GUEST MODE',cx,cy-60);
+    ctx.fillStyle='#bbb'; ctx.font='13px "Courier New",monospace'; ctx.fillText('Progress will not be saved.',cx,cy-30);
+    ctx.fillStyle='#889'; ctx.font='10px "Courier New",monospace'; ctx.fillText('Your scores and settings reset when you close the game.',cx,cy-10);
+    ctx.fillStyle='#1a6030'; ctx.fillRect(cx-120,cy+20,110,38); ctx.strokeStyle='#2a8040'; ctx.lineWidth=2; ctx.strokeRect(cx-120,cy+20,110,38);
+    ctx.fillStyle='#44ff88'; ctx.font='bold 12px "Courier New",monospace'; ctx.fillText('CONTINUE',cx-65,cy+44);
+    ctx.fillStyle='#3a1020'; ctx.fillRect(cx+10,cy+20,110,38); ctx.strokeStyle='#6a2030'; ctx.lineWidth=2; ctx.strokeRect(cx+10,cy+20,110,38);
+    ctx.fillStyle='#ff8888'; ctx.font='bold 12px "Courier New",monospace'; ctx.fillText('GO BACK',cx+65,cy+44);
+  }
+
+  // ─── FAVORITE TEAM ───────────────────────────────────
+  private rFavoriteTeam() {
+    const ctx=this.ctx, s=this.state, cx=CW/2;
+    const grad=ctx.createLinearGradient(0,0,0,CH); grad.addColorStop(0,'#060b14'); grad.addColorStop(1,'#0c1628');
+    ctx.fillStyle=grad; ctx.fillRect(0,0,CW,CH);
+    ctx.fillStyle='#FFE500'; ctx.font='bold 22px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('PICK YOUR FAVORITE TEAM',cx,44);
+    ctx.fillStyle='#445'; ctx.font='10px "Courier New",monospace'; ctx.fillText('Shown in the scoreboard and used for quick-start games',cx,62);
+    const cols=8,rows=4,bw=108,bh=48,gap=5;
+    const totalW=cols*(bw+gap)-gap, startX=cx-totalW/2;
+    for (let r=0;r<rows;r++) for (let c=0;c<cols;c++) {
+      const ti=r*cols+c; if(ti>=TEAMS.length)continue;
+      const team=TEAMS[ti], bx=startX+c*(bw+gap), by=96+r*(bh+gap), sel=ti===s.favoriteTeamIdx;
+      ctx.fillStyle=sel?team.primary:'#111820'; ctx.fillRect(bx,by,bw,bh);
+      ctx.strokeStyle=sel?team.secondary:'#1e2a38'; ctx.lineWidth=sel?2:1; ctx.strokeRect(bx,by,bw,bh);
+      if (sel) { ctx.fillStyle=team.secondary; ctx.fillRect(bx,by+bh-4,bw,4); }
+      ctx.fillStyle=sel?(team.textColor||'#fff'):'#889'; ctx.font=sel?'bold 9px "Courier New",monospace':'8px "Courier New",monospace'; ctx.textAlign='center';
+      ctx.fillText(team.name,bx+bw/2,by+bh/2+4);
+    }
+    const fav=TEAMS[s.favoriteTeamIdx];
+    ctx.fillStyle=fav.primary; ctx.fillRect(cx-120,CH-58,240,38); ctx.strokeStyle=fav.secondary; ctx.lineWidth=2; ctx.strokeRect(cx-120,CH-58,240,38);
+    ctx.fillStyle=fav.textColor||'#fff'; ctx.font='bold 13px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText(`CONFIRM: ${fav.name}  [ENTER]`,cx,CH-34);
+  }
+
+  // ─── TUTORIAL ────────────────────────────────────────
+  private rTutorial() {
+    const ctx=this.ctx, cx=CW/2, cy=CH/2;
+    const grad=ctx.createLinearGradient(0,0,0,CH); grad.addColorStop(0,'#060b14'); grad.addColorStop(1,'#0c1628');
+    ctx.fillStyle=grad; ctx.fillRect(0,0,CW,CH);
+    ctx.fillStyle='#FFE500'; ctx.font='bold 24px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('HOW TO PLAY',cx,44);
+    ctx.fillStyle='#445'; ctx.font='10px "Courier New",monospace'; ctx.fillText('Master these 4 control schemes to dominate on the field',cx,62);
+
+    const panel=(px:number,py:number,pw:number,ph:number,title:string,lines:string[],color:string)=>{
+      ctx.fillStyle='#0d1420'; ctx.fillRect(px,py,pw,ph); ctx.strokeStyle=color; ctx.lineWidth=2; ctx.strokeRect(px,py,pw,ph);
+      ctx.fillStyle=color; ctx.fillRect(px,py,pw,22); ctx.fillStyle='#000'; ctx.font='bold 11px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText(title,px+pw/2,py+16);
+      lines.forEach((l,i)=>{ ctx.fillStyle='#ccc'; ctx.font='10px "Courier New",monospace'; ctx.textAlign='left'; ctx.fillText(l,px+10,py+36+i*18); });
+    };
+
+    panel(40,80,200,160,'WASD / MOVEMENT',['W/A/S/D — Move player','SHIFT — Sprint (drains','  stamina)','Space/Enter — Snap ball'],'#4488ee');
+    panel(260,80,200,160,'ARROW KEYS',['↑↓←→ — Also moves player','Works same as WASD','Good for left-handed','players!'],'#44aa44');
+    panel(480,80,200,160,'MOUSE / PASS',['Hold LMB — Aim pass','Release — Throw ball','Trajectory shown on','  screen as dots'],'#ee8844');
+    panel(700,80,200,160,'GAMEPAD',['Left stick — Move','A button — Snap/Action','Aim pass with right stick','Full controller support'],'#aa44aa');
+
+    // Key roles
+    ctx.fillStyle='#0d1420'; ctx.fillRect(40,255,820,130); ctx.strokeStyle='#2a3a5e'; ctx.lineWidth=1; ctx.strokeRect(40,255,820,130);
+    ctx.fillStyle='#FFE500'; ctx.font='bold 11px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('YOUR ROLE EACH DRIVE',cx,275);
+    const roleRows=[
+      ['OFFENSE','QB (Cannon Arm)','Higher throw speed. Lead receivers deep.','Hold LMB to aim, release to fire.'],
+      ['OFFENSE','RB (Tank)','30-55% tackle break at full speed.','Build momentum before contact.'],
+      ['DEFENSE','MLB #54','Cyan highlighted linebacker.','WASD to chase and tackle the ball carrier.'],
+    ];
+    roleRows.forEach((row,i)=>{
+      const ry=292+i*28; const tagColor=row[0]==='OFFENSE'?'#4488ee':'#ee4444';
+      ctx.fillStyle=tagColor; ctx.font='bold 9px "Courier New",monospace'; ctx.textAlign='left'; ctx.fillText(row[0],60,ry);
+      ctx.fillStyle='#ffe066'; ctx.font='bold 11px "Courier New",monospace'; ctx.fillText(row[1],140,ry);
+      ctx.fillStyle='#ccc'; ctx.font='10px "Courier New",monospace'; ctx.fillText(row[2],320,ry);
+      ctx.fillStyle='#889'; ctx.font='9px "Courier New",monospace'; ctx.fillText(row[3],600,ry);
+    });
+
+    // Skip button
+    ctx.fillStyle='#FFE500'; ctx.fillRect(cx-130,CH-58,260,38); ctx.strokeStyle='#cc9900'; ctx.lineWidth=2; ctx.strokeRect(cx-130,CH-58,260,38);
+    ctx.fillStyle='#000'; ctx.font='bold 14px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('SKIP TUTORIAL  [SPACE / ENTER]',cx,CH-34);
+  }
+
+  // ─── TEAM SELECT ─────────────────────────────────────
   private rTeamSelect() {
     const ctx=this.ctx, s=this.state;
-    const grad=ctx.createLinearGradient(0,0,0,CH);
-    grad.addColorStop(0,'#060b14'); grad.addColorStop(1,'#0c1628');
+    const grad=ctx.createLinearGradient(0,0,0,CH); grad.addColorStop(0,'#060b14'); grad.addColorStop(1,'#0c1628');
     ctx.fillStyle=grad; ctx.fillRect(0,0,CW,CH);
-    ctx.fillStyle='#FFE500'; ctx.font='bold 28px "Courier New",monospace'; ctx.textAlign='center';
-    ctx.fillText('SELECT YOUR TEAMS',CW/2,44);
-    ctx.fillStyle='#334'; ctx.font='10px "Courier New",monospace';
-    ctx.fillText('Use ARROW KEYS to navigate · ENTER to continue',CW/2,62);
-
+    ctx.fillStyle='#FFE500'; ctx.font='bold 28px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('SELECT YOUR TEAMS',CW/2,44);
+    ctx.fillStyle='#334'; ctx.font='10px "Courier New",monospace'; ctx.fillText('Use ARROW KEYS to navigate · ENTER to continue',CW/2,62);
     const panelW=240,panelH=300,panelY=80,visCount=6,rowH=38;
     const leftX=CW/2-panelW-28, rightX=CW/2+28;
-
     const drawPanel=(tidx:number,px:number,label:string,colId:number)=>{
       const active=s.menuCursor===colId;
       ctx.fillStyle=active?'#111e35':'#0e141f'; ctx.fillRect(px,panelY,panelW,panelH);
       ctx.strokeStyle=active?'#4488ee':'#2a3040'; ctx.lineWidth=2; ctx.strokeRect(px,panelY,panelW,panelH);
-      ctx.fillStyle=active?'#4488ee':'#556'; ctx.font='bold 11px "Courier New",monospace'; ctx.textAlign='center';
-      ctx.fillText(label,px+panelW/2,panelY+20);
+      ctx.fillStyle=active?'#4488ee':'#556'; ctx.font='bold 11px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText(label,px+panelW/2,panelY+20);
       const start=Math.max(0,Math.min(TEAMS.length-visCount,tidx-Math.floor(visCount/2)));
       for (let i=0;i<visCount;i++) {
-        const ti=start+i; if (ti>=TEAMS.length) break;
-        const team=TEAMS[ti]; const ry=panelY+28+i*rowH; const sel=ti===tidx;
+        const ti=start+i; if(ti>=TEAMS.length)break;
+        const team=TEAMS[ti], ry=panelY+28+i*rowH, sel=ti===tidx;
         ctx.fillStyle=sel?team.primary:'#141926'; ctx.fillRect(px+8,ry+2,panelW-16,rowH-4);
         if (sel) { ctx.strokeStyle=team.secondary; ctx.lineWidth=2; ctx.strokeRect(px+8,ry+2,panelW-16,rowH-4); }
-        ctx.fillStyle=team.primary; ctx.fillRect(px+14,ry+6,18,20);
-        ctx.fillStyle=team.secondary; ctx.fillRect(px+14,ry+16,18,10);
-        ctx.fillStyle=sel?(team.textColor||'#fff'):'#ccc';
-        ctx.font=sel?'bold 10px "Courier New",monospace':'10px "Courier New",monospace'; ctx.textAlign='left';
-        ctx.fillText(team.name,px+40,ry+18);
-        ctx.fillStyle='#556'; ctx.font='8px "Courier New",monospace'; ctx.fillText(team.city,px+40,ry+30);
+        ctx.fillStyle=team.primary; ctx.fillRect(px+14,ry+6,18,20); ctx.fillStyle=team.secondary; ctx.fillRect(px+14,ry+16,18,10);
+        ctx.fillStyle=sel?(team.textColor||'#fff'):'#ccc'; ctx.font=sel?'bold 10px "Courier New",monospace':'10px "Courier New",monospace'; ctx.textAlign='left';
+        ctx.fillText(team.name,px+40,ry+18); ctx.fillStyle='#556'; ctx.font='8px "Courier New",monospace'; ctx.fillText(team.city,px+40,ry+30);
       }
       const sel=TEAMS[tidx];
       ctx.fillStyle=sel.primary; ctx.fillRect(px+8,panelY+panelH-38,panelW-16,30);
-      ctx.fillStyle=sel.textColor||'#fff'; ctx.font='bold 10px "Courier New",monospace'; ctx.textAlign='center';
-      ctx.fillText(sel.name.toUpperCase(),px+panelW/2,panelY+panelH-20);
+      ctx.fillStyle=sel.textColor||'#fff'; ctx.font='bold 10px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText(sel.name.toUpperCase(),px+panelW/2,panelY+panelH-20);
     };
-
     drawPanel(s.selectedTeam1,leftX,'HOME TEAM',0);
     drawPanel(s.selectedTeam2,rightX,'AWAY TEAM',1);
-    ctx.fillStyle='#FFE500'; ctx.font='bold 20px "Courier New",monospace'; ctx.textAlign='center';
-    ctx.fillText('VS',CW/2,panelY+panelH/2+8);
-
+    ctx.fillStyle='#FFE500'; ctx.font='bold 20px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('VS',CW/2,panelY+panelH/2+8);
     ctx.fillStyle='#FFE500'; ctx.fillRect(CW/2-110,CH-52,220,38);
-    ctx.fillStyle='#000'; ctx.font='bold 14px "Courier New",monospace'; ctx.textAlign='center';
-    ctx.fillText('CONTINUE  [ENTER]',CW/2,CH-28);
+    ctx.fillStyle='#000'; ctx.font='bold 14px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('CONTINUE  [ENTER]',CW/2,CH-28);
   }
 
-  // ─── MATCH PREP ──────────────────────────
+  // ─── MATCH PREP ──────────────────────────────────────
   private rMatchPrep() {
-    const ctx=this.ctx, s=this.state;
-    const grad=ctx.createLinearGradient(0,0,0,CH);
-    grad.addColorStop(0,'#060b14'); grad.addColorStop(1,'#0c1628');
+    const ctx=this.ctx, s=this.state, cx=CW/2;
+    const grad=ctx.createLinearGradient(0,0,0,CH); grad.addColorStop(0,'#060b14'); grad.addColorStop(1,'#0c1628');
     ctx.fillStyle=grad; ctx.fillRect(0,0,CW,CH);
+    ctx.fillStyle='#FFE500'; ctx.font='bold 24px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('MATCH PREP',cx,42);
+    ctx.fillStyle='#334'; ctx.font='10px "Courier New",monospace'; ctx.fillText('Configure your game settings before kickoff',cx,60);
 
-    ctx.fillStyle='#FFE500'; ctx.font='bold 26px "Courier New",monospace'; ctx.textAlign='center';
-    ctx.fillText('MATCH PREP',CW/2,44);
-    ctx.fillStyle='#334'; ctx.font='10px "Courier New",monospace';
-    ctx.fillText('Configure your game settings before kickoff',CW/2,62);
-
-    const cx=CW/2;
     // Team bar
-    ctx.fillStyle=s.homeTeam.primary; ctx.fillRect(cx-220,82,210,34);
-    ctx.fillStyle=s.homeTeam.textColor; ctx.font='bold 12px "Courier New",monospace'; ctx.textAlign='center';
-    ctx.fillText(s.homeTeam.name,cx-115,104);
-    ctx.fillStyle='#fff'; ctx.font='bold 14px "Courier New",monospace'; ctx.fillText('VS',cx,100);
-    ctx.fillStyle=s.awayTeam.primary; ctx.fillRect(cx+10,82,210,34);
-    ctx.fillStyle=s.awayTeam.textColor; ctx.font='bold 12px "Courier New",monospace';
-    ctx.fillText(s.awayTeam.name,cx+115,104);
+    ctx.fillStyle=s.homeTeam.primary; ctx.fillRect(cx-220,72,210,34);
+    ctx.fillStyle=s.homeTeam.textColor; ctx.font='bold 12px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText(s.homeTeam.name,cx-115,94);
+    ctx.fillStyle='#fff'; ctx.font='bold 14px "Courier New",monospace'; ctx.fillText('VS',cx,90);
+    ctx.fillStyle=s.awayTeam.primary; ctx.fillRect(cx+10,72,210,34);
+    ctx.fillStyle=s.awayTeam.textColor; ctx.font='bold 12px "Courier New",monospace'; ctx.fillText(s.awayTeam.name,cx+115,94);
 
-    const drawRow=(label:string,options:string[],selected:string,y:number)=>{
-      ctx.fillStyle='#aaa'; ctx.font='bold 11px "Courier New",monospace'; ctx.textAlign='left';
-      ctx.fillText(label,cx-230,y+18);
-      options.forEach((opt,i)=>{
-        const bx=cx-120+i*134;
-        const active=selected===opt;
-        ctx.fillStyle=active?'#FFE500':'#1a2035'; ctx.fillRect(bx,y,118,28);
-        ctx.strokeStyle=active?'#FFE500':'#2a3040'; ctx.lineWidth=2; ctx.strokeRect(bx,y,118,28);
-        ctx.fillStyle=active?'#000':'#778'; ctx.font=active?'bold 10px "Courier New",monospace':'10px "Courier New",monospace'; ctx.textAlign='center';
-        ctx.fillText(opt,bx+59,y+18);
-      });
+    const drawRow=(label:string,opts:string[],sel:string,y:number)=>{
+      ctx.fillStyle='#aaa'; ctx.font='bold 11px "Courier New",monospace'; ctx.textAlign='left'; ctx.fillText(label,cx-230,y+18);
+      opts.forEach((opt,i)=>{ const bx=cx-120+i*134, active=sel===opt; ctx.fillStyle=active?'#FFE500':'#1a2035'; ctx.fillRect(bx,y,118,28); ctx.strokeStyle=active?'#FFE500':'#2a3040'; ctx.lineWidth=2; ctx.strokeRect(bx,y,118,28); ctx.fillStyle=active?'#000':'#778'; ctx.font=active?'bold 10px "Courier New",monospace':'10px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText(opt,bx+59,y+18); });
     };
-
     drawRow('WEATHER',['Clear','Rain','Snow'],s.settings.weather,195);
     drawRow('TIME',['Day','Afternoon','Night'],s.settings.timeOfDay,245);
 
-    // Difficulty (1-5)
-    ctx.fillStyle='#aaa'; ctx.font='bold 11px "Courier New",monospace'; ctx.textAlign='left';
-    ctx.fillText('DIFFICULTY',cx-230,313);
-    const diffs=['Rookie','Pro','All-Star','Champion','Hall of Fame'];
-    diffs.forEach((d,i)=>{
-      const bx=cx-240+i*122;
-      const active=s.selectedDifficulty===i;
-      ctx.fillStyle=active?'#FFE500':'#1a2035'; ctx.fillRect(bx,295,108,28);
-      ctx.strokeStyle=active?'#FFE500':'#2a3040'; ctx.lineWidth=2; ctx.strokeRect(bx,295,108,28);
-      ctx.fillStyle=active?'#000':'#778'; ctx.font=active?'bold 9px "Courier New",monospace':'9px "Courier New",monospace'; ctx.textAlign='center';
-      ctx.fillText(d,bx+54,313);
+    // Difficulty
+    ctx.fillStyle='#aaa'; ctx.font='bold 11px "Courier New",monospace'; ctx.textAlign='left'; ctx.fillText('DIFFICULTY',cx-230,313);
+    ['Rookie','Pro','All-Star','Champion','Hall of Fame'].forEach((d,i)=>{
+      const bx=cx-240+i*122, active=s.selectedDifficulty===i;
+      ctx.fillStyle=active?'#FFE500':'#1a2035'; ctx.fillRect(bx,295,108,28); ctx.strokeStyle=active?'#FFE500':'#2a3040'; ctx.lineWidth=2; ctx.strokeRect(bx,295,108,28);
+      ctx.fillStyle=active?'#000':'#778'; ctx.font=active?'bold 9px "Courier New",monospace':'9px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText(d,bx+54,313);
     });
 
-    // Controlling team
-    ctx.fillStyle='#aaa'; ctx.font='bold 11px "Courier New",monospace'; ctx.textAlign='left';
-    ctx.fillText('YOU CONTROL',cx-230,363);
-    ['home','away'].forEach((t,i)=>{
-      const bx=cx-120+i*134;
-      const active=s.controlledTeam===t;
-      const team=t==='home'?s.homeTeam:s.awayTeam;
-      ctx.fillStyle=active?team.primary:'#1a2035'; ctx.fillRect(bx,345,118,28);
-      ctx.strokeStyle=active?team.secondary:'#2a3040'; ctx.lineWidth=2; ctx.strokeRect(bx,345,118,28);
-      ctx.fillStyle=active?(team.textColor||'#fff'):'#778';
-      ctx.font=active?'bold 10px "Courier New",monospace':'10px "Courier New",monospace'; ctx.textAlign='center';
-      ctx.fillText(t==='home'?`HOME (${team.name})`:`AWAY (${team.name})`,bx+59,363);
-    });
+    // Control team
+    ctx.fillStyle='#aaa'; ctx.font='bold 11px "Courier New",monospace'; ctx.textAlign='left'; ctx.fillText('YOU CONTROL',cx-230,363);
+    ['home','away'].forEach((t,i)=>{ const bx=cx-120+i*134, active=s.controlledTeam===t, team=t==='home'?s.homeTeam:s.awayTeam; ctx.fillStyle=active?team.primary:'#1a2035'; ctx.fillRect(bx,345,118,28); ctx.strokeStyle=active?team.secondary:'#2a3040'; ctx.lineWidth=2; ctx.strokeRect(bx,345,118,28); ctx.fillStyle=active?(team.textColor||'#fff'):'#778'; ctx.font=active?'bold 10px "Courier New",monospace':'10px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText(t==='home'?`HOME (${team.name})`:`AWAY (${team.name})`,bx+59,363); });
 
-    ctx.fillStyle='#00ddff'; ctx.font='9px "Courier New",monospace'; ctx.textAlign='center';
-    const ctrl=s.controlledTeam==='home'?s.homeTeam:s.awayTeam;
-    const qbStyles=['Cannon Arm','Scrambler','Tank'];
+    // Jersey mode
+    ctx.fillStyle='#aaa'; ctx.font='bold 11px "Courier New",monospace'; ctx.textAlign='left'; ctx.fillText('JERSEY',cx-230,413);
+    ['home','away'].forEach((t,i)=>{ const bx=cx-120+i*134, active=s.jerseyMode===t; const label=t==='home'?'Home Colors':'Away (White)'; ctx.fillStyle=active?'#334488':'#1a2035'; ctx.fillRect(bx,395,118,28); ctx.strokeStyle=active?'#6699cc':'#2a3040'; ctx.lineWidth=2; ctx.strokeRect(bx,395,118,28); ctx.fillStyle=active?'#aaddff':'#778'; ctx.font=active?'bold 10px "Courier New",monospace':'10px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText(label,bx+59,413); });
+
+    // QB style info
+    const qbStyles:PlayerStyle[]=['Cannon Arm','Scrambler','Tank'];
     const qbStyle=qbStyles[s.selectedTeam1%3];
-    ctx.fillText(`Your QB style: ${qbStyle}  ${qbStyle==='Cannon Arm'?'(+25% throw speed)':qbStyle==='Scrambler'?'(+45% sprint boost)':'(+30% tackle break)'}`,cx,400);
+    ctx.fillStyle='#00ddff'; ctx.font='9px "Courier New",monospace'; ctx.textAlign='center';
+    ctx.fillText(`Your QB: ${qbStyle} — ${qbStyle==='Cannon Arm'?'+25% throw speed':qbStyle==='Scrambler'?'+45% sprint boost':'30-55% tackle break'}`,cx,438);
 
-    ctx.fillStyle='#FFE500'; ctx.fillRect(cx-120,CH-56,240,38);
-    ctx.fillStyle='#000'; ctx.font='bold 14px "Courier New",monospace'; ctx.textAlign='center';
-    ctx.fillText('KICK IT OFF!  [SPACE]',cx,CH-32);
+    // Bottom buttons
+    ctx.fillStyle='#1a2535'; ctx.fillRect(cx-225,CH-58,88,38); ctx.strokeStyle='#334455'; ctx.lineWidth=2; ctx.strokeRect(cx-225,CH-58,88,38);
+    ctx.fillStyle='#889'; ctx.font='bold 9px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('⚙ SLIDERS',cx-181,CH-34);
+    ctx.fillStyle='#FFE500'; ctx.fillRect(cx-120,CH-58,240,38); ctx.strokeStyle='#cc9900'; ctx.lineWidth=2; ctx.strokeRect(cx-120,CH-58,240,38);
+    ctx.fillStyle='#000'; ctx.font='bold 14px "Courier New",monospace'; ctx.fillText('KICK IT OFF!  [SPACE]',cx,CH-34);
+    ctx.fillStyle='#1a2535'; ctx.fillRect(cx+130,CH-58,88,38); ctx.strokeStyle='#334455'; ctx.lineWidth=2; ctx.strokeRect(cx+130,CH-58,88,38);
+    ctx.fillStyle='#889'; ctx.font='bold 9px "Courier New",monospace'; ctx.fillText('👤 PLAYERS',cx+174,CH-34);
   }
 
-  // ─── COMMENTARY ──────────────────────────
+  // ─── SLIDERS SCREEN ──────────────────────────────────
+  private rSliders() {
+    const ctx=this.ctx, s=this.state, cx=CW/2, cy=CH/2;
+    const grad=ctx.createLinearGradient(0,0,0,CH); grad.addColorStop(0,'#060b14'); grad.addColorStop(1,'#0c1628');
+    ctx.fillStyle=grad; ctx.fillRect(0,0,CW,CH);
+    ctx.fillStyle='#FFE500'; ctx.font='bold 24px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('⚙  GAMEPLAY SLIDERS',cx,50);
+    ctx.fillStyle='#445'; ctx.font='10px "Courier New",monospace'; ctx.fillText('Drag sliders left/right to adjust game feel',cx,70);
+
+    ctx.fillStyle='#0d1322'; ctx.fillRect(cx-240,85,480,380); ctx.strokeStyle='#2a3a5e'; ctx.lineWidth=2; ctx.strokeRect(cx-240,85,480,380);
+
+    for (const sl of this.SLIDERS) {
+      const by=cy+sl.y, bx0=cx-190, bx1=cx+190, bw=380;
+      const val=(s.sliders as unknown as Record<string,number>)[sl.key]??50;
+      ctx.fillStyle='#ccc'; ctx.font='bold 11px "Courier New",monospace'; ctx.textAlign='left'; ctx.fillText(sl.label,bx0,by+2);
+      ctx.fillStyle='#556'; ctx.font='9px "Courier New",monospace'; ctx.fillText(sl.desc,bx0,by+16);
+      // Track
+      ctx.fillStyle='#1a2535'; ctx.fillRect(bx0,by+20,bw,12); ctx.strokeStyle='#2a3a5e'; ctx.lineWidth=1; ctx.strokeRect(bx0,by+20,bw,12);
+      // Fill
+      const fillW=(val/100)*bw;
+      const fillColor=val<33?'#ee4444':val<66?'#eeaa22':'#44ee88';
+      ctx.fillStyle=fillColor; ctx.fillRect(bx0,by+20,fillW,12);
+      // Thumb
+      ctx.fillStyle='#fff'; ctx.fillRect(bx0+fillW-4,by+18,8,16);
+      // Value
+      ctx.fillStyle='#ffe066'; ctx.font='bold 10px "Courier New",monospace'; ctx.textAlign='right'; ctx.fillText(String(val),bx1+20,by+30);
+      // Lo/Hi labels
+      ctx.fillStyle='#445'; ctx.font='8px "Courier New",monospace'; ctx.textAlign='left'; ctx.fillText('LOW',bx0,by+46); ctx.textAlign='right'; ctx.fillText('HIGH',bx1+20,by+46);
+    }
+
+    // Commentary toggle
+    const tBy=cy+140, active=s.sliders.commentaryEnabled;
+    ctx.fillStyle='#ccc'; ctx.font='bold 11px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('COMMENTARY',cx,tBy+2);
+    ctx.fillStyle=active?'#1a4a20':'#2a1a1a'; ctx.fillRect(cx-60,tBy+8,120,30); ctx.strokeStyle=active?'#44ff88':'#ff4444'; ctx.lineWidth=2; ctx.strokeRect(cx-60,tBy+8,120,30);
+    ctx.fillStyle=active?'#44ff88':'#ff6666'; ctx.font='bold 12px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText(active?'✓ ENABLED':'✗ DISABLED',cx,tBy+28);
+
+    // Back button
+    ctx.fillStyle='#1a3060'; ctx.fillRect(cx-100,CH-58,200,38); ctx.strokeStyle='#4488ee'; ctx.lineWidth=2; ctx.strokeRect(cx-100,CH-58,200,38);
+    ctx.fillStyle='#fff'; ctx.font='bold 13px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('◀  BACK',cx,CH-34);
+  }
+
+  // ─── PLAYER CUSTOMIZE ────────────────────────────────
+  private rPlayerCustomize() {
+    const ctx=this.ctx, s=this.state, cx=CW/2, cy=CH/2;
+    const grad=ctx.createLinearGradient(0,0,0,CH); grad.addColorStop(0,'#060b14'); grad.addColorStop(1,'#0c1628');
+    ctx.fillStyle=grad; ctx.fillRect(0,0,CW,CH);
+    ctx.fillStyle='#FFE500'; ctx.font='bold 24px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('👤  PLAYER CUSTOMIZE',cx,50);
+    ctx.fillStyle='#445'; ctx.font='10px "Courier New",monospace'; ctx.fillText('Set player styles for your roster — affects gameplay physics',cx,70);
+
+    ctx.fillStyle='#0d1322'; ctx.fillRect(cx-280,80,560,370); ctx.strokeStyle='#2a3a5e'; ctx.lineWidth=2; ctx.strokeRect(cx-280,80,560,370);
+
+    // Column headers
+    const styles:PlayerStyle[]=['Cannon Arm','Scrambler','Tank'];
+    const styleDescs=['Pass +25% spd','Sprint +45%','Break tackle 30-55%'];
+    const styleColors=['#4488ee','#44ee88','#ee6644'];
+    ctx.fillStyle='#556'; ctx.font='bold 10px "Courier New",monospace'; ctx.textAlign='left'; ctx.fillText('POSITION',cx-260,108);
+    styles.forEach((style,j)=>{ ctx.fillStyle=styleColors[j]; ctx.font='bold 10px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText(style,cx-80+j*140,108); ctx.fillStyle='#556'; ctx.font='8px "Courier New",monospace'; ctx.fillText(styleDescs[j],cx-80+j*140,120); });
+
+    const customizable:PlayerRole[]=['QB','RB','WR','TE','LB','CB','S'];
+    const roleColors:Record<string,string>={QB:'#4488ee',RB:'#ee6644',WR:'#44ee88',TE:'#eeaa22',LB:'#ee4444',CB:'#aa44ee',S:'#44aaee'};
+    customizable.forEach((role,i)=>{
+      const ry=cy-100+i*60, qbStyles:PlayerStyle[]=['Cannon Arm','Scrambler','Tank'];
+      const defStyle=role==='QB'?qbStyles[s.selectedTeam1%3]:(DEF_STYLE_BY_ROLE[role]??'Tank');
+      const current=s.customPlayerStyles[role]??defStyle;
+      // Role label
+      ctx.fillStyle=roleColors[role]??'#ccc'; ctx.font='bold 12px "Courier New",monospace'; ctx.textAlign='left'; ctx.fillText(role,cx-260,ry+20);
+      ctx.fillStyle='#556'; ctx.font='8px "Courier New",monospace'; ctx.fillText(NAMES[role]?.[0]??'',cx-260,ry+34);
+      styles.forEach((style,j)=>{
+        const bx=cx-140+j*140, active=current===style;
+        ctx.fillStyle=active?styleColors[j]:'#141924'; ctx.fillRect(bx-55,ry+2,110,38);
+        ctx.strokeStyle=active?styleColors[j]:'#2a3040'; ctx.lineWidth=active?2:1; ctx.strokeRect(bx-55,ry+2,110,38);
+        ctx.fillStyle=active?'#000':(active?styleColors[j]:'#778'); ctx.font=active?'bold 10px "Courier New",monospace':'9px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText(style,bx,ry+25);
+        if (active) { ctx.fillStyle='#000'; ctx.font='7px "Courier New",monospace'; ctx.fillText(styleDescs[j],bx,ry+36); }
+      });
+    });
+
+    // Back
+    ctx.fillStyle='#1a3060'; ctx.fillRect(cx-100,CH-58,200,38); ctx.strokeStyle='#4488ee'; ctx.lineWidth=2; ctx.strokeRect(cx-100,CH-58,200,38);
+    ctx.fillStyle='#fff'; ctx.font='bold 13px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('◀  BACK',cx,CH-34);
+  }
+
+  // ─── COMMENTARY SCREEN ───────────────────────────────
   private rCommentary() {
     const ctx=this.ctx, s=this.state;
-    const grad=ctx.createLinearGradient(0,0,0,CH);
-    grad.addColorStop(0,'#050810'); grad.addColorStop(1,'#0a1520');
+    const grad=ctx.createLinearGradient(0,0,0,CH); grad.addColorStop(0,'#050810'); grad.addColorStop(1,'#0a1520');
     ctx.fillStyle=grad; ctx.fillRect(0,0,CW,CH);
+    // Network bar (ESPN-style)
     ctx.fillStyle='#1a2840'; ctx.fillRect(0,0,CW,48);
-    ctx.fillStyle='#FFE500'; ctx.fillRect(0,0,6,48);
-    ctx.fillStyle='#FFE500'; ctx.font='bold 13px "Courier New",monospace'; ctx.textAlign='left';
-    ctx.fillText('GRIDIRON BLITZ LIVE',20,20);
+    ctx.fillStyle='#cc2200'; ctx.fillRect(0,0,6,48);
+    ctx.fillStyle='#FFE500'; ctx.font='bold 13px "Courier New",monospace'; ctx.textAlign='left'; ctx.fillText('GRIDIRON BLITZ LIVE',20,20);
     ctx.fillStyle='#88aacc'; ctx.font='10px "Courier New",monospace'; ctx.fillText('NETWORK BROADCAST',20,38);
     ctx.fillStyle='#2a4060'; ctx.beginPath(); ctx.arc(CW/2,140,50,0,Math.PI*2); ctx.fill();
     ctx.fillStyle='#FFE500'; ctx.font='40px sans-serif'; ctx.textAlign='center'; ctx.fillText('🎙',CW/2,158);
-    const lines=[
-      'WELCOME TO GRIDIRON BLITZ!',
-      `TODAY: ${s.homeTeam.name.toUpperCase()}  vs  ${s.awayTeam.name.toUpperCase()}`,
-      `DIFFICULTY: ${s.difficulty}  ·  WEATHER: ${s.settings.weather}`,
-      'COIN TOSS COMING UP...',
-    ];
+    const lines=['WELCOME TO GRIDIRON BLITZ!',`TODAY: ${s.homeTeam.name.toUpperCase()}  vs  ${s.awayTeam.name.toUpperCase()}`,`DIFFICULTY: ${s.difficulty}  ·  WEATHER: ${s.settings.weather}  ·  ${s.settings.timeOfDay}`,'COIN TOSS COMING UP...'];
     for (let i=0;i<=s.commentaryStep&&i<lines.length;i++) {
       const alpha=i<s.commentaryStep?0.5:Math.min(1,(s.phaseTimer%1.4)*3);
-      ctx.globalAlpha=alpha;
-      ctx.fillStyle=i===0?'#FFE500':'#cce0ff';
-      ctx.font=i===0?'bold 22px "Courier New",monospace':'15px "Courier New",monospace';
-      ctx.textAlign='center'; ctx.fillText(lines[i],CW/2,230+i*50);
+      ctx.globalAlpha=alpha; ctx.fillStyle=i===0?'#FFE500':'#cce0ff';
+      ctx.font=i===0?'bold 22px "Courier New",monospace':'15px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText(lines[i],CW/2,230+i*50);
     }
     ctx.globalAlpha=1;
     const h=s.homeTeam, a=s.awayTeam;
-    ctx.fillStyle=h.primary; ctx.fillRect(0,CH-60,CW/2,60);
-    ctx.fillStyle=a.primary; ctx.fillRect(CW/2,CH-60,CW/2,60);
-    ctx.fillStyle=h.textColor; ctx.font='bold 14px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText(h.name,CW/4,CH-35);
-    ctx.fillStyle=h.secondary; ctx.font='10px "Courier New",monospace'; ctx.fillText('HOME',CW/4,CH-18);
-    ctx.fillStyle=a.textColor; ctx.font='bold 14px "Courier New",monospace'; ctx.fillText(a.name,3*CW/4,CH-35);
-    ctx.fillStyle=a.secondary; ctx.font='10px "Courier New",monospace'; ctx.fillText('AWAY',3*CW/4,CH-18);
-    ctx.fillStyle='rgba(255,255,255,0.35)'; ctx.font='10px "Courier New",monospace'; ctx.textAlign='center';
-    ctx.fillText('[SPACE / CLICK to skip]',CW/2,CH-65);
+    ctx.fillStyle=h.primary; ctx.fillRect(0,CH-60,CW/2,60); ctx.fillStyle=a.primary; ctx.fillRect(CW/2,CH-60,CW/2,60);
+    ctx.fillStyle=h.textColor; ctx.font='bold 14px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText(h.name,CW/4,CH-35); ctx.fillStyle=h.secondary; ctx.font='10px "Courier New",monospace'; ctx.fillText('HOME',CW/4,CH-18);
+    ctx.fillStyle=a.textColor; ctx.font='bold 14px "Courier New",monospace'; ctx.fillText(a.name,3*CW/4,CH-35); ctx.fillStyle=a.secondary; ctx.font='10px "Courier New",monospace'; ctx.fillText('AWAY',3*CW/4,CH-18);
+    ctx.fillStyle='rgba(255,255,255,0.35)'; ctx.font='10px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('[SPACE / CLICK to skip]',CW/2,CH-65);
   }
 
-  // ─── COIN TOSS ───────────────────────────
+  // ─── COIN TOSS ───────────────────────────────────────
   private rCoinToss() {
     const ctx=this.ctx, s=this.state;
-    const grad=ctx.createLinearGradient(0,0,0,CH);
-    grad.addColorStop(0,'#080c14'); grad.addColorStop(1,'#101828');
+    const grad=ctx.createLinearGradient(0,0,0,CH); grad.addColorStop(0,'#080c14'); grad.addColorStop(1,'#101828');
     ctx.fillStyle=grad; ctx.fillRect(0,0,CW,CH);
     ctx.fillStyle='#FFE500'; ctx.font='bold 28px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('COIN TOSS',CW/2,60);
-    const t=s.phaseTimer;
-    const cx2=CW/2,cy2=200;
+    const t=s.phaseTimer, cx2=CW/2, cy2=200;
     const ry=s.coinTossWinner?32:Math.abs(Math.sin(t*8))*32+4;
     const coinColor=s.coinTossWinner?(s.coinTossWinner==='home'?s.homeTeam.primary:s.awayTeam.primary):'#c8a020';
     ctx.fillStyle=coinColor; ctx.beginPath(); ctx.ellipse(cx2,cy2,48,ry,0,0,Math.PI*2); ctx.fill();
@@ -1724,78 +1811,42 @@ export class GameEngine {
       const winner=s.coinTossWinner==='home'?s.homeTeam:s.awayTeam;
       const receiver=s.possession==='home'?s.homeTeam:s.awayTeam;
       const kicker2=s.kickingTeam==='home'?s.homeTeam:s.awayTeam;
-      const a=Math.min(1,(s.phaseTimer-1.2)*2); ctx.globalAlpha=a;
+      const a=Math.min(1,(t-1.2)*2); ctx.globalAlpha=a;
       ctx.fillStyle=winner.secondary; ctx.font='bold 20px "Courier New",monospace'; ctx.fillText(`${winner.name.toUpperCase()} WINS THE TOSS!`,CW/2,295);
       ctx.fillStyle='#cce0ff'; ctx.font='14px "Courier New",monospace'; ctx.fillText('They elect to RECEIVE',CW/2,328);
-      ctx.fillStyle='#aaa'; ctx.font='13px "Courier New",monospace';
-      ctx.fillText(`${receiver.name} receives · ${kicker2.name} kicks`,CW/2,355);
+      ctx.fillStyle='#aaa'; ctx.font='13px "Courier New",monospace'; ctx.fillText(`${receiver.name} receives · ${kicker2.name} kicks`,CW/2,355);
       ctx.fillStyle='#00ddff'; ctx.font='bold 12px "Courier New",monospace';
       const ctrl=s.controlledTeam==='home'?s.homeTeam:s.awayTeam;
       ctx.fillText(`YOU CONTROL: ${ctrl.name.toUpperCase()}`,CW/2,390);
-      ctx.globalAlpha=0.5+Math.sin(s.phaseTimer*4)*0.25;
-      ctx.fillStyle='#FFE500'; ctx.font='11px "Courier New",monospace';
+      ctx.globalAlpha=0.5+Math.sin(t*4)*0.25; ctx.fillStyle='#FFE500'; ctx.font='11px "Courier New",monospace';
       ctx.fillText('[SPACE / CLICK] to continue to KICKOFF',CW/2,440);
       ctx.globalAlpha=1;
     }
   }
 
-  // ─── KICKOFF ─────────────────────────────
+  // ─── KICKOFF ─────────────────────────────────────────
   private rKickoff() {
-    const ctx=this.ctx, s=this.state;
-    const t=s.phaseTimer;
+    const ctx=this.ctx, s=this.state, t=s.phaseTimer;
     ctx.fillStyle='rgba(0,0,0,0.82)'; ctx.fillRect(0,0,CW,CH);
     const pulse=1+Math.sin(t*5)*0.03;
     ctx.save(); ctx.translate(CW/2,160); ctx.scale(pulse,pulse);
-    ctx.fillStyle='#FFE500'; ctx.font='bold 60px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('KICKOFF!',0,0);
-    ctx.restore();
+    ctx.fillStyle='#FFE500'; ctx.font='bold 60px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('KICKOFF!',0,0); ctx.restore();
     const ballT=Math.min(1,Math.max(0,(t-0.3)/1.8));
     if (ballT>0) {
       const bx=80+ballT*(CW-160), by=CH/2-Math.sin(ballT*Math.PI)*160;
       ctx.save(); ctx.translate(bx,by); ctx.rotate(ballT*Math.PI*3);
       ctx.fillStyle='#8B4513'; ctx.beginPath(); ctx.ellipse(0,0,12,7.5,0,0,Math.PI*2); ctx.fill();
-      ctx.strokeStyle='#fff'; ctx.lineWidth=1.5; ctx.beginPath();
-      ctx.moveTo(-4,-2); ctx.lineTo(4,-2); ctx.moveTo(-3,0.5); ctx.lineTo(3,0.5); ctx.moveTo(-4,2.5); ctx.lineTo(4,2.5);
-      ctx.stroke(); ctx.restore();
-      for (let i=1;i<=5;i++) {
-        const trail=Math.max(0,ballT-i*0.04);
-        ctx.globalAlpha=0.1*(6-i); ctx.fillStyle='#ffcc44';
-        ctx.beginPath(); ctx.arc(80+trail*(CW-160),CH/2-Math.sin(trail*Math.PI)*160,5-i*0.7,0,Math.PI*2); ctx.fill();
-      }
+      ctx.strokeStyle='#fff'; ctx.lineWidth=1.5; ctx.beginPath(); ctx.moveTo(-4,-2); ctx.lineTo(4,-2); ctx.moveTo(-3,0.5); ctx.lineTo(3,0.5); ctx.moveTo(-4,2.5); ctx.lineTo(4,2.5); ctx.stroke(); ctx.restore();
+      for (let i=1;i<=5;i++) { const trail=Math.max(0,ballT-i*0.04); ctx.globalAlpha=0.1*(6-i); ctx.fillStyle='#ffcc44'; ctx.beginPath(); ctx.arc(80+trail*(CW-160),CH/2-Math.sin(trail*Math.PI)*160,5-i*0.7,0,Math.PI*2); ctx.fill(); }
       ctx.globalAlpha=1;
     }
     const kicker=s.kickingTeam==='home'?s.homeTeam:s.awayTeam;
     const receiver2=s.possession==='home'?s.homeTeam:s.awayTeam;
-    ctx.fillStyle=kicker.secondary; ctx.font='14px "Courier New",monospace'; ctx.textAlign='left';
-    ctx.fillText(`⚡ ${kicker.name} KICKING`,60,CH-100);
-    ctx.fillStyle=receiver2.secondary; ctx.textAlign='right';
-    ctx.fillText(`${receiver2.name} RECEIVING ▶`,CW-60,CH-100);
+    ctx.fillStyle=kicker.secondary; ctx.font='14px "Courier New",monospace'; ctx.textAlign='left'; ctx.fillText(`⚡ ${kicker.name} KICKING`,60,CH-100);
+    ctx.fillStyle=receiver2.secondary; ctx.textAlign='right'; ctx.fillText(`${receiver2.name} RECEIVING ▶`,CW-60,CH-100);
     ctx.fillStyle='#FFE500'; ctx.font='bold 14px "Courier New",monospace'; ctx.textAlign='center';
     if (t>2.2) ctx.fillText('TOUCHBACK — Ball at the 20  [SPACE to continue]',CW/2,CH-60);
     else ctx.fillText('Ball is in the air!',CW/2,CH-60);
-    ctx.fillStyle='#446'; ctx.font='11px "Courier New",monospace';
-    ctx.fillText(`Q${s.quarter}  ·  ${s.homeTeam.name} ${s.homeScore} — ${s.awayTeam.name} ${s.awayScore}`,CW/2,CH-14);
-  }
-
-  // ─── PAUSE ───────────────────────────────
-  private rPause() {
-    const ctx=this.ctx, s=this.state;
-    ctx.fillStyle='rgba(0,0,0,0.78)'; ctx.fillRect(0,0,CW,CH);
-    const cx=CW/2,cy=CH/2;
-    ctx.fillStyle='#0d1322'; ctx.fillRect(cx-130,cy-130,260,278);
-    ctx.strokeStyle='#2a3a60'; ctx.lineWidth=2; ctx.strokeRect(cx-130,cy-130,260,278);
-    ctx.fillStyle='#FFE500'; ctx.font='bold 22px "Courier New",monospace'; ctx.textAlign='center';
-    ctx.fillText('GAME PAUSED',cx,cy-90);
-    const mm2=Math.floor(s.timeRemaining/60), ss3=Math.floor(s.timeRemaining%60);
-    ctx.fillStyle='#889'; ctx.font='11px "Courier New",monospace';
-    ctx.fillText(`Q${s.quarter}  ${mm2}:${ss3.toString().padStart(2,'0')}  ·  ${s.homeTeam.name} ${s.homeScore} – ${s.awayTeam.name} ${s.awayScore}`,cx,cy-62);
-    ctx.fillStyle='#1a3060'; ctx.fillRect(cx-100,cy-40,200,38);
-    ctx.strokeStyle='#4488ee'; ctx.lineWidth=2; ctx.strokeRect(cx-100,cy-40,200,38);
-    ctx.fillStyle='#fff'; ctx.font='bold 13px "Courier New",monospace'; ctx.fillText('▶  RESUME  [P / ESC]',cx,cy-16);
-    ctx.fillStyle='#1a2535'; ctx.fillRect(cx-100,cy+12,200,38);
-    ctx.strokeStyle='#3a5070'; ctx.lineWidth=2; ctx.strokeRect(cx-100,cy+12,200,38);
-    ctx.fillStyle='#aaa'; ctx.font='bold 13px "Courier New",monospace'; ctx.fillText('↺  RESTART GAME',cx,cy+36);
-    ctx.fillStyle='#1a1520'; ctx.fillRect(cx-100,cy+62,200,38);
-    ctx.strokeStyle='#504060'; ctx.lineWidth=2; ctx.strokeRect(cx-100,cy+62,200,38);
-    ctx.fillStyle='#887'; ctx.font='bold 13px "Courier New",monospace'; ctx.fillText('✕  QUIT TO MENU',cx,cy+86);
+    ctx.fillStyle='#446'; ctx.font='11px "Courier New",monospace'; ctx.fillText(`Q${s.quarter}  ·  ${s.homeTeam.name} ${s.homeScore} — ${s.awayTeam.name} ${s.awayScore}`,CW/2,CH-14);
   }
 }
