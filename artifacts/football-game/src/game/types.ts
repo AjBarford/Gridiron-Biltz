@@ -50,7 +50,6 @@ export interface Ball {
 
 export interface Particle {
   x: number;
-  y: number;
   vx: number;
   vy: number;
   life: number;
@@ -59,6 +58,7 @@ export interface Particle {
   size: number;
   type: 'turf' | 'hit' | 'confetti' | 'star';
   gravity: number;
+  y: number;
 }
 
 export interface NFLTeam {
@@ -81,6 +81,9 @@ export interface Play {
 
 export type GamePhase =
   | 'team_select'
+  | 'commentary'
+  | 'coin_toss'
+  | 'kickoff'
   | 'play_call'
   | 'pre_snap'
   | 'live'
@@ -90,6 +93,7 @@ export type GamePhase =
   | 'result'
   | 'touchdown'
   | 'turnover'
+  | 'pause'
   | 'game_over';
 
 export type Difficulty = 'Rookie' | 'Pro' | 'All-Star' | 'Champion' | 'Hall of Fame';
@@ -130,4 +134,9 @@ export interface GameState {
   lastGainYards: number;
   tdAnimTimer: number;
   turnoverText: string;
+  controlledTeam: 'home' | 'away';
+  pausePrevPhase: GamePhase;
+  commentaryStep: number;
+  coinTossWinner: 'home' | 'away' | null;
+  kickingTeam: 'home' | 'away';
 }

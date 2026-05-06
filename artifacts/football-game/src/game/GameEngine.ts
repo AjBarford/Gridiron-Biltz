@@ -7,18 +7,18 @@ import { PLAYS } from './plays';
 // ═══════════════════════════════════════════
 const CW = 960;
 const CH = 540;
-const FW = 1200; // field total width (120 yards)
-const FH = 480;  // field height
-const EZW = 100; // end zone width (10 yards)
-const YARD = 10; // px per yard
-const PF_X0 = EZW;        // playing field left x
-const PF_X1 = FW - EZW;   // playing field right x
+const FW = 1200;
+const FH = 480;
+const EZW = 100;
+const YARD = 10;
+const PF_X0 = EZW;
+const PF_X1 = FW - EZW;
 
-const GRAVITY = 900; // px/s² for ball
-const PASS_SPD = 560; // base pass horizontal speed
+const GRAVITY = 900;
+const PASS_SPD = 560;
 
-const PW = 14; // player width
-const PH = 18; // player height
+const PW = 14;
+const PH = 18;
 
 type DiffKey = 'Rookie' | 'Pro' | 'All-Star' | 'Champion' | 'Hall of Fame';
 const DIFF: Record<DiffKey, { speed: number; pursuit: number }> = {
@@ -61,9 +61,9 @@ function rnd(lo: number, hi: number) { return lo + Math.random() * (hi - lo); }
 //  PLAYER WITH COLOR FIELDS
 // ═══════════════════════════════════════════
 interface ColoredPlayer extends Player {
-  tc: string;  // team primary color
-  ac: string;  // team accent / secondary
-  txc: string; // text color on jersey
+  tc: string;
+  ac: string;
+  txc: string;
 }
 
 // ═══════════════════════════════════════════
@@ -103,6 +103,12 @@ export class GameEngine {
       if (!this.keys.has(e.key)) this.keysJP.add(e.key);
       this.keys.add(e.key);
       if ([' ', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) e.preventDefault();
+      // Pause toggle on Escape or P
+      if (e.key === 'Escape' || e.key === 'p' || e.key === 'P') {
+        if (!['team_select', 'commentary', 'coin_toss', 'game_over'].includes(this.state.phase)) {
+          this.togglePause();
+        }
+      }
     };
     this.boundKU = (e: KeyboardEvent) => this.keys.delete(e.key);
     window.addEventListener('keydown', this.boundKD);
@@ -115,13 +121,25 @@ export class GameEngine {
     if (btn !== 0) return;
     this.mouse = { x, y, down: true };
     const ph = this.state.phase;
-    if (ph === 'live') { this.state.phase = 'pass_mode'; }
+    const userOnOffense = this.state.possession === this.state.controlledTeam;
+
+    // Pause button click (top-right corner)
+    if (y > 5 && y < 45 && x > CW - 62 && x < CW - 18) {
+      if (!['team_select', 'commentary', 'coin_toss', 'kickoff', 'game_over'].includes(ph)) {
+        this.togglePause();
+        return;
+      }
+    }
+
+    if (ph === 'pause') { this.checkPauseClick(x, y); return; }
     if (ph === 'team_select') { this.checkTeamSelectClick(x, y); }
     if (ph === 'play_call') { this.checkPlayCallClick(x, y); }
+    if (ph === 'commentary') { this.state.phase = 'coin_toss'; this.state.phaseTimer = 0; }
+    if (ph === 'coin_toss' && this.state.coinTossWinner) { this.state.phase = 'kickoff'; this.state.phaseTimer = 0; }
+    if (ph === 'kickoff') { if (this.state.phaseTimer > 1.5) this.endKickoff(); }
     if (ph === 'game_over') { this.initState(); }
-    if (ph === 'result' || ph === 'turnover') {
-      this.state.phaseTimer = 99; // skip ahead
-    }
+    if (ph === 'result' || ph === 'turnover') { this.state.phaseTimer = 99; }
+    if (ph === 'live' && userOnOffense) { this.state.phase = 'pass_mode'; }
   }
 
   onMouseUp(x: number, y: number, btn: number) {
@@ -137,7 +155,7 @@ export class GameEngine {
       down: 1, distance: 10, fieldPosition: 20,
       snapFieldPosition: 20,
       homeScore: 0, awayScore: 0,
-      quarter: 1, timeRemaining: 120,
+      quarter: 1, timeRemaining: 180,
       homeTeam: TEAMS[13], awayTeam: TEAMS[17],
       possession: 'home',
       selectedPlay: null, difficulty: 'Pro',
@@ -148,6 +166,11 @@ export class GameEngine {
       menuCursor: 0,
       lastGainYards: 0,
       tdAnimTimer: 0, turnoverText: '',
+      controlledTeam: 'home',
+      pausePrevPhase: 'play_call',
+      commentaryStep: 0,
+      coinTossWinner: null,
+      kickingTeam: 'away',
     };
     this.camera = {
       x: FW / 2, y: FH / 2,
@@ -167,11 +190,17 @@ export class GameEngine {
     s.homeTeam = TEAMS[s.selectedTeam1];
     s.awayTeam = TEAMS[s.selectedTeam2];
     s.homeScore = 0; s.awayScore = 0;
-    s.quarter = 1; s.timeRemaining = 120;
+    s.quarter = 1; s.timeRemaining = 180;
     s.possession = 'home';
     s.fieldPosition = 20; s.down = 1; s.distance = 10;
     s.firstDownMarker = 30;
-    s.phase = 'play_call'; s.phaseTimer = 0;
+    s.commentaryStep = 0;
+    s.coinTossWinner = null;
+    s.kickingTeam = 'away';
+    s.phase = 'commentary'; s.phaseTimer = 0;
+    this.camera.x = FW / 2; this.camera.y = FH / 2;
+    this.camera.zoom = 1.0; this.camera.targetZoom = 1.0;
+    this.particles = [];
   }
 
   private mkBall(x: number, y: number): Ball {
@@ -183,9 +212,10 @@ export class GameEngine {
     this.players = [];
     this.particles = [];
     const s = this.state;
-    const sx = PF_X0 + s.fieldPosition * YARD; // snap x
+    const sx = PF_X0 + s.fieldPosition * YARD;
     const cy = FH / 2;
     const play = s.selectedPlay!;
+    const userOnOffense = s.possession === s.controlledTeam;
 
     const oTeam = s.possession === 'home' ? s.homeTeam : s.awayTeam;
     const dTeam = s.possession === 'home' ? s.awayTeam : s.homeTeam;
@@ -230,11 +260,9 @@ export class GameEngine {
     const FS = mk(20, 'S',  sx + 155, cy,       false, 39);
     const SS = mk(21, 'S',  sx + 155, cy - 80,  false, 33);
 
-    // Block assignments
+    // Block / cover assignments
     C.blockTarget = D2.id; LG.blockTarget = D1.id; RG.blockTarget = D3.id;
     LT.blockTarget = D4.id; RT.blockTarget = MB.id;
-
-    // Cover assignments
     CL.coverTarget = WL.id; CR.coverTarget = WR2.id; SS.coverTarget = WM.id;
 
     // Routes
@@ -264,14 +292,19 @@ export class GameEngine {
     this.players = [C, LG, RG, LT, RT, TE, QB, RB, WL, WR2, WM, D1, D2, D3, D4, MB, LL, LR, CL, CR, FS, SS];
 
     QB.isCarrier = true;
-    QB.isUserControlled = true;
+    if (userOnOffense) {
+      QB.isUserControlled = true;
+    } else {
+      // User controls the middle linebacker on defense
+      MB.isUserControlled = true;
+    }
+
     this.ball = this.mkBall(QB.x, QB.y);
     this.ball.carrier = QB;
     s.snapFieldPosition = s.fieldPosition;
     s.phase = 'pre_snap';
     s.phaseTimer = 0;
 
-    // Camera setup
     const hz = CW / 2 / this.camera.zoom;
     this.camera.x = clamp(QB.x, hz + 20, FW - hz - 20);
     this.camera.y = FH / 2;
@@ -285,16 +318,20 @@ export class GameEngine {
   update(dt: number) {
     this.pollGamepad();
     switch (this.state.phase) {
-      case 'team_select':  this.doTeamSelect(dt); break;
-      case 'play_call':    this.doPlayCall(dt);   break;
-      case 'pre_snap':     this.doPreSnap(dt);    break;
+      case 'team_select':  this.doTeamSelect(dt);  break;
+      case 'commentary':   this.doCommentary(dt);  break;
+      case 'coin_toss':    this.doCoinToss(dt);    break;
+      case 'kickoff':      this.doKickoff(dt);     break;
+      case 'play_call':    this.doPlayCall(dt);    break;
+      case 'pre_snap':     this.doPreSnap(dt);     break;
       case 'live':         this.doLive(dt);        break;
-      case 'pass_mode':    this.doPassMode(dt);   break;
-      case 'ball_in_air':  this.doBallInAir(dt);  break;
-      case 'tackle_anim':  this.doTackleAnim(dt); break;
+      case 'pass_mode':    this.doPassMode(dt);    break;
+      case 'ball_in_air':  this.doBallInAir(dt);   break;
+      case 'tackle_anim':  this.doTackleAnim(dt);  break;
       case 'result':       this.doResult(dt);      break;
-      case 'touchdown':    this.doTouchdown(dt);  break;
-      case 'turnover':     this.doTurnover(dt);   break;
+      case 'touchdown':    this.doTouchdown(dt);   break;
+      case 'turnover':     this.doTurnover(dt);    break;
+      case 'pause':        /* frozen */            break;
       case 'game_over':    break;
     }
     this.doParticles(dt);
@@ -322,8 +359,8 @@ export class GameEngine {
   private doTeamSelect(_dt: number) {
     const s = this.state;
     if (this.keysJP.has('ArrowLeft'))  s.menuCursor = Math.max(0, s.menuCursor - 1);
-    if (this.keysJP.has('ArrowRight')) s.menuCursor = Math.min(2, s.menuCursor + 1);
-    if (this.keysJP.has('Tab'))        s.menuCursor = (s.menuCursor + 1) % 3;
+    if (this.keysJP.has('ArrowRight')) s.menuCursor = Math.min(3, s.menuCursor + 1);
+    if (this.keysJP.has('Tab'))        s.menuCursor = (s.menuCursor + 1) % 4;
 
     if (s.menuCursor === 0) {
       if (this.keysJP.has('ArrowUp'))   s.selectedTeam1 = (s.selectedTeam1 - 1 + TEAMS.length) % TEAMS.length;
@@ -331,48 +368,135 @@ export class GameEngine {
     } else if (s.menuCursor === 1) {
       if (this.keysJP.has('ArrowUp'))   s.selectedTeam2 = (s.selectedTeam2 - 1 + TEAMS.length) % TEAMS.length;
       if (this.keysJP.has('ArrowDown')) s.selectedTeam2 = (s.selectedTeam2 + 1) % TEAMS.length;
-    } else {
+    } else if (s.menuCursor === 2) {
       if (this.keysJP.has('ArrowUp'))   s.selectedDifficulty = Math.max(0, s.selectedDifficulty - 1);
       if (this.keysJP.has('ArrowDown')) s.selectedDifficulty = Math.min(4, s.selectedDifficulty + 1);
+    } else if (s.menuCursor === 3) {
+      if (this.keysJP.has('ArrowLeft') || this.keysJP.has('ArrowUp') ||
+          this.keysJP.has('ArrowRight') || this.keysJP.has('ArrowDown')) {
+        s.controlledTeam = s.controlledTeam === 'home' ? 'away' : 'home';
+      }
     }
     if (this.keysJP.has('Enter') || this.keysJP.has(' ')) this.startGame();
+    if (this.keysJP.has('c') || this.keysJP.has('C')) {
+      s.controlledTeam = s.controlledTeam === 'home' ? 'away' : 'home';
+    }
   }
 
   private checkTeamSelectClick(mx: number, my: number) {
-    if (my > CH - 54 && my < CH - 18 && mx > CW / 2 - 105 && mx < CW / 2 + 105) {
-      this.startGame();
+    const s = this.state;
+    const panelW = 240, panelH = 300, panelY = 80;
+    const leftX = CW / 2 - panelW - 28, rightX = CW / 2 + 28;
+    const rowH = 38, visCount = 6;
+    const diffY = panelY + panelH + 14;
+
+    // Start button
+    if (my > CH - 52 && my < CH - 14 && mx > CW / 2 - 105 && mx < CW / 2 + 105) {
+      this.startGame(); return;
     }
+
+    // Control toggle click
+    const ctrlY = CH - 90;
+    if (my > ctrlY - 2 && my < ctrlY + 26) {
+      if (mx > CW / 2 - 100 && mx < CW / 2) { s.controlledTeam = 'home'; }
+      if (mx > CW / 2 && mx < CW / 2 + 100) { s.controlledTeam = 'away'; }
+    }
+
     // Panel clicks
-    const panelY = 82, panelH = 375;
-    const leftX = CW / 2 - 265, rightX = CW / 2 + 25;
-    const rowH = 40, visCount = 8;
     for (let col = 0; col < 2; col++) {
       const px = col === 0 ? leftX : rightX;
-      const teamIdx = col === 0 ? this.state.selectedTeam1 : this.state.selectedTeam2;
+      const teamIdx = col === 0 ? s.selectedTeam1 : s.selectedTeam2;
       const start = Math.max(0, Math.min(TEAMS.length - visCount, teamIdx - Math.floor(visCount / 2)));
-      if (mx > px && mx < px + 240) {
+      if (mx > px && mx < px + panelW) {
         for (let i = 0; i < visCount; i++) {
           const ti = start + i;
-          const ry = panelY + 30 + i * rowH;
+          const ry = panelY + 28 + i * rowH;
           if (my > ry && my < ry + rowH) {
-            if (col === 0) this.state.selectedTeam1 = ti;
-            else this.state.selectedTeam2 = ti;
-            this.state.menuCursor = col;
+            if (col === 0) s.selectedTeam1 = ti;
+            else s.selectedTeam2 = ti;
+            s.menuCursor = col;
             break;
           }
         }
       }
     }
+
     // Difficulty buttons
     const diffs = ['Rookie', 'Pro', 'All-Star', 'Champion', 'Hall of Fame'];
-    const diffY = panelY + panelH + 18;
     for (let i = 0; i < diffs.length; i++) {
-      const dx = CW / 2 - 225 + i * 114;
-      if (mx > dx && mx < dx + 102 && my > diffY + 6 && my < diffY + 38) {
-        this.state.selectedDifficulty = i;
-        this.state.menuCursor = 2;
-        break;
+      const dx = CW / 2 - 226 + i * 114;
+      if (mx > dx && mx < dx + 106 && my > diffY + 8 && my < diffY + 36) {
+        s.selectedDifficulty = i; s.menuCursor = 2; break;
       }
+    }
+  }
+
+  // ─── COMMENTARY ──────────────────────────
+  private doCommentary(dt: number) {
+    const s = this.state;
+    s.phaseTimer += dt;
+    s.commentaryStep = Math.min(Math.floor(s.phaseTimer / 1.4), 3);
+    if (s.phaseTimer > 6.0 || this.keysJP.has(' ') || this.keysJP.has('Enter')) {
+      s.phase = 'coin_toss'; s.phaseTimer = 0;
+    }
+  }
+
+  // ─── COIN TOSS ───────────────────────────
+  private doCoinToss(dt: number) {
+    const s = this.state;
+    s.phaseTimer += dt;
+    if (s.phaseTimer > 1.2 && !s.coinTossWinner) {
+      s.coinTossWinner = Math.random() < 0.5 ? 'home' : 'away';
+      // Winner receives, loser kicks
+      s.possession = s.coinTossWinner;
+      s.kickingTeam  = s.coinTossWinner === 'home' ? 'away' : 'home';
+    }
+    if (s.coinTossWinner && (s.phaseTimer > 4.5 || this.keysJP.has(' ') || this.keysJP.has('Enter'))) {
+      s.phase = 'kickoff'; s.phaseTimer = 0;
+    }
+  }
+
+  // ─── KICKOFF ─────────────────────────────
+  private doKickoff(dt: number) {
+    const s = this.state;
+    s.phaseTimer += dt;
+    if (s.phaseTimer > 3.5 || this.keysJP.has(' ') || this.keysJP.has('Enter')) {
+      this.endKickoff();
+    }
+  }
+
+  private endKickoff() {
+    const s = this.state;
+    s.fieldPosition = 20; s.down = 1; s.distance = 10;
+    s.firstDownMarker = 30;
+    s.phase = 'play_call'; s.phaseTimer = 0;
+    this.players = [];
+  }
+
+  // ─── PAUSE ───────────────────────────────
+  private togglePause() {
+    const s = this.state;
+    if (s.phase === 'pause') {
+      s.phase = s.pausePrevPhase;
+    } else {
+      s.pausePrevPhase = s.phase;
+      s.phase = 'pause';
+    }
+  }
+
+  private checkPauseClick(mx: number, my: number) {
+    const cx = CW / 2, cy = CH / 2;
+    // Resume
+    if (mx > cx - 100 && mx < cx + 100 && my > cy - 20 && my < cy + 10) {
+      this.togglePause(); return;
+    }
+    // Restart
+    if (mx > cx - 100 && mx < cx + 100 && my > cy + 30 && my < cy + 60) {
+      this.startGame(); return;
+    }
+    // Quit to menu
+    if (mx > cx - 100 && mx < cx + 100 && my > cy + 80 && my < cy + 110) {
+      this.initState(); return;
     }
   }
 
@@ -406,13 +530,14 @@ export class GameEngine {
   // ─── PRE-SNAP ────────────────────────────
   private doPreSnap(dt: number) {
     this.state.phaseTimer += dt;
-    if (this.keysJP.has(' ') || this.keysJP.has('Enter') || this.mouse.down) {
-      if (this.mouse.down) {
-        // Start pass mode directly
+    // Space hikes the ball; hold mouse enters pass mode directly
+    if (this.keysJP.has(' ') || this.keysJP.has('Enter')) {
+      this.snapBall();
+    } else if (this.mouse.down) {
+      const userOnOffense = this.state.possession === this.state.controlledTeam;
+      if (userOnOffense) {
         this.snapBall();
         this.state.phase = 'pass_mode';
-      } else {
-        this.snapBall();
       }
     }
   }
@@ -421,9 +546,12 @@ export class GameEngine {
     const play = this.state.selectedPlay!;
     const QB = this.players.find(p => p.role === 'QB')!;
     const RB = this.players.find(p => p.role === 'RB')!;
+    const userOnOffense = this.state.possession === this.state.controlledTeam;
+
     if (play.isRun) {
       QB.isCarrier = false; QB.isUserControlled = false;
-      RB.isCarrier = true;  RB.isUserControlled = true;
+      RB.isCarrier = true;
+      if (userOnOffense) RB.isUserControlled = true;
       RB.routeActive = false;
       this.ball.carrier = RB;
     }
@@ -434,31 +562,90 @@ export class GameEngine {
   // ─── LIVE ────────────────────────────────
   private doLive(dt: number) {
     this.state.phaseTimer += dt;
+    const s = this.state;
+    const userOnOffense = s.possession === s.controlledTeam;
     const carrier = this.players.find(p => p.isCarrier && !p.isTackled);
+
     if (carrier) {
-      this.applyInput(carrier, dt);
+      if (userOnOffense) {
+        this.applyInput(carrier, dt);
+      } else {
+        this.doOffenseAI(dt);
+      }
       this.ball.x = carrier.x;
       this.ball.y = carrier.y;
     }
+
+    // User-controlled defender moves with input
+    if (!userOnOffense) {
+      const userDef = this.players.find(p => p.isUserControlled && !p.isOffense && !p.isTackled);
+      if (userDef) this.applyInput(userDef, dt);
+    }
+
     this.doPhysics(dt);
     this.doAI(dt, false);
     this.doBlockers(dt);
     this.doRoutes(dt);
     this.doAnimations(dt);
     this.checkTackle();
+
     if (carrier && !carrier.isTackled) {
       if (carrier.x >= PF_X1) { this.onTouchdown(); return; }
       if (carrier.x < PF_X0)  { carrier.x = PF_X0; carrier.vx = 0; }
     }
   }
 
+  // ─── OFFENSE AI ──────────────────────────
+  private doOffenseAI(dt: number) {
+    const s = this.state;
+    const carrier = this.players.find(p => p.isCarrier && !p.isTackled);
+    if (!carrier) return;
+    const isPassPlay = s.selectedPlay && !s.selectedPlay.isRun;
+
+    if (carrier.role === 'QB' && isPassPlay) {
+      // Stay in pocket, throw after delay
+      const sx = PF_X0 + s.snapFieldPosition * YARD;
+      this.moveToward(carrier, sx - 40, FH / 2, carrier.maxSpeed * 0.35, dt);
+      if (s.phaseTimer > 2.2 + rnd(0, 0.8)) {
+        this.doOffensePassAI();
+      }
+    } else {
+      // Run toward the end zone with some juke
+      const juke = Math.sin(s.phaseTimer * 3.2) * 65;
+      this.moveToward(carrier, PF_X1 + 200, FH / 2 + juke, carrier.maxSpeed * 0.87, dt);
+    }
+  }
+
+  private doOffensePassAI() {
+    const QB = this.players.find(p => p.role === 'QB' && p.isCarrier);
+    if (!QB || QB.isTackled) return;
+    const WRs = this.players.filter(p => p.role === 'WR' && p.isOffense && !p.isTackled);
+    if (WRs.length === 0) return;
+    const target = WRs.reduce((best, wr) => wr.x > best.x ? wr : best, WRs[0]);
+    const dx = target.x - QB.x, dy = target.y - QB.y;
+    const dist_ = Math.sqrt(dx ** 2 + dy ** 2) || 1;
+    QB.isCarrier = false; QB.isUserControlled = false;
+    this.ball.carrier = null;
+    this.ball.inFlight = true;
+    this.ball.x = QB.x; this.ball.y = QB.y; this.ball.z = 12;
+    const t = dist_ / PASS_SPD;
+    this.ball.vx = dx / t; this.ball.vy = dy / t;
+    this.ball.vz = (GRAVITY * t) / 2;
+    this.ball.spin = 18; this.ball.spinDir = dx > 0 ? 1 : -1;
+    this.state.phase = 'ball_in_air'; this.state.phaseTimer = 0;
+    if (dist_ > 280) this.camera.targetZoom = 0.80;
+  }
+
   // ─── PASS MODE ───────────────────────────
   private doPassMode(dt: number) {
     this.state.phaseTimer += dt;
-    const QB = this.players.find(p => p.role === 'QB' && p.isCarrier);
-    if (!QB) { this.state.phase = 'live'; return; }
+    const s = this.state;
+    // If user is on defense somehow, bail out
+    if (s.possession !== s.controlledTeam) { s.phase = 'live'; return; }
 
-    // QB pocket movement
+    const QB = this.players.find(p => p.role === 'QB' && p.isCarrier);
+    if (!QB) { s.phase = 'live'; return; }
+
     let qax = 0, qay = 0;
     if (this.keys.has('a') || this.keys.has('ArrowLeft'))  qax -= 380;
     if (this.keys.has('d') || this.keys.has('ArrowRight')) qax += 380;
@@ -506,6 +693,7 @@ export class GameEngine {
   // ─── BALL IN AIR ─────────────────────────
   private doBallInAir(dt: number) {
     this.state.phaseTimer += dt;
+    const userOnOffense = this.state.possession === this.state.controlledTeam;
     this.doBallPhysics(dt);
     this.doAI(dt, true);
     this.doPhysics(dt);
@@ -517,7 +705,8 @@ export class GameEngine {
       let caught = false;
       for (const wr of WRs) {
         if (d2(wr.x, wr.y, this.ball.x, this.ball.y) < 30) {
-          wr.isCarrier = true; wr.isUserControlled = true;
+          wr.isCarrier = true;
+          wr.isUserControlled = userOnOffense;
           this.ball.carrier = wr; this.ball.inFlight = false; this.ball.landed = false;
           this.spawnParts(wr.x, wr.y, 8, '#ffe066', 'star');
           this.state.phase = 'live';
@@ -532,9 +721,15 @@ export class GameEngine {
     for (const def of defs) {
       if (d2(def.x, def.y, this.ball.x, this.ball.y) < 20 && this.ball.z < 28) {
         def.isCarrier = true; def.isOffense = true; def.facingRight = false;
+        def.isUserControlled = !userOnOffense; // user on defense controls the interceptor
         this.ball.inFlight = false; this.ball.carrier = def;
         this.spawnParts(def.x, def.y, 14, '#ff4444', 'hit');
-        this.endPlay(0, '⚡ INTERCEPTION!'); return;
+        const s = this.state;
+        s.turnoverText = '⚡ INTERCEPTION!';
+        this.switchPossession();
+        s.resultText = 'Intercepted!';
+        s.phase = 'turnover'; s.phaseTimer = 0;
+        return;
       }
     }
     if (this.state.phaseTimer > 6.5) this.endPlay(0, 'Incomplete Pass');
@@ -585,8 +780,16 @@ export class GameEngine {
 
     s.timeRemaining -= Math.max(5, rnd(5, 14));
     if (s.timeRemaining <= 0) {
-      s.quarter++; s.timeRemaining = 120;
+      s.quarter++; s.timeRemaining = 180;
       if (s.quarter > 4) { s.phase = 'game_over'; return; }
+      // Halftime kickoff (start of 2nd half)
+      if (s.quarter === 3) {
+        s.kickingTeam = s.kickingTeam === 'home' ? 'away' : 'home';
+        s.possession  = s.kickingTeam === 'home' ? 'away' : 'home';
+        s.down = 1; s.distance = 10;
+        s.phase = 'kickoff'; s.phaseTimer = 0;
+        this.players = []; return;
+      }
     }
 
     s.resultText = txt; s.phase = 'result'; s.phaseTimer = 0;
@@ -619,16 +822,18 @@ export class GameEngine {
 
   private doTouchdown(dt: number) {
     this.state.phaseTimer += dt; this.state.tdAnimTimer += dt;
-    // Spawn more confetti
     if (Math.random() < 0.4) {
       const colors = ['#FFD700', '#FF4444', '#4444FF', '#44FF44', '#FF8800', '#FF44FF'];
       this.spawnParts(rnd(200, 800), rnd(100, 300), 2, colors[Math.floor(Math.random() * colors.length)], 'confetti');
     }
     if (this.state.phaseTimer > 3.5) {
+      const s = this.state;
       this.switchPossession();
-      this.state.fieldPosition = 20;
-      this.state.down = 1; this.state.distance = 10; this.state.firstDownMarker = 30;
-      this.state.phase = 'play_call'; this.state.phaseTimer = 0;
+      // Scoring team kicks off; after switch, possession = receiving team, so kicking = opposite
+      s.kickingTeam = s.possession === 'home' ? 'away' : 'home';
+      s.fieldPosition = 20;
+      s.down = 1; s.distance = 10; s.firstDownMarker = 30;
+      s.phase = 'kickoff'; s.phaseTimer = 0;
       this.players = []; this.camera.targetZoom = 1.0;
     }
   }
@@ -788,7 +993,6 @@ export class GameEngine {
       const wRatio = def.weight / carrier.weight;
       const tackle = wRatio * (0.55 + (defSpd / (carrier.maxSpeed + 1)) * 0.45);
 
-      // Break tackle for heavy carriers vs light defenders
       if (carrier.weight > def.weight + 0.35 && Math.random() < 0.32) {
         this.spawnParts(carrier.x, carrier.y, 4, '#ffe066', 'hit');
         def.vx *= -0.25; def.vy *= -0.25;
@@ -843,6 +1047,15 @@ export class GameEngine {
   // ─── CAMERA ──────────────────────────────
   private doCamera(dt: number) {
     const cam = this.camera;
+    const ph = this.state.phase;
+
+    // Camera is fixed on team_select, commentary, coin_toss, kickoff, pause
+    if (['team_select', 'commentary', 'coin_toss', 'kickoff', 'pause'].includes(ph)) {
+      cam.x = FW / 2; cam.y = FH / 2; cam.zoom = 1.0; cam.targetZoom = 1.0;
+      cam.shakeX = 0; cam.shakeY = 0; cam.shakeMag = 0;
+      return;
+    }
+
     if (cam.shakeMag > 0.5) {
       cam.shakeX = rnd(-cam.shakeMag, cam.shakeMag);
       cam.shakeY = rnd(-cam.shakeMag, cam.shakeMag);
@@ -888,8 +1101,10 @@ export class GameEngine {
     ctx.fillRect(0, 0, CW, CH);
 
     if (this.state.phase === 'team_select') { this.rTeamSelect(); return; }
+    if (this.state.phase === 'commentary')  { this.rCommentary(); return; }
+    if (this.state.phase === 'coin_toss')   { this.rCoinToss(); return; }
 
-    // World transform
+    // World transform for gameplay phases
     ctx.save();
     ctx.translate(CW / 2 + this.camera.shakeX, CH / 2 + this.camera.shakeY);
     ctx.scale(this.camera.zoom, this.camera.zoom);
@@ -904,41 +1119,43 @@ export class GameEngine {
     ctx.restore();
 
     // Screen-space overlays
+    if (this.state.phase === 'kickoff') {
+      this.rHUD();
+      this.rKickoff();
+      return;
+    }
+
     this.rHUD();
     const ph = this.state.phase;
-    if (ph === 'play_call')   this.rPlayCall();
-    else if (ph === 'pre_snap')    this.rPreSnap();
-    else if (ph === 'pass_mode')   this.rPassMode();
-    else if (ph === 'result')      this.rResult();
-    else if (ph === 'touchdown')   this.rTouchdown();
-    else if (ph === 'turnover')    this.rTurnover();
-    else if (ph === 'game_over')   this.rGameOver();
-    else if (ph === 'live' || ph === 'ball_in_air') this.rLiveHint();
+    if (ph === 'play_call')                          this.rPlayCall();
+    else if (ph === 'pre_snap')                      this.rPreSnap();
+    else if (ph === 'pass_mode')                     this.rPassMode();
+    else if (ph === 'result')                        this.rResult();
+    else if (ph === 'touchdown')                     this.rTouchdown();
+    else if (ph === 'turnover')                      this.rTurnover();
+    else if (ph === 'game_over')                     this.rGameOver();
+    else if (ph === 'live' || ph === 'ball_in_air')  this.rLiveHint();
+    else if (ph === 'pause')                         this.rPause();
   }
 
   // ─── FIELD ───────────────────────────────
   private rField() {
     const ctx = this.ctx;
-    // Base
     ctx.fillStyle = '#2d7a2d';
     ctx.fillRect(0, 0, FW, FH);
-    // Alternating stripes
     for (let i = 0; i < 10; i++) {
       ctx.fillStyle = i % 2 === 0 ? '#2d7a2d' : '#287228';
       ctx.fillRect(PF_X0 + i * 100, 22, 100, FH - 44);
     }
-    // Sideline grass
     ctx.fillStyle = '#235823';
     ctx.fillRect(0, 0, FW, 22);
     ctx.fillRect(0, FH - 22, FW, 22);
 
-    // End zones
     const oTeam = this.state.possession === 'home' ? this.state.homeTeam : this.state.awayTeam;
     const dTeam = this.state.possession === 'home' ? this.state.awayTeam : this.state.homeTeam;
     ctx.fillStyle = oTeam.primary; ctx.fillRect(0, 0, EZW, FH);
     ctx.fillStyle = dTeam.primary; ctx.fillRect(PF_X1, 0, EZW, FH);
 
-    // End zone text
     ctx.save();
     ctx.font = 'bold 20px "Courier New", monospace';
     ctx.textAlign = 'center';
@@ -950,21 +1167,18 @@ export class GameEngine {
     ctx.fillText(dTeam.name.toUpperCase(), 0, 7); ctx.restore();
     ctx.restore();
 
-    // Goal lines
     ctx.strokeStyle = '#fff'; ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.moveTo(PF_X0, 0); ctx.lineTo(PF_X0, FH);
     ctx.moveTo(PF_X1, 0); ctx.lineTo(PF_X1, FH);
     ctx.stroke();
 
-    // Yard lines
     ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 2;
     for (let y = 10; y <= 100; y += 10) {
       if (y === 0 || y === 100) continue;
       const lx = PF_X0 + y * YARD;
       ctx.beginPath(); ctx.moveTo(lx, 22); ctx.lineTo(lx, FH - 22); ctx.stroke();
     }
-    // Hash marks
     ctx.strokeStyle = 'rgba(255,255,255,0.45)'; ctx.lineWidth = 1.5;
     for (let y = 5; y < 100; y += 5) {
       if (y % 10 === 0) continue;
@@ -974,7 +1188,6 @@ export class GameEngine {
       ctx.moveTo(lx - 4, FH / 2 + 60); ctx.lineTo(lx + 4, FH / 2 + 60);
       ctx.stroke();
     }
-    // Yard numbers
     ctx.fillStyle = 'rgba(255,255,255,0.65)';
     ctx.font = 'bold 13px "Courier New", monospace';
     ctx.textAlign = 'center';
@@ -983,7 +1196,6 @@ export class GameEngine {
       ctx.fillText(String(n), lx, 38);
       ctx.fillText(String(n), lx, FH - 26);
     });
-    // Sidelines
     ctx.strokeStyle = '#fff'; ctx.lineWidth = 3;
     ctx.strokeRect(PF_X0, 22, PF_X1 - PF_X0, FH - 44);
   }
@@ -1004,26 +1216,19 @@ export class GameEngine {
     const sorted = [...this.players].sort((a, b) => (a.isOffense ? -1 : 1) - (b.isOffense ? -1 : 1));
     for (const p of sorted) {
       const px = p.x - PW / 2, py = p.y - PH / 2;
-      // Shadow
       ctx.fillStyle = 'rgba(0,0,0,0.28)';
       ctx.beginPath(); ctx.ellipse(p.x, p.y + PH / 2 + 2, PW / 2 + 1, 3, 0, 0, Math.PI * 2); ctx.fill();
-      // Body
       ctx.fillStyle = p.isTackled ? '#666' : p.tc;
       ctx.fillRect(px, py, PW, PH);
-      // Helmet stripe (accent)
       ctx.fillStyle = p.isTackled ? '#555' : p.ac;
       ctx.fillRect(px, py, PW, 5);
-      // Pants stripe
       ctx.fillStyle = p.isTackled ? '#555' : p.ac;
       ctx.fillRect(px, py + PH - 5, PW, 5);
-
-      // Number
       ctx.fillStyle = p.txc || '#fff';
       ctx.font = 'bold 7px "Courier New", monospace';
       ctx.textAlign = 'center';
       ctx.fillText(String(p.number), p.x, p.y + 4);
 
-      // Running legs
       if (!p.isTackled && Math.sqrt(p.vx ** 2 + p.vy ** 2) > 25) {
         const lo = [0, 3, 0, -3][p.animFrame];
         ctx.fillStyle = p.ac;
@@ -1031,17 +1236,15 @@ export class GameEngine {
         ctx.fillRect(px + PW - 5, py + PH - 6, 4, 6 - lo);
       }
 
-      // Role tag
       ctx.fillStyle = 'rgba(255,255,255,0.5)';
       ctx.font = '6px "Courier New", monospace';
       ctx.textAlign = 'center';
       ctx.fillText(p.role, p.x, py - 2);
 
-      // Carrier highlight
+      // Carrier highlight (yellow)
       if (p.isCarrier && !p.isTackled) {
         ctx.strokeStyle = '#FFE500'; ctx.lineWidth = 2;
         ctx.strokeRect(px - 2, py - 2, PW + 4, PH + 4);
-        // Ball
         ctx.fillStyle = '#8B4513';
         ctx.beginPath();
         ctx.ellipse(p.facingRight ? p.x + PW / 2 + 3 : p.x - PW / 2 - 3, p.y, 5, 3.5, 0.4, 0, Math.PI * 2);
@@ -1053,7 +1256,13 @@ export class GameEngine {
         ctx.moveTo(bx - 2, p.y + 1); ctx.lineTo(bx + 2, p.y + 1);
         ctx.stroke();
       }
-      // Tackle animation
+
+      // User-controlled defender highlight (cyan)
+      if (p.isUserControlled && !p.isCarrier && !p.isOffense && !p.isTackled) {
+        ctx.strokeStyle = '#00ddff'; ctx.lineWidth = 2;
+        ctx.strokeRect(px - 2, py - 2, PW + 4, PH + 4);
+      }
+
       if (p.isTackled) {
         ctx.fillStyle = 'rgba(255,80,80,0.35)';
         ctx.fillRect(px - 2, py - 2, PW + 4, PH + 4);
@@ -1068,14 +1277,12 @@ export class GameEngine {
     const bx = this.ball.x;
     const by = this.ball.y - this.ball.z * 0.38;
 
-    // Shadow
     if (this.ball.z > 2) {
       const sr = Math.max(2.5, 8 - this.ball.z * 0.04);
       ctx.fillStyle = `rgba(0,0,0,${Math.max(0.05, 0.3 - this.ball.z * 0.0025)})`;
       ctx.beginPath(); ctx.ellipse(bx, this.ball.y, sr, sr * 0.38, 0, 0, Math.PI * 2); ctx.fill();
     }
 
-    // Ball
     ctx.save();
     ctx.translate(bx, by);
     ctx.rotate(this.ball.spin * 0.13);
@@ -1110,25 +1317,42 @@ export class GameEngine {
   private rHUD() {
     const ctx = this.ctx;
     const s = this.state;
-    // Scoreboard bar
     ctx.fillStyle = 'rgba(0,0,0,0.9)';
     ctx.fillRect(0, 0, CW, 50);
     ctx.strokeStyle = '#2a2a2a'; ctx.lineWidth = 1;
     ctx.strokeRect(0, 0, CW, 50);
 
     const home = s.homeTeam, away = s.awayTeam;
+    const userOnOffense = s.possession === s.controlledTeam;
 
     // Home block
     ctx.fillStyle = home.primary; ctx.fillRect(6, 5, 110, 40);
     ctx.fillStyle = home.textColor; ctx.font = 'bold 10px "Courier New", monospace'; ctx.textAlign = 'center';
     ctx.fillText(home.name, 61, 18);
     ctx.font = 'bold 20px "Courier New", monospace'; ctx.fillText(String(s.homeScore), 61, 40);
+    // You indicator for home
+    if (s.controlledTeam === 'home') {
+      ctx.fillStyle = '#00ddff'; ctx.font = 'bold 7px "Courier New", monospace';
+      ctx.fillText('YOU', 61, 6);
+    }
 
     // Away block
     ctx.fillStyle = away.primary; ctx.fillRect(CW - 116, 5, 110, 40);
     ctx.fillStyle = away.textColor; ctx.font = 'bold 10px "Courier New", monospace'; ctx.textAlign = 'center';
     ctx.fillText(away.name, CW - 61, 18);
     ctx.font = 'bold 20px "Courier New", monospace'; ctx.fillText(String(s.awayScore), CW - 61, 40);
+    // You indicator for away
+    if (s.controlledTeam === 'away') {
+      ctx.fillStyle = '#00ddff'; ctx.font = 'bold 7px "Courier New", monospace';
+      ctx.fillText('YOU', CW - 61, 6);
+    }
+
+    // Pause button (top-right, smaller)
+    ctx.fillStyle = '#1a1a2a'; ctx.fillRect(CW - 62, 5, 40, 40);
+    ctx.strokeStyle = '#333'; ctx.lineWidth = 1; ctx.strokeRect(CW - 62, 5, 40, 40);
+    ctx.fillStyle = '#778'; ctx.font = 'bold 10px "Courier New", monospace'; ctx.textAlign = 'center';
+    ctx.fillText('⏸', CW - 42, 22);
+    ctx.font = '7px "Courier New", monospace'; ctx.fillText('[P]', CW - 42, 38);
 
     // Center: Q & time
     ctx.fillStyle = '#fff'; ctx.font = 'bold 12px "Courier New", monospace'; ctx.textAlign = 'center';
@@ -1143,6 +1367,12 @@ export class GameEngine {
     ctx.fillText(`▶ ${pTeam.name}`, 128, 18);
     ctx.fillStyle = '#555'; ctx.fillText(s.difficulty, 128, 32);
 
+    // On defense indicator
+    if (!userOnOffense && ['live','pass_mode','ball_in_air','pre_snap'].includes(s.phase)) {
+      ctx.fillStyle = '#00ddff'; ctx.font = 'bold 9px "Courier New", monospace'; ctx.textAlign = 'left';
+      ctx.fillText('DEF — Control MLB #54', 128, 45);
+    }
+
     // Down/Distance bar
     ctx.fillStyle = 'rgba(0,0,0,0.78)'; ctx.fillRect(0, 50, CW, 22);
     const inPlay = ['live','pass_mode','ball_in_air','tackle_anim','pre_snap','result'].includes(s.phase);
@@ -1153,7 +1383,6 @@ export class GameEngine {
       ctx.fillText(`${dn} & ${s.distance}   ·   ${yl}`, CW / 2, 66);
     }
 
-    // Mini field map
     this.rMiniMap();
   }
 
@@ -1202,19 +1431,32 @@ export class GameEngine {
       ctx.fillText(pl.description, bx, by + 34);
     }
     ctx.fillStyle = '#446'; ctx.font = '9px "Courier New", monospace'; ctx.textAlign = 'center';
-    ctx.fillText('1-6 quick-select · ARROWS navigate · ENTER/CLICK confirm', cx, cy + 120);
-    ctx.fillStyle = '#334'; ctx.fillRect(cx - 90, cy + 126, 180, 18);
-    ctx.fillStyle = '#667'; ctx.font = '9px "Courier New", monospace';
-    ctx.fillText(`Difficulty: ${s.difficulty}`, cx, cy + 139);
+    ctx.fillText('1-6 quick-select · ARROWS navigate · SPACE/CLICK confirm', cx, cy + 120);
+
+    // Show who is on offense/defense
+    const userOnOffense = s.possession === s.controlledTeam;
+    const modeColor = userOnOffense ? '#4488ee' : '#ee8844';
+    const modeLabel = userOnOffense ? '⚔ YOUR OFFENSE' : '🛡 YOUR DEFENSE';
+    ctx.fillStyle = modeColor; ctx.font = 'bold 10px "Courier New", monospace';
+    ctx.fillText(modeLabel, cx, cy + 136);
   }
 
   // ─── PRE-SNAP ────────────────────────────
   private rPreSnap() {
     const ctx = this.ctx;
+    const s = this.state;
+    const userOnOffense = s.possession === s.controlledTeam;
     ctx.fillStyle = 'rgba(0,0,0,0.65)'; ctx.fillRect(0, CH - 55, CW, 55);
     ctx.fillStyle = '#ffe066'; ctx.font = 'bold 14px "Courier New", monospace'; ctx.textAlign = 'center';
-    ctx.fillText('PRESS [SPACE] TO SNAP — HOLD [LEFT CLICK] TO AIM PASS', CW / 2, CH - 28);
-    const pl = this.state.selectedPlay;
+    if (userOnOffense) {
+      ctx.fillText('PRESS [SPACE] TO SNAP — HOLD [LEFT CLICK] TO AIM PASS', CW / 2, CH - 28);
+    } else {
+      ctx.fillText('PRESS [SPACE] TO START PLAY — YOU ARE ON DEFENSE', CW / 2, CH - 28);
+      ctx.fillStyle = '#00ddff'; ctx.font = '11px "Courier New", monospace';
+      ctx.fillText('CONTROL MLB #54 with WASD/ARROWS — Get to the ball carrier!', CW / 2, CH - 10);
+      return;
+    }
+    const pl = s.selectedPlay;
     if (pl) { ctx.fillStyle = '#fff'; ctx.font = '11px "Courier New", monospace'; ctx.fillText(`▶ ${pl.name} · ${pl.description}`, CW / 2, CH - 10); }
   }
 
@@ -1245,7 +1487,6 @@ export class GameEngine {
       ctx.beginPath(); ctx.arc(px, py, 3 - t * 1.2, 0, Math.PI * 2); ctx.fill();
     }
     ctx.globalAlpha = 1;
-    // Reticle
     ctx.strokeStyle = 'rgba(255,224,102,0.75)'; ctx.lineWidth = 1.5;
     ctx.setLineDash([4, 3]);
     ctx.beginPath(); ctx.arc(end.x, end.y, 15, 0, Math.PI * 2); ctx.stroke();
@@ -1258,11 +1499,18 @@ export class GameEngine {
 
   private rLiveHint() {
     const ctx = this.ctx;
+    const s = this.state;
+    const userOnOffense = s.possession === s.controlledTeam;
     ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(0, CH - 30, CW, 30);
     ctx.fillStyle = '#888'; ctx.font = '10px "Courier New", monospace'; ctx.textAlign = 'center';
-    const c = this.players.find(p => p.isCarrier);
-    if (c?.role === 'QB') ctx.fillText('WASD / ARROWS: Move QB   HOLD LMB: Aim pass   RELEASE: Throw', CW / 2, CH - 10);
-    else ctx.fillText('WASD / ARROWS: Run with the ball carrier   Break those tackles!', CW / 2, CH - 10);
+    if (userOnOffense) {
+      const c = this.players.find(p => p.isCarrier);
+      if (c?.role === 'QB') ctx.fillText('WASD / ARROWS: Move QB   HOLD LMB: Aim pass   RELEASE: Throw', CW / 2, CH - 10);
+      else ctx.fillText('WASD / ARROWS: Run with the ball carrier   Break those tackles!', CW / 2, CH - 10);
+    } else {
+      ctx.fillStyle = '#00ddff';
+      ctx.fillText('WASD / ARROWS: Move MLB defender   Reach the ball carrier to tackle!', CW / 2, CH - 10);
+    }
   }
 
   // ─── RESULT ──────────────────────────────
@@ -1313,87 +1561,6 @@ export class GameEngine {
     ctx.fillText(s.resultText, CW / 2, CH / 2 + 58);
   }
 
-  // ─── TEAM SELECT ─────────────────────────
-  private rTeamSelect() {
-    const ctx = this.ctx, s = this.state;
-    const grad = ctx.createLinearGradient(0, 0, 0, CH);
-    grad.addColorStop(0, '#09101e'); grad.addColorStop(1, '#0d1828');
-    ctx.fillStyle = grad; ctx.fillRect(0, 0, CW, CH);
-
-    ctx.fillStyle = '#FFE500'; ctx.font = 'bold 30px "Courier New", monospace'; ctx.textAlign = 'center';
-    ctx.fillText('GRIDIRON BLITZ', CW / 2, 46);
-    ctx.fillStyle = '#556'; ctx.font = '10px "Courier New", monospace';
-    ctx.fillText('2D American Football · 32 Teams · City + Initial Only · No Official Marks', CW / 2, 65);
-
-    const panelW = 240, panelH = 320, panelY = 80;
-    const leftX = CW / 2 - panelW - 28, rightX = CW / 2 + 28;
-    const visCount = 7, rowH = 37;
-
-    const drawPanel = (tidx: number, px: number, label: string, colId: number) => {
-      const active = s.menuCursor === colId;
-      ctx.fillStyle = active ? '#111e35' : '#0e141f';
-      ctx.fillRect(px, panelY, panelW, panelH);
-      ctx.strokeStyle = active ? '#4488ee' : '#2a3040'; ctx.lineWidth = 2;
-      ctx.strokeRect(px, panelY, panelW, panelH);
-      ctx.fillStyle = active ? '#4488ee' : '#556'; ctx.font = 'bold 11px "Courier New", monospace'; ctx.textAlign = 'center';
-      ctx.fillText(label, px + panelW / 2, panelY + 20);
-
-      const start = Math.max(0, Math.min(TEAMS.length - visCount, tidx - 4));
-      const listY = panelY + 28;
-      for (let i = 0; i < visCount; i++) {
-        const ti = start + i; if (ti >= TEAMS.length) break;
-        const team = TEAMS[ti];
-        const ry = listY + i * rowH;
-        const sel = ti === tidx;
-        ctx.fillStyle = sel ? team.primary : '#141926';
-        ctx.fillRect(px + 8, ry + 2, panelW - 16, rowH - 4);
-        if (sel) { ctx.strokeStyle = team.secondary; ctx.lineWidth = 2; ctx.strokeRect(px + 8, ry + 2, panelW - 16, rowH - 4); }
-        // Color swatch
-        ctx.fillStyle = team.primary; ctx.fillRect(px + 14, ry + 6, 18, 22);
-        ctx.fillStyle = team.secondary; ctx.fillRect(px + 14, ry + 6 + 11, 18, 11);
-        ctx.fillStyle = sel ? (team.textColor || '#fff') : '#ccc';
-        ctx.font = sel ? 'bold 10px "Courier New", monospace' : '10px "Courier New", monospace'; ctx.textAlign = 'left';
-        ctx.fillText(team.name, px + 40, ry + 19);
-        ctx.fillStyle = '#556'; ctx.font = '8px "Courier New", monospace';
-        ctx.fillText(team.city, px + 40, ry + 31);
-      }
-      // Selected preview
-      const sel = TEAMS[tidx];
-      ctx.fillStyle = sel.primary; ctx.fillRect(px + 8, panelY + panelH - 40, panelW - 16, 32);
-      ctx.fillStyle = sel.textColor || '#fff'; ctx.font = 'bold 10px "Courier New", monospace'; ctx.textAlign = 'center';
-      ctx.fillText(sel.name.toUpperCase(), px + panelW / 2, panelY + panelH - 22);
-    };
-
-    drawPanel(s.selectedTeam1, leftX, 'HOME TEAM', 0);
-    drawPanel(s.selectedTeam2, rightX, 'AWAY TEAM', 1);
-
-    ctx.fillStyle = '#FFE500'; ctx.font = 'bold 20px "Courier New", monospace'; ctx.textAlign = 'center';
-    ctx.fillText('VS', CW / 2, panelY + panelH / 2 + 8);
-
-    // Difficulty
-    const diffs = ['Rookie','Pro','All-Star','Champion','Hall of Fame'];
-    const diffY = panelY + panelH + 18, diffActive = s.menuCursor === 2;
-    ctx.fillStyle = diffActive ? '#4488ee' : '#556'; ctx.font = 'bold 10px "Courier New", monospace'; ctx.textAlign = 'center';
-    ctx.fillText('DIFFICULTY', CW / 2, diffY);
-    for (let i = 0; i < diffs.length; i++) {
-      const bx = CW / 2 - 226 + i * 114;
-      const sel = s.selectedDifficulty === i;
-      ctx.fillStyle = sel ? '#FFE500' : '#1a1f2e';
-      ctx.fillRect(bx, diffY + 8, 106, 28);
-      if (sel) { ctx.strokeStyle = '#FFE500'; ctx.lineWidth = 2; ctx.strokeRect(bx, diffY + 8, 106, 28); }
-      ctx.fillStyle = sel ? '#000' : '#778'; ctx.font = sel ? 'bold 10px "Courier New", monospace' : '10px "Courier New", monospace'; ctx.textAlign = 'center';
-      ctx.fillText(diffs[i], bx + 53, diffY + 26);
-    }
-    ctx.fillStyle = '#334'; ctx.font = '9px "Courier New", monospace'; ctx.textAlign = 'center';
-    ctx.fillText('LEFT/RIGHT: Switch column · UP/DOWN: Scroll · ENTER: Start', CW / 2, diffY + 48);
-
-    // Start button
-    const btnY = CH - 52;
-    ctx.fillStyle = '#FFE500'; ctx.fillRect(CW / 2 - 110, btnY, 220, 38);
-    ctx.fillStyle = '#000'; ctx.font = 'bold 15px "Courier New", monospace'; ctx.textAlign = 'center';
-    ctx.fillText('START GAME  [ENTER / CLICK]', CW / 2, btnY + 24);
-  }
-
   // ─── GAME OVER ───────────────────────────
   private rGameOver() {
     const ctx = this.ctx, s = this.state;
@@ -1415,5 +1582,332 @@ export class GameEngine {
     ctx.fillStyle = '#FFE500'; ctx.fillRect(CW / 2 - 110, CH / 2 + 95, 220, 38);
     ctx.fillStyle = '#000'; ctx.font = 'bold 14px "Courier New", monospace';
     ctx.fillText('PLAY AGAIN  [CLICK]', CW / 2, CH / 2 + 119);
+  }
+
+  // ─── TEAM SELECT ─────────────────────────
+  private rTeamSelect() {
+    const ctx = this.ctx, s = this.state;
+    const grad = ctx.createLinearGradient(0, 0, 0, CH);
+    grad.addColorStop(0, '#060b14'); grad.addColorStop(1, '#0c1628');
+    ctx.fillStyle = grad; ctx.fillRect(0, 0, CW, CH);
+
+    ctx.fillStyle = '#FFE500'; ctx.font = 'bold 32px "Courier New", monospace'; ctx.textAlign = 'center';
+    ctx.fillText('GRIDIRON BLITZ', CW / 2, 46);
+    ctx.fillStyle = '#556'; ctx.font = '10px "Courier New", monospace';
+    ctx.fillText('2D American Football · 32 Teams · City + Initial Only · No Official Marks', CW / 2, 65);
+
+    const panelW = 240, panelH = 300, panelY = 80;
+    const leftX = CW / 2 - panelW - 28, rightX = CW / 2 + 28;
+    const visCount = 6, rowH = 38;
+
+    const drawPanel = (tidx: number, px: number, label: string, colId: number) => {
+      const active = s.menuCursor === colId;
+      ctx.fillStyle = active ? '#111e35' : '#0e141f';
+      ctx.fillRect(px, panelY, panelW, panelH);
+      ctx.strokeStyle = active ? '#4488ee' : '#2a3040'; ctx.lineWidth = 2;
+      ctx.strokeRect(px, panelY, panelW, panelH);
+      ctx.fillStyle = active ? '#4488ee' : '#556'; ctx.font = 'bold 11px "Courier New", monospace'; ctx.textAlign = 'center';
+      ctx.fillText(label, px + panelW / 2, panelY + 20);
+
+      const start = Math.max(0, Math.min(TEAMS.length - visCount, tidx - Math.floor(visCount / 2)));
+      const listY = panelY + 28;
+      for (let i = 0; i < visCount; i++) {
+        const ti = start + i; if (ti >= TEAMS.length) break;
+        const team = TEAMS[ti];
+        const ry = listY + i * rowH;
+        const sel = ti === tidx;
+        ctx.fillStyle = sel ? team.primary : '#141926';
+        ctx.fillRect(px + 8, ry + 2, panelW - 16, rowH - 4);
+        if (sel) { ctx.strokeStyle = team.secondary; ctx.lineWidth = 2; ctx.strokeRect(px + 8, ry + 2, panelW - 16, rowH - 4); }
+        ctx.fillStyle = team.primary; ctx.fillRect(px + 14, ry + 6, 18, 20);
+        ctx.fillStyle = team.secondary; ctx.fillRect(px + 14, ry + 6 + 10, 18, 10);
+        ctx.fillStyle = sel ? (team.textColor || '#fff') : '#ccc';
+        ctx.font = sel ? 'bold 10px "Courier New", monospace' : '10px "Courier New", monospace'; ctx.textAlign = 'left';
+        ctx.fillText(team.name, px + 40, ry + 18);
+        ctx.fillStyle = '#556'; ctx.font = '8px "Courier New", monospace';
+        ctx.fillText(team.city, px + 40, ry + 30);
+      }
+      const sel = TEAMS[tidx];
+      ctx.fillStyle = sel.primary; ctx.fillRect(px + 8, panelY + panelH - 38, panelW - 16, 30);
+      ctx.fillStyle = sel.textColor || '#fff'; ctx.font = 'bold 10px "Courier New", monospace'; ctx.textAlign = 'center';
+      ctx.fillText(sel.name.toUpperCase(), px + panelW / 2, panelY + panelH - 20);
+    };
+
+    drawPanel(s.selectedTeam1, leftX, 'HOME TEAM', 0);
+    drawPanel(s.selectedTeam2, rightX, 'AWAY TEAM', 1);
+
+    ctx.fillStyle = '#FFE500'; ctx.font = 'bold 20px "Courier New", monospace'; ctx.textAlign = 'center';
+    ctx.fillText('VS', CW / 2, panelY + panelH / 2 + 8);
+
+    // Difficulty
+    const diffs = ['Rookie','Pro','All-Star','Champion','Hall of Fame'];
+    const diffY = panelY + panelH + 14, diffActive = s.menuCursor === 2;
+    ctx.fillStyle = diffActive ? '#4488ee' : '#556'; ctx.font = 'bold 10px "Courier New", monospace'; ctx.textAlign = 'center';
+    ctx.fillText('DIFFICULTY', CW / 2, diffY);
+    for (let i = 0; i < diffs.length; i++) {
+      const bx = CW / 2 - 226 + i * 114;
+      const sel = s.selectedDifficulty === i;
+      ctx.fillStyle = sel ? '#FFE500' : '#1a1f2e';
+      ctx.fillRect(bx, diffY + 8, 106, 28);
+      if (sel) { ctx.strokeStyle = '#FFE500'; ctx.lineWidth = 2; ctx.strokeRect(bx, diffY + 8, 106, 28); }
+      ctx.fillStyle = sel ? '#000' : '#778'; ctx.font = sel ? 'bold 10px "Courier New", monospace' : '10px "Courier New", monospace'; ctx.textAlign = 'center';
+      ctx.fillText(diffs[i], bx + 53, diffY + 26);
+    }
+
+    ctx.fillStyle = '#334'; ctx.font = '9px "Courier New", monospace'; ctx.textAlign = 'center';
+    ctx.fillText('LEFT/RIGHT: Switch column · UP/DOWN: Scroll · ENTER: Start', CW / 2, diffY + 46);
+
+    // YOU CONTROL toggle
+    const ctrlY = CH - 90;
+    const ctrlActive = s.menuCursor === 3;
+    ctx.fillStyle = ctrlActive ? '#1a2035' : '#111620';
+    ctx.fillRect(CW / 2 - 155, ctrlY - 4, 310, 30);
+    ctx.strokeStyle = ctrlActive ? '#00ddff' : '#2a3040'; ctx.lineWidth = 2;
+    ctx.strokeRect(CW / 2 - 155, ctrlY - 4, 310, 30);
+
+    ctx.fillStyle = ctrlActive ? '#00ddff' : '#556'; ctx.font = 'bold 9px "Courier New", monospace'; ctx.textAlign = 'center';
+    ctx.fillText('YOU CONTROL:', CW / 2 - 80, ctrlY + 10);
+
+    const homeCtrl = s.controlledTeam === 'home';
+    ctx.fillStyle = homeCtrl ? '#FFE500' : '#1a1f2e';
+    ctx.fillRect(CW / 2 - 18, ctrlY - 2, 72, 24);
+    ctx.fillStyle = homeCtrl ? '#000' : '#556'; ctx.font = homeCtrl ? 'bold 9px "Courier New", monospace' : '9px "Courier New", monospace'; ctx.textAlign = 'center';
+    ctx.fillText('HOME', CW / 2 + 18, ctrlY + 12);
+
+    ctx.fillStyle = !homeCtrl ? '#FFE500' : '#1a1f2e';
+    ctx.fillRect(CW / 2 + 58, ctrlY - 2, 72, 24);
+    ctx.fillStyle = !homeCtrl ? '#000' : '#556'; ctx.font = !homeCtrl ? 'bold 9px "Courier New", monospace' : '9px "Courier New", monospace'; ctx.textAlign = 'center';
+    ctx.fillText('AWAY', CW / 2 + 94, ctrlY + 12);
+
+    ctx.fillStyle = '#334'; ctx.font = '8px "Courier New", monospace';
+    ctx.fillText('[C] to toggle · cursor 4 to focus', CW / 2 + 75, ctrlY + 26);
+
+    // Start button
+    ctx.fillStyle = '#FFE500'; ctx.fillRect(CW / 2 - 110, CH - 52, 220, 38);
+    ctx.fillStyle = '#000'; ctx.font = 'bold 15px "Courier New", monospace'; ctx.textAlign = 'center';
+    ctx.fillText('START GAME  [ENTER / CLICK]', CW / 2, CH - 28);
+  }
+
+  // ─── COMMENTARY ──────────────────────────
+  private rCommentary() {
+    const ctx = this.ctx, s = this.state;
+    const grad = ctx.createLinearGradient(0, 0, 0, CH);
+    grad.addColorStop(0, '#050810'); grad.addColorStop(1, '#0a1520');
+    ctx.fillStyle = grad; ctx.fillRect(0, 0, CW, CH);
+
+    // TV broadcast bar
+    ctx.fillStyle = '#1a2840'; ctx.fillRect(0, 0, CW, 48);
+    ctx.fillStyle = '#FFE500'; ctx.fillRect(0, 0, 6, 48);
+    ctx.fillStyle = '#FFE500'; ctx.font = 'bold 13px "Courier New", monospace'; ctx.textAlign = 'left';
+    ctx.fillText('GRIDIRON BLITZ LIVE', 20, 20);
+    ctx.fillStyle = '#88aacc'; ctx.font = '10px "Courier New", monospace';
+    ctx.fillText('NETWORK BROADCAST', 20, 38);
+    const now = new Date();
+    ctx.fillStyle = '#667'; ctx.textAlign = 'right';
+    ctx.fillText(`${now.getHours()}:${now.getMinutes().toString().padStart(2,'0')}`, CW - 20, 22);
+
+    // Microphone icon (simple)
+    ctx.fillStyle = '#2a4060'; ctx.beginPath(); ctx.arc(CW / 2, 140, 50, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#FFE500'; ctx.font = '40px "Courier New", monospace'; ctx.textAlign = 'center';
+    ctx.fillText('🎙', CW / 2, 158);
+
+    const lines = [
+      'WELCOME TO GRIDIRON BLITZ!',
+      `TODAY: ${s.homeTeam.name.toUpperCase()}  vs  ${s.awayTeam.name.toUpperCase()}`,
+      `DIFFICULTY: ${s.difficulty.toUpperCase()}`,
+      'COIN TOSS COMING UP...',
+    ];
+
+    for (let i = 0; i <= s.commentaryStep && i < lines.length; i++) {
+      const alpha = i < s.commentaryStep ? 0.5 : Math.min(1, (s.phaseTimer % 1.4) * 3);
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = i === 0 ? '#FFE500' : '#cce0ff';
+      ctx.font = i === 0 ? 'bold 22px "Courier New", monospace' : '15px "Courier New", monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(lines[i], CW / 2, 230 + i * 50);
+    }
+    ctx.globalAlpha = 1;
+
+    // Team colors strip
+    const h = s.homeTeam, a = s.awayTeam;
+    ctx.fillStyle = h.primary; ctx.fillRect(0, CH - 60, CW / 2, 60);
+    ctx.fillStyle = a.primary; ctx.fillRect(CW / 2, CH - 60, CW / 2, 60);
+    ctx.fillStyle = h.textColor; ctx.font = 'bold 14px "Courier New", monospace'; ctx.textAlign = 'center';
+    ctx.fillText(h.name, CW / 4, CH - 35);
+    ctx.fillStyle = h.secondary; ctx.font = '10px "Courier New", monospace';
+    ctx.fillText('HOME', CW / 4, CH - 18);
+    ctx.fillStyle = a.textColor; ctx.font = 'bold 14px "Courier New", monospace';
+    ctx.fillText(a.name, 3 * CW / 4, CH - 35);
+    ctx.fillStyle = a.secondary; ctx.font = '10px "Courier New", monospace';
+    ctx.fillText('AWAY', 3 * CW / 4, CH - 18);
+
+    ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.font = '10px "Courier New", monospace'; ctx.textAlign = 'center';
+    ctx.fillText('[SPACE / CLICK to skip]', CW / 2, CH - 65);
+  }
+
+  // ─── COIN TOSS ───────────────────────────
+  private rCoinToss() {
+    const ctx = this.ctx, s = this.state;
+    const grad = ctx.createLinearGradient(0, 0, 0, CH);
+    grad.addColorStop(0, '#080c14'); grad.addColorStop(1, '#101828');
+    ctx.fillStyle = grad; ctx.fillRect(0, 0, CW, CH);
+
+    ctx.fillStyle = '#FFE500'; ctx.font = 'bold 28px "Courier New", monospace'; ctx.textAlign = 'center';
+    ctx.fillText('COIN TOSS', CW / 2, 60);
+
+    // Animated coin
+    const t = s.phaseTimer;
+    const cx = CW / 2, cy = 200;
+    const ry = s.coinTossWinner ? 32 : Math.abs(Math.sin(t * 8)) * 32 + 4;
+    const coinColor = s.coinTossWinner
+      ? (s.coinTossWinner === 'home' ? s.homeTeam.primary : s.awayTeam.primary)
+      : '#c8a020';
+    ctx.fillStyle = coinColor;
+    ctx.beginPath(); ctx.ellipse(cx, cy, 48, ry, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#fff8'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.ellipse(cx, cy, 48, ry, 0, 0, Math.PI * 2); ctx.stroke();
+
+    if (!s.coinTossWinner || ry > 10) {
+      ctx.fillStyle = '#fff'; ctx.font = 'bold 18px "Courier New", monospace'; ctx.textAlign = 'center';
+      ctx.fillText('?', cx, cy + 7);
+    }
+
+    if (s.coinTossWinner) {
+      const winner = s.coinTossWinner === 'home' ? s.homeTeam : s.awayTeam;
+      const kicker = s.kickingTeam === 'home' ? s.homeTeam : s.awayTeam;
+      const receiver = s.possession === 'home' ? s.homeTeam : s.awayTeam;
+
+      const a = Math.min(1, (s.phaseTimer - 1.2) * 2);
+      ctx.globalAlpha = a;
+      ctx.fillStyle = winner.secondary; ctx.font = 'bold 20px "Courier New", monospace'; ctx.textAlign = 'center';
+      ctx.fillText(`${winner.name.toUpperCase()} WINS THE TOSS!`, CW / 2, 295);
+      ctx.fillStyle = '#cce0ff'; ctx.font = '14px "Courier New", monospace';
+      ctx.fillText(`They elect to RECEIVE`, CW / 2, 330);
+      ctx.fillStyle = '#aaa'; ctx.font = '13px "Courier New", monospace';
+      ctx.fillText(`${receiver.name} will receive · ${kicker.name} will kick`, CW / 2, 358);
+
+      // Indicator: who you control
+      const ctrl = s.controlledTeam === 'home' ? s.homeTeam : s.awayTeam;
+      ctx.fillStyle = '#00ddff'; ctx.font = 'bold 12px "Courier New", monospace';
+      ctx.fillText(`YOU ARE CONTROLLING: ${ctrl.name.toUpperCase()}`, CW / 2, 395);
+
+      ctx.globalAlpha = 0.5 + Math.sin(s.phaseTimer * 4) * 0.25;
+      ctx.fillStyle = '#FFE500'; ctx.font = '11px "Courier New", monospace';
+      ctx.fillText('[SPACE / CLICK] to continue to KICKOFF', CW / 2, 440);
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  // ─── KICKOFF ─────────────────────────────
+  private rKickoff() {
+    const ctx = this.ctx, s = this.state;
+    const t = s.phaseTimer;
+
+    // Overlay
+    ctx.fillStyle = 'rgba(0,0,0,0.82)'; ctx.fillRect(0, 0, CW, CH);
+
+    // Big KICKOFF title
+    const pulse = 1 + Math.sin(t * 5) * 0.03;
+    ctx.save(); ctx.translate(CW / 2, 160); ctx.scale(pulse, pulse);
+    ctx.fillStyle = '#FFE500'; ctx.font = 'bold 60px "Courier New", monospace'; ctx.textAlign = 'center';
+    ctx.fillText('KICKOFF!', 0, 0);
+    ctx.restore();
+
+    // Animated ball arc across the screen
+    const ballT = Math.min(1, Math.max(0, (t - 0.3) / 1.8));
+    if (ballT > 0) {
+      const bx = 80 + ballT * (CW - 160);
+      const by = CH / 2 - Math.sin(ballT * Math.PI) * 160;
+      ctx.save(); ctx.translate(bx, by);
+      ctx.rotate(ballT * Math.PI * 3);
+      ctx.fillStyle = '#8B4513';
+      ctx.beginPath(); ctx.ellipse(0, 0, 12, 7.5, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(-4, -2); ctx.lineTo(4, -2);
+      ctx.moveTo(-3, 0.5); ctx.lineTo(3, 0.5);
+      ctx.moveTo(-4, 2.5); ctx.lineTo(4, 2.5);
+      ctx.stroke();
+      ctx.restore();
+
+      // Trail
+      for (let i = 1; i <= 5; i++) {
+        const trail = Math.max(0, ballT - i * 0.04);
+        const tx2 = 80 + trail * (CW - 160);
+        const ty2 = CH / 2 - Math.sin(trail * Math.PI) * 160;
+        ctx.globalAlpha = 0.1 * (6 - i);
+        ctx.fillStyle = '#ffcc44';
+        ctx.beginPath(); ctx.arc(tx2, ty2, 5 - i * 0.7, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    // Team info
+    const kicker = s.kickingTeam === 'home' ? s.homeTeam : s.awayTeam;
+    const receiver = s.possession === 'home' ? s.homeTeam : s.awayTeam;
+
+    ctx.fillStyle = kicker.secondary; ctx.font = '14px "Courier New", monospace'; ctx.textAlign = 'left';
+    ctx.fillText(`⚡ ${kicker.name} KICKING`, 60, CH - 100);
+    ctx.fillStyle = receiver.secondary; ctx.textAlign = 'right';
+    ctx.fillText(`${receiver.name} RECEIVING ▶`, CW - 60, CH - 100);
+
+    // Phase text
+    if (t < 0.4) {
+      ctx.fillStyle = '#fff'; ctx.font = '14px "Courier New", monospace'; ctx.textAlign = 'center';
+      ctx.fillText('Get ready...', CW / 2, CH - 60);
+    } else if (t < 2.2) {
+      ctx.fillStyle = '#aaa'; ctx.font = '13px "Courier New", monospace'; ctx.textAlign = 'center';
+      ctx.fillText('Ball is in the air!', CW / 2, CH - 60);
+    } else {
+      ctx.fillStyle = '#FFE500'; ctx.font = 'bold 15px "Courier New", monospace'; ctx.textAlign = 'center';
+      ctx.fillText('TOUCHBACK — Ball placed at the 20', CW / 2, CH - 60);
+      ctx.fillStyle = '#aaa'; ctx.font = '11px "Courier New", monospace';
+      ctx.fillText('[SPACE / CLICK] to start your drive', CW / 2, CH - 38);
+    }
+
+    // Q info
+    ctx.fillStyle = '#446'; ctx.font = '11px "Courier New", monospace'; ctx.textAlign = 'center';
+    ctx.fillText(`QUARTER ${s.quarter}  ·  ${s.homeTeam.name} ${s.homeScore} — ${s.awayTeam.name} ${s.awayScore}`, CW / 2, CH - 14);
+  }
+
+  // ─── PAUSE ───────────────────────────────
+  private rPause() {
+    const ctx = this.ctx;
+    const s = this.state;
+    ctx.fillStyle = 'rgba(0,0,0,0.78)'; ctx.fillRect(0, 0, CW, CH);
+
+    const cx = CW / 2, cy = CH / 2;
+
+    // Panel
+    ctx.fillStyle = '#0d1322';
+    ctx.fillRect(cx - 130, cy - 120, 260, 260);
+    ctx.strokeStyle = '#2a3a60'; ctx.lineWidth = 2;
+    ctx.strokeRect(cx - 130, cy - 120, 260, 260);
+
+    ctx.fillStyle = '#FFE500'; ctx.font = 'bold 22px "Courier New", monospace'; ctx.textAlign = 'center';
+    ctx.fillText('GAME PAUSED', cx, cy - 82);
+
+    // Q / score info
+    const mm = Math.floor(s.timeRemaining / 60), ss2 = Math.floor(s.timeRemaining % 60);
+    ctx.fillStyle = '#889'; ctx.font = '11px "Courier New", monospace';
+    ctx.fillText(`Q${s.quarter}  ${mm}:${ss2.toString().padStart(2,'0')}  ·  ${s.homeTeam.name} ${s.homeScore} – ${s.awayTeam.name} ${s.awayScore}`, cx, cy - 55);
+
+    // Resume button
+    ctx.fillStyle = '#1a3060'; ctx.fillRect(cx - 100, cy - 30, 200, 38);
+    ctx.strokeStyle = '#4488ee'; ctx.lineWidth = 2; ctx.strokeRect(cx - 100, cy - 30, 200, 38);
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 13px "Courier New", monospace';
+    ctx.fillText('▶  RESUME  [P / ESC]', cx, cy - 6);
+
+    // Restart button
+    ctx.fillStyle = '#1a2535'; ctx.fillRect(cx - 100, cy + 20, 200, 38);
+    ctx.strokeStyle = '#3a5070'; ctx.lineWidth = 2; ctx.strokeRect(cx - 100, cy + 20, 200, 38);
+    ctx.fillStyle = '#aaa'; ctx.font = 'bold 13px "Courier New", monospace';
+    ctx.fillText('↺  RESTART GAME', cx, cy + 44);
+
+    // Quit to menu button
+    ctx.fillStyle = '#1a1520'; ctx.fillRect(cx - 100, cy + 70, 200, 38);
+    ctx.strokeStyle = '#504060'; ctx.lineWidth = 2; ctx.strokeRect(cx - 100, cy + 70, 200, 38);
+    ctx.fillStyle = '#887'; ctx.font = 'bold 13px "Courier New", monospace';
+    ctx.fillText('✕  QUIT TO MENU', cx, cy + 94);
   }
 }
