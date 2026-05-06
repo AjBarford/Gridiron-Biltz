@@ -3,10 +3,25 @@ export interface Vec2 {
   y: number;
 }
 
-export type PlayerRole = 'QB' | 'RB' | 'WR' | 'TE' | 'C' | 'LG' | 'RG' | 'LT' | 'RT' | 'DL' | 'LB' | 'CB' | 'S';
+export type PlayerRole =
+  | "QB"
+  | "RB"
+  | "WR"
+  | "TE"
+  | "C"
+  | "LG"
+  | "RG"
+  | "LT"
+  | "RT"
+  | "DL"
+  | "LB"
+  | "CB"
+  | "S";
 
+// Consolidated Player Interface
 export interface Player {
-  id: number;
+  id: number; // Keep as number to match your engine's logic
+  name: string; // Added: e.g., "J. Allen"
   x: number;
   y: number;
   vx: number;
@@ -30,6 +45,10 @@ export interface Player {
   facingRight: boolean;
   animFrame: number;
   animTimer: number;
+  // Added from Prompt 2 requirements:
+  style: "Cannon Arm" | "Scrambler" | "Tank";
+  strength: number;
+  stamina: number;
 }
 
 export interface Ball {
@@ -50,15 +69,15 @@ export interface Ball {
 
 export interface Particle {
   x: number;
+  y: number;
   vx: number;
   vy: number;
   life: number;
   maxLife: number;
   color: string;
   size: number;
-  type: 'turf' | 'hit' | 'confetti' | 'star';
+  type: "turf" | "hit" | "confetti" | "star";
   gravity: number;
-  y: number;
 }
 
 export interface NFLTeam {
@@ -70,7 +89,13 @@ export interface NFLTeam {
   textColor: string;
 }
 
-export type PlayId = 'hb_dive' | 'option' | 'counter' | 'short_out' | 'go_route' | 'crossing';
+export type PlayId =
+  | "hb_dive"
+  | "option"
+  | "counter"
+  | "short_out"
+  | "go_route"
+  | "crossing";
 
 export interface Play {
   id: PlayId;
@@ -80,23 +105,36 @@ export interface Play {
 }
 
 export type GamePhase =
-  | 'team_select'
-  | 'commentary'
-  | 'coin_toss'
-  | 'kickoff'
-  | 'play_call'
-  | 'pre_snap'
-  | 'live'
-  | 'pass_mode'
-  | 'ball_in_air'
-  | 'tackle_anim'
-  | 'result'
-  | 'touchdown'
-  | 'turnover'
-  | 'pause'
-  | 'game_over';
+  | "team_select"
+  | "commentary"
+  | "coin_toss"
+  | "kickoff"
+  | "play_call"
+  | "pre_snap"
+  | "live"
+  | "pass_mode"
+  | "ball_in_air"
+  | "tackle_anim"
+  | "result"
+  | "touchdown"
+  | "turnover"
+  | "pause"
+  | "game_over";
 
-export type Difficulty = 'Rookie' | 'Pro' | 'All-Star' | 'Champion' | 'Hall of Fame';
+// Using your new numeric 1-5 scale for logic, and string labels for UI
+export type DifficultyLabel =
+  | "Rookie"
+  | "Pro"
+  | "All-Star"
+  | "Champion"
+  | "Hall of Fame";
+
+export interface GameSettings {
+  difficulty: 1 | 2 | 3 | 4 | 5;
+  weather: "Clear" | "Rain" | "Snow";
+  time: "Day" | "Afternoon" | "Night";
+  commentaryEnabled: boolean;
+}
 
 export interface Camera {
   x: number;
@@ -121,9 +159,10 @@ export interface GameState {
   timeRemaining: number;
   homeTeam: NFLTeam;
   awayTeam: NFLTeam;
-  possession: 'home' | 'away';
+  possession: "home" | "away";
   selectedPlay: Play | null;
-  difficulty: Difficulty;
+  difficulty: DifficultyLabel;
+  settings: GameSettings; // Integrated the new settings here
   phaseTimer: number;
   resultText: string;
   firstDownMarker: number;
@@ -134,9 +173,9 @@ export interface GameState {
   lastGainYards: number;
   tdAnimTimer: number;
   turnoverText: string;
-  controlledTeam: 'home' | 'away';
+  controlledTeam: "home" | "away";
   pausePrevPhase: GamePhase;
   commentaryStep: number;
-  coinTossWinner: 'home' | 'away' | null;
-  kickingTeam: 'home' | 'away';
+  coinTossWinner: "home" | "away" | null;
+  kickingTeam: "home" | "away";
 }

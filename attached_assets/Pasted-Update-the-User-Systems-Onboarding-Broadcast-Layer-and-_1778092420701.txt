@@ -1,0 +1,30 @@
+Update the User Systems, Onboarding, Broadcast Layer, and Gameplay Balance:
+
+1. LOGIN & ONBOARDING FLOW:
+- Create a Landing Screen with "Log in with Replit", "Create Account", and "Play as Guest".
+- Guest Logic: If "Guest" is clicked, show a "Progress will not save" warning and go to the Main Menu.
+- New User Sequence: After login, prompt the user to pick their "Favorite Team" (e.g., New York G, Kansas City C) and "Starting Difficulty" (1-5).
+- Tutorial: Show a visual overlay of the 4 control schemes (WASD, Arrows, Mouse, Gamepad). Add a prominent "SKIP TUTORIAL" button that leads to the Main Menu.
+
+2. PRE-GAME & CUSTOMIZATION:
+- Main Menu: Enable "Play Now". When clicked, show a "Match Prep" screen:
+  - Select Difficulty (1-5), Weather (Clear, Rain, Snow), and Time (Day, Afternoon, Night).
+  - Select Jersey: Toggle between Home (Team Colors) and Away (White).
+- Player Customization: Create a menu to edit players. Include "Player Styles":
+  - Cannon Arm: Higher pass velocity (Josh Allen style).
+  - Scrambler: Higher agility and acceleration.
+  - Tank: Higher broken-tackle probability.
+
+3. BROADCAST & DYNAMIC COMMENTARY:
+- Commentary Engine: Implement text-based play-by-play that triggers on events (Sacks, INTs, Big Gains, TDs).
+- Variety: Use arrays of 5+ phrases per event to ensure it isn't repetitive (e.g., "He's at the 20, the 10...", "Unbelievable play!", "The defense got cooked!").
+- UI Presentation: Add dynamic "TV-style" scoreboard overlays (mimicking ESPN/FOX layouts) that update live.
+- Audio: Add a slider in Settings to toggle Commentary ON/OFF and adjust volume.
+
+4. GAMEPLAY REBALANCING:
+- Sprint Mechanic: Add a Sprint button (Space/Shift/Gamepad A) with a visible green Stamina Bar above the player.
+- Run Game Fix: Increase O-Line block duration by 1.5 seconds. Adjust AI pursuit angles so the runner isn't instantly swarmed. 
+- Broken Tackles: Scale broken tackle chance based on the "Tank" attribute and momentum, allowing for 5+ yard gains.
+- Sliders Menu: Add a "Gameplay Sliders" screen for User QB Accuracy, AI Pass Rush, and Speed Threshold.
+
+Legal Note: Use city names and initials (New York G). Use player initials (J. Allen). Apply specific hex codes: NYG (#0B2265, #A71930), KC (#E31837, #FFB81C), LAR (#003594, #FFA300).
