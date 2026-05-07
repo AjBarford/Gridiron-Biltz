@@ -334,6 +334,21 @@ export class GameEngine {
   // Persists across game resets — not stored in GameState
   private showControls = true;
 
+  // Per-team / per-position / per-jersey style edits.
+  // Keyed by team.abbr → role → jersey num → style. We use `abbr` (not `city`)
+  // because two teams share a city (e.g. New York Giants & New York Jets) and
+  // we layer by role because jersey numbers can repeat across positions on
+  // the same team. Persisted to localStorage so edits survive page reloads.
+  private playerEdits: Record<string, Record<string, Record<number, PlayerStyle>>> = {};
+  private static PLAYER_EDITS_KEY = 'gridiron_player_edits_v2';
+
+  // Customize screen UI state (which position tab is selected)
+  private customizePosTab: PlayerRole = 'QB';
+
+  // Referees on the field — 3 zebra-striped officials that drift around,
+  // dodge the ball carrier, and throw a yellow flag when a penalty fires.
+  private refs: { x: number; y: number; tx: number; ty: number; vx: number; vy: number; flagT: number; flagX: number; flagY: number; flagAng: number }[] = [];
+
   // Kick meter state (private engine, not persisted to GameState render reads)
   private kickMeterNeedle = 50;
   private kickMeterFill = 0;
@@ -374,6 +389,7 @@ export class GameEngine {
   constructor(canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D) {
     void canvas;
     this.ctx = ctx;
+    this.loadPlayerEdits();
     this.initState();
     this.setupListeners();
   }
@@ -817,6 +833,12 @@ export class GameEngine {
       consecutiveRunGains: 0,
       sidelineReaction: "none",
       sidelineTimer: 0,
+      momentumHome: 0,
+      momentumAway: 0,
+      heatCheckTeam: null,
+      heatCheckTimer: 0,
+      celebrationName: "",
+      celebrationTimer: 0,
     };
     this.camera = {
       x: FW / 2,
@@ -939,7 +961,11 @@ export class GameEngine {
       const playerName = rosterEntry ? rosterEntry.name : nextName(role);
       const playerNum = rosterEntry ? rosterEntry.num : num;
       const rosterStyle = rosterEntry?.style;
-      const style = s.customPlayerStyles[role] ?? rosterStyle ?? defStyle;
+      // Per-player edit (e.g. user customized "J. Dart" on Giants) takes top priority.
+      const perPlayerStyle = this.playerEdits[teamRef.abbr]?.[role]?.[playerNum];
+      const style = perPlayerStyle ?? s.customPlayerStyles[role] ?? rosterStyle ?? defStyle;
+      // Heat Check: +5% top speed for the team in possession of momentum
+      const heatBoost = s.heatCheckTeam === teamSide ? 1.05 : 1.0;
       return {
         id,
         name: playerName,
@@ -950,7 +976,7 @@ export class GameEngine {
         role,
         isOffense: isOff,
         weight: WGT[role] ?? 2,
-        maxSpeed: (BASE_SPD[role] ?? 200) * speedMult,
+        maxSpeed: (BASE_SPD[role] ?? 200) * speedMult * heatBoost,
         isCarrier: false,
         isTackled: false,
         tackleTimer: 0,
@@ -1175,6 +1201,17 @@ export class GameEngine {
       this.commentaryTimer -= dt;
       if (this.commentaryTimer < 0) this.commentaryTimer = 0;
     }
+    // Tick celebration + heat-check timers regardless of phase
+    if (this.state.celebrationTimer > 0) {
+      this.state.celebrationTimer = Math.max(0, this.state.celebrationTimer - dt);
+      if (this.state.celebrationTimer === 0) this.state.celebrationName = "";
+    }
+    if (this.state.heatCheckTimer > 0) {
+      this.state.heatCheckTimer = Math.max(0, this.state.heatCheckTimer - dt);
+      if (this.state.heatCheckTimer === 0) this.state.heatCheckTeam = null;
+    }
+    // Update referees (only meaningful during gameplay phases — guarded internally)
+    this.updateRefs(dt);
     switch (this.state.phase) {
       case "landing":
         this.doLanding(dt);
@@ -1635,29 +1672,60 @@ export class GameEngine {
 
   // ─── PHASE: PLAYER CUSTOMIZE ─────────────────────────
   private checkCustomizeClick(mx: number, my: number) {
-    const cx = CW / 2,
-      cy = CH / 2;
-    if (mx > cx - 100 && mx < cx + 100 && my > CH - 60 && my < CH - 20) {
+    const cx = CW / 2;
+    const team = this.getCustomizeTeam();
+
+    // BACK button
+    if (mx > cx - 270 && mx < cx - 90 && my > CH - 58 && my < CH - 20) {
       this.state.phase = this.prevModalPhase;
       return;
     }
-    const customizable: PlayerRole[] = [
-      "QB",
-      "RB",
-      "WR",
-      "TE",
-      "LB",
-      "CB",
-      "S",
-    ];
-    const styles: PlayerStyle[] = ["Cannon Arm", "Scrambler", "Tank"];
-    customizable.forEach((role, i) => {
-      const row = cy - 120 + i * 60;
-      styles.forEach((style, j) => {
-        const bx = cx - 80 + j * 140;
-        if (mx > bx - 60 && mx < bx + 60 && my > row - 2 && my < row + 32) {
-          this.state.customPlayerStyles[role] = style;
-          return;
+    // RESET TEAM button
+    if (mx > cx + 90 && mx < cx + 270 && my > CH - 58 && my < CH - 20) {
+      delete this.playerEdits[team.abbr];
+      this.savePlayerEdits();
+      return;
+    }
+
+    // POSITION TABS
+    const tabs: PlayerRole[] = ["QB", "RB", "WR", "TE", "LB", "CB", "S"];
+    const tw = 64, gap = 6;
+    const totalW = tabs.length * tw + (tabs.length - 1) * gap;
+    const x0 = cx - totalW / 2;
+    for (let i = 0; i < tabs.length; i++) {
+      const tx = x0 + i * (tw + gap);
+      if (mx > tx && mx < tx + tw && my > 108 && my < 134) {
+        this.customizePosTab = tabs[i];
+        return;
+      }
+    }
+
+    // PLAYER ROWS — style buttons
+    const role = this.customizePosTab;
+    const roster = team.roster?.[role] ?? [];
+    const styles: (PlayerStyle | "Default")[] =
+      ["Default", "Cannon Arm", "Scrambler", "Tank"];
+    roster.slice(0, 5).forEach((rp, i) => {
+      const ry = 158 + i * 56;
+      styles.forEach((st, j) => {
+        const bw = 86, bx = cx + 0 + j * (bw + 4);
+        if (mx > bx && mx < bx + bw && my > ry + 8 && my < ry + 42) {
+          if (st === "Default") {
+            // Clear the per-player override at (team, role, num)
+            const teamMap = this.playerEdits[team.abbr];
+            const roleMap = teamMap?.[role];
+            if (roleMap) {
+              delete roleMap[rp.num];
+              if (Object.keys(roleMap).length === 0) delete teamMap[role];
+              if (teamMap && Object.keys(teamMap).length === 0)
+                delete this.playerEdits[team.abbr];
+            }
+          } else {
+            if (!this.playerEdits[team.abbr]) this.playerEdits[team.abbr] = {};
+            if (!this.playerEdits[team.abbr][role]) this.playerEdits[team.abbr][role] = {};
+            this.playerEdits[team.abbr][role][rp.num] = st;
+          }
+          this.savePlayerEdits();
         }
       });
     });
@@ -2182,7 +2250,29 @@ export class GameEngine {
     if (pen) {
       txt = `🟡 ${pen}`;
       s.penaltyFlag = true;
+      this.throwFlagFromNearestRef();
     } else s.penaltyFlag = false;
+
+    // ── MOMENTUM accrual (signature plays fill the meter) ────────────
+    {
+      const carrier = this.players.find((p) => p.isCarrier);
+      const carrierName = carrier?.name ?? "";
+      const isSignature =
+        /\b(J\. Dart|C\. Skattebo|C\. Ward)\b/.test(carrierName);
+      let pts = 0;
+      if (s.fieldPosition >= 100)         pts += 50; // touchdown
+      else if (gainYds >= 20)             pts += 30;
+      else if (gainYds >= 12)             pts += 18;
+      else if (gainYds >= 6)              pts += 8;
+      if (isSignature && gainYds >= 6)    pts += 20; // signature "celly" bonus
+      if (gainYds < 0)                    pts -= 5;  // defense forced TFL
+      if (pts !== 0) this.addMomentum(s.possession, pts);
+      // Sacks / TFLs give defense momentum too
+      if (gainYds < -2) {
+        const def = s.possession === "home" ? "away" : "home";
+        this.addMomentum(def, 14);
+      }
+    }
 
     if (s.fieldPosition >= 100) {
       this.onTouchdown();
@@ -2224,6 +2314,13 @@ export class GameEngine {
       s.down++;
       if (s.down > 4) {
         s.turnoverText = "TURNOVER ON DOWNS";
+        // Defense (current possessor BEFORE the swap) just got a 4th-down stop —
+        // trigger the team-wide "Zombieland" celebration and a momentum spike.
+        const stoppingTeam: "home" | "away" =
+          s.possession === "home" ? "away" : "home";
+        s.celebrationName = "Zombieland";
+        s.celebrationTimer = 2.6;
+        this.addMomentum(stoppingTeam, 35);
         this.switchPossession();
         s.resultText = txt;
         s.phase = "turnover";
@@ -2265,6 +2362,13 @@ export class GameEngine {
     this.spawnParts(this.ball.x, this.ball.y, 25, "#fff", "star");
     this.camera.shakeMag = 10;
     this.showCommentary(getCommentary("touchdown"));
+    // Determine signature celebration based on the actual ball carrier
+    const carrier = this.players.find((p) => p.isCarrier);
+    const cname = carrier?.name ?? "";
+    if (cname.includes("J. Dart"))           s.celebrationName = "Rakai Dance";
+    else if (cname.includes("C. Skattebo"))  s.celebrationName = "Backflip Surf";
+    else                                      s.celebrationName = "Generic";
+    s.celebrationTimer = 3.0;
     s.phase = "touchdown";
     s.tdAnimTimer = 0;
     s.phaseTimer = 0;
@@ -2272,6 +2376,14 @@ export class GameEngine {
   }
   private switchPossession() {
     const s = this.state;
+    // Heat check belongs to the team that earned it. Clear it ONLY if the
+    // team losing possession was the holder — otherwise (e.g. defense just
+    // forced a 4th-down stop and earned heat check on the same play) the
+    // new possessor's heat check survives the swap.
+    if (s.heatCheckTeam === s.possession) {
+      s.heatCheckTeam = null;
+      s.heatCheckTimer = 0;
+    }
     s.possession = s.possession === "home" ? "away" : "home";
     s.fieldPosition = clamp(100 - s.fieldPosition, 5, 95);
     s.down = 1;
@@ -3021,6 +3133,7 @@ export class GameEngine {
     this.rWeather();
     this.rParticles();
     this.rPlayers();
+    this.rRefs();   // zebra-striped officials drawn above players
     this.rBall();
     ctx.restore();
 
@@ -3379,6 +3492,25 @@ export class GameEngine {
       ss2 = Math.floor(s.timeRemaining % 60);
     ctx.font = 'bold 19px "Courier New",monospace';
     ctx.fillText(`${mm}:${ss2.toString().padStart(2, "0")}`, CW / 2, 40);
+
+    // ── MOMENTUM METER (right under each team block) ─────────────────
+    this.drawMomentumBar(s.momentumHome, 6, 47, 118, s.heatCheckTeam === "home", home.secondary);
+    this.drawMomentumBar(s.momentumAway, CW - 124, 47, 118, s.heatCheckTeam === "away", away.secondary);
+
+    // Heat-Check banner across the top center when active
+    if (s.heatCheckTeam) {
+      const tm = s.heatCheckTeam === "home" ? home : away;
+      const pulse = 0.6 + Math.sin(this.menuAnimT * 6) * 0.4;
+      ctx.fillStyle = `rgba(255,140,0,${pulse * 0.85})`;
+      ctx.fillRect(CW / 2 - 92, 50, 184, 14);
+      ctx.strokeStyle = "#ffcc44";
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(CW / 2 - 92, 50, 184, 14);
+      ctx.fillStyle = "#fff";
+      ctx.font = 'bold 9px "Courier New",monospace';
+      ctx.textAlign = "center";
+      ctx.fillText(`🔥 HEAT CHECK — ${tm.abbr.toUpperCase()} +5% SPD / +CATCH`, CW / 2, 60);
+    }
 
     // Difficulty badge
     ctx.fillStyle = "#444";
@@ -3807,25 +3939,27 @@ export class GameEngine {
     ctx.fillRect(0, 0, CW, CH);
     const pulse = 1 + Math.sin(s.tdAnimTimer * 9) * 0.045;
     ctx.save();
-    ctx.translate(CW / 2, CH / 2 - 20);
+    ctx.translate(CW / 2, CH / 2 - 60);
     ctx.scale(pulse, pulse);
     ctx.fillStyle = "#FFD700";
-    ctx.font = 'bold 52px "Courier New",monospace';
+    ctx.font = 'bold 48px "Courier New",monospace';
     ctx.textAlign = "center";
     ctx.fillText("TOUCHDOWN!", 0, 0);
     ctx.restore();
     const tm = s.possession === "home" ? s.homeTeam : s.awayTeam;
     ctx.fillStyle = tm.secondary;
-    ctx.font = 'bold 20px "Courier New",monospace';
+    ctx.font = 'bold 18px "Courier New",monospace';
     ctx.textAlign = "center";
-    ctx.fillText(tm.name.toUpperCase(), CW / 2, CH / 2 + 30);
+    ctx.fillText(tm.name.toUpperCase(), CW / 2, CH / 2 - 18);
     ctx.fillStyle = "#ccc";
-    ctx.font = '14px "Courier New",monospace';
+    ctx.font = '13px "Courier New",monospace';
     ctx.fillText(
       `${s.homeTeam.abbr} ${s.homeScore}  ·  ${s.awayTeam.abbr} ${s.awayScore}`,
       CW / 2,
-      CH / 2 + 58,
+      CH / 2 + 4,
     );
+    // Animated signature celebration mid-screen
+    this.drawCelebration(CW / 2, CH / 2 + 70, tm);
   }
 
   private rTurnover() {
@@ -3845,6 +3979,10 @@ export class GameEngine {
     ctx.fillStyle = `rgba(160,160,160,${a})`;
     ctx.font = '12px "Courier New",monospace';
     ctx.fillText(s.resultText, CW / 2, CH / 2 + 58);
+    // 4th-down stop "Zombieland" celebration
+    if (s.celebrationName === "Zombieland") {
+      this.drawCelebration(CW / 2, CH / 2 + 100, nt);
+    }
   }
 
   private rGameOver() {
@@ -4984,118 +5122,152 @@ export class GameEngine {
   }
 
   // ─── PLAYER CUSTOMIZE ────────────────────────────────
+  // Helper: which team is the user editing? Use controlled team if set,
+  // otherwise fall back to the favorite team or the first selected team.
+  private getCustomizeTeam(): NFLTeam {
+    const s = this.state;
+    return s.controlledTeam === "away" ? s.awayTeam : s.homeTeam;
+  }
+
   private rPlayerCustomize() {
     const ctx = this.ctx,
       s = this.state,
-      cx = CW / 2,
-      cy = CH / 2;
+      cx = CW / 2;
+    const team = this.getCustomizeTeam();
+    const tab = this.customizePosTab;
     const grad = ctx.createLinearGradient(0, 0, 0, CH);
     grad.addColorStop(0, "#060b14");
     grad.addColorStop(1, "#0c1628");
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, CW, CH);
-    ctx.fillStyle = "#FFE500";
-    ctx.font = 'bold 24px "Courier New",monospace';
-    ctx.textAlign = "center";
-    ctx.fillText("👤  PLAYER CUSTOMIZE", cx, 50);
-    ctx.fillStyle = "#445";
-    ctx.font = '10px "Courier New",monospace';
-    ctx.fillText(
-      "Set player styles for your roster — affects gameplay physics",
-      cx,
-      70,
-    );
 
+    // Title with team name + colored chip
+    ctx.fillStyle = "#FFE500";
+    ctx.font = 'bold 22px "Courier New",monospace';
+    ctx.textAlign = "center";
+    ctx.fillText("👤  CUSTOMIZE ROSTER", cx, 40);
+    // Team chip
+    ctx.fillStyle = team.primary;
+    ctx.fillRect(cx - 130, 52, 260, 28);
+    ctx.fillStyle = team.secondary;
+    ctx.fillRect(cx - 130, 76, 260, 4);
+    ctx.fillStyle = team.textColor;
+    ctx.font = 'bold 13px "Courier New",monospace';
+    ctx.fillText(team.city.toUpperCase() + " " + team.name.toUpperCase(), cx, 71);
+    ctx.fillStyle = "#556";
+    ctx.font = '9px "Courier New",monospace';
+    ctx.fillText("Click a player to cycle: Default → Cannon → Scrambler → Tank", cx, 95);
+
+    // ── POSITION TABS (top row) ──────────────────────────
+    const tabs: PlayerRole[] = ["QB", "RB", "WR", "TE", "LB", "CB", "S"];
+    const tabColors: Record<string, string> = {
+      QB: "#4488ee", RB: "#ee6644", WR: "#44ee88", TE: "#eeaa22",
+      LB: "#ee4444", CB: "#aa44ee", S: "#44aaee",
+    };
+    const tw = 64, gap = 6;
+    const totalW = tabs.length * tw + (tabs.length - 1) * gap;
+    const x0 = cx - totalW / 2;
+    tabs.forEach((r, i) => {
+      const tx = x0 + i * (tw + gap);
+      const active = r === tab;
+      ctx.fillStyle = active ? tabColors[r] : "#141924";
+      ctx.fillRect(tx, 108, tw, 26);
+      ctx.strokeStyle = active ? tabColors[r] : "#2a3040";
+      ctx.lineWidth = active ? 2 : 1;
+      ctx.strokeRect(tx, 108, tw, 26);
+      ctx.fillStyle = active ? "#000" : "#aab";
+      ctx.font = 'bold 12px "Courier New",monospace';
+      ctx.textAlign = "center";
+      ctx.fillText(r, tx + tw / 2, 125);
+    });
+
+    // ── PLAYER PANEL (rows of actual roster) ─────────────
     ctx.fillStyle = "#0d1322";
-    ctx.fillRect(cx - 280, 80, 560, 370);
+    ctx.fillRect(cx - 280, 142, 560, 308);
     ctx.strokeStyle = "#2a3a5e";
     ctx.lineWidth = 2;
-    ctx.strokeRect(cx - 280, 80, 560, 370);
+    ctx.strokeRect(cx - 280, 142, 560, 308);
 
-    // Column headers
-    const styles: PlayerStyle[] = ["Cannon Arm", "Scrambler", "Tank"];
-    const styleDescs = ["Pass +25% spd", "Sprint +45%", "Break tackle 30-55%"];
-    const styleColors = ["#4488ee", "#44ee88", "#ee6644"];
-    ctx.fillStyle = "#556";
-    ctx.font = 'bold 10px "Courier New",monospace';
-    ctx.textAlign = "left";
-    ctx.fillText("POSITION", cx - 260, 108);
-    styles.forEach((style, j) => {
-      ctx.fillStyle = styleColors[j];
-      ctx.font = 'bold 10px "Courier New",monospace';
-      ctx.textAlign = "center";
-      ctx.fillText(style, cx - 80 + j * 140, 108);
-      ctx.fillStyle = "#556";
-      ctx.font = '8px "Courier New",monospace';
-      ctx.fillText(styleDescs[j], cx - 80 + j * 140, 120);
-    });
-
-    const customizable: PlayerRole[] = [
-      "QB",
-      "RB",
-      "WR",
-      "TE",
-      "LB",
-      "CB",
-      "S",
-    ];
-    const roleColors: Record<string, string> = {
-      QB: "#4488ee",
-      RB: "#ee6644",
-      WR: "#44ee88",
-      TE: "#eeaa22",
-      LB: "#ee4444",
-      CB: "#aa44ee",
-      S: "#44aaee",
+    const roster = team.roster?.[tab] ?? [];
+    const styles: (PlayerStyle | "Default")[] = ["Default", "Cannon Arm", "Scrambler", "Tank"];
+    const styleColors: Record<string, string> = {
+      "Default":     "#445566",
+      "Cannon Arm":  "#4488ee",
+      "Scrambler":   "#44ee88",
+      "Tank":        "#ee6644",
     };
-    customizable.forEach((role, i) => {
-      const ry = cy - 100 + i * 60,
-        qbStyles: PlayerStyle[] = ["Cannon Arm", "Scrambler", "Tank"];
-      const defStyle =
-        role === "QB"
-          ? qbStyles[s.selectedTeam1 % 3]
-          : (DEF_STYLE_BY_ROLE[role] ?? "Tank");
-      const current = s.customPlayerStyles[role] ?? defStyle;
-      // Role label
-      ctx.fillStyle = roleColors[role] ?? "#ccc";
-      ctx.font = 'bold 12px "Courier New",monospace';
-      ctx.textAlign = "left";
-      ctx.fillText(role, cx - 260, ry + 20);
-      ctx.fillStyle = "#556";
-      ctx.font = '8px "Courier New",monospace';
-      ctx.fillText(NAMES[role]?.[0] ?? "", cx - 260, ry + 34);
-      styles.forEach((style, j) => {
-        const bx = cx - 140 + j * 140,
-          active = current === style;
-        ctx.fillStyle = active ? styleColors[j] : "#141924";
-        ctx.fillRect(bx - 55, ry + 2, 110, 38);
-        ctx.strokeStyle = active ? styleColors[j] : "#2a3040";
-        ctx.lineWidth = active ? 2 : 1;
-        ctx.strokeRect(bx - 55, ry + 2, 110, 38);
-        ctx.fillStyle = active ? "#000" : active ? styleColors[j] : "#778";
-        ctx.font = active
-          ? 'bold 10px "Courier New",monospace'
-          : '9px "Courier New",monospace';
-        ctx.textAlign = "center";
-        ctx.fillText(style, bx, ry + 25);
-        if (active) {
-          ctx.fillStyle = "#000";
-          ctx.font = '7px "Courier New",monospace';
-          ctx.fillText(styleDescs[j], bx, ry + 36);
-        }
-      });
-    });
+    const teamEdits = this.playerEdits[team.abbr]?.[tab] ?? {};
 
-    // Back
+    if (roster.length === 0) {
+      ctx.fillStyle = "#667";
+      ctx.font = 'italic 12px "Courier New",monospace';
+      ctx.textAlign = "center";
+      ctx.fillText(
+        `No 2026 roster entries yet for ${tab} on the ${team.name}.`,
+        cx, 220,
+      );
+      ctx.fillText(
+        "Defaults apply during gameplay.",
+        cx, 240,
+      );
+    } else {
+      roster.slice(0, 5).forEach((rp, i) => {
+        const ry = 158 + i * 56;
+        // Player row background
+        ctx.fillStyle = i % 2 === 0 ? "rgba(255,255,255,0.025)" : "rgba(255,255,255,0.05)";
+        ctx.fillRect(cx - 270, ry, 540, 50);
+        // Jersey + name (left)
+        ctx.fillStyle = team.secondary;
+        ctx.font = 'bold 22px "Courier New",monospace';
+        ctx.textAlign = "left";
+        ctx.fillText(`#${rp.num}`, cx - 260, ry + 32);
+        ctx.fillStyle = "#fff";
+        ctx.font = 'bold 14px "Courier New",monospace';
+        ctx.fillText(rp.name, cx - 200, ry + 22);
+        ctx.fillStyle = "#778";
+        ctx.font = '9px "Courier New",monospace';
+        const dflt = rp.style ?? "Default";
+        ctx.fillText(`Roster default: ${dflt}`, cx - 200, ry + 38);
+        // Style buttons (right)
+        const cur = teamEdits[rp.num] ?? rp.style ?? "Default";
+        styles.forEach((st, j) => {
+          const bw = 86, bx = cx + 0 + j * (bw + 4);
+          const active = (st === "Default" && !teamEdits[rp.num]) || st === cur;
+          ctx.fillStyle = active ? styleColors[st] : "#141924";
+          ctx.fillRect(bx, ry + 8, bw, 34);
+          ctx.strokeStyle = active ? styleColors[st] : "#2a3040";
+          ctx.lineWidth = active ? 2 : 1;
+          ctx.strokeRect(bx, ry + 8, bw, 34);
+          ctx.fillStyle = active ? "#000" : "#aab";
+          ctx.font = active ? 'bold 10px "Courier New",monospace' : '10px "Courier New",monospace';
+          ctx.textAlign = "center";
+          ctx.fillText(st === "Default" ? "DEFAULT" : st.toUpperCase().split(" ")[0], bx + bw / 2, ry + 29);
+        });
+      });
+    }
+
+    // ── ACTION BUTTONS at bottom (RESET ALL + BACK) ─────────────────
+    ctx.fillStyle = "#2a1822";
+    ctx.fillRect(cx + 90, CH - 58, 180, 38);
+    ctx.strokeStyle = "#aa4466";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(cx + 90, CH - 58, 180, 38);
+    ctx.fillStyle = "#ee88aa";
+    ctx.font = 'bold 12px "Courier New",monospace';
+    ctx.textAlign = "center";
+    ctx.fillText("✖ RESET TEAM", cx + 180, CH - 34);
+
+    // Back button (left side)
     ctx.fillStyle = "#1a3060";
-    ctx.fillRect(cx - 100, CH - 58, 200, 38);
+    ctx.fillRect(cx - 270, CH - 58, 180, 38);
     ctx.strokeStyle = "#4488ee";
     ctx.lineWidth = 2;
-    ctx.strokeRect(cx - 100, CH - 58, 200, 38);
+    ctx.strokeRect(cx - 270, CH - 58, 180, 38);
     ctx.fillStyle = "#fff";
     ctx.font = 'bold 13px "Courier New",monospace';
     ctx.textAlign = "center";
-    ctx.fillText("◀  BACK", cx, CH - 34);
+    ctx.fillText("◀  BACK", cx - 180, CH - 34);
+
   }
 
   // ─── COMMENTARY SCREEN ───────────────────────────────
@@ -5480,6 +5652,25 @@ export class GameEngine {
   }
 
   // Penalty check: called at end of play
+  // Trigger the nearest ref to throw a yellow flag — visual cue for penalties
+  private throwFlagFromNearestRef() {
+    const carrier = this.players.find((p) => p.isCarrier);
+    const tx = carrier?.x ?? FW / 2;
+    const ty = carrier?.y ?? FH / 2;
+    if (this.refs.length === 0) this.spawnRefs();
+    let best = this.refs[0], bestD = 1e9;
+    for (const r of this.refs) {
+      const d = (r.x - tx) ** 2 + (r.y - ty) ** 2;
+      if (d < bestD) { bestD = d; best = r; }
+    }
+    if (best) {
+      best.flagT = 1.4;
+      best.flagX = best.x;
+      best.flagY = best.y;
+      best.flagAng = 0;
+    }
+  }
+
   private checkPenalty(gainYds: number): string | null {
     const s = this.state;
     // Holding: random low chance when OL was engaged and gain was big
@@ -5756,5 +5947,318 @@ export class GameEngine {
       CW / 2,
       CH - 14,
     );
+  }
+
+  // ═══════════════════════════════════════════════════════
+  //  HELPERS — momentum, refs, celebrations, persistence
+  // ═══════════════════════════════════════════════════════
+
+  /** Add momentum to one team. When the meter fills, trigger Heat Check. */
+  private addMomentum(team: 'home' | 'away', pts: number) {
+    const s = this.state;
+    if (team === 'home') {
+      s.momentumHome = clamp(s.momentumHome + pts, 0, 100);
+      if (s.momentumHome >= 100 && s.heatCheckTeam !== 'home') {
+        s.momentumHome = 0;
+        s.heatCheckTeam = 'home';
+        s.heatCheckTimer = 30;     // safety cap; cleared by switchPossession
+      }
+    } else {
+      s.momentumAway = clamp(s.momentumAway + pts, 0, 100);
+      if (s.momentumAway >= 100 && s.heatCheckTeam !== 'away') {
+        s.momentumAway = 0;
+        s.heatCheckTeam = 'away';
+        s.heatCheckTimer = 30;
+      }
+    }
+  }
+
+  /** Compact horizontal momentum bar with an orange "Heat Check" glow. */
+  private drawMomentumBar(val: number, x: number, y: number, w: number, hot: boolean, accent: string) {
+    const ctx = this.ctx;
+    ctx.fillStyle = "rgba(0,0,0,0.55)";
+    ctx.fillRect(x, y, w, 6);
+    const fillW = (val / 100) * w;
+    if (hot) {
+      // Pulsing orange glow when Heat Check active
+      const pulse = 0.7 + Math.sin(this.menuAnimT * 8) * 0.3;
+      ctx.fillStyle = `rgba(255,${140 + Math.floor(pulse * 60)},0,1)`;
+      ctx.fillRect(x, y, w, 6);
+    } else {
+      ctx.fillStyle = val < 33 ? "#445" : val < 66 ? "#aaa" : accent;
+      ctx.fillRect(x, y, fillW, 6);
+    }
+    ctx.strokeStyle = "rgba(255,255,255,0.15)";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x, y, w, 6);
+  }
+
+  /** Lazy-spawn three referees and update them. No-op outside gameplay. */
+  private updateRefs(dt: number) {
+    const ph = this.state.phase;
+    const inGameplay =
+      ph === 'pre_snap' || ph === 'live' || ph === 'pass_mode' ||
+      ph === 'ball_in_air' || ph === 'tackle_anim' || ph === 'result';
+    if (!inGameplay) {
+      // Decay flags so they don't linger between plays
+      for (const r of this.refs) if (r.flagT > 0) r.flagT = Math.max(0, r.flagT - dt);
+      return;
+    }
+    if (this.refs.length === 0) this.spawnRefs();
+    const carrier = this.players.find((p) => p.isCarrier && !p.isTackled);
+    for (const r of this.refs) {
+      // Drift toward target with light wobble
+      let dx = r.tx - r.x, dy = r.ty - r.y;
+      const d = Math.hypot(dx, dy) || 1;
+      if (d < 18) {
+        // Pick a new target near current spot to keep refs roaming
+        r.tx = clamp(r.x + (Math.random() - 0.5) * 240, PF_X0 + 40, PF_X1 - 40);
+        r.ty = clamp(r.y + (Math.random() - 0.5) * 160, 40, FH - 40);
+      } else {
+        r.vx += (dx / d) * 60 * dt;
+        r.vy += (dy / d) * 60 * dt;
+      }
+      // Dodge ball carrier — push away if too close
+      if (carrier) {
+        const cdx = r.x - carrier.x, cdy = r.y - carrier.y;
+        const cd  = Math.hypot(cdx, cdy);
+        if (cd < 60 && cd > 0.1) {
+          const push = (60 - cd) * 4;
+          r.vx += (cdx / cd) * push * dt;
+          r.vy += (cdy / cd) * push * dt;
+        }
+      }
+      // Damping + cap
+      r.vx *= 0.92; r.vy *= 0.92;
+      const sp = Math.hypot(r.vx, r.vy), cap = 70;
+      if (sp > cap) { r.vx = (r.vx / sp) * cap; r.vy = (r.vy / sp) * cap; }
+      r.x += r.vx * dt; r.y += r.vy * dt;
+      r.x = clamp(r.x, PF_X0 + 30, PF_X1 - 30);
+      r.y = clamp(r.y, 30, FH - 30);
+      // Flag arc animation
+      if (r.flagT > 0) {
+        r.flagT = Math.max(0, r.flagT - dt);
+        const t = 1 - (r.flagT / 1.4);          // 0→1
+        const arc = Math.sin(t * Math.PI) * 28; // up-and-down
+        r.flagX = r.x + (t * 36 - 18);          // small horizontal toss
+        r.flagY = r.y - arc - 4;
+        r.flagAng += dt * 8;
+      }
+    }
+  }
+
+  private spawnRefs() {
+    // Three officials: one near LOS, one mid-field, one downfield/back-judge
+    this.refs = [
+      { x: PF_X0 + 250, y: 80,        tx: PF_X0 + 320, ty: 100,       vx: 0, vy: 0, flagT: 0, flagX: 0, flagY: 0, flagAng: 0 },
+      { x: PF_X0 + 600, y: FH - 80,   tx: PF_X0 + 540, ty: FH - 100,  vx: 0, vy: 0, flagT: 0, flagX: 0, flagY: 0, flagAng: 0 },
+      { x: PF_X0 + 880, y: FH / 2,    tx: PF_X0 + 920, ty: FH / 2 + 30, vx: 0, vy: 0, flagT: 0, flagX: 0, flagY: 0, flagAng: 0 },
+    ];
+  }
+
+  /** Render zebra-striped officials + flag arc when active. */
+  private rRefs() {
+    const ctx = this.ctx;
+    if (this.refs.length === 0) return;
+    for (const r of this.refs) {
+      // Body: alternating black/white horizontal stripes
+      ctx.save();
+      ctx.translate(r.x, r.y);
+      // Shadow
+      ctx.fillStyle = "rgba(0,0,0,0.35)";
+      ctx.beginPath();
+      ctx.ellipse(0, 8, 10, 3, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Pants (black)
+      ctx.fillStyle = "#222";
+      ctx.fillRect(-5, 2, 10, 8);
+      // Striped torso (B/W zebra)
+      for (let i = 0; i < 4; i++) {
+        ctx.fillStyle = i % 2 === 0 ? "#fff" : "#111";
+        ctx.fillRect(-7, -8 + i * 3, 14, 3);
+      }
+      // Head
+      ctx.fillStyle = "#e0b48a";
+      ctx.beginPath();
+      ctx.arc(0, -12, 4, 0, Math.PI * 2);
+      ctx.fill();
+      // Black cap
+      ctx.fillStyle = "#111";
+      ctx.fillRect(-4, -16, 8, 2);
+      ctx.fillRect(-5, -14, 10, 1);
+      // "REF" badge
+      ctx.fillStyle = "#ffe066";
+      ctx.font = 'bold 7px "Courier New",monospace';
+      ctx.textAlign = "center";
+      ctx.fillText("REF", 0, 16);
+      ctx.restore();
+
+      // Flag arc (yellow flag thrown into the air)
+      if (r.flagT > 0) {
+        ctx.save();
+        ctx.translate(r.flagX, r.flagY);
+        ctx.rotate(r.flagAng);
+        ctx.fillStyle = "#ffdd00";
+        ctx.fillRect(-4, -4, 8, 8);
+        ctx.strokeStyle = "#aa8800";
+        ctx.lineWidth = 1;
+        ctx.strokeRect(-4, -4, 8, 8);
+        ctx.restore();
+        // "FLAG!" text above ref
+        ctx.fillStyle = "#ffdd00";
+        ctx.font = 'bold 9px "Courier New",monospace';
+        ctx.textAlign = "center";
+        ctx.fillText("🟡 FLAG!", r.x, r.y - 24);
+      }
+    }
+  }
+
+  /** Render the named celebration animation (Rakai / Backflip / Zombieland / Generic). */
+  private drawCelebration(cx: number, cy: number, team: NFLTeam) {
+    const ctx = this.ctx;
+    const s = this.state;
+    if (!s.celebrationName || s.celebrationTimer <= 0) return;
+    const t = 3.0 - s.celebrationTimer;   // elapsed seconds
+    const a = Math.min(1, s.celebrationTimer / 0.4);
+
+    ctx.save();
+    ctx.globalAlpha = a;
+
+    if (s.celebrationName === "Rakai Dance") {
+      // Jaxson Dart's "Rakai Dance" — figure rocking side-to-side, arms up
+      const sway = Math.sin(t * 8) * 14;
+      ctx.translate(cx + sway, cy);
+      // Body
+      ctx.fillStyle = team.primary;
+      ctx.fillRect(-10, -6, 20, 30);
+      ctx.fillStyle = team.secondary;
+      ctx.fillRect(-10, 24, 20, 4);
+      // Head + helmet
+      ctx.fillStyle = team.primary;
+      ctx.beginPath();
+      ctx.arc(0, -14, 9, 0, Math.PI * 2);
+      ctx.fill();
+      // Arms up & swaying
+      ctx.strokeStyle = team.secondary;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(-8, 0);
+      ctx.lineTo(-22 + sway * 0.6, -22 + Math.sin(t * 8 + 1) * 6);
+      ctx.moveTo(8, 0);
+      ctx.lineTo(22 + sway * 0.6, -22 - Math.sin(t * 8 + 1) * 6);
+      ctx.stroke();
+      // "RAKAI DANCE!" text
+      ctx.fillStyle = "#FFD700";
+      ctx.font = 'bold 18px "Courier New",monospace';
+      ctx.textAlign = "center";
+      ctx.fillText("RAKAI DANCE 🕺", 0, 60);
+      ctx.fillStyle = "#fff";
+      ctx.font = 'bold 11px "Courier New",monospace';
+      ctx.fillText("J. DART signature", 0, 76);
+    } else if (s.celebrationName === "Backflip Surf") {
+      // Cam Skattebo's "Backflip Surf" — figure rotating + landing in surf pose
+      const phase = Math.min(1, t / 1.2);   // backflip in first 1.2s
+      ctx.translate(cx, cy);
+      ctx.rotate(phase * Math.PI * 2);
+      ctx.fillStyle = team.primary;
+      ctx.fillRect(-10, -10, 20, 20);
+      ctx.fillStyle = team.secondary;
+      ctx.beginPath();
+      ctx.arc(0, -16, 8, 0, Math.PI * 2);
+      ctx.fill();
+      // Arms out (surf pose after flip)
+      ctx.strokeStyle = team.secondary;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(-10, 0);
+      ctx.lineTo(-26, -2 + Math.sin(t * 9) * 4);
+      ctx.moveTo(10, 0);
+      ctx.lineTo(26, -2 - Math.sin(t * 9) * 4);
+      ctx.stroke();
+      ctx.rotate(-phase * Math.PI * 2);
+      ctx.fillStyle = "#FFD700";
+      ctx.font = 'bold 18px "Courier New",monospace';
+      ctx.textAlign = "center";
+      ctx.fillText("BACKFLIP SURF 🏄", 0, 60);
+      ctx.fillStyle = "#fff";
+      ctx.font = 'bold 11px "Courier New",monospace';
+      ctx.fillText("C. SKATTEBO signature", 0, 76);
+    } else if (s.celebrationName === "Zombieland") {
+      // Team-wide "Zombieland" — row of 5 figures shuffling forward, arms outstretched
+      ctx.translate(cx, cy);
+      const n = 5;
+      for (let i = 0; i < n; i++) {
+        const offX = (i - (n - 1) / 2) * 38;
+        const shuffle = Math.sin(t * 5 + i * 0.6) * 4;
+        const armBob  = Math.sin(t * 4 + i * 0.4) * 3;
+        ctx.save();
+        ctx.translate(offX, shuffle);
+        // Body
+        ctx.fillStyle = team.primary;
+        ctx.fillRect(-7, -4, 14, 22);
+        ctx.fillStyle = team.secondary;
+        ctx.fillRect(-7, 18, 14, 3);
+        // Head (slumped)
+        ctx.fillStyle = team.primary;
+        ctx.beginPath();
+        ctx.arc(0, -10 + armBob * 0.3, 6, 0, Math.PI * 2);
+        ctx.fill();
+        // Arms straight out (zombie pose)
+        ctx.strokeStyle = "#222";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(-6, 2);
+        ctx.lineTo(-20, 2 + armBob);
+        ctx.moveTo(6, 2);
+        ctx.lineTo(20, 2 - armBob);
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.fillStyle = "#88ff44";
+      ctx.font = 'bold 18px "Courier New",monospace';
+      ctx.textAlign = "center";
+      ctx.fillText("🧟 ZOMBIELAND 🧟", 0, 50);
+      ctx.fillStyle = "#fff";
+      ctx.font = 'bold 11px "Courier New",monospace';
+      ctx.fillText("4TH-DOWN STOP — DEFENSE LIVES", 0, 66);
+    } else if (s.celebrationName === "Generic") {
+      // Simple jumping figure
+      const jump = Math.abs(Math.sin(t * 6)) * 12;
+      ctx.translate(cx, cy - jump);
+      ctx.fillStyle = team.primary;
+      ctx.fillRect(-9, -4, 18, 26);
+      ctx.fillStyle = team.primary;
+      ctx.beginPath();
+      ctx.arc(0, -12, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = team.secondary;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(-8, 2);
+      ctx.lineTo(-18, -16);
+      ctx.moveTo(8, 2);
+      ctx.lineTo(18, -16);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  /** Load per-team / per-jersey style overrides from localStorage. */
+  private loadPlayerEdits() {
+    try {
+      const raw = typeof localStorage !== 'undefined'
+        ? localStorage.getItem(GameEngine.PLAYER_EDITS_KEY) : null;
+      if (raw) this.playerEdits = JSON.parse(raw);
+    } catch { /* ignore */ }
+  }
+
+  /** Persist per-player edits — survives reloads. */
+  private savePlayerEdits() {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(GameEngine.PLAYER_EDITS_KEY, JSON.stringify(this.playerEdits));
+      }
+    } catch { /* ignore */ }
   }
 }

@@ -144,4 +144,12 @@ export interface GameState {
   // Sideline atmosphere
   sidelineReaction: 'none' | 'cheer' | 'frustration' | 'celebrate' | 'groan';
   sidelineTimer: number;
+  // Momentum / Heat Check
+  momentumHome: number;     // 0..100
+  momentumAway: number;     // 0..100
+  heatCheckTeam: 'home' | 'away' | null; // currently active heat check (boost lasts the drive)
+  heatCheckTimer: number;   // seconds remaining (max 30s safety cap)
+  // Celebrations triggered after big plays — drives the on-screen animation
+  celebrationName: '' | 'Rakai Dance' | 'Backflip Surf' | 'Zombieland' | 'Generic';
+  celebrationTimer: number;
 }

@@ -43,6 +43,15 @@ A 2D side-scrolling American Football game playable in the browser, featuring 32
 - Defenders wait 1.5s before pursuing on run plays; CPU auto-snaps after 2s when user on defense
 - Player names drawn above each player using initials pool per role (e.g. "J. Allen", "C. McCaffrey")
 - Sliders: speedThreshold maps to [0.75,1.25]× speed mult; aiPassRush scales DL/LB pursuit 0.6–1.4×
+- **Momentum + Heat Check**: each team has a 0–100 momentum meter (rendered under the scoreboard). Big plays (TD +50, 20+ yds +30, 12+ yds +18, 6+ yds +8) and signature carriers (J. Dart / C. Skattebo / C. Ward) fill it. At 100 → meter resets, team enters **Heat Check** (+5% top speed via `mk()` heatBoost; 30s safety cap; cleared on possession change). Pulsing orange banner across top of HUD when active.
+- **Refs on field**: 3 zebra-striped officials lazy-spawned on first gameplay frame (`spawnRefs`/`updateRefs`/`rRefs`). They drift to wandering targets, dodge the ball carrier (60px push radius), and toss a yellow flag (`throwFlagFromNearestRef`) when `checkPenalty` returns a violation.
+- **Signature celebrations** (`drawCelebration` rendered on top of TD/turnover overlays):
+  - **Rakai Dance** — J. Dart TD: side-to-side sway + arms-up figure
+  - **Backflip Surf** — C. Skattebo TD: full-rotation backflip → surf pose
+  - **Generic** — any other carrier: jumping figure
+  - **Zombieland** — 4th-down stop: 5-figure shuffling line, arms outstretched, fires for the *defense* on turnover-on-downs
+- **Per-team / per-player customization** (`playerEdits` map) keyed by `team.abbr → role → jersey#` → PlayerStyle (use `abbr` not `city` because NYG/NYJ share city; layered by role because jersey numbers can repeat across positions). Persisted to `localStorage` (`gridiron_player_edits_v2`). The Customize screen renders 7 position tabs + up to 5 actual roster rows for the user-controlled team (`getCustomizeTeam()`), with [Default | Cannon | Scrambler | Tank] buttons per player. Edits override role-level `customPlayerStyles` inside `mk()`. Back button uses `prevModalPhase` so roster data is never reset.
+- **Heat Check possession ordering**: `switchPossession()` only clears `heatCheckTeam` if it belonged to the team *losing* possession — preserves a heat-check earned by the defense on the same play (e.g. Zombieland 4th-down stop).
 
 ## Product
 
@@ -54,7 +63,7 @@ A 2D side-scrolling American Football game playable in the browser, featuring 32
 - Tutorial: 4 control scheme panels (WASD, Arrows, Mouse, Gamepad) + role reference table + SKIP button → main_menu
 - Match Prep: Weather (Clear/Rain/Snow/Thin Air) / Time of Day / Difficulty / Controlled Team + read-only jersey summary (configure in Team Select)
   - "⚙ SLIDERS" → Gameplay Sliders screen (QB Accuracy, AI Pass Rush, Speed Threshold, Commentary Vol.)
-  - "👤 PLAYERS" → Player Customize screen (toggle Cannon Arm / Scrambler / Tank per position)
+  - "👤 PLAYERS" → Player Customize screen — per-team / per-player editor for the user-controlled team. 7 position tabs + actual 2026 roster rows (e.g. #6 J. Dart, #44 C. Skattebo on Giants), each with Default/Cannon/Scrambler/Tank buttons. Saves to localStorage so edits survive reloads.
 - Jersey Types (6): Home (team primary) · Away (white + team accent) · Alt (swapped) · Throwback (sepia-muted) · Rivalry (black + team accent) · Rush (monochrome team primary)
 - TeamSelect & MatchPrep both have a ◀ BACK button (top-left, also ESC key) — TeamSelect → play_now_sub; MatchPrep → team_select
 - MatchPrep correctly displays the chosen teams: `homeTeam`/`awayTeam` are committed at the team_select → match_prep transition (was previously only set in startGame)
