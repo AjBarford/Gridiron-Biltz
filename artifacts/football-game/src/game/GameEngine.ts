@@ -59,6 +59,15 @@ function nextName(role: string): string {
   return pool[i];
 }
 function resetNames() { Object.keys(nameIdx).forEach(k => delete nameIdx[k]); }
+// Returns next roster entry from team for role, or null if none/exhausted
+function nextRosterEntry(team:NFLTeam, role:PlayerRole):{num:number;name:string;style?:PlayerStyle}|null {
+  const list = team.roster?.[role]; if (!list||list.length===0) return null;
+  const key = `R:${team.abbr}:${role}`;
+  const i = (nameIdx[key] ?? 0);
+  if (i >= list.length) return null;
+  nameIdx[key] = i + 1;
+  return list[i];
+}
 
 // ═══════════════════════════════════════════════════════
 //  HELPERS
@@ -335,6 +344,7 @@ export class GameEngine {
     const w=this.state.settings.weather;
     if (w==='Snow') return 0.90;
     if (w==='Rain') return 0.87;
+    if (w==='Thin Air') return 0.78; // less drag at altitude
     return BASE_FRICTION;
   }
 
@@ -356,19 +366,24 @@ export class GameEngine {
 
     const mk=(id:number,role:PlayerRole,x:number,y:number,isOff:boolean,num:number):ColoredPlayer=>{
       const defStyle=role==='QB'?qbDefaultStyle:(DEF_STYLE_BY_ROLE[role]??'Tank');
-      const style=(s.customPlayerStyles[role]??defStyle);
       // Per-team jersey: home wears homeJersey, away wears awayJersey
       const teamSide:'home'|'away'=(isOff===(s.possession==='home'))?'home':'away';
       const teamRef=teamSide==='home'?s.homeTeam:s.awayTeam;
       const jerseyType=teamSide==='home'?s.homeJersey:s.awayJersey;
       const colors=applyJersey(teamRef,jerseyType);
       const tc=colors.tc, ac=colors.ac, txc=colors.txc;
+      // Pull from team roster first; fall back to default name pool
+      const rosterEntry=nextRosterEntry(teamRef,role);
+      const playerName=rosterEntry?rosterEntry.name:nextName(role);
+      const playerNum=rosterEntry?rosterEntry.num:num;
+      const rosterStyle=rosterEntry?.style;
+      const style=(s.customPlayerStyles[role]??rosterStyle??defStyle);
       return {
-        id,name:nextName(role),x,y,vx:0,vy:0,role,isOffense:isOff,
+        id,name:playerName,x,y,vx:0,vy:0,role,isOffense:isOff,
         weight:WGT[role]??2, maxSpeed:(BASE_SPD[role]??200)*speedMult,
         isCarrier:false,isTackled:false,tackleTimer:0,
         routePoints:[],routeIndex:0,routeActive:false,
-        number:num,isUserControlled:false,
+        number:playerNum,isUserControlled:false,
         blockTarget:null,coverTarget:null,
         engaged:false,engagedTimer:0,facingRight:isOff,
         animFrame:0,animTimer:0, style, stamina:100,
@@ -621,7 +636,7 @@ export class GameEngine {
       if (this.keysJP.has('ArrowUp'))   s.selectedTeam2=(s.selectedTeam2-1+TEAMS.length)%TEAMS.length;
       if (this.keysJP.has('ArrowDown')) s.selectedTeam2=(s.selectedTeam2+1)%TEAMS.length;
     }
-    if (this.keysJP.has('Enter')||this.keysJP.has(' ')) { s.homeTeam=TEAMS[s.selectedTeam1]; s.awayTeam=TEAMS[s.selectedTeam2]; s.phase='match_prep'; }
+    if (this.keysJP.has('Enter')||this.keysJP.has(' ')) { s.homeTeam=TEAMS[s.selectedTeam1]; s.awayTeam=TEAMS[s.selectedTeam2]; if (s.homeTeam.city==='Denver'||s.awayTeam.city==='Denver') s.settings.weather='Thin Air'; s.phase='match_prep'; }
     if (this.keysJP.has('Escape')) s.phase='play_now_sub';
   }
   private checkTeamSelectClick(mx:number,my:number) {
@@ -630,7 +645,7 @@ export class GameEngine {
     const leftX=CW/2-panelW-28, rightX=CW/2+28;
     // Back button (top-left)
     if (mx>14&&mx<102&&my>14&&my<46) { s.phase='play_now_sub'; return; }
-    if (mx>CW/2-110&&mx<CW/2+110&&my>CH-52&&my<CH-14) { s.homeTeam=TEAMS[s.selectedTeam1]; s.awayTeam=TEAMS[s.selectedTeam2]; s.phase='match_prep'; return; }
+    if (mx>CW/2-110&&mx<CW/2+110&&my>CH-52&&my<CH-14) { s.homeTeam=TEAMS[s.selectedTeam1]; s.awayTeam=TEAMS[s.selectedTeam2]; if (s.homeTeam.city==='Denver'||s.awayTeam.city==='Denver') s.settings.weather='Thin Air'; s.phase='match_prep'; return; }
     // Jersey cycle row at y=395-423 (under each panel)
     if (my>395&&my<423) {
       for (let col=0;col<2;col++) {
@@ -674,11 +689,17 @@ export class GameEngine {
     if (mx>cx-225&&mx<cx-130&&my>CH-58&&my<CH-18) { this.prevModalPhase='match_prep'; s.phase='sliders'; return; }
     // Customize button
     if (mx>cx+130&&mx<cx+225&&my>CH-58&&my<CH-18) { this.prevModalPhase='match_prep'; s.phase='player_customize'; return; }
-    // Weather row y~200
+    // Weather row y~200 (4 options: Clear/Rain/Snow/Thin Air)
     if (my>195&&my<223) {
-      if (mx>cx-200&&mx<cx-70) s.settings.weather='Clear';
-      else if (mx>cx-60&&mx<cx+60) s.settings.weather='Rain';
-      else if (mx>cx+70&&mx<cx+200) s.settings.weather='Snow';
+      // drawRow uses bx=cx-120+i*134 — but with 4 opts the row layout uses tighter spacing.
+      // For backward compatibility with the renderer, recompute: 4 buttons, 118w each.
+      for (let i=0;i<4;i++) {
+        const bx=cx-120+i*134;
+        if (mx>bx&&mx<bx+118) {
+          s.settings.weather=(['Clear','Rain','Snow','Thin Air'] as const)[i];
+          break;
+        }
+      }
     }
     // Time row y~250
     if (my>245&&my<273) {
@@ -1279,12 +1300,15 @@ export class GameEngine {
   }
 
   // Gap-based blocking: A/B/C gaps; climbs to second level (LBs) after 2s
+  // Gap Locking: on RUN plays, blockers stay engaged for an extra 1.5s (4.0s vs 2.5s)
   private doBlockers(dt:number) {
     const olRoles=new Set(['C','LG','RG','LT','RT']);
     const QB=this.players.find(p=>p.role==='QB');
     const carrier=this.players.find(p=>p.isCarrier&&!p.isTackled);
     const blockTime=this.state.phaseTimer;
-    const blockEffective=blockTime<2.5;
+    const isRunPlay=this.state.selectedPlay?.isRun===true;
+    const blockWindow=isRunPlay?4.0:2.5; // Gap Locking +1.5s on runs
+    const blockEffective=blockTime<blockWindow;
     const climbToSecondLevel=blockTime>2.0; // after 2s, target LBs
 
     for (const ol of this.players) {
@@ -1292,7 +1316,7 @@ export class GameEngine {
       let targetId=ol.blockTarget;
 
       // Second-level climb: after 2s, OL targets the nearest LB in their gap area
-      if (climbToSecondLevel&&blockTime<4.0) {
+      if (climbToSecondLevel&&blockTime<blockWindow+0.5) {
         const lbs=this.players.filter(p=>p.role==='LB'&&!p.isTackled);
         if (lbs.length>0) {
           const nearest=lbs.reduce((a,b)=>d2(ol.x,ol.y,a.x,a.y)<d2(ol.x,ol.y,b.x,b.y)?a:b);
@@ -1597,7 +1621,7 @@ export class GameEngine {
     ctx.fillStyle='#444'; ctx.font='8px "Courier New",monospace'; ctx.textAlign='left';
     ctx.fillText(s.difficulty,135,14);
     // Weather badge
-    const wicon=s.settings.weather==='Rain'?'🌧':s.settings.weather==='Snow'?'❄':'☀';
+    const wicon=s.settings.weather==='Rain'?'🌧':s.settings.weather==='Snow'?'❄':s.settings.weather==='Thin Air'?'🏔':'☀';
     const ticon=s.settings.timeOfDay==='Night'?'🌙':s.settings.timeOfDay==='Afternoon'?'🌅':'';
     ctx.font='10px sans-serif'; ctx.fillText(wicon+ticon,135,30);
 
@@ -2157,7 +2181,7 @@ export class GameEngine {
       ctx.fillStyle='#aaa'; ctx.font='bold 11px "Courier New",monospace'; ctx.textAlign='left'; ctx.fillText(label,cx-230,y+18);
       opts.forEach((opt,i)=>{ const bx=cx-120+i*134, active=sel===opt; ctx.fillStyle=active?'#FFE500':'#1a2035'; ctx.fillRect(bx,y,118,28); ctx.strokeStyle=active?'#FFE500':'#2a3040'; ctx.lineWidth=2; ctx.strokeRect(bx,y,118,28); ctx.fillStyle=active?'#000':'#778'; ctx.font=active?'bold 10px "Courier New",monospace':'10px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText(opt,bx+59,y+18); });
     };
-    drawRow('WEATHER',['Clear','Rain','Snow'],s.settings.weather,195);
+    drawRow('WEATHER',['Clear','Rain','Snow','Thin Air'],s.settings.weather,195);
     drawRow('TIME',['Day','Afternoon','Night'],s.settings.timeOfDay,245);
 
     // Difficulty
@@ -2387,11 +2411,12 @@ export class GameEngine {
   private processFG(accuracy:number, power:number) {
     const s=this.state;
     const isDenver=s.homeTeam.city==='Denver'||s.awayTeam.city==='Denver';
-    const windBonus=isDenver?10:0;
+    const isThinAir=s.settings.weather==='Thin Air';
+    const altBonus=(isDenver||isThinAir)?10:0; // +10% kick distance at Mile High
     const ydLine=100-s.fieldPosition;
     const fgDist=ydLine+17; // end zone + uprights
-    const maxRange=isDenver?67:57+windBonus;
-    const windEffect=s.settings.weather==='Snow'?rnd(-12,0):s.settings.weather==='Rain'?rnd(-6,0):0;
+    const maxRange=Math.round(57*(1+altBonus/100)); // base 57yd, +10% at altitude
+    const windEffect=s.settings.weather==='Snow'?rnd(-12,0):s.settings.weather==='Rain'?rnd(-6,0):isThinAir?rnd(0,4):0;
     const centerScore=(accuracy-50)/50; // -1..+1
     const powerOk=power>=(fgDist/maxRange)*80;
     const isGood=powerOk&&Math.abs(centerScore)<0.65+windEffect/100;
@@ -2428,8 +2453,9 @@ export class GameEngine {
   private doCPUFG() {
     const s=this.state;
     const isDenver=s.homeTeam.city==='Denver'||s.awayTeam.city==='Denver';
+    const isThinAir=s.settings.weather==='Thin Air';
     const ydLine=100-s.fieldPosition;
-    const maxRange=isDenver?67:57;
+    const maxRange=(isDenver||isThinAir)?63:57;
     const pctChance=1-(ydLine/maxRange)*0.6; // higher chance close in
     const isGood=Math.random()<clamp(pctChance,0.2,0.95);
     if (isGood) {
@@ -2531,12 +2557,24 @@ export class GameEngine {
     ctx.fillStyle='rgba(0,0,0,0.92)'; ctx.fillRect(0,0,CW,CH);
     const isType=s.kickMeterType==='punt'?'PUNT':'FIELD GOAL';
     const isDenver=s.homeTeam.city==='Denver'||s.awayTeam.city==='Denver';
+    const isThinAir=s.settings.weather==='Thin Air';
+    const altBoost=isDenver||isThinAir;
     const dist=Math.round(100-s.fieldPosition)+17;
+    // Wind shake offset: applied only on FG with weather (Snow/Rain/Thin Air)
+    const windActive=s.kickMeterType==='fg' && (s.settings.weather==='Snow'||s.settings.weather==='Rain'||isThinAir);
+    const shakeMag=s.settings.weather==='Snow'?5:s.settings.weather==='Rain'?3:isThinAir?2:0;
+    const shakeX=windActive?Math.sin(this.sidelineAnimT*14)*shakeMag+Math.cos(this.sidelineAnimT*9.3)*shakeMag*0.6:0;
+    const shakeY=windActive?Math.cos(this.sidelineAnimT*11)*shakeMag*0.5:0;
     ctx.fillStyle='#FFE500'; ctx.font='bold 24px "Courier New",monospace'; ctx.textAlign='center';
-    ctx.fillText(`${isType}${s.kickMeterType==='fg'?` — ${dist} yds`:''}${isDenver?' (DEN +10%)':''}`,cx,cy-120);
+    const altLabel=isThinAir?' (THIN AIR +10%)':isDenver?' (MILE HIGH +10%)':'';
+    ctx.fillText(`${isType}${s.kickMeterType==='fg'?` — ${dist} yds`:''}${altBoost?altLabel:''}`,cx,cy-120);
+    if (windActive) {
+      ctx.fillStyle='#88ccff'; ctx.font='10px "Courier New",monospace';
+      ctx.fillText(`💨 ${s.settings.weather==='Snow'?'BLIZZARD':s.settings.weather==='Rain'?'RAIN':'CROSSWIND'} — meter is shaking`,cx,cy-100);
+    }
 
     const METERW=380, METERH=44;
-    const mx=cx-METERW/2, my=cy-50;
+    const mx=cx-METERW/2+shakeX, my=cy-50+shakeY;
     // Accuracy meter (phase 0)
     ctx.fillStyle='#1a1a2a'; ctx.fillRect(mx,my,METERW,METERH);
     ctx.strokeStyle='#334'; ctx.lineWidth=2; ctx.strokeRect(mx,my,METERW,METERH);

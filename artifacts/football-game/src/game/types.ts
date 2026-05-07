@@ -49,9 +49,11 @@ export interface Particle {
   gravity: number;
 }
 
+export interface RosterPlayer { num: number; name: string; style?: PlayerStyle; }
 export interface NFLTeam {
   name: string; city: string; abbr: string;
   primary: string; secondary: string; textColor: string;
+  roster?: Partial<Record<PlayerRole, RosterPlayer[]>>;
 }
 
 export type PlayId =
@@ -77,7 +79,7 @@ export type GamePhase =
   | 'kick_meter';
 
 export type Difficulty = 'Rookie' | 'Pro' | 'All-Star' | 'Champion' | 'Hall of Fame';
-export type Weather = 'Clear' | 'Rain' | 'Snow';
+export type Weather = 'Clear' | 'Rain' | 'Snow' | 'Thin Air';
 export type TimeOfDay = 'Day' | 'Afternoon' | 'Night';
 export type JerseyType = 'Home' | 'Away' | 'Alt' | 'Throwback' | 'Rivalry' | 'Rush';
 

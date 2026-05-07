@@ -18,7 +18,7 @@ A 2D side-scrolling American Football game playable in the browser, featuring 32
 
 - `artifacts/football-game/src/game/GameEngine.ts` — main game engine (~2550 lines): all logic, physics, AI, rendering
 - `artifacts/football-game/src/game/types.ts` — TypeScript interfaces (Player, GameState, GameSliders, etc.)
-- `artifacts/football-game/src/game/teams.ts` — 32 NFL-inspired teams (city names + initials, correct hex codes)
+- `artifacts/football-game/src/game/teams.ts` — 32 NFL-inspired teams + per-team `roster` data (jersey #, name, optional PlayerStyle) for 2026 simulation rosters
 - `artifacts/football-game/src/game/plays.ts` — 13 offensive + 7 defensive play definitions
 - `artifacts/football-game/src/game/commentary.ts` — 8 event types × 7+ unique phrases
 - `artifacts/football-game/src/pages/Game.tsx` — React canvas wrapper (stable, rarely changes)
@@ -31,10 +31,12 @@ A 2D side-scrolling American Football game playable in the browser, featuring 32
 - Camera smoothly follows ball carrier with lerp; zooms out (0.80×) on long passes; screen shake on tackles
 - Pass aiming via mouse: hold LMB → pass_mode with parabolic trajectory arc shown as dots
 - AI uses intercept-angle pursuit scaled by difficulty + aiPassRush slider. MLB #54 is user-controlled on defense (Tab switches)
-- Weather affects friction: Clear=0.80, Rain=0.87, Snow=0.90 (higher = more slide)
+- Weather affects friction: Clear=0.80, Rain=0.87, Snow=0.90, Thin Air=0.78 (lower=less drag, ball/runners glide more at altitude)
+- Denver auto-sets weather to **Thin Air** when selected as home or away. Thin Air gives +10% kick distance (matches Mile High); Snow/Rain/Thin Air also adds wind-shake to the FG meter visual
 - Sprint: Shift key — Scramblers +45% speed, others +25%; drains stamina bar shown above player
 - Tank tackle break: 30% base + up to 25% momentum bonus (speed/maxSpeed ratio) = max 55% at full speed
-- Gap-based blocking: A/B/C gaps on OL; climbs to LBs (second level) after 2s; 2.5s total block window
+- Gap-based blocking: A/B/C gaps on OL; climbs to LBs (second level) after 2s. **Gap Locking**: pass plays = 2.5s window, run plays = 4.0s window (+1.5s)
+- 2026 Roster system: `nextRosterEntry(team,role)` pulls from `team.roster[role]` (number, name, optional style); falls back to default name pool. Rosters auto-apply player styles (e.g. J. Allen Cannon Arm, M. Parsons Tank, S. Darnold Cannon Arm)
 - AI defenders approach run plays from angled pursuit paths (not straight beeline) to give carrier running lanes
 - Defenders wait 1.5s before pursuing on run plays; CPU auto-snaps after 2s when user on defense
 - Player names drawn above each player using initials pool per role (e.g. "J. Allen", "C. McCaffrey")
@@ -48,7 +50,7 @@ A 2D side-scrolling American Football game playable in the browser, featuring 32
 - Play Now sub-menu: Exhibition / Play Now Live / Play Now Eras / Custom Game Moments — all currently route to Team Select; for logged-in users, selectedTeam1 preloads to favoriteTeamIdx.
 - Team Select: pick HOME and AWAY teams; per-team Jersey selector (◀ Classic ▶) cycles through 5 jersey types
 - Tutorial: 4 control scheme panels (WASD, Arrows, Mouse, Gamepad) + role reference table + SKIP button → main_menu
-- Match Prep: Weather / Time of Day / Difficulty / Controlled Team + read-only jersey summary (configure in Team Select)
+- Match Prep: Weather (Clear/Rain/Snow/Thin Air) / Time of Day / Difficulty / Controlled Team + read-only jersey summary (configure in Team Select)
   - "⚙ SLIDERS" → Gameplay Sliders screen (QB Accuracy, AI Pass Rush, Speed Threshold, Commentary Vol.)
   - "👤 PLAYERS" → Player Customize screen (toggle Cannon Arm / Scrambler / Tank per position)
 - Jersey Types (6): Home (team primary) · Away (white + team accent) · Alt (swapped) · Throwback (sepia-muted) · Rivalry (black + team accent) · Rush (monochrome team primary)
