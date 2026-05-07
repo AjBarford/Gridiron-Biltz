@@ -26,7 +26,7 @@ A 2D side-scrolling American Football game playable in the browser, featuring 32
 ## Architecture decisions
 
 - All game logic in a single `GameEngine` class with phase-based state machine
-- Phases: `landing → guest_warning / favorite_team → tutorial → team_select → match_prep → sliders/player_customize → commentary → coin_toss → kickoff → play_call → pre_snap → live → pass_mode → ball_in_air → tackle_anim → result → touchdown/turnover → kickoff → …`
+- Phases: `landing → guest_warning (guest) | favorite_team → tutorial → main_menu → play_now_sub → team_select → match_prep → sliders/player_customize → commentary → coin_toss → kickoff → play_call → pre_snap → live → pass_mode → ball_in_air → tackle_anim → result → touchdown/turnover → kickoff → …`
 - Canvas coordinate system: field 1200×480px, offense always attacks RIGHT
 - Camera smoothly follows ball carrier with lerp; zooms out (0.80×) on long passes; screen shake on tackles
 - Pass aiming via mouse: hold LMB → pass_mode with parabolic trajectory arc shown as dots
@@ -42,14 +42,16 @@ A 2D side-scrolling American Football game playable in the browser, featuring 32
 
 ## Product
 
-- Landing: "Log in with Replit" + "Create Account" → go to Favorite Team picker → Tutorial → Team Select
-- "Play as Guest" → Guest Warning overlay (progress won't save) → Team Select
-- Favorite Team picker: 32-team grid, pick and confirm before entering tutorial
-- Tutorial: 4 control scheme panels (WASD, Arrows, Mouse, Gamepad) + role reference table + SKIP button
-- Match Prep: Weather / Time of Day / Difficulty / Controlled Team / Jersey Mode
+- Landing: "Log in with Replit" + "Create Account" → Favorite Team picker → Tutorial → Main Menu (greets "WELCOME BACK, COACH" + favorite team chip)
+- "Play as Guest" → Guest Warning overlay (progress won't save) → Main Menu (greets "WELCOME, GUEST")
+- Main Menu (glassmorphism, 8 buttons in 2x4 grid + audio click feedback): Play Now / Franchise Mode / Career Mode / Customization / Gridiron Legends / Playoff Mode / Practice / Settings. Only "Play Now" wired up; others show a "COMING SOON" overlay.
+- Play Now sub-menu: Exhibition / Play Now Live / Play Now Eras / Custom Game Moments — all currently route to Team Select; for logged-in users, selectedTeam1 preloads to favoriteTeamIdx.
+- Team Select: pick HOME and AWAY teams; per-team Jersey selector (◀ Classic ▶) cycles through 5 jersey types
+- Tutorial: 4 control scheme panels (WASD, Arrows, Mouse, Gamepad) + role reference table + SKIP button → main_menu
+- Match Prep: Weather / Time of Day / Difficulty / Controlled Team + read-only jersey summary (configure in Team Select)
   - "⚙ SLIDERS" → Gameplay Sliders screen (QB Accuracy, AI Pass Rush, Speed Threshold, Commentary Vol.)
   - "👤 PLAYERS" → Player Customize screen (toggle Cannon Arm / Scrambler / Tank per position)
-- Jersey Mode: "Home Colors" = full team palette; "Away (White)" = white jersey with team accent
+- Jersey Types: Classic (team palette) · Alternate (swapped) · Rivalry (black + team accent) · Throwback (sepia-muted) · Color Rush (monochrome team primary)
 - Player Styles: Cannon Arm (+25% throw speed), Scrambler (+45% sprint), Tank (30-55% tackle break)
 - QB style is deterministic per team index (% 3) but overridable in Player Customize screen
 - 8 offensive plays: HB Dive, QB Option, Counter, Stretch, Quick Out, Fly Route, Crossing, Slants
@@ -66,8 +68,10 @@ A 2D side-scrolling American Football game playable in the browser, featuring 32
 - Do NOT split GameEngine into multiple files — too many circular dependencies
 - `activeSlider` tracked as private string|null; set on mouseDown, updated on mouseMove (if mouse.down), cleared on mouseUp
 - `customPlayerStyles: Partial<Record<PlayerRole, PlayerStyle>>` in GameState — applied per role in setupPlay
-- `jerseyMode === 'away'` → controlled team's players get tc='#f2f2ee', ac=team.primary, txc=team.primary
+- Jersey colors applied via `applyJersey(team, jerseyType)` → {tc,ac,txc}; home team uses `s.homeJersey`, away uses `s.awayJersey` (independent of possession)
 - `GameSliders` cast via `as unknown as Record<string, number>` when indexing by string key (TS limitation)
+- ESC/P pause is gated by a phase blacklist in BOTH `setupListeners` keydown handler AND `onMouseDown` pause-button check — when adding new menu/non-gameplay phases, update BOTH lists
+- Ball INT check tightened to `dist<14 && z<14 && vz<0` (low + descending) so passes don't get picked off mid-flight by defenders covering other receivers
 - `resetNames()` called at start of each setupPlay to reset the name-pool index for fresh formation names
 
 ## Pointers

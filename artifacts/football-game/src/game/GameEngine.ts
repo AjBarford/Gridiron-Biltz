@@ -1,4 +1,4 @@
-import type { Ball, Camera, DefPlay, GamePhase, GameState, Particle, Player, PlayerRole, PlayerStyle, Vec2 } from './types';
+import type { Ball, Camera, DefPlay, GamePhase, GameState, JerseyType, NFLTeam, Particle, Player, PlayerRole, PlayerStyle, Vec2 } from './types';
 import { TEAMS } from './teams';
 import { PLAYS, DEF_PLAYS } from './plays';
 import { getCommentary } from './commentary';
@@ -71,6 +71,30 @@ const rnd = (lo:number,hi:number) => lo+Math.random()*(hi-lo);
 
 interface ColoredPlayer extends Player { tc:string; ac:string; txc:string; }
 
+// ─── JERSEY COLOR SYSTEM ─────────────────────────────
+const JERSEY_TYPES:JerseyType[]=['Classic','Alternate','Rivalry','Throwback','Color Rush'];
+function hexToRgb(hex:string):[number,number,number] {
+  const h=hex.replace('#','');
+  return [parseInt(h.slice(0,2),16),parseInt(h.slice(2,4),16),parseInt(h.slice(4,6),16)];
+}
+function rgbToHex(r:number,g:number,b:number):string {
+  const c=(n:number)=>Math.max(0,Math.min(255,Math.round(n))).toString(16).padStart(2,'0');
+  return `#${c(r)}${c(g)}${c(b)}`;
+}
+function muteColor(hex:string,factor:number):string {
+  const [r,g,b]=hexToRgb(hex);
+  return rgbToHex(r*factor+115*(1-factor),g*factor+98*(1-factor),b*factor+72*(1-factor));
+}
+function applyJersey(team:NFLTeam,jersey:JerseyType):{tc:string;ac:string;txc:string} {
+  switch(jersey) {
+    case 'Classic':    return { tc:team.primary, ac:team.secondary, txc:team.textColor };
+    case 'Alternate':  return { tc:team.secondary, ac:team.primary, txc:'#ffffff' };
+    case 'Rivalry':    return { tc:'#0a0a0a', ac:team.primary, txc:'#ffffff' };
+    case 'Throwback':  return { tc:muteColor(team.primary,0.55), ac:muteColor(team.secondary,0.55), txc:'#fff5e0' };
+    case 'Color Rush': return { tc:team.primary, ac:team.primary, txc:team.textColor };
+  }
+}
+
 // Slider definition helper
 interface SliderDef { key: keyof import('./types').GameSliders; label: string; desc: string; y: number; }
 
@@ -95,6 +119,9 @@ export class GameEngine {
   private weatherTimer = 0;
   private activeSlider: string|null = null;
   private prevModalPhase: GamePhase = 'match_prep';
+  private hoveredMenuBtn: string|null = null;
+  private menuAnimT = 0;
+  private audioCtx: AudioContext|null = null;
 
   private boundKD!: (e:KeyboardEvent)=>void;
   private boundKU!: (e:KeyboardEvent)=>void;
@@ -125,6 +152,7 @@ export class GameEngine {
       if ([' ','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key)) e.preventDefault();
       if (e.key==='Escape'||e.key==='p'||e.key==='P') {
         if (!['landing','guest_warning','favorite_team','tutorial',
+              'main_menu','play_now_sub','coming_soon',
               'team_select','match_prep','sliders','player_customize',
               'commentary','coin_toss','game_over'].includes(this.state.phase))
           this.togglePause();
@@ -138,6 +166,47 @@ export class GameEngine {
   onMouseMove(x:number,y:number) {
     this.mouse.x=x; this.mouse.y=y;
     if (this.activeSlider && this.mouse.down) this.applySliderValue(this.activeSlider,x);
+    this.updateHoverState(x,y);
+  }
+
+  private updateHoverState(x:number,y:number) {
+    const ph=this.state.phase;
+    const prev=this.hoveredMenuBtn;
+    this.hoveredMenuBtn=null;
+    const cx=CW/2,cy=CH/2;
+    if (ph==='main_menu') {
+      const buttons=['play_now','franchise','career','customization','legends','playoff','practice','settings'];
+      for (let i=0;i<8;i++) {
+        const col=i<4?0:1, row=i%4;
+        const bx=col===0?cx-380:cx+20, by=cy-140+row*72;
+        if (x>bx&&x<bx+360&&y>by&&y<by+64) { this.hoveredMenuBtn=buttons[i]; break; }
+      }
+      if (!this.hoveredMenuBtn && x>cx+260&&x<cx+390&&y>cy+200&&y<cy+228) this.hoveredMenuBtn='signout';
+    } else if (ph==='play_now_sub') {
+      const opts=['exhibition','live','eras','moments'];
+      for (let i=0;i<4;i++) {
+        const by=cy-140+i*82;
+        if (x>cx-280&&x<cx+280&&y>by&&y<by+72) { this.hoveredMenuBtn=opts[i]; break; }
+      }
+      if (!this.hoveredMenuBtn && x>cx-80&&x<cx+80&&y>cy+202&&y<cy+232) this.hoveredMenuBtn='back';
+    }
+    if (prev!==this.hoveredMenuBtn && this.hoveredMenuBtn) this.playClick(true);
+  }
+
+  private playClick(soft=false) {
+    try {
+      const Ctx=window.AudioContext||(window as unknown as {webkitAudioContext:typeof AudioContext}).webkitAudioContext;
+      if (!Ctx) return;
+      if (!this.audioCtx) this.audioCtx=new Ctx();
+      const c=this.audioCtx; if (c.state==='suspended') c.resume().catch(()=>{});
+      const osc=c.createOscillator(), gain=c.createGain();
+      osc.frequency.value=soft?720:1100; osc.type='triangle';
+      const vol=soft?0.018:0.045;
+      gain.gain.setValueAtTime(vol,c.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001,c.currentTime+0.06);
+      osc.connect(gain).connect(c.destination);
+      osc.start(); osc.stop(c.currentTime+0.07);
+    } catch {}
   }
 
   onMouseDown(x:number,y:number,btn:number) {
@@ -149,17 +218,22 @@ export class GameEngine {
     // Pause button (below scoreboard, right side)
     if (y>52&&y<74&&x>CW-72&&x<CW-10) {
       if (!['landing','guest_warning','favorite_team','tutorial',
+            'main_menu','play_now_sub','coming_soon',
             'team_select','match_prep','sliders','player_customize',
             'commentary','coin_toss','kickoff','game_over'].includes(ph)) {
         this.togglePause(); return;
       }
     }
 
+    if (['main_menu','play_now_sub','team_select','match_prep','landing','guest_warning','favorite_team','tutorial','coming_soon'].includes(ph)) this.playClick(false);
     if (ph==='pause')            { this.checkPauseClick(x,y); return; }
     if (ph==='landing')          { this.checkLandingClick(x,y); return; }
     if (ph==='guest_warning')    { this.checkGuestWarningClick(x,y); return; }
     if (ph==='favorite_team')    { this.checkFavoriteTeamClick(x,y); return; }
     if (ph==='tutorial')         { this.checkTutorialClick(x,y); return; }
+    if (ph==='main_menu')        { this.checkMainMenuClick(x,y); return; }
+    if (ph==='play_now_sub')     { this.checkPlayNowSubClick(x,y); return; }
+    if (ph==='coming_soon')      { this.state.phase='main_menu'; return; }
     if (ph==='team_select')      { this.checkTeamSelectClick(x,y); }
     if (ph==='match_prep')       { this.checkMatchPrepClick(x,y); }
     if (ph==='sliders')          { this.checkSlidersClick(x,y); }
@@ -201,7 +275,8 @@ export class GameEngine {
       difficulty:'Pro',
       settings:{ weather:'Clear', timeOfDay:'Day' },
       sliders:{ qbAccuracy:75, aiPassRush:60, speedThreshold:50, commentaryVolume:80, commentaryEnabled:true },
-      jerseyMode:'home',
+      homeJersey:'Classic', awayJersey:'Classic',
+      userName:'COACH', comingSoonText:'', prevMenuPhase:'main_menu',
       customPlayerStyles:{},
       favoriteTeamIdx:0,
       guestMode:false, tutorialStep:0,
@@ -261,12 +336,12 @@ export class GameEngine {
     const mk=(id:number,role:PlayerRole,x:number,y:number,isOff:boolean,num:number):ColoredPlayer=>{
       const defStyle=role==='QB'?qbDefaultStyle:(DEF_STYLE_BY_ROLE[role]??'Tank');
       const style=(s.customPlayerStyles[role]??defStyle);
-      // Jersey mode: controlled team wears away (white) if jerseyMode==='away'
-      const isControlledSide=isOff===(s.possession===s.controlledTeam);
-      const useAway=s.jerseyMode==='away'&&isControlledSide;
-      const tc=useAway?'#f2f2ee':(isOff?oTeam.primary:dTeam.primary);
-      const ac=useAway?oTeam.primary:(isOff?oTeam.secondary:dTeam.secondary);
-      const txc=useAway?oTeam.primary:(isOff?oTeam.textColor:dTeam.textColor);
+      // Per-team jersey: home wears homeJersey, away wears awayJersey
+      const teamSide:'home'|'away'=(isOff===(s.possession==='home'))?'home':'away';
+      const teamRef=teamSide==='home'?s.homeTeam:s.awayTeam;
+      const jerseyType=teamSide==='home'?s.homeJersey:s.awayJersey;
+      const colors=applyJersey(teamRef,jerseyType);
+      const tc=colors.tc, ac=colors.ac, txc=colors.txc;
       return {
         id,name:nextName(role),x,y,vx:0,vy:0,role,isOffense:isOff,
         weight:WGT[role]??2, maxSpeed:(BASE_SPD[role]??200)*speedMult,
@@ -356,6 +431,9 @@ export class GameEngine {
       case 'guest_warning':    /* handled by clicks */      break;
       case 'favorite_team':    this.doFavoriteTeam(dt);    break;
       case 'tutorial':         this.doTutorial(dt);         break;
+      case 'main_menu':        this.menuAnimT+=dt; break;
+      case 'play_now_sub':     this.menuAnimT+=dt; break;
+      case 'coming_soon':      this.menuAnimT+=dt; if(this.keysJP.has(' ')||this.keysJP.has('Enter')||this.keysJP.has('Escape')) this.state.phase='main_menu'; break;
       case 'team_select':      this.doTeamSelect(dt);       break;
       case 'match_prep':       this.doMatchPrep(dt);        break;
       case 'sliders':          /* handled by clicks */      break;
@@ -393,29 +471,26 @@ export class GameEngine {
 
   // ─── PHASE: LANDING ──────────────────────────────────
   private doLanding(_dt:number) {
-    if (this.keysJP.has(' ')||this.keysJP.has('Enter')) this.state.phase='team_select';
+    if (this.keysJP.has(' ')||this.keysJP.has('Enter')) { this.state.guestMode=true; this.state.userName='GUEST'; this.state.phase='main_menu'; }
   }
   private checkLandingClick(mx:number,my:number) {
     const cx=CW/2,cy=CH/2;
     if (mx>cx-130&&mx<cx+130&&my>cy+30&&my<cy+72) {
-      // Log in with Replit → treat as guest + team select
-      this.state.guestMode=false; this.state.phase='favorite_team'; return;
+      this.state.guestMode=false; this.state.userName='COACH'; this.state.phase='favorite_team'; return;
     }
     if (mx>cx-130&&mx<cx+130&&my>cy+82&&my<cy+124) {
-      // Create Account → same (no backend)
-      this.state.guestMode=false; this.state.phase='favorite_team'; return;
+      this.state.guestMode=false; this.state.userName='COACH'; this.state.phase='favorite_team'; return;
     }
     if (mx>cx-130&&mx<cx+130&&my>cy+134&&my<cy+162) {
-      // Play as Guest
-      this.state.guestMode=true; this.state.phase='guest_warning'; return;
+      this.state.guestMode=true; this.state.userName='GUEST'; this.state.phase='guest_warning'; return;
     }
   }
 
   // ─── PHASE: GUEST WARNING ────────────────────────────
   private checkGuestWarningClick(mx:number,my:number) {
     const cx=CW/2,cy=CH/2;
-    if (mx>cx-110&&mx<cx+10&&my>cy+60&&my<cy+98)  { this.state.phase='team_select'; return; }
-    if (mx>cx+10 &&mx<cx+130&&my>cy+60&&my<cy+98) { this.state.phase='landing'; this.state.guestMode=false; return; }
+    if (mx>cx-110&&mx<cx+10&&my>cy+20&&my<cy+58)  { this.state.phase='main_menu'; this.state.userName='GUEST'; return; }
+    if (mx>cx+10 &&mx<cx+130&&my>cy+20&&my<cy+58) { this.state.phase='landing'; this.state.guestMode=false; return; }
   }
 
   // ─── PHASE: FAVORITE TEAM ────────────────────────────
@@ -436,11 +511,45 @@ export class GameEngine {
   // ─── PHASE: TUTORIAL ─────────────────────────────────
   private doTutorial(dt:number) {
     this.state.phaseTimer+=dt;
-    if (this.keysJP.has('Enter')||this.keysJP.has(' ')) this.state.phase='team_select';
+    if (this.keysJP.has('Enter')||this.keysJP.has(' ')) this.state.phase='main_menu';
   }
   private checkTutorialClick(mx:number,my:number) {
     const cx=CW/2;
-    if (mx>cx-130&&mx<cx+130&&my>CH-58&&my<CH-18) this.state.phase='team_select';
+    if (mx>cx-130&&mx<cx+130&&my>CH-58&&my<CH-18) this.state.phase='main_menu';
+  }
+
+  // ─── PHASE: MAIN MENU ────────────────────────────────
+  private checkMainMenuClick(mx:number,my:number) {
+    const cx=CW/2,cy=CH/2;
+    const buttons:[string,string][]=[
+      ['play_now','Play Now'],['franchise','Franchise Mode'],['career','Career Mode'],['customization','Customization'],
+      ['legends','Gridiron Legends'],['playoff','Playoff Mode'],['practice','Practice'],['settings','Settings'],
+    ];
+    for (let i=0;i<8;i++) {
+      const col=i<4?0:1, row=i%4;
+      const bx=col===0?cx-380:cx+20, by=cy-140+row*72;
+      if (mx>bx&&mx<bx+360&&my>by&&my<by+64) {
+        const id=buttons[i][0];
+        if (id==='play_now') { this.state.phase='play_now_sub'; this.menuAnimT=0; }
+        else { this.state.comingSoonText=buttons[i][1]; this.state.phase='coming_soon'; this.menuAnimT=0; }
+        return;
+      }
+    }
+    if (mx>cx+260&&mx<cx+390&&my>cy+200&&my<cy+228) { this.state.phase='landing'; this.state.guestMode=false; return; }
+  }
+
+  // ─── PHASE: PLAY NOW SUB ─────────────────────────────
+  private checkPlayNowSubClick(mx:number,my:number) {
+    const cx=CW/2,cy=CH/2;
+    for (let i=0;i<4;i++) {
+      const by=cy-140+i*82;
+      if (mx>cx-280&&mx<cx+280&&my>by&&my<by+72) {
+        // All 4 options route to team_select; preload favorite team for logged-in users
+        if (!this.state.guestMode) this.state.selectedTeam1=this.state.favoriteTeamIdx;
+        this.state.phase='team_select'; return;
+      }
+    }
+    if (mx>cx-80&&mx<cx+80&&my>cy+202&&my<cy+232) { this.state.phase='main_menu'; return; }
   }
 
   // ─── PHASE: TEAM SELECT ──────────────────────────────
@@ -462,11 +571,27 @@ export class GameEngine {
     const panelW=240,panelY=80,visCount=6,rowH=38;
     const leftX=CW/2-panelW-28, rightX=CW/2+28;
     if (mx>CW/2-110&&mx<CW/2+110&&my>CH-52&&my<CH-14) { s.phase='match_prep'; return; }
+    // Jersey cycle row at y=395-423 (under each panel)
+    if (my>395&&my<423) {
+      for (let col=0;col<2;col++) {
+        const px=col===0?leftX:rightX;
+        const cur=col===0?s.homeJersey:s.awayJersey;
+        const ji=JERSEY_TYPES.indexOf(cur);
+        if (mx>px&&mx<px+34) {
+          const next=JERSEY_TYPES[(ji-1+JERSEY_TYPES.length)%JERSEY_TYPES.length];
+          if (col===0) s.homeJersey=next; else s.awayJersey=next; return;
+        }
+        if (mx>px+panelW-34&&mx<px+panelW) {
+          const next=JERSEY_TYPES[(ji+1)%JERSEY_TYPES.length];
+          if (col===0) s.homeJersey=next; else s.awayJersey=next; return;
+        }
+      }
+    }
     for (let col=0;col<2;col++) {
       const px=col===0?leftX:rightX;
       const tidx=col===0?s.selectedTeam1:s.selectedTeam2;
       const start=Math.max(0,Math.min(TEAMS.length-visCount,tidx-Math.floor(visCount/2)));
-      if (mx>px&&mx<px+panelW) {
+      if (mx>px&&mx<px+panelW&&my>panelY&&my<panelY+300) {
         for (let i=0;i<visCount;i++) {
           const ti=start+i; const ry=panelY+28+i*rowH;
           if (my>ry&&my<ry+rowH) { if(col===0) s.selectedTeam1=ti; else s.selectedTeam2=ti; s.menuCursor=col; break; }
@@ -486,11 +611,6 @@ export class GameEngine {
     if (mx>cx-225&&mx<cx-130&&my>CH-58&&my<CH-18) { this.prevModalPhase='match_prep'; s.phase='sliders'; return; }
     // Customize button
     if (mx>cx+130&&mx<cx+225&&my>CH-58&&my<CH-18) { this.prevModalPhase='match_prep'; s.phase='player_customize'; return; }
-    // Jersey toggle row y~400
-    if (my>395&&my<423) {
-      if (mx>cx-140&&mx<cx) s.jerseyMode='home';
-      else if (mx>cx&&mx<cx+140) s.jerseyMode='away';
-    }
     // Weather row y~200
     if (my>195&&my<223) {
       if (mx>cx-200&&mx<cx-70) s.settings.weather='Clear';
@@ -775,7 +895,7 @@ export class GameEngine {
     }
     const defs=this.players.filter(p=>!p.isOffense&&(p.role==='CB'||p.role==='S'));
     for (const def of defs) {
-      if (d2(def.x,def.y,this.ball.x,this.ball.y)<20&&this.ball.z<28) {
+      if (d2(def.x,def.y,this.ball.x,this.ball.y)<14&&this.ball.z<14&&this.ball.vz<0) {
         def.isCarrier=true; def.isOffense=true; def.facingRight=false;
         def.isUserControlled=!userOnOffense;
         this.ball.inFlight=false; this.ball.carrier=def;
@@ -1141,6 +1261,9 @@ export class GameEngine {
     if (ph==='guest_warning')    { this.rLanding(); this.rGuestWarning(); return; }
     if (ph==='favorite_team')    { this.rFavoriteTeam(); return; }
     if (ph==='tutorial')         { this.rTutorial(); return; }
+    if (ph==='main_menu')        { this.rMainMenu(); return; }
+    if (ph==='play_now_sub')     { this.rMainMenu(); this.rPlayNowSub(); return; }
+    if (ph==='coming_soon')      { this.rMainMenu(); this.rComingSoon(); return; }
     if (ph==='team_select')      { this.rTeamSelect(); return; }
     if (ph==='match_prep')       { this.rMatchPrep(); return; }
     if (ph==='sliders')          { this.rSliders(); return; }
@@ -1632,8 +1755,177 @@ export class GameEngine {
     drawPanel(s.selectedTeam1,leftX,'HOME TEAM',0);
     drawPanel(s.selectedTeam2,rightX,'AWAY TEAM',1);
     ctx.fillStyle='#FFE500'; ctx.font='bold 20px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('VS',CW/2,panelY+panelH/2+8);
+
+    // Per-team jersey selectors (◀ Type ▶)
+    const drawJerseySel=(px:number,team:NFLTeam,jt:JerseyType)=>{
+      const cols=applyJersey(team,jt);
+      ctx.fillStyle='rgba(15,22,38,0.88)'; ctx.fillRect(px,395,panelW,28);
+      ctx.strokeStyle='rgba(120,160,220,0.45)'; ctx.lineWidth=1; ctx.strokeRect(px+0.5,395.5,panelW-1,27);
+      // arrows
+      ctx.fillStyle='#1a2535'; ctx.fillRect(px,395,34,28); ctx.fillRect(px+panelW-34,395,34,28);
+      ctx.fillStyle='#FFE500'; ctx.font='bold 14px "Courier New",monospace'; ctx.textAlign='center';
+      ctx.fillText('◀',px+17,414); ctx.fillText('▶',px+panelW-17,414);
+      // jersey swatch
+      ctx.fillStyle=cols.tc; ctx.fillRect(px+40,401,16,16); ctx.fillStyle=cols.ac; ctx.fillRect(px+40,409,16,8);
+      ctx.fillStyle='#cce0ff'; ctx.font='bold 11px "Courier New",monospace';
+      ctx.fillText(`JERSEY: ${jt}`,px+panelW/2+8,414);
+    };
+    drawJerseySel(leftX,TEAMS[s.selectedTeam1],s.homeJersey);
+    drawJerseySel(rightX,TEAMS[s.selectedTeam2],s.awayJersey);
+
     ctx.fillStyle='#FFE500'; ctx.fillRect(CW/2-110,CH-52,220,38);
     ctx.fillStyle='#000'; ctx.font='bold 14px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('CONTINUE  [ENTER]',CW/2,CH-28);
+  }
+
+  // ─── MAIN MENU ───────────────────────────────────────
+  private rMainMenu() {
+    const ctx=this.ctx, s=this.state, cx=CW/2, cy=CH/2;
+    // Stadium background gradient
+    const grad=ctx.createLinearGradient(0,0,0,CH); grad.addColorStop(0,'#04080f'); grad.addColorStop(0.55,'#0a1628'); grad.addColorStop(1,'#03070d');
+    ctx.fillStyle=grad; ctx.fillRect(0,0,CW,CH);
+    // Field silhouette
+    ctx.fillStyle='rgba(20,80,40,0.18)'; ctx.fillRect(0,CH-160,CW,160);
+    for (let i=0;i<11;i++) { ctx.fillStyle='rgba(255,255,255,0.04)'; ctx.fillRect(i*(CW/10),CH-160,2,160); }
+    // Soft accent glow
+    const rg=ctx.createRadialGradient(cx,cy,40,cx,cy,460);
+    rg.addColorStop(0,'rgba(80,140,220,0.10)'); rg.addColorStop(1,'rgba(0,0,0,0)');
+    ctx.fillStyle=rg; ctx.fillRect(0,0,CW,CH);
+
+    // Title bar
+    ctx.fillStyle='rgba(255,229,0,0.92)'; ctx.font='bold 22px "Courier New",monospace'; ctx.textAlign='center';
+    ctx.fillText('GRIDIRON BLITZ',cx,40);
+    ctx.fillStyle='#5a7090'; ctx.font='10px "Courier New",monospace'; ctx.fillText('SEASON 2026 · MAIN MENU',cx,58);
+
+    // Container (glassmorphism)
+    const W=820,H=440, x0=cx-W/2, y0=cy-H/2+10;
+    ctx.fillStyle='rgba(15,22,38,0.78)'; ctx.fillRect(x0,y0,W,H);
+    ctx.strokeStyle='rgba(255,255,255,0.10)'; ctx.lineWidth=1; ctx.strokeRect(x0+0.5,y0+0.5,W-1,H-1);
+    // top inner highlight
+    const top=ctx.createLinearGradient(0,y0,0,y0+60); top.addColorStop(0,'rgba(255,255,255,0.06)'); top.addColorStop(1,'rgba(255,255,255,0)');
+    ctx.fillStyle=top; ctx.fillRect(x0,y0,W,60);
+
+    // Greeting bar
+    const fav=TEAMS[s.favoriteTeamIdx];
+    ctx.fillStyle='#cce0ff'; ctx.font='bold 14px "Courier New",monospace'; ctx.textAlign='left';
+    ctx.fillText(s.guestMode?`WELCOME, ${s.userName}`:`WELCOME BACK, ${s.userName}`,x0+24,y0+28);
+    ctx.fillStyle='#7a8aa0'; ctx.font='10px "Courier New",monospace';
+    ctx.fillText(s.guestMode?'Playing as Guest · Progress will not save':'Logged in via Replit',x0+24,y0+46);
+    // Favorite team chip
+    if (!s.guestMode) {
+      ctx.fillStyle=fav.primary; ctx.fillRect(x0+W-220,y0+18,200,32);
+      ctx.fillStyle=fav.secondary; ctx.fillRect(x0+W-220,y0+18,6,32);
+      ctx.fillStyle=fav.textColor||'#fff'; ctx.font='bold 11px "Courier New",monospace'; ctx.textAlign='center';
+      ctx.fillText(`★ FAV: ${fav.name.toUpperCase()}`,x0+W-120,y0+38);
+    }
+
+    // 8 buttons in 2x4 grid
+    const buttons:[string,string,string][]=[
+      ['play_now','Play Now','Jump into a game'],
+      ['franchise','Franchise Mode','Run your dynasty'],
+      ['career','Career Mode','Live the player life'],
+      ['customization','Customization','Edit teams & rosters'],
+      ['legends','Gridiron Legends','Build your ultimate team'],
+      ['playoff','Playoff Mode','Win the championship'],
+      ['practice','Practice','Drills & playbook'],
+      ['settings','Settings','Audio · controls · video'],
+    ];
+    for (let i=0;i<8;i++) {
+      const col=i<4?0:1, row=i%4;
+      const bx=col===0?cx-380:cx+20, by=cy-140+row*72;
+      const id=buttons[i][0], hov=this.hoveredMenuBtn===id, primary=id==='play_now';
+      // Glass button
+      ctx.fillStyle=hov?(primary?'rgba(255,229,0,0.18)':'rgba(60,100,180,0.32)'):'rgba(20,30,50,0.85)';
+      ctx.fillRect(bx,by,360,64);
+      ctx.strokeStyle=hov?(primary?'rgba(255,229,0,0.85)':'rgba(140,180,255,0.7)'):'rgba(255,255,255,0.14)';
+      ctx.lineWidth=hov?2:1; ctx.strokeRect(bx+0.5,by+0.5,359,63);
+      // Accent stripe
+      ctx.fillStyle=primary?'#FFE500':(hov?'#6aa4ff':'#3a4a66');
+      ctx.fillRect(bx,by,4,64);
+      // Label
+      ctx.fillStyle=primary?'#FFE500':(hov?'#ffffff':'#cce0ff');
+      ctx.font='bold 16px "Courier New",monospace'; ctx.textAlign='left';
+      ctx.fillText(buttons[i][1].toUpperCase(),bx+22,by+30);
+      ctx.fillStyle=hov?'#aabbd0':'#6a7a90';
+      ctx.font='10px "Courier New",monospace'; ctx.fillText(buttons[i][2],bx+22,by+50);
+      if (primary) {
+        ctx.fillStyle='#FFE500'; ctx.font='bold 10px "Courier New",monospace'; ctx.textAlign='right';
+        ctx.fillText('▶',bx+346,by+38);
+      }
+    }
+
+    // Sign out / footer
+    const soHov=this.hoveredMenuBtn==='signout';
+    ctx.fillStyle=soHov?'rgba(170,40,40,0.6)':'rgba(40,20,28,0.7)';
+    ctx.fillRect(cx+260,cy+200,130,28);
+    ctx.strokeStyle=soHov?'rgba(255,120,120,0.85)':'rgba(160,80,90,0.4)'; ctx.lineWidth=1;
+    ctx.strokeRect(cx+260.5,cy+200.5,129,27);
+    ctx.fillStyle=soHov?'#fff':'#cc8899'; ctx.font='bold 10px "Courier New",monospace'; ctx.textAlign='center';
+    ctx.fillText(s.guestMode?'← BACK TO LOGIN':'← SIGN OUT',cx+325,cy+218);
+
+    ctx.fillStyle='#445566'; ctx.font='9px "Courier New",monospace'; ctx.textAlign='left';
+    ctx.fillText('v3.0 · GRIDIRON BLITZ',x0+18,y0+H-12);
+  }
+
+  // ─── PLAY NOW SUB ────────────────────────────────────
+  private rPlayNowSub() {
+    const ctx=this.ctx, cx=CW/2, cy=CH/2;
+    ctx.fillStyle='rgba(0,0,0,0.55)'; ctx.fillRect(0,0,CW,CH);
+    const W=620,H=460, x0=cx-W/2, y0=cy-H/2;
+    ctx.fillStyle='rgba(12,20,36,0.96)'; ctx.fillRect(x0,y0,W,H);
+    ctx.strokeStyle='rgba(140,180,255,0.35)'; ctx.lineWidth=2; ctx.strokeRect(x0+0.5,y0+0.5,W-1,H-1);
+    ctx.fillStyle='#FFE500'; ctx.font='bold 18px "Courier New",monospace'; ctx.textAlign='center';
+    ctx.fillText('PLAY NOW',cx,y0+30);
+    ctx.fillStyle='#7a8aa0'; ctx.font='10px "Courier New",monospace';
+    ctx.fillText('CHOOSE A GAME MODE',cx,y0+48);
+
+    const opts:[string,string,string][]=[
+      ['exhibition','EXHIBITION','Standard play — quick game, your rules'],
+      ['live','PLAY NOW LIVE','This week\'s real-world matchups'],
+      ['eras','PLAY NOW ERAS','Classic matchups from football history'],
+      ['moments','CUSTOM GAME MOMENTS','Iconic historical scenarios you can play'],
+    ];
+    for (let i=0;i<4;i++) {
+      const id=opts[i][0], hov=this.hoveredMenuBtn===id, by=cy-140+i*82;
+      ctx.fillStyle=hov?'rgba(60,100,180,0.4)':'rgba(20,30,50,0.85)';
+      ctx.fillRect(cx-280,by,560,72);
+      ctx.strokeStyle=hov?'rgba(140,180,255,0.85)':'rgba(255,255,255,0.12)'; ctx.lineWidth=hov?2:1;
+      ctx.strokeRect(cx-279.5,by+0.5,559,71);
+      ctx.fillStyle=hov?'#FFE500':'#3a4a66'; ctx.fillRect(cx-280,by,5,72);
+      ctx.fillStyle=hov?'#fff':'#cce0ff'; ctx.font='bold 16px "Courier New",monospace'; ctx.textAlign='left';
+      ctx.fillText(opts[i][1],cx-258,by+32);
+      ctx.fillStyle=hov?'#aabbd0':'#6a7a90'; ctx.font='11px "Courier New",monospace';
+      ctx.fillText(opts[i][2],cx-258,by+54);
+      ctx.fillStyle=hov?'#FFE500':'#445566'; ctx.font='bold 14px "Courier New",monospace'; ctx.textAlign='right';
+      ctx.fillText('▶',cx+268,by+42);
+    }
+    // Back button
+    const bHov=this.hoveredMenuBtn==='back';
+    ctx.fillStyle=bHov?'rgba(80,100,140,0.6)':'rgba(28,38,56,0.7)';
+    ctx.fillRect(cx-80,cy+202,160,30);
+    ctx.strokeStyle=bHov?'rgba(180,200,240,0.7)':'rgba(120,140,170,0.35)'; ctx.lineWidth=1;
+    ctx.strokeRect(cx-79.5,cy+202.5,159,29);
+    ctx.fillStyle=bHov?'#fff':'#aabbd0'; ctx.font='bold 11px "Courier New",monospace'; ctx.textAlign='center';
+    ctx.fillText('← BACK',cx,cy+221);
+  }
+
+  // ─── COMING SOON ─────────────────────────────────────
+  private rComingSoon() {
+    const ctx=this.ctx, s=this.state, cx=CW/2, cy=CH/2;
+    ctx.fillStyle='rgba(0,0,0,0.7)'; ctx.fillRect(0,0,CW,CH);
+    const W=520,H=220, x0=cx-W/2, y0=cy-H/2;
+    ctx.fillStyle='rgba(15,22,38,0.97)'; ctx.fillRect(x0,y0,W,H);
+    ctx.strokeStyle='rgba(255,229,0,0.6)'; ctx.lineWidth=2; ctx.strokeRect(x0+0.5,y0+0.5,W-1,H-1);
+    ctx.fillStyle='#FFE500'; ctx.font='bold 22px "Courier New",monospace'; ctx.textAlign='center';
+    ctx.fillText(s.comingSoonText.toUpperCase(),cx,y0+48);
+    ctx.fillStyle='#cce0ff'; ctx.font='bold 14px "Courier New",monospace';
+    ctx.fillText('COMING SOON',cx,y0+88);
+    ctx.fillStyle='#7a8aa0'; ctx.font='11px "Courier New",monospace';
+    ctx.fillText('This game mode is in development.',cx,y0+118);
+    ctx.fillText('Check back in a future update!',cx,y0+138);
+    ctx.fillStyle='rgba(255,229,0,0.85)'; ctx.font='bold 11px "Courier New",monospace';
+    const blink=Math.sin(this.menuAnimT*4)*0.4+0.6; ctx.globalAlpha=blink;
+    ctx.fillText('[CLICK / SPACE / ESC] to return',cx,y0+H-22);
+    ctx.globalAlpha=1;
   }
 
   // ─── MATCH PREP ──────────────────────────────────────
@@ -1670,9 +1962,13 @@ export class GameEngine {
     ctx.fillStyle='#aaa'; ctx.font='bold 11px "Courier New",monospace'; ctx.textAlign='left'; ctx.fillText('YOU CONTROL',cx-230,363);
     ['home','away'].forEach((t,i)=>{ const bx=cx-120+i*134, active=s.controlledTeam===t, team=t==='home'?s.homeTeam:s.awayTeam; ctx.fillStyle=active?team.primary:'#1a2035'; ctx.fillRect(bx,345,118,28); ctx.strokeStyle=active?team.secondary:'#2a3040'; ctx.lineWidth=2; ctx.strokeRect(bx,345,118,28); ctx.fillStyle=active?(team.textColor||'#fff'):'#778'; ctx.font=active?'bold 10px "Courier New",monospace':'10px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText(t==='home'?`HOME (${team.name})`:`AWAY (${team.name})`,bx+59,363); });
 
-    // Jersey mode
-    ctx.fillStyle='#aaa'; ctx.font='bold 11px "Courier New",monospace'; ctx.textAlign='left'; ctx.fillText('JERSEY',cx-230,413);
-    ['home','away'].forEach((t,i)=>{ const bx=cx-120+i*134, active=s.jerseyMode===t; const label=t==='home'?'Home Colors':'Away (White)'; ctx.fillStyle=active?'#334488':'#1a2035'; ctx.fillRect(bx,395,118,28); ctx.strokeStyle=active?'#6699cc':'#2a3040'; ctx.lineWidth=2; ctx.strokeRect(bx,395,118,28); ctx.fillStyle=active?'#aaddff':'#778'; ctx.font=active?'bold 10px "Courier New",monospace':'10px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText(label,bx+59,413); });
+    // Jersey display (read-only summary; configure in Team Select)
+    ctx.fillStyle='#aaa'; ctx.font='bold 11px "Courier New",monospace'; ctx.textAlign='left'; ctx.fillText('JERSEYS',cx-230,413);
+    const hCol=applyJersey(s.homeTeam,s.homeJersey), aCol=applyJersey(s.awayTeam,s.awayJersey);
+    ctx.fillStyle=hCol.tc; ctx.fillRect(cx-120,395,118,28); ctx.fillStyle=hCol.ac; ctx.fillRect(cx-120,395,8,28);
+    ctx.fillStyle=hCol.txc; ctx.font='bold 10px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText(`HOME · ${s.homeJersey}`,cx-61,413);
+    ctx.fillStyle=aCol.tc; ctx.fillRect(cx+14,395,118,28); ctx.fillStyle=aCol.ac; ctx.fillRect(cx+14,395,8,28);
+    ctx.fillStyle=aCol.txc; ctx.fillText(`AWAY · ${s.awayJersey}`,cx+73,413);
 
     // QB style info
     const qbStyles:PlayerStyle[]=['Cannon Arm','Scrambler','Tank'];

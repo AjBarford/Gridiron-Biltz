@@ -61,6 +61,7 @@ export interface DefPlay { id: DefPlayId; name: string; description: string; }
 
 export type GamePhase =
   | 'landing' | 'guest_warning' | 'favorite_team' | 'tutorial'
+  | 'main_menu' | 'play_now_sub' | 'coming_soon'
   | 'team_select' | 'match_prep' | 'sliders' | 'player_customize'
   | 'commentary' | 'coin_toss' | 'kickoff'
   | 'play_call' | 'pre_snap' | 'live' | 'pass_mode' | 'ball_in_air'
@@ -69,7 +70,7 @@ export type GamePhase =
 export type Difficulty = 'Rookie' | 'Pro' | 'All-Star' | 'Champion' | 'Hall of Fame';
 export type Weather = 'Clear' | 'Rain' | 'Snow';
 export type TimeOfDay = 'Day' | 'Afternoon' | 'Night';
-export type JerseyMode = 'home' | 'away';
+export type JerseyType = 'Classic' | 'Alternate' | 'Rivalry' | 'Throwback' | 'Color Rush';
 
 export interface GameSliders {
   qbAccuracy: number;       // 1-100 — affects pass spread/accuracy
@@ -101,11 +102,15 @@ export interface GameState {
   difficulty: Difficulty;
   settings: GameSettings;
   sliders: GameSliders;
-  jerseyMode: JerseyMode;
+  homeJersey: JerseyType;
+  awayJersey: JerseyType;
   customPlayerStyles: Partial<Record<PlayerRole, PlayerStyle>>;
   favoriteTeamIdx: number;
   guestMode: boolean;
+  userName: string;
   tutorialStep: number;
+  comingSoonText: string;
+  prevMenuPhase: GamePhase;
   phaseTimer: number; resultText: string; firstDownMarker: number;
   selectedTeam1: number; selectedTeam2: number; selectedDifficulty: number;
   menuCursor: number; lastGainYards: number;
