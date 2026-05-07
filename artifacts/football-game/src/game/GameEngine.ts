@@ -646,6 +646,88 @@ export class GameEngine {
     if (this.state.phase === "pass_mode") this.throwBall();
   }
 
+  // ─── MOBILE INPUT INJECTION ───────────────────────────
+  // Called by MobileControls overlay — do not call from game logic.
+
+  /** Hold a key (movement, sprint). Auto-adds to just-pressed on first call. */
+  public injectKeyDown(key: string) {
+    if (!this.keys.has(key)) this.keysJP.add(key);
+    this.keys.add(key);
+  }
+
+  /** Release a previously injected key. */
+  public injectKeyUp(key: string) {
+    this.keys.delete(key);
+  }
+
+  /** Fire a one-frame just-pressed event (Tab for player switch, Space for snap). */
+  public injectJustPressed(key: string) {
+    this.keysJP.add(key);
+  }
+
+  /** Return the current game phase so the overlay can show/hide controls. */
+  public getPhase(): GamePhase {
+    return this.state.phase;
+  }
+
+  /**
+   * Mobile pass: set mouse-down without triggering click handlers.
+   * Enters pass_mode from pre_snap (checked in update loop via mouse.down)
+   * or from live phase (checked in onMouseDown).
+   */
+  public injectPassDown(cx: number, cy: number) {
+    // For live phase, onMouseDown already handles phase transition
+    if (this.state.phase === "live" &&
+        this.state.possession === this.state.controlledTeam) {
+      this.state.phase = "pass_mode";
+    }
+    this.mouse = { x: cx, y: cy, down: true };
+  }
+
+  /** Update the pass aim position while the PASS button is held. */
+  public injectPassAim(cx: number, cy: number) {
+    this.mouse.x = cx;
+    this.mouse.y = cy;
+  }
+
+  /** Release the pass — throws if we're in pass_mode. */
+  public injectPassUp(cx: number, cy: number) {
+    this.mouse = { x: cx, y: cy, down: false };
+    this.activeSlider = null;
+    if (this.state.phase === "pass_mode") this.throwBall();
+  }
+
+  /**
+   * Tap-to-switch: reverse the camera transform to find which player
+   * the user tapped on, then switch user control to them.
+   */
+  public tryTapPlayer(canvasX: number, canvasY: number): boolean {
+    const gamePhases: GamePhase[] = [
+      "live", "pass_mode", "ball_in_air", "pre_snap", "tackle_anim",
+    ];
+    if (!gamePhases.includes(this.state.phase)) return false;
+    // Reverse camera transform: canvas space → world space
+    const cam = this.camera;
+    const wx = (canvasX - CW / 2) / cam.zoom + cam.x;
+    const wy = (canvasY - CH / 2) / cam.zoom + cam.y;
+    const userOnOffense = this.state.possession === this.state.controlledTeam;
+    const candidates = this.players.filter(
+      p => p.isOffense === userOnOffense && !p.isTackled,
+    );
+    let closest: ColoredPlayer | null = null;
+    let closestDist = 64; // world-unit tap radius
+    for (const p of candidates) {
+      const dist = Math.sqrt((p.x - wx) ** 2 + (p.y - wy) ** 2);
+      if (dist < closestDist) { closestDist = dist; closest = p; }
+    }
+    if (closest) {
+      this.players.forEach(p => { p.isUserControlled = false; });
+      closest.isUserControlled = true;
+      return true;
+    }
+    return false;
+  }
+
   // ─── SLIDER HELPER ───────────────────────────────────
   private applySliderValue(key: string, mx: number) {
     const cx = CW / 2,
