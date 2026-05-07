@@ -1,6 +1,6 @@
 # Gridiron Blitz
 
-A 2D side-scrolling American Football game playable in the browser, featuring 32 NFL-inspired teams, physics-based gameplay, AI defenders, particle effects, screen shake, weather systems, player styles, dynamic commentary, and a TV-style scoreboard.
+A 2D side-scrolling American Football game playable in the browser, featuring 32 NFL-inspired teams, physics-based gameplay, gap-blocking AI, special teams, penalties, sideline reactions, smart CPU coordinator, and a TV-style scoreboard.
 
 ## Run & Operate
 
@@ -16,25 +16,25 @@ A 2D side-scrolling American Football game playable in the browser, featuring 32
 
 ## Where things live
 
-- `artifacts/football-game/src/game/GameEngine.ts` — main game engine (~2300 lines): all logic, physics, AI, rendering
+- `artifacts/football-game/src/game/GameEngine.ts` — main game engine (~2550 lines): all logic, physics, AI, rendering
 - `artifacts/football-game/src/game/types.ts` — TypeScript interfaces (Player, GameState, GameSliders, etc.)
 - `artifacts/football-game/src/game/teams.ts` — 32 NFL-inspired teams (city names + initials, correct hex codes)
-- `artifacts/football-game/src/game/plays.ts` — 8 offensive + 4 defensive play definitions
+- `artifacts/football-game/src/game/plays.ts` — 13 offensive + 7 defensive play definitions
 - `artifacts/football-game/src/game/commentary.ts` — 8 event types × 7+ unique phrases
 - `artifacts/football-game/src/pages/Game.tsx` — React canvas wrapper (stable, rarely changes)
 
 ## Architecture decisions
 
 - All game logic in a single `GameEngine` class with phase-based state machine
-- Phases: `landing → guest_warning (guest) | favorite_team → tutorial → main_menu → play_now_sub → team_select → match_prep → sliders/player_customize → commentary → coin_toss → kickoff → play_call → pre_snap → live → pass_mode → ball_in_air → tackle_anim → result → touchdown/turnover → kickoff → …`
+- Phases: `landing → guest_warning (guest) | favorite_team → tutorial → main_menu → play_now_sub → team_select → match_prep → sliders/player_customize → commentary → coin_toss → kickoff → play_call → pre_snap → live → pass_mode → ball_in_air → tackle_anim → result → touchdown/turnover → kickoff → …` + `kick_meter`
 - Canvas coordinate system: field 1200×480px, offense always attacks RIGHT
 - Camera smoothly follows ball carrier with lerp; zooms out (0.80×) on long passes; screen shake on tackles
 - Pass aiming via mouse: hold LMB → pass_mode with parabolic trajectory arc shown as dots
-- AI uses intercept-angle pursuit scaled by difficulty + aiPassRush slider. MLB #54 is user-controlled on defense
+- AI uses intercept-angle pursuit scaled by difficulty + aiPassRush slider. MLB #54 is user-controlled on defense (Tab switches)
 - Weather affects friction: Clear=0.80, Rain=0.87, Snow=0.90 (higher = more slide)
 - Sprint: Shift key — Scramblers +45% speed, others +25%; drains stamina bar shown above player
 - Tank tackle break: 30% base + up to 25% momentum bonus (speed/maxSpeed ratio) = max 55% at full speed
-- O-line blocks are effective for 2.5s (extended from 1.5s); defenders slowed 55% when engaged
+- Gap-based blocking: A/B/C gaps on OL; climbs to LBs (second level) after 2s; 2.5s total block window
 - AI defenders approach run plays from angled pursuit paths (not straight beeline) to give carrier running lanes
 - Defenders wait 1.5s before pursuing on run plays; CPU auto-snaps after 2s when user on defense
 - Player names drawn above each player using initials pool per role (e.g. "J. Allen", "C. McCaffrey")
@@ -54,25 +54,32 @@ A 2D side-scrolling American Football game playable in the browser, featuring 32
 - Jersey Types: Classic (team palette) · Alternate (swapped) · Rivalry (black + team accent) · Throwback (sepia-muted) · Color Rush (monochrome team primary)
 - Player Styles: Cannon Arm (+25% throw speed), Scrambler (+45% sprint), Tank (30-55% tackle break)
 - QB style is deterministic per team index (% 3) but overridable in Player Customize screen
-- 8 offensive plays: HB Dive, QB Option, Counter, Stretch, Quick Out, Fly Route, Crossing, Slants
-- 4 defensive formations: Man Coverage, Zone Blitz, Engage 8, Cover 3 — each changes AI behavior
+- **13 offensive plays** (5 run, 8 pass): HB Dive, QB Option, Counter, Stretch, Jet Sweep | Quick Out, Fly Route, Crossing, Slants, RPO, Screen, Post, Hail Mary
+- **7 defensive formations**: Man Coverage, Zone Blitz, Engage 8, Cover 3, Quarter, Nickel Blitz, Goal Line — each changes AI behavior
+- **4th down special teams**: on 4th down — PUNT and FG (if in range) buttons appear; tap-tap Kick Meter (Accuracy → Power); Denver +10% FG range; wind sway in Snow/Rain
+- **Sideline Reactions**: celebrate on big gains (3s), groan on losses (2s) with animated sideline crowd strip
+- **Penalties**: Holding (6% chance on big-gain plays with OL engaged, -10 yds), Pass Interference (5% on incomplete pass, auto-1st-down)
+- **Tab key**: switches user-controlled defender mid-play
+- **Smart CPU coordinator**: situational play-calling (goal line, passing down, Hail Mary, CPU punt/FG on 4th down)
 - Dynamic commentary via ESPN-style bottom ticker bar (red accent, gold text)
-- Commentary events: touchdown, sack, big_run, big_pass, interception, first_down, incomplete, kickoff
 - TV scoreboard: full-width dark bar, exact team color blocks, possession arrow, colored down indicator
 - Mini-map below scoreboard shows field position + first-down marker + possession dot
 
 ## Gotchas
 
 - Field x range: 0–1200; playing field: 100–1100; end zones: 0–100 and 1100–1200
-- `ColoredPlayer` extends `Player` with `tc` (team color), `ac` (accent), `txc` (text) set in setupPlay
+- `ColoredPlayer` extends `Player` with `tc` (team color), `ac` (accent), `txc` (text) set in setupPlay; also `gapAssignment:'A'|'B'|'C'|null`
 - Do NOT split GameEngine into multiple files — too many circular dependencies
 - `activeSlider` tracked as private string|null; set on mouseDown, updated on mouseMove (if mouse.down), cleared on mouseUp
 - `customPlayerStyles: Partial<Record<PlayerRole, PlayerStyle>>` in GameState — applied per role in setupPlay
 - Jersey colors applied via `applyJersey(team, jerseyType)` → {tc,ac,txc}; home team uses `s.homeJersey`, away uses `s.awayJersey` (independent of possession)
 - `GameSliders` cast via `as unknown as Record<string, number>` when indexing by string key (TS limitation)
 - ESC/P pause is gated by a phase blacklist in BOTH `setupListeners` keydown handler AND `onMouseDown` pause-button check — when adding new menu/non-gameplay phases, update BOTH lists
-- Ball INT check tightened to `dist<14 && z<14 && vz<0` (low + descending) so passes don't get picked off mid-flight by defenders covering other receivers
+- `kick_meter` phase is in both pause blacklists; Tab key only works in `live/pass_mode/ball_in_air/pre_snap` phases
+- Ball INT check tightened to `dist<14 && z<14 && vz<0` (low + descending) so passes don't get picked off mid-flight
 - `resetNames()` called at start of each setupPlay to reset the name-pool index for fresh formation names
+- `hadEngagedBlock` (private bool) is set in doBlockers, reset in endPlay — used by checkPenalty for holding detection
+- `kickMeterNeedle/Fill/Dir` are private instance fields (not state) to avoid unnecessary re-renders
 
 ## Pointers
 

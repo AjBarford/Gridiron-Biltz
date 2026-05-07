@@ -126,6 +126,15 @@ export class GameEngine {
   private boundKD!: (e:KeyboardEvent)=>void;
   private boundKU!: (e:KeyboardEvent)=>void;
 
+  // Kick meter state (private engine, not persisted to GameState render reads)
+  private kickMeterNeedle = 50;
+  private kickMeterFill   = 0;
+  private kickMeterDir    = 1;
+  // Sideline atmosphere
+  private sidelineAnimT   = 0;
+  // Penalty tracking
+  private hadEngagedBlock = false;
+
   // Slider positions (y relative to CH/2)
   private readonly SLIDERS: SliderDef[] = [
     { key:'qbAccuracy',       label:'QB Accuracy',     desc:'Affects pass precision for you and AI',    y:-100 },
@@ -149,13 +158,17 @@ export class GameEngine {
     this.boundKD = (e:KeyboardEvent) => {
       if (!this.keys.has(e.key)) this.keysJP.add(e.key);
       this.keys.add(e.key);
-      if ([' ','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key)) e.preventDefault();
+      if ([' ','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Tab'].includes(e.key)) e.preventDefault();
       if (e.key==='Escape'||e.key==='p'||e.key==='P') {
         if (!['landing','guest_warning','favorite_team','tutorial',
               'main_menu','play_now_sub','coming_soon',
               'team_select','match_prep','sliders','player_customize',
-              'commentary','coin_toss','game_over'].includes(this.state.phase))
+              'commentary','coin_toss','game_over','kick_meter'].includes(this.state.phase))
           this.togglePause();
+      }
+      if (e.key==='Tab') {
+        const ph=this.state.phase;
+        if (['live','pass_mode','ball_in_air','pre_snap'].includes(ph)) this.switchDefender();
       }
     };
     this.boundKU = (e:KeyboardEvent) => this.keys.delete(e.key);
@@ -216,11 +229,14 @@ export class GameEngine {
     const userOnOffense=this.state.possession===this.state.controlledTeam;
 
     // Pause button (below scoreboard, right side)
+    // kick_meter tap (Space/click both work)
+    if (ph==='kick_meter') { this.handleKickMeterTap(); return; }
+
     if (y>52&&y<74&&x>CW-72&&x<CW-10) {
       if (!['landing','guest_warning','favorite_team','tutorial',
             'main_menu','play_now_sub','coming_soon',
             'team_select','match_prep','sliders','player_customize',
-            'commentary','coin_toss','kickoff','game_over'].includes(ph)) {
+            'commentary','coin_toss','kickoff','game_over','kick_meter'].includes(ph)) {
         this.togglePause(); return;
       }
     }
@@ -285,6 +301,10 @@ export class GameEngine {
       menuCursor:0, lastGainYards:0, tdAnimTimer:0, turnoverText:'',
       controlledTeam:'home', pausePrevPhase:'play_call',
       commentaryStep:0, coinTossWinner:null, kickingTeam:'away',
+      kickMeterType:'punt', kickMeterPhase:0, kickMeterAccuracy:50, kickMeterPower:0,
+      penaltyFlag:false,
+      lastPlayIsRun:false, consecutiveRunGains:0,
+      sidelineReaction:'none', sidelineTimer:0,
     };
     this.camera={x:FW/2,y:FH/2,zoom:1.0,targetZoom:1.0,shakeX:0,shakeY:0,shakeMag:0,shakeFade:0.82};
     this.ball=this.mkBall(FW/2,FH/2);
@@ -351,7 +371,7 @@ export class GameEngine {
         blockTarget:null,coverTarget:null,
         engaged:false,engagedTimer:0,facingRight:isOff,
         animFrame:0,animTimer:0, style, stamina:100,
-        tc,ac,txc,
+        tc,ac,txc, gapAssignment:null,
       };
     };
 
@@ -378,8 +398,12 @@ export class GameEngine {
     const FS =mk(20,'S',  sx+155,  cy,       false,39);
     const SS =mk(21,'S',  sx+155,  cy-80,    false,33);
 
-    C.blockTarget=D2.id; LG.blockTarget=D1.id; RG.blockTarget=D3.id;
-    LT.blockTarget=D4.id; RT.blockTarget=MB.id;
+    // Gap assignments: A=middle, B=inner, C=outer (for second-level blocking)
+    C.blockTarget=D2.id;  C.gapAssignment='A';
+    LG.blockTarget=D1.id; LG.gapAssignment='B';
+    RG.blockTarget=D3.id; RG.gapAssignment='B';
+    LT.blockTarget=D4.id; LT.gapAssignment='C';
+    RT.blockTarget=MB.id; RT.gapAssignment='C';
     CL.coverTarget=WL.id; CR.coverTarget=WR2.id; SS.coverTarget=WM.id;
 
     if (!play.isRun) {
@@ -399,6 +423,27 @@ export class GameEngine {
         WL.routePoints=[{x:sx+55,y:WL.y},{x:sx+160,y:cy-60}];
         WR2.routePoints=[{x:sx+55,y:WR2.y},{x:sx+160,y:cy+60}];
         WM.routePoints=[{x:sx+50,y:WM.y},{x:sx+140,y:cy-20}];
+      } else if (play.id==='rpo') {
+        // RPO: short slants + RB flat route
+        WL.routePoints=[{x:sx+60,y:WL.y},{x:sx+130,y:cy-90}];
+        WR2.routePoints=[{x:sx+60,y:WR2.y},{x:sx+130,y:cy+90}];
+        WM.routePoints=[{x:sx+50,y:WM.y},{x:sx+110,y:cy-40}];
+        RB.routePoints=[{x:sx+20,y:cy+120}]; RB.routeActive=true;
+      } else if (play.id==='screen') {
+        // Screen: WRs run deep decoys, WL gets quick flat route
+        WL.routePoints=[{x:sx+15,y:cy-220}]; // flat/screen route close to LOS
+        WR2.routePoints=[{x:sx+320,y:WR2.y}]; // deep decoy
+        WM.routePoints=[{x:sx+300,y:WM.y}];   // deep decoy
+      } else if (play.id==='post') {
+        // Post: up then diagonal inward
+        WL.routePoints=[{x:sx+110,y:WL.y},{x:sx+320,y:cy-55}];
+        WR2.routePoints=[{x:sx+110,y:WR2.y},{x:sx+320,y:cy+55}];
+        WM.routePoints=[{x:sx+100,y:WM.y},{x:sx+290,y:cy}];
+      } else if (play.id==='hail_mary') {
+        // Hail Mary: all WRs sprint to end zone
+        WL.routePoints=[{x:sx+560,y:cy-70}];
+        WR2.routePoints=[{x:sx+560,y:cy+70}];
+        WM.routePoints=[{x:sx+560,y:cy}];
       }
       WL.routeActive=WR2.routeActive=WM.routeActive=true;
     } else {
@@ -406,6 +451,11 @@ export class GameEngine {
       if (play.id==='option')   RB.routePoints=[{x:sx+60,y:cy+110},{x:sx+340,y:cy+130}];
       if (play.id==='counter')  RB.routePoints=[{x:sx+30,y:cy+60},{x:sx+280,y:cy-90}];
       if (play.id==='stretch')  RB.routePoints=[{x:sx+20,y:cy+200},{x:sx+350,y:cy+180}];
+      if (play.id==='jet_sweep') {
+        // RB repositioned wide for the sweep
+        RB.x=sx-12; RB.y=cy+175;
+        RB.routePoints=[{x:sx+30,y:cy+190},{x:sx+360,y:cy+175}];
+      }
     }
 
     this.players=[C,LG,RG,LT,RT,TE,QB,RB,WL,WR2,WM,D1,D2,D3,D4,MB,LL,LR,CL,CR,FS,SS];
@@ -450,8 +500,14 @@ export class GameEngine {
       case 'result':           this.doResult(dt);           break;
       case 'touchdown':        this.doTouchdown(dt);        break;
       case 'turnover':         this.doTurnover(dt);         break;
+      case 'kick_meter':       this.doKickMeter(dt);        break;
       case 'pause': case 'game_over': break;
     }
+    // Sideline animation timer
+    const ss=this.state;
+    if (ss.sidelineTimer>0) ss.sidelineTimer=Math.max(0,ss.sidelineTimer-dt);
+    else if (ss.sidelineTimer===0&&ss.sidelineReaction!=='none') ss.sidelineReaction='none';
+    this.sidelineAnimT+=dt;
     this.doParticles(dt); this.doCamera(dt); this.weatherTimer+=dt; this.keysJP.clear();
   }
 
@@ -713,31 +769,58 @@ export class GameEngine {
   private doPlayCall(_dt:number) {
     const s=this.state, userOnOffense=s.possession===s.controlledTeam;
     if (userOnOffense) {
+      // Key 1–9 for play selection
       for (let i=1;i<=PLAYS.length;i++) if (this.keysJP.has(String(i))) { s.menuCursor=i-1; s.selectedPlay=PLAYS[i-1]; }
       if (this.keysJP.has('ArrowUp'))   s.menuCursor=Math.max(0,s.menuCursor-1);
       if (this.keysJP.has('ArrowDown')) s.menuCursor=Math.min(PLAYS.length-1,s.menuCursor+1);
       if (this.keysJP.has('ArrowLeft')||this.keysJP.has('ArrowRight'))
-        s.menuCursor=s.menuCursor<4?s.menuCursor+4:s.menuCursor-4;
+        s.menuCursor=s.menuCursor<5?s.menuCursor+5:s.menuCursor-5;
       s.selectedPlay=PLAYS[s.menuCursor];
       if (this.keysJP.has('Enter')||this.keysJP.has(' ')) { if(s.selectedPlay) this.setupPlay(); }
     } else {
+      // 4th down — CPU decides to punt/FG or go for it
+      if (s.down===4&&!s.selectedPlay) {
+        const isDenver=s.homeTeam.city==='Denver'||s.awayTeam.city==='Denver';
+        const fgRange=isDenver?50:57;
+        if (s.fieldPosition>=fgRange&&Math.random()<0.55) { this.doCPUFG(); return; }
+        else if (s.fieldPosition<55) { this.doCPUPunt(); return; }
+        // else go for it — fall through to play selection
+      }
       for (let i=1;i<=DEF_PLAYS.length;i++) if (this.keysJP.has(String(i))) { s.menuCursor=i-1; s.selectedDefPlay=DEF_PLAYS[i-1]; }
       if (this.keysJP.has('ArrowUp'))   s.menuCursor=Math.max(0,s.menuCursor-1);
       if (this.keysJP.has('ArrowDown')) s.menuCursor=Math.min(DEF_PLAYS.length-1,s.menuCursor+1);
       s.selectedDefPlay=DEF_PLAYS[s.menuCursor];
-      if (!s.selectedPlay) s.selectedPlay=PLAYS[Math.floor(Math.random()*PLAYS.length)];
+      if (!s.selectedPlay) s.selectedPlay=this.selectCPUPlay();
       if (this.keysJP.has('Enter')||this.keysJP.has(' ')) { if(s.selectedDefPlay) this.setupPlay(); }
     }
   }
   private checkPlayCallClick(mx:number,my:number) {
-    const cx=CW/2,cy=CH/2, userOnOffense=this.state.possession===this.state.controlledTeam;
+    const cx=CW/2,cy=CH/2, s=this.state, userOnOffense=s.possession===s.controlledTeam;
     if (userOnOffense) {
+      // 4th down special teams buttons
+      if (s.down===4) {
+        // PUNT button: cx-220 to cx-20, cy+145 to cy+183
+        if (mx>cx-220&&mx<cx-20&&my>cy+145&&my<cy+183) {
+          s.kickMeterType='punt'; s.kickMeterPhase=0; s.kickMeterAccuracy=50; s.kickMeterPower=0;
+          this.kickMeterNeedle=50; this.kickMeterFill=0; this.kickMeterDir=1;
+          s.phase='kick_meter'; s.phaseTimer=0; this.players=[]; return;
+        }
+        // FG button: cx+20 to cx+220
+        const isDenver=s.homeTeam.city==='Denver'||s.awayTeam.city==='Denver';
+        if (s.fieldPosition>=(isDenver?50:57)&&mx>cx+20&&mx<cx+220&&my>cy+145&&my<cy+183) {
+          s.kickMeterType='fg'; s.kickMeterPhase=0; s.kickMeterAccuracy=50; s.kickMeterPower=0;
+          this.kickMeterNeedle=50; this.kickMeterFill=0; this.kickMeterDir=1;
+          s.phase='kick_meter'; s.phaseTimer=0; this.players=[]; return;
+        }
+      }
+      // Plays grid: 5 run (left col) + 8 pass (right col)
       const top=cy-100;
-      for (let i=0;i<4;i++) {
+      const runPlays=PLAYS.filter(p=>p.isRun), pasPlays=PLAYS.filter(p=>!p.isRun);
+      for (let i=0;i<Math.max(runPlays.length,pasPlays.length);i++) {
         const y0=top+50+i*56;
         if (my>y0&&my<y0+50) {
-          if (mx>cx-228&&mx<cx-8)  { this.state.menuCursor=i;   this.state.selectedPlay=PLAYS[i];   this.setupPlay(); return; }
-          if (mx>cx+8&&mx<cx+228)  { this.state.menuCursor=i+4; this.state.selectedPlay=PLAYS[i+4]; this.setupPlay(); return; }
+          if (mx>cx-228&&mx<cx-8&&i<runPlays.length)  { const idx=PLAYS.indexOf(runPlays[i]); this.state.menuCursor=idx; this.state.selectedPlay=PLAYS[idx]; this.setupPlay(); return; }
+          if (mx>cx+8&&mx<cx+228&&i<pasPlays.length)  { const idx=PLAYS.indexOf(pasPlays[i]); this.state.menuCursor=idx; this.state.selectedPlay=PLAYS[idx]; this.setupPlay(); return; }
         }
       }
     } else {
@@ -746,7 +829,7 @@ export class GameEngine {
         const y0=top+50+i*56;
         if (my>y0&&my<y0+50&&mx>cx-228&&mx<cx+228) {
           this.state.menuCursor=i; this.state.selectedDefPlay=DEF_PLAYS[i];
-          if (!this.state.selectedPlay) this.state.selectedPlay=PLAYS[Math.floor(Math.random()*PLAYS.length)];
+          if (!this.state.selectedPlay) this.state.selectedPlay=this.selectCPUPlay();
           this.setupPlay(); return;
         }
       }
@@ -923,6 +1006,8 @@ export class GameEngine {
   // ─── END PLAY ────────────────────────────────────────
   private endPlay(gainYds:number,overrideText:string) {
     const s=this.state;
+    // Reset block tracking for next play
+    this.hadEngagedBlock=false;
     s.lastGainYards=gainYds;
     s.fieldPosition=clamp(s.snapFieldPosition+gainYds,0,100);
     let txt=overrideText;
@@ -931,11 +1016,31 @@ export class GameEngine {
       else if (gainYds<0) txt=`${gainYds} yd${gainYds!==-1?'s':''} loss`;
       else txt='No gain';
     }
+    // Check for penalty flag
+    const pen=this.checkPenalty(gainYds);
+    if (pen) { txt=`🟡 ${pen}`; s.penaltyFlag=true; } else s.penaltyFlag=false;
+
     if (s.fieldPosition>=100) { this.onTouchdown(); return; }
     if (s.fieldPosition<=0) {
       if (s.possession==='home') s.awayScore+=2; else s.homeScore+=2;
       txt='⚠ SAFETY — 2 pts!';
     }
+
+    // Sequencing: track consecutive run gains for sideline hype
+    const isRun=s.selectedPlay?.isRun??false;
+    s.lastPlayIsRun=isRun;
+    if (isRun&&gainYds>=5) s.consecutiveRunGains=(s.consecutiveRunGains??0)+1;
+    else s.consecutiveRunGains=0;
+
+    // Sideline reaction
+    if (gainYds>=15||s.fieldPosition>=100) {
+      s.sidelineReaction='celebrate'; s.sidelineTimer=3;
+    } else if (gainYds<0) {
+      s.sidelineReaction='groan'; s.sidelineTimer=2;
+    } else {
+      s.sidelineReaction='none'; s.sidelineTimer=0;
+    }
+
     s.distance-=gainYds;
     if (s.distance<=0) {
       s.down=1; s.distance=10; s.firstDownMarker=Math.min(100,s.fieldPosition+10);
@@ -1076,6 +1181,47 @@ export class GameEngine {
         else { const deepX=PF_X0+this.state.fieldPosition*YARD+200; this.moveToward(p,deepX,p.y,spd*0.5,dt); }
         continue;
       }
+      // Quarter (4 DBs — prevent scheme, soft rush)
+      if (defFormation==='quarter') {
+        if (p.role==='DL') {
+          const tgt=carrier??this.players.find(q=>q.role==='QB');
+          if(tgt){const ip=this.intercept(p,tgt,spd*0.65,ds.pursuit);this.moveToward(p,ip.x,ip.y,spd*0.65,dt);}
+        } else if (p.role==='LB') {
+          const zx=PF_X0+this.state.fieldPosition*YARD+90; this.moveToward(p,zx,p.y,spd*0.6,dt);
+        } else {
+          if(ballInAir){const[lx,ly]=this.landingZone();this.moveToward(p,lx,ly,spd,dt);}
+          else{const deepX=PF_X0+this.state.fieldPosition*YARD+240;this.moveToward(p,deepX,p.y,spd*0.5,dt);}
+        }
+        continue;
+      }
+      // Nickel Blitz (5 DBs, LBs blitz from wide outside angles)
+      if (defFormation==='nickel_blitz') {
+        if (p.role==='DL') {
+          const tgt=carrier??this.players.find(q=>q.role==='QB');
+          if(tgt){const ip=this.intercept(p,tgt,spd*1.1,ds.pursuit);this.moveToward(p,ip.x,ip.y,spd*1.1,dt);}
+        } else if (p.role==='LB') {
+          const tgt=carrier??this.players.find(q=>q.role==='QB');
+          if(tgt){const wideOff=p.id%2===0?-70:70; const ip=this.intercept(p,tgt,spd*1.15,ds.pursuit);this.moveToward(p,ip.x,ip.y+wideOff,spd*1.15,dt);}
+        } else if (p.role==='CB') {
+          const cid=p.coverTarget, cov=cid!==null?this.players.find(q=>q.id===cid):null;
+          if(ballInAir){const[lx,ly]=this.landingZone();this.moveToward(p,lx,ly,spd*1.05,dt);}
+          else if(cov) this.moveToward(p,cov.x+12,cov.y,spd,dt);
+          else if(carrier) this.moveToward(p,carrier.x,carrier.y,spd*0.8,dt);
+        } else {
+          if(ballInAir){const[lx,ly]=this.landingZone();this.moveToward(p,lx,ly,spd,dt);}
+          else if(carrier){const ip=this.intercept(p,carrier,spd,ds.pursuit);this.moveToward(p,ip.x,ip.y,spd,dt);}
+        }
+        continue;
+      }
+      // Goal Line (everyone crashes middle gaps hard)
+      if (defFormation==='goal_line') {
+        const tgt=carrier??this.players.find(q=>q.role==='RB'&&q.isOffense)??this.players.find(q=>q.role==='QB');
+        if (!tgt) continue;
+        const gapOff=p.role==='DL'?(p.id%2===0?-14:14):(p.role==='LB'?0:(p.id%2===0?-24:24));
+        const ip=this.intercept(p,tgt,spd*1.2,ds.pursuit);
+        this.moveToward(p,ip.x,ip.y+gapOff,spd*1.2,dt);
+        continue;
+      }
       // Man coverage (default)
       if (p.role==='DL') {
         const tgt=carrier??this.players.find(q=>q.role==='QB');
@@ -1125,24 +1271,35 @@ export class GameEngine {
     p.facingRight=dx>0;
   }
 
-  // Improved blocking: OL blocks for 2.5 seconds with high effectiveness
+  // Gap-based blocking: A/B/C gaps; climbs to second level (LBs) after 2s
   private doBlockers(dt:number) {
     const olRoles=new Set(['C','LG','RG','LT','RT']);
     const QB=this.players.find(p=>p.role==='QB');
     const carrier=this.players.find(p=>p.isCarrier&&!p.isTackled);
     const blockTime=this.state.phaseTimer;
-    const blockEffective=blockTime<2.5; // Extended block window
+    const blockEffective=blockTime<2.5;
+    const climbToSecondLevel=blockTime>2.0; // after 2s, target LBs
 
     for (const ol of this.players) {
       if (!olRoles.has(ol.role)) continue;
-      const def=this.players.find(p=>p.id===ol.blockTarget);
+      let targetId=ol.blockTarget;
+
+      // Second-level climb: after 2s, OL targets the nearest LB in their gap area
+      if (climbToSecondLevel&&blockTime<4.0) {
+        const lbs=this.players.filter(p=>p.role==='LB'&&!p.isTackled);
+        if (lbs.length>0) {
+          const nearest=lbs.reduce((a,b)=>d2(ol.x,ol.y,a.x,a.y)<d2(ol.x,ol.y,b.x,b.y)?a:b);
+          targetId=nearest.id;
+        }
+      }
+
+      const def=this.players.find(p=>p.id===targetId);
       if (!def) continue;
       const dist_=d2(ol.x,ol.y,def.x,def.y);
       if (dist_<30&&blockEffective) {
-        // Stronger block — slow defender significantly
         def.vx*=0.55; def.vy*=0.55;
         ol.engaged=true; ol.engagedTimer=blockTime;
-        // Position OL between carrier/QB and defender
+        this.hadEngagedBlock=true; // track for holding penalty
         const ref=carrier??QB;
         if (ref) {
           const mx=(def.x+ref.x)/2, my=(def.y+ref.y)/2;
@@ -1226,7 +1383,7 @@ export class GameEngine {
   // ─── CAMERA ──────────────────────────────────────────
   private doCamera(dt:number) {
     const cam=this.camera, ph=this.state.phase;
-    if (['landing','guest_warning','favorite_team','tutorial','team_select','match_prep','sliders','player_customize','commentary','coin_toss','kickoff','pause'].includes(ph)) {
+    if (['landing','guest_warning','favorite_team','tutorial','team_select','match_prep','sliders','player_customize','commentary','coin_toss','kickoff','pause','kick_meter'].includes(ph)) {
       cam.x=FW/2; cam.y=FH/2; cam.zoom=1.0; cam.targetZoom=1.0; cam.shakeX=0; cam.shakeY=0; cam.shakeMag=0; return;
     }
     if (cam.shakeMag>0.5) { cam.shakeX=rnd(-cam.shakeMag,cam.shakeMag); cam.shakeY=rnd(-cam.shakeMag,cam.shakeMag); cam.shakeMag*=cam.shakeFade; }
@@ -1279,7 +1436,8 @@ export class GameEngine {
     ctx.restore();
 
     if (ph==='kickoff') { this.rHUD(); this.rKickoff(); return; }
-    this.rHUD(); this.rCommentaryOverlay();
+    if (ph==='kick_meter') { this.rKickMeter(); return; }
+    this.rHUD(); this.rCommentaryOverlay(); this.rSidelineReactions();
     if (ph==='play_call')                          this.rPlayCall();
     else if (ph==='pre_snap')                      this.rPreSnap();
     else if (ph==='pass_mode')                     this.rPassMode();
@@ -1452,6 +1610,7 @@ export class GameEngine {
     }
     if (!userOnOffense&&['live','pre_snap','ball_in_air'].includes(s.phase)) {
       ctx.fillStyle='#00ddff'; ctx.font='bold 8px "Courier New",monospace'; ctx.textAlign='left'; ctx.fillText('DEF MLB #54',138,58);
+      ctx.fillStyle='#556'; ctx.font='7px "Courier New",monospace'; ctx.fillText('[TAB] switch',138,68);
     }
 
     // Pause button below scoreboard
@@ -1493,29 +1652,70 @@ export class GameEngine {
   private rPlayCall() {
     const ctx=this.ctx, s=this.state, cx=CW/2,cy=CH/2, userOnOffense=s.possession===s.controlledTeam;
     ctx.fillStyle='rgba(0,0,0,0.88)'; ctx.fillRect(0,72,CW,CH-72);
-    ctx.fillStyle='#0d1322'; ctx.fillRect(cx-240,cy-120,480,280); ctx.strokeStyle='#2a3a5e'; ctx.lineWidth=2; ctx.strokeRect(cx-240,cy-120,480,280);
+    // Larger panel for 5-run/8-pass layout
+    const panH=s.down===4?310:290;
+    ctx.fillStyle='#0d1322'; ctx.fillRect(cx-250,cy-130,500,panH); ctx.strokeStyle='#2a3a5e'; ctx.lineWidth=2; ctx.strokeRect(cx-250,cy-130,500,panH);
     if (userOnOffense) {
-      ctx.fillStyle='#fff'; ctx.font='bold 14px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('◀  OFFENSIVE PLAYBOOK  ▶',cx,cy-97);
-      ctx.strokeStyle='#2a3a5e'; ctx.lineWidth=1; ctx.beginPath(); ctx.moveTo(cx,cy-82); ctx.lineTo(cx,cy+130); ctx.stroke();
-      ctx.fillStyle='#778'; ctx.font='10px "Courier New",monospace'; ctx.fillText('RUN',cx-120,cy-82); ctx.fillText('PASS',cx+120,cy-82);
-      for (let i=0;i<PLAYS.length;i++) {
-        const pl=PLAYS[i], col=i<4?-1:1, row=i%4, bx=cx+col*120, by=cy-67+row*56, sel=s.menuCursor===i;
-        ctx.fillStyle=sel?(pl.isRun?'#1a3060':'#3a1020'):'#131824'; ctx.fillRect(bx-108,by,216,50);
-        if (sel) { ctx.strokeStyle=pl.isRun?'#4488ee':'#ee4444'; ctx.lineWidth=2; ctx.strokeRect(bx-108,by,216,50); }
-        ctx.fillStyle=sel?'#fff':'#bbb'; ctx.font='bold 11px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText(`[${i+1}] ${pl.name}`,bx,by+18);
-        ctx.fillStyle='#778'; ctx.font='9px "Courier New",monospace'; ctx.fillText(pl.description,bx,by+34);
+      ctx.fillStyle='#fff'; ctx.font='bold 14px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('◀  OFFENSIVE PLAYBOOK  ▶',cx,cy-107);
+      ctx.strokeStyle='#2a3a5e'; ctx.lineWidth=1; ctx.beginPath(); ctx.moveTo(cx,cy-92); ctx.lineTo(cx,cy+130); ctx.stroke();
+      ctx.fillStyle='#778'; ctx.font='bold 10px "Courier New",monospace';
+      ctx.fillText('🏃 RUN',cx-120,cy-92); ctx.fillText('🏈 PASS',cx+120,cy-92);
+
+      const runPlays=PLAYS.filter(p=>p.isRun);
+      const pasPlays=PLAYS.filter(p=>!p.isRun);
+      const maxRows=Math.max(runPlays.length,pasPlays.length);
+      const ROW_H=46;
+      for (let i=0;i<maxRows;i++) {
+        const by=cy-80+i*ROW_H;
+        // Run side
+        if (i<runPlays.length) {
+          const pl=runPlays[i], idx=PLAYS.indexOf(pl), sel=s.menuCursor===idx;
+          ctx.fillStyle=sel?'#1a3060':'#131824'; ctx.fillRect(cx-238,by,228,40);
+          if (sel) { ctx.strokeStyle='#4488ee'; ctx.lineWidth=2; ctx.strokeRect(cx-238,by,228,40); }
+          ctx.fillStyle=sel?'#fff':'#bbb'; ctx.font='bold 10px "Courier New",monospace'; ctx.textAlign='center';
+          ctx.fillText(`[${idx+1}] ${pl.name}`,cx-124,by+14);
+          ctx.fillStyle='#668'; ctx.font='8px "Courier New",monospace'; ctx.fillText(pl.description,cx-124,by+28);
+        }
+        // Pass side
+        if (i<pasPlays.length) {
+          const pl=pasPlays[i], idx=PLAYS.indexOf(pl), sel=s.menuCursor===idx;
+          ctx.fillStyle=sel?'#3a1020':'#131824'; ctx.fillRect(cx+10,by,228,40);
+          if (sel) { ctx.strokeStyle='#ee4444'; ctx.lineWidth=2; ctx.strokeRect(cx+10,by,228,40); }
+          ctx.fillStyle=sel?'#fff':'#bbb'; ctx.font='bold 10px "Courier New",monospace'; ctx.textAlign='center';
+          ctx.fillText(`[${idx+1}] ${pl.name}`,cx+124,by+14);
+          ctx.fillStyle='#688'; ctx.font='8px "Courier New",monospace'; ctx.fillText(pl.description,cx+124,by+28);
+        }
       }
-      ctx.fillStyle='#4488ee'; ctx.font='bold 10px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('⚔ YOUR OFFENSE',cx,cy+163);
+
+      // 4th down special teams buttons
+      if (s.down===4) {
+        const isDenver=s.homeTeam.city==='Denver'||s.awayTeam.city==='Denver';
+        const inFGRange=s.fieldPosition>=(isDenver?50:57);
+        const btnY=cy+148;
+        ctx.fillStyle='#1a1a2a'; ctx.fillRect(cx-220,btnY,190,32);
+        ctx.strokeStyle='#ffcc00'; ctx.lineWidth=2; ctx.strokeRect(cx-220,btnY,190,32);
+        ctx.fillStyle='#ffcc00'; ctx.font='bold 12px "Courier New",monospace'; ctx.textAlign='center';
+        ctx.fillText('⬆ PUNT',cx-125,btnY+20);
+        if (inFGRange) {
+          ctx.fillStyle='#1a2a1a'; ctx.fillRect(cx+30,btnY,190,32);
+          ctx.strokeStyle='#44ff88'; ctx.lineWidth=2; ctx.strokeRect(cx+30,btnY,190,32);
+          ctx.fillStyle='#44ff88'; ctx.font='bold 12px "Courier New",monospace';
+          ctx.fillText(`🏉 FIELD GOAL (${isDenver?'50+':'57+'}yd)`,cx+125,btnY+20);
+        }
+      }
+      ctx.fillStyle='#4488ee'; ctx.font='bold 10px "Courier New",monospace'; ctx.textAlign='center';
+      ctx.fillText(s.down===4?'4TH DOWN — Go for it, Punt, or FG!':'⚔ YOUR OFFENSE  [SPACE to snap]',cx,cy+140+(s.down===4?20:0));
     } else {
-      ctx.fillStyle='#ee8844'; ctx.font='bold 14px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('🛡 PICK DEFENSIVE FORMATION',cx,cy-97);
+      ctx.fillStyle='#ee8844'; ctx.font='bold 14px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('🛡 PICK DEFENSIVE FORMATION',cx,cy-107);
+      ctx.fillStyle='#556'; ctx.font='9px "Courier New",monospace'; ctx.fillText('[TAB] switch defender',cx,cy-89);
       for (let i=0;i<DEF_PLAYS.length;i++) {
-        const dp=DEF_PLAYS[i], by=cy-60+i*60, sel=s.menuCursor===i;
-        ctx.fillStyle=sel?'#1a2540':'#131824'; ctx.fillRect(cx-210,by,420,52);
-        if (sel) { ctx.strokeStyle='#ee8844'; ctx.lineWidth=2; ctx.strokeRect(cx-210,by,420,52); }
-        ctx.fillStyle=sel?'#fff':'#bbb'; ctx.font='bold 12px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText(`[${i+1}] ${dp.name}`,cx,by+18);
-        ctx.fillStyle='#778'; ctx.font='9px "Courier New",monospace'; ctx.fillText(dp.description,cx,by+34);
+        const dp=DEF_PLAYS[i], by=cy-78+i*52, sel=s.menuCursor===i;
+        ctx.fillStyle=sel?'#1a2540':'#131824'; ctx.fillRect(cx-218,by,436,45);
+        if (sel) { ctx.strokeStyle='#ee8844'; ctx.lineWidth=2; ctx.strokeRect(cx-218,by,436,45); }
+        ctx.fillStyle=sel?'#fff':'#bbb'; ctx.font='bold 11px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText(`[${i+1}] ${dp.name}`,cx,by+16);
+        ctx.fillStyle='#778'; ctx.font='9px "Courier New",monospace'; ctx.fillText(dp.description,cx,by+32);
       }
-      ctx.fillStyle='#ee8844'; ctx.font='bold 10px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('[SPACE] to confirm',cx,cy+152);
+      ctx.fillStyle='#ee8844'; ctx.font='bold 10px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('[SPACE] to confirm',cx,cy+120+(DEF_PLAYS.length-4)*52);
     }
   }
 
@@ -2118,6 +2318,261 @@ export class GameEngine {
       ctx.fillText('[SPACE / CLICK] to continue to KICKOFF',CW/2,440);
       ctx.globalAlpha=1;
     }
+  }
+
+  // ─── KICK METER ──────────────────────────────────────
+  private doKickMeter(dt:number) {
+    const s=this.state;
+    s.phaseTimer+=dt;
+    if (s.kickMeterPhase===0) {
+      // Phase 0: needle oscillates left-right (accuracy)
+      this.kickMeterNeedle+=this.kickMeterDir*220*dt;
+      if (this.kickMeterNeedle>=100) { this.kickMeterNeedle=100; this.kickMeterDir=-1; }
+      if (this.kickMeterNeedle<=0)   { this.kickMeterNeedle=0;   this.kickMeterDir=1; }
+    } else if (s.kickMeterPhase===1) {
+      // Phase 1: power bar fills up
+      this.kickMeterFill=Math.min(100,this.kickMeterFill+120*dt);
+    } else if (s.kickMeterPhase===2) {
+      // Phase 2: resolved — wait then process
+      if (s.phaseTimer>0.8) {
+        if (s.kickMeterType==='punt') this.processPunt(s.kickMeterAccuracy,s.kickMeterPower);
+        else this.processFG(s.kickMeterAccuracy,s.kickMeterPower);
+      }
+    }
+  }
+
+  private handleKickMeterTap() {
+    const s=this.state;
+    if (s.kickMeterPhase===0) {
+      // First tap: lock accuracy
+      s.kickMeterAccuracy=this.kickMeterNeedle;
+      s.kickMeterPhase=1; this.kickMeterFill=0;
+    } else if (s.kickMeterPhase===1) {
+      // Second tap: lock power
+      s.kickMeterPower=this.kickMeterFill;
+      s.kickMeterPhase=2; s.phaseTimer=0;
+    }
+  }
+
+  private processPunt(accuracy:number, power:number) {
+    const s=this.state;
+    // Accuracy penalty: ±20 yd swing from center
+    const windEffect=s.settings.weather==='Snow'?rnd(-8,8):s.settings.weather==='Rain'?rnd(-5,5):0;
+    const accOffset=(accuracy-50)/50*20+windEffect; // -20..+20 yards off-center
+    const distance=Math.round(25+(power/100)*35+accOffset); // 25–60 yds
+    // Flip possession
+    const punterTeam=s.possession;
+    this.switchPossession();
+    s.fieldPosition=clamp(s.fieldPosition+distance,5,95);
+    s.down=1; s.distance=10; s.firstDownMarker=Math.min(100,s.fieldPosition+10);
+    const goodBad=Math.abs(accOffset)<5?'Perfect punt!':Math.abs(accOffset)<12?'Good punt.':'Shanked!';
+    s.resultText=`⬆ PUNT — ${distance} yds · ${goodBad}`;
+    s.phase='result'; s.phaseTimer=0; this.players=[];
+    this.showCommentary(`${punterTeam==='home'?s.homeTeam.name:s.awayTeam.name} punts ${distance} yards.`);
+  }
+
+  private processFG(accuracy:number, power:number) {
+    const s=this.state;
+    const isDenver=s.homeTeam.city==='Denver'||s.awayTeam.city==='Denver';
+    const windBonus=isDenver?10:0;
+    const ydLine=100-s.fieldPosition;
+    const fgDist=ydLine+17; // end zone + uprights
+    const maxRange=isDenver?67:57+windBonus;
+    const windEffect=s.settings.weather==='Snow'?rnd(-12,0):s.settings.weather==='Rain'?rnd(-6,0):0;
+    const centerScore=(accuracy-50)/50; // -1..+1
+    const powerOk=power>=(fgDist/maxRange)*80;
+    const isGood=powerOk&&Math.abs(centerScore)<0.65+windEffect/100;
+    if (isGood) {
+      if (s.possession==='home') s.homeScore+=3; else s.awayScore+=3;
+      this.spawnParts(CW/2,CH/2,40,'#FFD700','confetti');
+      this.spawnParts(CW/2,CH/2,20,'#44ff88','star');
+      this.camera.shakeMag=8;
+      s.resultText=`✅ FIELD GOAL — ${fgDist} yds — GOOD! +3 pts`;
+      this.showCommentary('Field goal is GOOD!');
+    } else {
+      s.resultText=`❌ FIELD GOAL — ${fgDist} yds — NO GOOD!  ${!powerOk?'Too short!':'Off target!'}`;
+      this.switchPossession();
+      this.showCommentary('Field goal attempt — no good!');
+    }
+    this.switchPossession();
+    s.kickingTeam=s.possession==='home'?'away':'home';
+    s.fieldPosition=20; s.down=1; s.distance=10; s.firstDownMarker=30;
+    s.phase='kickoff'; s.phaseTimer=0; this.players=[];
+  }
+
+  private doCPUPunt() {
+    const s=this.state;
+    const punterTeam=s.possession;
+    this.switchPossession();
+    const distance=rnd(30,50);
+    s.fieldPosition=clamp(s.fieldPosition+distance,5,95);
+    s.down=1; s.distance=10; s.firstDownMarker=Math.min(100,s.fieldPosition+10);
+    s.resultText=`⬆ CPU PUNTS — ${distance} yds`;
+    s.phase='result'; s.phaseTimer=0; this.players=[];
+    this.showCommentary(`${punterTeam==='home'?s.homeTeam.name:s.awayTeam.name} punts ${distance} yards.`);
+  }
+
+  private doCPUFG() {
+    const s=this.state;
+    const isDenver=s.homeTeam.city==='Denver'||s.awayTeam.city==='Denver';
+    const ydLine=100-s.fieldPosition;
+    const maxRange=isDenver?67:57;
+    const pctChance=1-(ydLine/maxRange)*0.6; // higher chance close in
+    const isGood=Math.random()<clamp(pctChance,0.2,0.95);
+    if (isGood) {
+      if (s.possession==='home') s.homeScore+=3; else s.awayScore+=3;
+      s.resultText='✅ CPU FIELD GOAL — GOOD! +3 pts';
+      this.showCommentary('CPU field goal is GOOD!');
+    } else {
+      s.resultText='❌ CPU FIELD GOAL — NO GOOD!';
+      this.showCommentary('CPU field goal attempt — no good!');
+    }
+    this.switchPossession();
+    s.kickingTeam=s.possession==='home'?'away':'home';
+    s.fieldPosition=20; s.down=1; s.distance=10; s.firstDownMarker=30;
+    s.phase='kickoff'; s.phaseTimer=0; this.players=[];
+  }
+
+  // Smart CPU play selection (situational)
+  private selectCPUPlay(): typeof PLAYS[0] {
+    const s=this.state;
+    const behind=s.possession==='home'?(s.homeScore-s.awayScore):(s.awayScore-s.homeScore);
+    const needsScore=behind<-7||s.timeRemaining<60;
+    const goalLine=s.fieldPosition>=85;
+    const shortYardage=s.distance<=2;
+    // Situational weighting
+    const passes=PLAYS.filter(p=>!p.isRun);
+    const runs=PLAYS.filter(p=>p.isRun);
+    if (goalLine&&shortYardage) {
+      // Goal line: favor power runs
+      const powerRuns=['hb_dive','counter','option'];
+      const pool=PLAYS.filter(p=>powerRuns.includes(p.id));
+      return pool[Math.floor(Math.random()*pool.length)]??runs[0];
+    }
+    if (needsScore||s.down>=3) {
+      // Passing situation
+      const hail=s.fieldPosition>60&&s.down===4;
+      if (hail) return PLAYS.find(p=>p.id==='hail_mary')??passes[0];
+      return passes[Math.floor(Math.random()*passes.length)];
+    }
+    // Balanced
+    const pool=[...runs,...runs,...passes];
+    return pool[Math.floor(Math.random()*pool.length)];
+  }
+
+  // Switch user-controlled defender (Tab key)
+  private switchDefender() {
+    const defs=this.players.filter(p=>!p.isOffense&&!p.isTackled);
+    if (defs.length===0) return;
+    const cur=defs.find(p=>p.isUserControlled);
+    let nextIdx=0;
+    if (cur) {
+      cur.isUserControlled=false;
+      const ci=defs.indexOf(cur);
+      nextIdx=(ci+1)%defs.length;
+    }
+    defs[nextIdx].isUserControlled=true;
+    // Show brief flash
+    this.spawnParts(defs[nextIdx].x,defs[nextIdx].y,5,'#00ddff','hit');
+  }
+
+  // Penalty check: called at end of play
+  private checkPenalty(gainYds:number): string|null {
+    const s=this.state;
+    // Holding: random low chance when OL was engaged and gain was big
+    if (this.hadEngagedBlock&&gainYds>=15&&Math.random()<0.06) {
+      // Holding on offense: 10 yd penalty
+      s.fieldPosition=clamp(s.fieldPosition-10,5,95);
+      s.distance+=10;
+      return 'HOLDING — Offense — 10 yds';
+    }
+    // Pass Interference: random chance when pass was batted/incomplete in certain range
+    if (!s.selectedPlay?.isRun&&gainYds<0&&Math.random()<0.05) {
+      // DPI: spot of foul / automatic first down
+      s.down=1; s.distance=10; s.firstDownMarker=Math.min(100,s.fieldPosition+10);
+      return 'PASS INTERFERENCE — Defense — Auto 1st Down';
+    }
+    return null;
+  }
+
+  // ─── KICK METER RENDER ───────────────────────────────
+  private rKickMeter() {
+    const ctx=this.ctx, s=this.state, cx=CW/2,cy=CH/2;
+    ctx.fillStyle='rgba(0,0,0,0.92)'; ctx.fillRect(0,0,CW,CH);
+    const isType=s.kickMeterType==='punt'?'PUNT':'FIELD GOAL';
+    const isDenver=s.homeTeam.city==='Denver'||s.awayTeam.city==='Denver';
+    const dist=Math.round(100-s.fieldPosition)+17;
+    ctx.fillStyle='#FFE500'; ctx.font='bold 24px "Courier New",monospace'; ctx.textAlign='center';
+    ctx.fillText(`${isType}${s.kickMeterType==='fg'?` — ${dist} yds`:''}${isDenver?' (DEN +10%)':''}`,cx,cy-120);
+
+    const METERW=380, METERH=44;
+    const mx=cx-METERW/2, my=cy-50;
+    // Accuracy meter (phase 0)
+    ctx.fillStyle='#1a1a2a'; ctx.fillRect(mx,my,METERW,METERH);
+    ctx.strokeStyle='#334'; ctx.lineWidth=2; ctx.strokeRect(mx,my,METERW,METERH);
+    // Green center zone
+    const cz=METERW*0.28;
+    ctx.fillStyle='rgba(0,200,80,0.22)'; ctx.fillRect(cx-cz/2,my,cz,METERH);
+    ctx.fillStyle='rgba(255,200,0,0.12)'; ctx.fillRect(cx-cz*1.1,my,cz*0.35,METERH); ctx.fillRect(cx+cz/2+cz*0.45,my,cz*0.35,METERH);
+    // Needle
+    const nx=mx+(this.kickMeterNeedle/100)*METERW;
+    ctx.fillStyle=s.kickMeterPhase>0?'rgba(255,255,255,0.3)':'#fff'; ctx.fillRect(nx-3,my-5,6,METERH+10);
+    if (s.kickMeterPhase>0) {
+      ctx.fillStyle='#44ff88'; ctx.beginPath(); ctx.arc(mx+(s.kickMeterAccuracy/100)*METERW,my+METERH/2,8,0,Math.PI*2); ctx.fill();
+    }
+    ctx.fillStyle='#aaa'; ctx.font='11px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('◀  ACCURACY  ▶',cx,my-12);
+
+    // Power meter (phase 1+)
+    if (s.kickMeterPhase>=1) {
+      const py=my+METERH+22;
+      ctx.fillStyle='#1a1a2a'; ctx.fillRect(mx,py,METERW,METERH);
+      ctx.strokeStyle='#334'; ctx.lineWidth=2; ctx.strokeRect(mx,py,METERW,METERH);
+      const pct=s.kickMeterPhase>=2?s.kickMeterPower:this.kickMeterFill;
+      const pcol=pct>85?'#ff4444':pct>60?'#ffcc00':'#44aa44';
+      ctx.fillStyle=pcol; ctx.fillRect(mx,py,(pct/100)*METERW,METERH);
+      ctx.fillStyle='#fff'; ctx.font='11px "Courier New",monospace'; ctx.fillText(`POWER: ${Math.round(pct)}%`,cx,py-12);
+    }
+
+    // Instructions
+    const instructions=s.kickMeterPhase===0?'[CLICK / SPACE] — Set Accuracy':
+                        s.kickMeterPhase===1?'[CLICK / SPACE] — Set Power':'Kicking...';
+    ctx.fillStyle=s.kickMeterPhase<2?'#FFE500':'#aaa'; ctx.font='bold 13px "Courier New",monospace';
+    ctx.fillText(instructions,cx,cy+90);
+
+    // Yellow flag indicator if active
+    if (s.penaltyFlag) {
+      ctx.fillStyle='#ffcc00'; ctx.font='bold 14px "Courier New",monospace';
+      ctx.fillText('🟡 PENALTY FLAG ON THE PLAY',cx,cy+115);
+    }
+  }
+
+  // ─── SIDELINE REACTIONS ──────────────────────────────
+  private rSidelineReactions() {
+    const s=this.state;
+    if (s.sidelineReaction==='none'||s.sidelineTimer<=0) return;
+    const ctx=this.ctx;
+    const a=Math.min(1,s.sidelineTimer);
+    ctx.globalAlpha=a*0.85;
+    if (s.sidelineReaction==='celebrate') {
+      // Animated celebration along sideline
+      const posTeam=s.possession==='home'?s.homeTeam:s.awayTeam;
+      ctx.fillStyle=posTeam.primary;
+      const n=8, t=this.sidelineAnimT;
+      for (let i=0;i<n;i++) {
+        const bx=60+i*(CW-120)/(n-1);
+        const by=CH-28+Math.sin(t*6+i*0.9)*12;
+        ctx.beginPath(); ctx.arc(bx,by,7,0,Math.PI*2); ctx.fill();
+        ctx.fillStyle='#fff'; ctx.font='11px sans-serif'; ctx.textAlign='center'; ctx.fillText(['🙌','🎉','⬆','🔥','⭐','💪','🏈','🥳'][i],bx,by+4);
+        ctx.fillStyle=posTeam.primary;
+      }
+      ctx.fillStyle='#FFE500'; ctx.font='bold 12px "Courier New",monospace'; ctx.textAlign='center';
+      ctx.fillText('SIDELINE ERUPTS!',CW/2,CH-45);
+    } else if (s.sidelineReaction==='groan') {
+      ctx.fillStyle='rgba(60,0,0,0.6)'; ctx.fillRect(0,CH-36,CW,36);
+      ctx.fillStyle='#ff8888'; ctx.font='bold 11px "Courier New",monospace'; ctx.textAlign='center';
+      ctx.fillText('😞 Sideline groans...',CW/2,CH-18);
+    }
+    ctx.globalAlpha=1;
   }
 
   // ─── KICKOFF ─────────────────────────────────────────

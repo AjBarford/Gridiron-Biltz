@@ -29,6 +29,7 @@ export interface Player {
   animTimer: number;
   style: PlayerStyle;
   stamina: number;
+  gapAssignment: 'A'|'B'|'C'|null;
 }
 
 export interface Ball {
@@ -53,10 +54,17 @@ export interface NFLTeam {
   primary: string; secondary: string; textColor: string;
 }
 
-export type PlayId = 'hb_dive'|'option'|'counter'|'stretch'|'short_out'|'go_route'|'crossing'|'slant';
+export type PlayId =
+  | 'hb_dive'|'option'|'counter'|'stretch'
+  | 'short_out'|'go_route'|'crossing'|'slant'
+  | 'rpo'|'screen'|'jet_sweep'|'hail_mary'|'post';
+
 export interface Play { id: PlayId; name: string; isRun: boolean; description: string; }
 
-export type DefPlayId = 'man_coverage'|'zone_blitz'|'engage_8'|'cover_3';
+export type DefPlayId =
+  | 'man_coverage'|'zone_blitz'|'engage_8'|'cover_3'
+  | 'quarter'|'nickel_blitz'|'goal_line';
+
 export interface DefPlay { id: DefPlayId; name: string; description: string; }
 
 export type GamePhase =
@@ -65,7 +73,8 @@ export type GamePhase =
   | 'team_select' | 'match_prep' | 'sliders' | 'player_customize'
   | 'commentary' | 'coin_toss' | 'kickoff'
   | 'play_call' | 'pre_snap' | 'live' | 'pass_mode' | 'ball_in_air'
-  | 'tackle_anim' | 'result' | 'touchdown' | 'turnover' | 'pause' | 'game_over';
+  | 'tackle_anim' | 'result' | 'touchdown' | 'turnover' | 'pause' | 'game_over'
+  | 'kick_meter';
 
 export type Difficulty = 'Rookie' | 'Pro' | 'All-Star' | 'Champion' | 'Hall of Fame';
 export type Weather = 'Clear' | 'Rain' | 'Snow';
@@ -73,10 +82,10 @@ export type TimeOfDay = 'Day' | 'Afternoon' | 'Night';
 export type JerseyType = 'Classic' | 'Alternate' | 'Rivalry' | 'Throwback' | 'Color Rush';
 
 export interface GameSliders {
-  qbAccuracy: number;       // 1-100 — affects pass spread/accuracy
-  aiPassRush: number;       // 1-100 — defensive rush aggressiveness
-  speedThreshold: number;   // 1-100 — global speed multiplier
-  commentaryVolume: number; // 0-100 — future audio
+  qbAccuracy: number;
+  aiPassRush: number;
+  speedThreshold: number;
+  commentaryVolume: number;
   commentaryEnabled: boolean;
 }
 
@@ -120,4 +129,17 @@ export interface GameState {
   commentaryStep: number;
   coinTossWinner: 'home' | 'away' | null;
   kickingTeam: 'home' | 'away';
+  // Special teams
+  kickMeterType: 'punt' | 'fg';
+  kickMeterPhase: 0 | 1 | 2;
+  kickMeterAccuracy: number;
+  kickMeterPower: number;
+  // Penalty
+  penaltyFlag: boolean;
+  // Sequencing / AI memory
+  lastPlayIsRun: boolean;
+  consecutiveRunGains: number;
+  // Sideline atmosphere
+  sidelineReaction: 'none' | 'cheer' | 'frustration' | 'celebrate' | 'groan';
+  sidelineTimer: number;
 }
