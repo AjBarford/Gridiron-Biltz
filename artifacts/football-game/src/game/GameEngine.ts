@@ -72,7 +72,7 @@ const rnd = (lo:number,hi:number) => lo+Math.random()*(hi-lo);
 interface ColoredPlayer extends Player { tc:string; ac:string; txc:string; }
 
 // ─── JERSEY COLOR SYSTEM ─────────────────────────────
-const JERSEY_TYPES:JerseyType[]=['Classic','Alternate','Rivalry','Throwback','Color Rush'];
+const JERSEY_TYPES:JerseyType[]=['Home','Away','Alt','Throwback','Rivalry','Rush'];
 function hexToRgb(hex:string):[number,number,number] {
   const h=hex.replace('#','');
   return [parseInt(h.slice(0,2),16),parseInt(h.slice(2,4),16),parseInt(h.slice(4,6),16)];
@@ -87,11 +87,12 @@ function muteColor(hex:string,factor:number):string {
 }
 function applyJersey(team:NFLTeam,jersey:JerseyType):{tc:string;ac:string;txc:string} {
   switch(jersey) {
-    case 'Classic':    return { tc:team.primary, ac:team.secondary, txc:team.textColor };
-    case 'Alternate':  return { tc:team.secondary, ac:team.primary, txc:'#ffffff' };
-    case 'Rivalry':    return { tc:'#0a0a0a', ac:team.primary, txc:'#ffffff' };
+    case 'Home':       return { tc:team.primary, ac:team.secondary, txc:team.textColor };
+    case 'Away':       return { tc:'#ffffff', ac:team.primary, txc:team.primary };
+    case 'Alt':        return { tc:team.secondary, ac:team.primary, txc:'#ffffff' };
     case 'Throwback':  return { tc:muteColor(team.primary,0.55), ac:muteColor(team.secondary,0.55), txc:'#fff5e0' };
-    case 'Color Rush': return { tc:team.primary, ac:team.primary, txc:team.textColor };
+    case 'Rivalry':    return { tc:'#0a0a0a', ac:team.primary, txc:'#ffffff' };
+    case 'Rush':       return { tc:team.primary, ac:team.primary, txc:team.textColor };
   }
 }
 
@@ -291,7 +292,7 @@ export class GameEngine {
       difficulty:'Pro',
       settings:{ weather:'Clear', timeOfDay:'Day' },
       sliders:{ qbAccuracy:75, aiPassRush:60, speedThreshold:50, commentaryVolume:80, commentaryEnabled:true },
-      homeJersey:'Classic', awayJersey:'Classic',
+      homeJersey:'Home', awayJersey:'Away',
       userName:'COACH', comingSoonText:'', prevMenuPhase:'main_menu',
       customPlayerStyles:{},
       favoriteTeamIdx:0,
@@ -620,13 +621,16 @@ export class GameEngine {
       if (this.keysJP.has('ArrowUp'))   s.selectedTeam2=(s.selectedTeam2-1+TEAMS.length)%TEAMS.length;
       if (this.keysJP.has('ArrowDown')) s.selectedTeam2=(s.selectedTeam2+1)%TEAMS.length;
     }
-    if (this.keysJP.has('Enter')||this.keysJP.has(' ')) s.phase='match_prep';
+    if (this.keysJP.has('Enter')||this.keysJP.has(' ')) { s.homeTeam=TEAMS[s.selectedTeam1]; s.awayTeam=TEAMS[s.selectedTeam2]; s.phase='match_prep'; }
+    if (this.keysJP.has('Escape')) s.phase='play_now_sub';
   }
   private checkTeamSelectClick(mx:number,my:number) {
     const s=this.state;
     const panelW=240,panelY=80,visCount=6,rowH=38;
     const leftX=CW/2-panelW-28, rightX=CW/2+28;
-    if (mx>CW/2-110&&mx<CW/2+110&&my>CH-52&&my<CH-14) { s.phase='match_prep'; return; }
+    // Back button (top-left)
+    if (mx>14&&mx<102&&my>14&&my<46) { s.phase='play_now_sub'; return; }
+    if (mx>CW/2-110&&mx<CW/2+110&&my>CH-52&&my<CH-14) { s.homeTeam=TEAMS[s.selectedTeam1]; s.awayTeam=TEAMS[s.selectedTeam2]; s.phase='match_prep'; return; }
     // Jersey cycle row at y=395-423 (under each panel)
     if (my>395&&my<423) {
       for (let col=0;col<2;col++) {
@@ -659,9 +663,12 @@ export class GameEngine {
   // ─── PHASE: MATCH PREP ───────────────────────────────
   private doMatchPrep(_dt:number) {
     if (this.keysJP.has('Enter')||this.keysJP.has(' ')) this.startGame();
+    if (this.keysJP.has('Escape')) this.state.phase='team_select';
   }
   private checkMatchPrepClick(mx:number,my:number) {
     const s=this.state, cx=CW/2;
+    // Back button (top-left)
+    if (mx>14&&mx<102&&my>14&&my<46) { s.phase='team_select'; return; }
     if (mx>cx-120&&mx<cx+120&&my>CH-58&&my<CH-18) { this.startGame(); return; }
     // Sliders button
     if (mx>cx-225&&mx<cx-130&&my>CH-58&&my<CH-18) { this.prevModalPhase='match_prep'; s.phase='sliders'; return; }
@@ -1975,6 +1982,9 @@ export class GameEngine {
 
     ctx.fillStyle='#FFE500'; ctx.fillRect(CW/2-110,CH-52,220,38);
     ctx.fillStyle='#000'; ctx.font='bold 14px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('CONTINUE  [ENTER]',CW/2,CH-28);
+    // Back button (top-left)
+    ctx.fillStyle='#1a2535'; ctx.fillRect(14,14,88,32); ctx.strokeStyle='#4488ee'; ctx.lineWidth=2; ctx.strokeRect(14,14,88,32);
+    ctx.fillStyle='#aac8ff'; ctx.font='bold 11px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('◀ BACK',58,34);
   }
 
   // ─── MAIN MENU ───────────────────────────────────────
@@ -2183,6 +2193,9 @@ export class GameEngine {
     ctx.fillStyle='#000'; ctx.font='bold 14px "Courier New",monospace'; ctx.fillText('KICK IT OFF!  [SPACE]',cx,CH-34);
     ctx.fillStyle='#1a2535'; ctx.fillRect(cx+130,CH-58,88,38); ctx.strokeStyle='#334455'; ctx.lineWidth=2; ctx.strokeRect(cx+130,CH-58,88,38);
     ctx.fillStyle='#889'; ctx.font='bold 9px "Courier New",monospace'; ctx.fillText('👤 PLAYERS',cx+174,CH-34);
+    // Back button (top-left)
+    ctx.fillStyle='#1a2535'; ctx.fillRect(14,14,88,32); ctx.strokeStyle='#4488ee'; ctx.lineWidth=2; ctx.strokeRect(14,14,88,32);
+    ctx.fillStyle='#aac8ff'; ctx.font='bold 11px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('◀ BACK',58,34);
   }
 
   // ─── SLIDERS SCREEN ──────────────────────────────────
@@ -2433,47 +2446,64 @@ export class GameEngine {
     s.phase='kickoff'; s.phaseTimer=0; this.players=[];
   }
 
-  // Smart CPU play selection (situational)
+  // Smart CPU play selection — uses Down, Distance, and Quarter
   private selectCPUPlay(): typeof PLAYS[0] {
     const s=this.state;
     const behind=s.possession==='home'?(s.homeScore-s.awayScore):(s.awayScore-s.homeScore);
-    const needsScore=behind<-7||s.timeRemaining<60;
+    const isFourthQ=s.quarter>=4;
+    const isLateGame=isFourthQ&&s.timeRemaining<120;
+    const desperate=behind<=-7&&isLateGame;
+    const needsScore=behind<0&&isLateGame;
+    const protectingLead=behind>0&&isFourthQ; // run clock
     const goalLine=s.fieldPosition>=85;
     const shortYardage=s.distance<=2;
-    // Situational weighting
     const passes=PLAYS.filter(p=>!p.isRun);
     const runs=PLAYS.filter(p=>p.isRun);
+
     if (goalLine&&shortYardage) {
-      // Goal line: favor power runs
       const powerRuns=['hb_dive','counter','option'];
       const pool=PLAYS.filter(p=>powerRuns.includes(p.id));
       return pool[Math.floor(Math.random()*pool.length)]??runs[0];
     }
-    if (needsScore||s.down>=3) {
-      // Passing situation
-      const hail=s.fieldPosition>60&&s.down===4;
-      if (hail) return PLAYS.find(p=>p.id==='hail_mary')??passes[0];
+    // Q4 desperation: Hail Mary on 4th & long deep / late
+    if (desperate&&s.down===4&&(s.distance>=12||s.fieldPosition>60)) {
+      return PLAYS.find(p=>p.id==='hail_mary')??passes[0];
+    }
+    // Q4 protecting lead: clock-killing runs
+    if (protectingLead&&s.down<=2) {
+      const clockRuns=PLAYS.filter(p=>['hb_dive','stretch','counter'].includes(p.id));
+      return clockRuns[Math.floor(Math.random()*clockRuns.length)]??runs[0];
+    }
+    // 3rd/4th & long → pass
+    if (s.down>=3&&s.distance>=7) {
       return passes[Math.floor(Math.random()*passes.length)];
     }
-    // Balanced
+    // Need score with time pressure → pass-heavy
+    if (needsScore) {
+      const pool=[...passes,...passes,...runs];
+      return pool[Math.floor(Math.random()*pool.length)];
+    }
+    // Balanced (early downs / 1st & 2nd quarter)
     const pool=[...runs,...runs,...passes];
     return pool[Math.floor(Math.random()*pool.length)];
   }
 
-  // Switch user-controlled defender (Tab key)
+  // Switch user-controlled defender (Tab key) — picks defender CLOSEST TO BALL
   private switchDefender() {
     const defs=this.players.filter(p=>!p.isOffense&&!p.isTackled);
     if (defs.length===0) return;
     const cur=defs.find(p=>p.isUserControlled);
-    let nextIdx=0;
-    if (cur) {
-      cur.isUserControlled=false;
-      const ci=defs.indexOf(cur);
-      nextIdx=(ci+1)%defs.length;
+    if (cur) cur.isUserControlled=false;
+    // Find defender closest to the ball
+    const bx=this.ball.x, by=this.ball.y;
+    let best=defs[0], bestD=Infinity;
+    for (const d of defs) {
+      if (d===cur) continue; // prefer NOT re-picking current
+      const dd=(d.x-bx)*(d.x-bx)+(d.y-by)*(d.y-by);
+      if (dd<bestD) { bestD=dd; best=d; }
     }
-    defs[nextIdx].isUserControlled=true;
-    // Show brief flash
-    this.spawnParts(defs[nextIdx].x,defs[nextIdx].y,5,'#00ddff','hit');
+    best.isUserControlled=true;
+    this.spawnParts(best.x,best.y,5,'#00ddff','hit');
   }
 
   // Penalty check: called at end of play

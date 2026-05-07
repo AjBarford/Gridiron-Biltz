@@ -51,7 +51,9 @@ A 2D side-scrolling American Football game playable in the browser, featuring 32
 - Match Prep: Weather / Time of Day / Difficulty / Controlled Team + read-only jersey summary (configure in Team Select)
   - "⚙ SLIDERS" → Gameplay Sliders screen (QB Accuracy, AI Pass Rush, Speed Threshold, Commentary Vol.)
   - "👤 PLAYERS" → Player Customize screen (toggle Cannon Arm / Scrambler / Tank per position)
-- Jersey Types: Classic (team palette) · Alternate (swapped) · Rivalry (black + team accent) · Throwback (sepia-muted) · Color Rush (monochrome team primary)
+- Jersey Types (6): Home (team primary) · Away (white + team accent) · Alt (swapped) · Throwback (sepia-muted) · Rivalry (black + team accent) · Rush (monochrome team primary)
+- TeamSelect & MatchPrep both have a ◀ BACK button (top-left, also ESC key) — TeamSelect → play_now_sub; MatchPrep → team_select
+- MatchPrep correctly displays the chosen teams: `homeTeam`/`awayTeam` are committed at the team_select → match_prep transition (was previously only set in startGame)
 - Player Styles: Cannon Arm (+25% throw speed), Scrambler (+45% sprint), Tank (30-55% tackle break)
 - QB style is deterministic per team index (% 3) but overridable in Player Customize screen
 - **13 offensive plays** (5 run, 8 pass): HB Dive, QB Option, Counter, Stretch, Jet Sweep | Quick Out, Fly Route, Crossing, Slants, RPO, Screen, Post, Hail Mary

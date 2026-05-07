@@ -79,7 +79,7 @@ export type GamePhase =
 export type Difficulty = 'Rookie' | 'Pro' | 'All-Star' | 'Champion' | 'Hall of Fame';
 export type Weather = 'Clear' | 'Rain' | 'Snow';
 export type TimeOfDay = 'Day' | 'Afternoon' | 'Night';
-export type JerseyType = 'Classic' | 'Alternate' | 'Rivalry' | 'Throwback' | 'Color Rush';
+export type JerseyType = 'Home' | 'Away' | 'Alt' | 'Throwback' | 'Rivalry' | 'Rush';
 
 export interface GameSliders {
   qbAccuracy: number;
