@@ -1,0 +1,189 @@
+Build a full NFL-style simulation system for my football game that includes:
+
+1. FULL COACHING DATABASE SYSTEM
+Each team must have:
+- Head Coach
+- Offensive Coordinator
+- Defensive Coordinator
+
+Each coach must include:
+- Offensive philosophy
+- Defensive philosophy
+- Aggressiveness rating (0–99)
+- 4th down decision tendency
+- Clock management rating
+- Risk tolerance
+- Player development rating
+- Game adjustment rating
+
+COACH ARCHETYPES:
+
+Head Coach types:
+- Offensive-minded
+- Defensive-minded
+- Balanced
+- Aggressive
+- Conservative
+
+Offensive Coordinator styles:
+- West Coast
+- Air Raid
+- Run Heavy
+- Vertical Deep Shot
+- RPO-focused
+
+Defensive Coordinator styles:
+- Blitz heavy
+- Zone coverage
+- Man coverage
+- Hybrid disguise
+
+---
+
+2. COACHING ASSIGNMENTS (CUSTOM UNIVERSE RULES)
+
+Use these as canon for this alternate NFL universe:
+
+- New York Giants HC: John Harbaugh
+- Tennessee Titans HC: Robert Saleh
+- Tennessee Titans OC: Brian Daboll
+
+All other coaches should be generated realistically using NFL-style logic.
+
+---
+
+3. PLAYER ATTRIBUTE SYSTEM (REALISTIC & FUNCTIONAL)
+
+All player ratings must directly affect gameplay AI.
+
+Core attributes (0–99 scale):
+- Speed
+- Acceleration
+- Agility
+- Strength
+- Awareness
+- Stamina
+- Injury resistance
+
+QB-specific:
+- Throw power
+- Short accuracy
+- Medium accuracy
+- Deep accuracy
+- Decision making
+- Pocket presence
+- Scramble tendency
+
+IMPORTANT:
+Attributes MUST affect gameplay behavior in real time.
+
+Example rules:
+- High speed + scramble tendency = QB leaves pocket more
+- High awareness = fewer turnovers
+- Low accuracy = missed throws under pressure
+- High throw power = deeper passing attempts
+
+---
+
+4. QB AI IMPROVEMENT SYSTEM
+
+Quarterback AI must behave intelligently based on:
+
+- Defensive pressure
+- Down and distance
+- Score difference
+- Time remaining
+- Coaching style
+
+QB behaviors:
+- Scramble or stay in pocket
+- Throw short vs deep
+- Risky throws vs safe checkdowns
+- Clock awareness
+
+Example:
+- Scrambler QBs (Jaxson Dart, Lamar Jackson) escape pressure more often
+- Field General QBs (Bo Nix style) read defenses and throw safer routes
+- Power arm QBs (Josh Allen style) take more deep shots
+
+---
+
+5. POST-GAME BROADCAST SYSTEM (ESPN / FOX / NBC STYLE)
+
+After every game (regular or primetime), replace “Game Over” screen with a full broadcast recap.
+
+POST GAME SEQUENCE:
+
+1. Stadium crowd shots
+- Fans cheering or leaving
+- Winning team celebrating
+- Losing team walking off
+
+2. Coaches reaction shots
+- Winning coach celebrating
+- Losing coach frustrated or “crashing out” sideline reactions
+
+3. Player handshake line
+- Both teams meet at midfield
+- Handshakes and respect animations
+
+4. Highlight reel
+- Top 5 plays of the game
+- Touchdowns
+- Big hits
+- Interceptions
+- Game-winning plays
+
+5. Commentary recap
+Add dynamic announcer text like:
+
+“Tonight was a statement win for the home team…”
+“Big-time performance under the lights…”
+“That quarterback showed why he’s the future…”
+
+6. Final broadcast scoreboard screen:
+- Final score
+- Player of the game
+- Key stats leaders
+- Turnovers
+- Time of possession
+
+---
+
+6. COMMENTARY SYSTEM
+
+Add simulated announcer dialogue that reacts to gameplay:
+
+- Big plays
+- Turnovers
+- Touchdowns
+- Injuries
+- Momentum shifts
+
+Tone should match:
+- ESPN
+- FOX NFL
+- NBC Sunday Night Football
+
+---
+
+7. GAME INTEGRATION REQUIREMENTS
+
+Everything must connect to gameplay:
+
+- Coaches affect playcalling
+- Player attributes affect outcomes
+- QB AI reacts dynamically
+- Coaching style affects aggression and 4th down decisions
+- Post-game system reflects real game events
+
+---
+
+8. FINAL GOAL
+
+Create a realistic NFL simulation engine with:
+- Smart AI quarterbacks
+- Realistic coaching behavior
+- Cinematic broadcast presentation
+- Full franchise immersion
+- ESPN-style post-game storytelling
