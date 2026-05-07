@@ -30,6 +30,10 @@ export interface Player {
   style: PlayerStyle;
   stamina: number;
   gapAssignment: 'A'|'B'|'C'|null;
+  // Carrier moves (set on the ball carrier, ignored on other players)
+  jukeCooldown: number;   // seconds remaining until next juke is allowed
+  hurdleTimer: number;    // seconds of tackle-immunity remaining
+  stiffArmTimer: number;  // seconds remaining of stiff-arm "stunned" state for defenders hit
 }
 
 export interface Ball {
@@ -57,15 +61,26 @@ export interface NFLTeam {
 }
 
 export type PlayId =
+  // legacy ids kept so save data / older code still resolves
   | 'hb_dive'|'option'|'counter'|'stretch'
   | 'short_out'|'go_route'|'crossing'|'slant'
-  | 'rpo'|'screen'|'jet_sweep'|'hail_mary'|'post';
+  | 'rpo'|'screen'|'jet_sweep'|'hail_mary'|'post'
+  // new playbook entries
+  | 'inside_zone'|'power'|'draw'
+  | 'outside_zone'|'toss_sweep'
+  | 'hitch'|'checkdown_screen'
+  | 'corner'|'four_verts';
 
-export interface Play { id: PlayId; name: string; isRun: boolean; description: string; }
+export type PlayCategory = 'run_inside' | 'run_outside' | 'short_pass' | 'deep_pass';
+
+export interface Play {
+  id: PlayId; name: string; isRun: boolean; description: string;
+  category?: PlayCategory;   // optional — older plays still parse; new tab UI uses it
+}
 
 export type DefPlayId =
   | 'man_coverage'|'zone_blitz'|'engage_8'|'cover_3'
-  | 'quarter'|'nickel_blitz'|'goal_line';
+  | 'quarter'|'nickel_blitz'|'goal_line'|'run_contain';
 
 export interface DefPlay { id: DefPlayId; name: string; description: string; }
 
@@ -141,6 +156,11 @@ export interface GameState {
   // Sequencing / AI memory
   lastPlayIsRun: boolean;
   consecutiveRunGains: number;
+  // CPU coaching warning — pulses when the CPU coordinator adjusts to a run-stop call
+  cpuAdjustWarning: boolean;
+  cpuAdjustTimer: number;
+  // Active offensive playbook tab in the play-call screen
+  playCallTab: 'run_inside' | 'run_outside' | 'short_pass' | 'deep_pass';
   // Sideline atmosphere
   sidelineReaction: 'none' | 'cheer' | 'frustration' | 'celebrate' | 'groan';
   sidelineTimer: number;

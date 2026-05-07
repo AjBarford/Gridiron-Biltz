@@ -869,6 +869,9 @@ export class GameEngine {
       penaltyFlag: false,
       lastPlayIsRun: false,
       consecutiveRunGains: 0,
+      cpuAdjustWarning: false,
+      cpuAdjustTimer: 0,
+      playCallTab: "run_inside",
       sidelineReaction: "none",
       sidelineTimer: 0,
       momentumHome: 0,
@@ -967,6 +970,26 @@ export class GameEngine {
       cy = FH / 2;
     const play = s.selectedPlay!;
     const userOnOffense = s.possession === s.controlledTeam;
+
+    // ── CPU coordinator: pick a defense when the user is on offense ──
+    if (userOnOffense) {
+      // Smart adjustment: 3+ consecutive successful runs forces a run-stop call
+      if (s.consecutiveRunGains >= 3) {
+        const runStop = DEF_PLAYS.filter(
+          (d) => d.id === "engage_8" || d.id === "run_contain" || d.id === "goal_line",
+        );
+        s.selectedDefPlay = runStop[Math.floor(Math.random() * runStop.length)] ?? DEF_PLAYS[0];
+        s.cpuAdjustWarning = true;
+        s.cpuAdjustTimer = 4.0;
+      } else if (!s.selectedDefPlay) {
+        // Lightly situational random pick
+        const longYds = s.distance >= 8;
+        const pool = longYds
+          ? DEF_PLAYS.filter((d) => d.id === "cover_3" || d.id === "quarter" || d.id === "nickel_blitz")
+          : DEF_PLAYS.filter((d) => d.id !== "goal_line");
+        s.selectedDefPlay = pool[Math.floor(Math.random() * pool.length)] ?? DEF_PLAYS[0];
+      }
+    }
     const oTeam = s.possession === "home" ? s.homeTeam : s.awayTeam;
     const dTeam = s.possession === "home" ? s.awayTeam : s.homeTeam;
     const speedMult = this.getSpeedMult();
@@ -1036,6 +1059,9 @@ export class GameEngine {
         ac,
         txc,
         gapAssignment: null,
+        jukeCooldown: 0,
+        hurdleTimer: 0,
+        stiffArmTimer: 0,
       };
     };
 
@@ -1161,6 +1187,39 @@ export class GameEngine {
         WL.routePoints = [{ x: sx + 560, y: cy - 70 }];
         WR2.routePoints = [{ x: sx + 560, y: cy + 70 }];
         WM.routePoints = [{ x: sx + 560, y: cy }];
+      } else if (play.id === "hitch") {
+        // Hitch: WRs plant short and turn back to QB
+        WL.routePoints = [{ x: sx + 90,  y: WL.y }];
+        WR2.routePoints = [{ x: sx + 90, y: WR2.y }];
+        WM.routePoints = [{ x: sx + 70,  y: WM.y }];
+      } else if (play.id === "checkdown_screen") {
+        // Screen behind the line, decoy verticals
+        WL.routePoints = [{ x: sx + 15, y: cy - 220 }];
+        WR2.routePoints = [{ x: sx + 320, y: WR2.y }];
+        WM.routePoints = [{ x: sx + 300, y: WM.y }];
+        RB.routePoints = [{ x: sx + 5, y: cy + 40 }];
+        RB.routeActive = true;
+      } else if (play.id === "corner") {
+        // Up then diagonal break to the corner
+        WL.routePoints = [
+          { x: sx + 130, y: WL.y },
+          { x: sx + 360, y: cy - 180 },
+        ];
+        WR2.routePoints = [
+          { x: sx + 130, y: WR2.y },
+          { x: sx + 360, y: cy + 180 },
+        ];
+        WM.routePoints = [
+          { x: sx + 110, y: WM.y },
+          { x: sx + 330, y: cy - 90 },
+        ];
+      } else if (play.id === "four_verts") {
+        // Four streaks downfield (WL/WM/WR2 + TE seam)
+        WL.routePoints = [{ x: sx + 460, y: WL.y }];
+        WR2.routePoints = [{ x: sx + 460, y: WR2.y }];
+        WM.routePoints = [{ x: sx + 440, y: WM.y - 30 }];
+        TE.routePoints = [{ x: sx + 380, y: cy - 30 }];
+        TE.routeActive = true;
       }
       WL.routeActive = WR2.routeActive = WM.routeActive = true;
     } else {
@@ -1187,6 +1246,24 @@ export class GameEngine {
         RB.routePoints = [
           { x: sx + 30, y: cy + 190 },
           { x: sx + 360, y: cy + 175 },
+        ];
+      }
+      // ── New playbook run aliases ──
+      // Inside dives — straight downhill
+      if (play.id === "inside_zone" || play.id === "power" || play.id === "draw") {
+        RB.routePoints = [{ x: sx + 240, y: cy }];
+      }
+      // Outside runs — get to the edge then upfield
+      if (play.id === "outside_zone") {
+        RB.routePoints = [
+          { x: sx + 25, y: cy + 180 },
+          { x: sx + 350, y: cy + 160 },
+        ];
+      }
+      if (play.id === "toss_sweep") {
+        RB.routePoints = [
+          { x: sx + 10, y: cy + 210 },
+          { x: sx + 360, y: cy + 195 },
         ];
       }
     }
@@ -1973,27 +2050,32 @@ export class GameEngine {
           return;
         }
       }
-      // Plays grid: 5 run (left col) + 8 pass (right col)
-      const top = cy - 100;
-      const runPlays = PLAYS.filter((p) => p.isRun),
-        pasPlays = PLAYS.filter((p) => !p.isRun);
-      for (let i = 0; i < Math.max(runPlays.length, pasPlays.length); i++) {
-        const y0 = top + 50 + i * 56;
-        if (my > y0 && my < y0 + 50) {
-          if (mx > cx - 228 && mx < cx - 8 && i < runPlays.length) {
-            const idx = PLAYS.indexOf(runPlays[i]);
-            this.state.menuCursor = idx;
-            this.state.selectedPlay = PLAYS[idx];
-            this.setupPlay();
-            return;
-          }
-          if (mx > cx + 8 && mx < cx + 228 && i < pasPlays.length) {
-            const idx = PLAYS.indexOf(pasPlays[i]);
-            this.state.menuCursor = idx;
-            this.state.selectedPlay = PLAYS[idx];
-            this.setupPlay();
-            return;
-          }
+      // ── Tab strip click detection (matches rPlayCall layout) ──
+      const tabIds: Array<typeof s.playCallTab> = [
+        "run_inside", "run_outside", "short_pass", "deep_pass",
+      ];
+      const tabW = 118, tabH = 24, tabY = cy - 92;
+      const tabsTotalW = tabW * tabIds.length + 6 * (tabIds.length - 1);
+      const tabsX0 = cx - tabsTotalW / 2;
+      for (let t = 0; t < tabIds.length; t++) {
+        const tx = tabsX0 + t * (tabW + 6);
+        if (mx >= tx && mx <= tx + tabW && my >= tabY && my <= tabY + tabH) {
+          s.playCallTab = tabIds[t];
+          return;
+        }
+      }
+      // ── Plays in the active tab (single full-width column) ──
+      const tabPlays = PLAYS.filter((p) => p.category === s.playCallTab);
+      const ROW_H = 50;
+      const listX = cx - 230, listW = 460;
+      for (let i = 0; i < tabPlays.length; i++) {
+        const by = cy - 56 + i * ROW_H;
+        if (mx >= listX && mx <= listX + listW && my >= by && my <= by + ROW_H - 6) {
+          const idx = PLAYS.indexOf(tabPlays[i]);
+          s.menuCursor = idx;
+          s.selectedPlay = PLAYS[idx];
+          this.setupPlay();
+          return;
         }
       }
     } else {
@@ -2051,8 +2133,10 @@ export class GameEngine {
     const userOnOffense = s.possession === s.controlledTeam;
     const carrier = this.players.find((p) => p.isCarrier && !p.isTackled);
     if (carrier) {
-      if (userOnOffense) this.applyInput(carrier, dt);
-      else this.doOffenseAI(dt);
+      if (userOnOffense) {
+        this.applyInput(carrier, dt);
+        this.doCarrierMoves(carrier, dt);
+      } else this.doOffenseAI(dt);
       this.ball.x = carrier.x;
       this.ball.y = carrier.y;
     }
@@ -2096,6 +2180,50 @@ export class GameEngine {
     if (!carrier) return;
     if (carrier.role === "QB" && s.selectedPlay && !s.selectedPlay.isRun) {
       const sx = PF_X0 + s.snapFieldPosition * YARD;
+      // Pocket awareness — if any defender is closing inside 20px, the QB either
+      // scrambles away from the threat or fires a checkdown to the RB immediately.
+      // Guarded by a small phaseTimer minimum so the QB has time to drop back
+      // and let routes develop instead of throwing into the dirt at the snap.
+      const threats = s.phaseTimer >= 0.6
+        ? this.players.filter(
+            (p) => !p.isOffense && !p.isTackled && d2(p.x, p.y, carrier.x, carrier.y) < 20,
+          )
+        : [];
+      if (threats.length > 0) {
+        // Closest threat — average a "flee" vector away from it
+        const t0 = threats.reduce(
+          (b, t) => (d2(t.x, t.y, carrier.x, carrier.y) < d2(b.x, b.y, carrier.x, carrier.y) ? t : b),
+          threats[0],
+        );
+        const RB = this.players.find((p) => p.role === "RB" && !p.isTackled);
+        if (RB && Math.random() < 0.55) {
+          // Quick checkdown to the RB — fire immediately
+          const dx = RB.x - carrier.x, dy = RB.y - carrier.y;
+          const dist_ = Math.sqrt(dx * dx + dy * dy) || 1;
+          carrier.isCarrier = false;
+          carrier.isUserControlled = false;
+          this.ball.carrier = null;
+          this.ball.inFlight = true;
+          this.ball.x = carrier.x;
+          this.ball.y = carrier.y;
+          this.ball.z = 10;
+          const tt = dist_ / PASS_SPD;
+          this.ball.vx = dx / tt;
+          this.ball.vy = dy / tt;
+          this.ball.vz = (GRAVITY * tt) / 2;
+          this.ball.spin = 14;
+          this.ball.spinDir = dx > 0 ? 1 : -1;
+          s.phase = "ball_in_air";
+          s.phaseTimer = 0;
+          return;
+        }
+        // Otherwise scramble — move directly away from the closest defender
+        const fx = carrier.x - t0.x, fy = carrier.y - t0.y;
+        const fd = Math.sqrt(fx * fx + fy * fy) || 1;
+        this.moveToward(carrier, carrier.x + (fx / fd) * 60, carrier.y + (fy / fd) * 40, carrier.maxSpeed * 0.85, dt);
+        if (s.phaseTimer > 2.2 + rnd(0, 0.8)) this.doOffensePassAI();
+        return;
+      }
       this.moveToward(carrier, sx - 40, FH / 2, carrier.maxSpeed * 0.35, dt);
       if (s.phaseTimer > 2.2 + rnd(0, 0.8)) this.doOffensePassAI();
     } else {
@@ -2297,6 +2425,8 @@ export class GameEngine {
     // Reset block tracking for next play
     this.hadEngagedBlock = false;
     s.lastGainYards = gainYds;
+    // Clear the CPU's defensive call so a fresh, situational pick fires next snap
+    s.selectedDefPlay = null;
     s.fieldPosition = clamp(s.snapFieldPosition + gainYds, 0, 100);
     let txt = overrideText;
     if (!txt) {
@@ -2350,6 +2480,12 @@ export class GameEngine {
     if (isRun && gainYds >= 5)
       s.consecutiveRunGains = (s.consecutiveRunGains ?? 0) + 1;
     else s.consecutiveRunGains = 0;
+    // Smart CPU coaching — after 3 successful runs in a row, the CPU shifts
+    // to a run-stop call on the NEXT snap and a banner warns the user.
+    if (s.consecutiveRunGains >= 3) {
+      s.cpuAdjustWarning = true;
+      s.cpuAdjustTimer = 4.0;
+    }
 
     // Sideline reaction
     if (gainYds >= 15 || s.fieldPosition >= 100) {
@@ -2573,6 +2709,59 @@ export class GameEngine {
       p.y += p.vy * dt;
       p.x = clamp(p.x, 8, FW - 8);
       p.y = clamp(p.y, 26, FH - 26);
+      // Tick down carrier-move timers every frame (stiff-arm stun applies to defenders)
+      if (p.jukeCooldown  > 0) p.jukeCooldown  = Math.max(0, p.jukeCooldown  - dt);
+      if (p.hurdleTimer   > 0) p.hurdleTimer   = Math.max(0, p.hurdleTimer   - dt);
+      if (p.stiffArmTimer > 0) p.stiffArmTimer = Math.max(0, p.stiffArmTimer - dt);
+    }
+    // Tick down the CPU adjustment warning banner
+    if (this.state.cpuAdjustTimer > 0) {
+      this.state.cpuAdjustTimer = Math.max(0, this.state.cpuAdjustTimer - dt);
+      if (this.state.cpuAdjustTimer === 0) this.state.cpuAdjustWarning = false;
+    }
+  }
+
+  // ─── BALL-CARRIER MOVES (J/L juke, Space hurdle, E stiff-arm) ──
+  // Called from the live phase only when the user controls the carrier.
+  private doCarrierMoves(carrier: ColoredPlayer, _dt: number) {
+    // Juke L/R — instant 15px lateral burst with a 400ms cooldown
+    if (carrier.jukeCooldown <= 0) {
+      if (this.keysJP.has("j") || this.keysJP.has("J")) {
+        carrier.y -= 15;
+        carrier.vy -= 80;
+        carrier.jukeCooldown = 0.4;
+        this.spawnParts(carrier.x, carrier.y, 4, "#ffffff", "turf");
+      } else if (this.keysJP.has("l") || this.keysJP.has("L")) {
+        carrier.y += 15;
+        carrier.vy += 80;
+        carrier.jukeCooldown = 0.4;
+        this.spawnParts(carrier.x, carrier.y, 4, "#ffffff", "turf");
+      }
+    }
+    // Hurdle — 500ms of full tackle immunity (player flashes gold)
+    if ((this.keysJP.has(" ") || this.keysJP.has("Space")) && carrier.hurdleTimer <= 0) {
+      carrier.hurdleTimer = 0.5;
+      this.spawnParts(carrier.x, carrier.y - 4, 6, "#ffe066", "star");
+    }
+    // Stiff-arm — knock-back pulse on any defender within 20px, briefly stuns them
+    if (this.keysJP.has("e") || this.keysJP.has("E")) {
+      let hit = false;
+      for (const def of this.players) {
+        if (def.isOffense || def.isTackled) continue;
+        const dx = def.x - carrier.x, dy = def.y - carrier.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist < 20 && dist > 0.01) {
+          const nx = dx / dist, ny = dy / dist;
+          def.vx += nx * 220;
+          def.vy += ny * 220;
+          def.stiffArmTimer = 0.45;
+          hit = true;
+        }
+      }
+      if (hit) {
+        this.spawnParts(carrier.x, carrier.y, 8, "#ff6b6b", "hit");
+        this.camera.shakeMag = Math.max(this.camera.shakeMag, 3);
+      }
     }
   }
 
@@ -2619,6 +2808,27 @@ export class GameEngine {
         continue;
       }
 
+      // Run Contain — DEs widen out to bottle up the perimeter on outside runs
+      if (defFormation === "run_contain") {
+        if (p.role === "DL") {
+          // Edge DLs (those farthest from the center y) fly to the sideline edge
+          const isEdge = Math.abs(p.y - FH / 2) > 18;
+          if (isEdge) {
+            const wideY = p.y < FH / 2 ? 70 : FH - 70;
+            this.moveToward(p, p.x + 18, wideY, spd * 0.95, dt);
+            continue;
+          } else if (carrier) {
+            // Interior DLs collapse on the carrier
+            const ip = this.intercept(p, carrier, spd * 0.95, ds.pursuit * 0.85);
+            this.moveToward(p, ip.x, ip.y, spd * 0.95, dt);
+            continue;
+          }
+        } else if (p.role === "LB" && carrier) {
+          // LBs stay disciplined and shadow the carrier
+          this.moveToward(p, carrier.x - 18, carrier.y, spd * 0.85, dt);
+          continue;
+        }
+      }
       if (defFormation === "engage_8") {
         if (p.role === "DL" || p.role === "LB") {
           const tgt = carrier ?? this.players.find((q) => q.role === "QB");
@@ -2839,7 +3049,10 @@ export class GameEngine {
     const carrier = this.players.find((p) => p.isCarrier && !p.isTackled);
     const blockTime = this.state.phaseTimer;
     const isRunPlay = this.state.selectedPlay?.isRun === true;
-    const blockWindow = isRunPlay ? 4.0 : 2.5; // Gap Locking +1.5s on runs
+    // Engagement windows tightened per design: run plays = 2.5s lane window so
+    // the RB has a real read+cut opportunity; pass plays = 1.5s so the pocket
+    // collapses naturally. Holding longer is unnatural.
+    const blockWindow = isRunPlay ? 2.5 : 1.5;
     const blockEffective = blockTime < blockWindow;
     const climbToSecondLevel = blockTime > 2.0;
 
@@ -3009,6 +3222,15 @@ export class GameEngine {
         def.vy *= -0.2;
         continue;
       }
+      // Hurdle: ball carrier is briefly invulnerable to tackles
+      if (carrier.hurdleTimer > 0) {
+        // small visual nudge — the defender still bumps but doesn't bring the carrier down
+        def.vx *= -0.15;
+        def.vy *= -0.15;
+        continue;
+      }
+      // Stiff-armed defenders are stunned and can't make a tackle
+      if (def.stiffArmTimer > 0) continue;
       if (tackle > 0.38) {
         carrier.isTackled = true;
         carrier.vx = 0;
@@ -3444,10 +3666,26 @@ export class GameEngine {
       ctx.fillStyle = "rgba(255,255,255,0.5)";
       ctx.font = '6px "Courier New",monospace';
       ctx.fillText(p.role, p.x, py - 2);
+      // ── Pixel-art helmet + facemask above each player ──
+      if (!p.isTackled) {
+        // Helmet dome — team-colored, sits on top of the body
+        ctx.fillStyle = p.tc;
+        ctx.fillRect(px + 1, py - 5, PW - 2, 5);
+        // Helmet stripe — accent color down the crown
+        ctx.fillStyle = p.ac;
+        ctx.fillRect(p.x - 1, py - 5, 2, 5);
+        // White facemask — small bar on the front of the helmet
+        ctx.fillStyle = "#dde";
+        if (p.facingRight) ctx.fillRect(px + PW - 1, py - 3, 2, 2);
+        else               ctx.fillRect(px - 1,      py - 3, 2, 2);
+        // Hurdle flash — gold tint while invulnerable
+        if (p.hurdleTimer > 0) {
+          ctx.fillStyle = "rgba(255,224,102,0.55)";
+          ctx.fillRect(px - 2, py - 6, PW + 4, PH + 6);
+        }
+      }
       if (p.isCarrier && !p.isTackled) {
-        ctx.strokeStyle = "#FFE500";
-        ctx.lineWidth = 2;
-        ctx.strokeRect(px - 2, py - 2, PW + 4, PH + 4);
+        // Football tucked under the carrier's arm
         ctx.fillStyle = "#8B4513";
         ctx.beginPath();
         ctx.ellipse(
@@ -3460,9 +3698,30 @@ export class GameEngine {
           Math.PI * 2,
         );
         ctx.fill();
+        // Gold star above the ball carrier — animated bob
+        const bob = Math.sin(performance.now() * 0.008) * 1.5;
+        const sxs = p.x, sys = py - 16 + bob;
+        ctx.save();
+        ctx.translate(sxs, sys);
+        ctx.fillStyle = "#FFE500";
+        ctx.strokeStyle = "#7a5a00";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        for (let k = 0; k < 5; k++) {
+          const a1 = -Math.PI / 2 + (k * 2 * Math.PI) / 5;
+          const a2 = a1 + Math.PI / 5;
+          if (k === 0) ctx.moveTo(Math.cos(a1) * 5, Math.sin(a1) * 5);
+          else         ctx.lineTo(Math.cos(a1) * 5, Math.sin(a1) * 5);
+          ctx.lineTo(Math.cos(a2) * 2, Math.sin(a2) * 2);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
       }
-      if (p.isUserControlled && !p.isCarrier && !p.isOffense && !p.isTackled) {
-        ctx.strokeStyle = "#00ddff";
+      // White outline on user-controlled player (offense or defense)
+      if (p.isUserControlled && !p.isTackled) {
+        ctx.strokeStyle = p.isOffense ? "#ffffff" : "#00ddff";
         ctx.lineWidth = 2;
         ctx.strokeRect(px - 2, py - 2, PW + 4, PH + 4);
       }
@@ -3719,6 +3978,23 @@ export class GameEngine {
     ctx.fillText("⏸ PAUSE [P]", CW - 41, 65);
 
     this.rMiniMap();
+
+    // ── CPU coaching adjustment banner — pulses across top of HUD ──
+    if (s.cpuAdjustWarning && s.cpuAdjustTimer > 0) {
+      const pulse = 0.55 + 0.45 * Math.abs(Math.sin(performance.now() * 0.012));
+      ctx.save();
+      ctx.globalAlpha = pulse;
+      ctx.fillStyle = "#cc2200";
+      ctx.fillRect(CW / 2 - 175, 84, 350, 22);
+      ctx.strokeStyle = "#ffe066";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(CW / 2 - 175, 84, 350, 22);
+      ctx.fillStyle = "#fff";
+      ctx.font = 'bold 11px "Courier New",monospace';
+      ctx.textAlign = "center";
+      ctx.fillText("⚠  DEFENSE ADJUSTING — RUN STOP CALLED", CW / 2, 99);
+      ctx.restore();
+    }
   }
 
   private rMiniMap() {
@@ -3782,63 +4058,54 @@ export class GameEngine {
       ctx.font = 'bold 14px "Courier New",monospace';
       ctx.textAlign = "center";
       ctx.fillText("◀  OFFENSIVE PLAYBOOK  ▶", cx, cy - 107);
-      ctx.strokeStyle = "#2a3a5e";
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(cx, cy - 92);
-      ctx.lineTo(cx, cy + 130);
-      ctx.stroke();
-      ctx.fillStyle = "#778";
-      ctx.font = 'bold 10px "Courier New",monospace';
-      ctx.fillText("🏃 RUN", cx - 120, cy - 92);
-      ctx.fillText("🏈 PASS", cx + 120, cy - 92);
 
-      const runPlays = PLAYS.filter((p) => p.isRun);
-      const pasPlays = PLAYS.filter((p) => !p.isRun);
-      const maxRows = Math.max(runPlays.length, pasPlays.length);
-      const ROW_H = 46;
-      for (let i = 0; i < maxRows; i++) {
-        const by = cy - 80 + i * ROW_H;
-        // Run side
-        if (i < runPlays.length) {
-          const pl = runPlays[i],
-            idx = PLAYS.indexOf(pl),
-            sel = s.menuCursor === idx;
-          ctx.fillStyle = sel ? "#1a3060" : "#131824";
-          ctx.fillRect(cx - 238, by, 228, 40);
-          if (sel) {
-            ctx.strokeStyle = "#4488ee";
-            ctx.lineWidth = 2;
-            ctx.strokeRect(cx - 238, by, 228, 40);
-          }
-          ctx.fillStyle = sel ? "#fff" : "#bbb";
-          ctx.font = 'bold 10px "Courier New",monospace';
-          ctx.textAlign = "center";
-          ctx.fillText(`[${idx + 1}] ${pl.name}`, cx - 124, by + 14);
-          ctx.fillStyle = "#668";
-          ctx.font = '8px "Courier New",monospace';
-          ctx.fillText(pl.description, cx - 124, by + 28);
+      // ── 4-tab strip across the top of the panel ─────────────
+      const tabs: Array<{ id: typeof s.playCallTab; label: string; tint: string }> = [
+        { id: "run_inside",  label: "RUN INSIDE",  tint: "#4488ee" },
+        { id: "run_outside", label: "RUN OUTSIDE", tint: "#22aa66" },
+        { id: "short_pass",  label: "SHORT PASS",  tint: "#ee9933" },
+        { id: "deep_pass",   label: "DEEP PASS",   tint: "#ee4444" },
+      ];
+      const tabW = 118, tabH = 24, tabY = cy - 92;
+      const tabsTotalW = tabW * tabs.length + 6 * (tabs.length - 1);
+      const tabsX0 = cx - tabsTotalW / 2;
+      for (let t = 0; t < tabs.length; t++) {
+        const tx = tabsX0 + t * (tabW + 6);
+        const active = s.playCallTab === tabs[t].id;
+        ctx.fillStyle = active ? tabs[t].tint : "#131824";
+        ctx.fillRect(tx, tabY, tabW, tabH);
+        ctx.strokeStyle = active ? "#fff" : "#2a3a5e";
+        ctx.lineWidth = active ? 2 : 1;
+        ctx.strokeRect(tx, tabY, tabW, tabH);
+        ctx.fillStyle = active ? "#fff" : "#99a";
+        ctx.font = 'bold 10px "Courier New",monospace';
+        ctx.textAlign = "center";
+        ctx.fillText(tabs[t].label, tx + tabW / 2, tabY + 16);
+      }
+
+      // ── Plays in the active tab (single column, full width) ──
+      const tabPlays = PLAYS.filter((p) => p.category === s.playCallTab);
+      const ROW_H = 50;
+      const listX = cx - 230, listW = 460;
+      for (let i = 0; i < tabPlays.length; i++) {
+        const pl = tabPlays[i],
+          idx = PLAYS.indexOf(pl),
+          sel = s.menuCursor === idx;
+        const by = cy - 56 + i * ROW_H;
+        ctx.fillStyle = sel ? "#1a3060" : "#131824";
+        ctx.fillRect(listX, by, listW, ROW_H - 6);
+        if (sel) {
+          ctx.strokeStyle = "#4488ee";
+          ctx.lineWidth = 2;
+          ctx.strokeRect(listX, by, listW, ROW_H - 6);
         }
-        // Pass side
-        if (i < pasPlays.length) {
-          const pl = pasPlays[i],
-            idx = PLAYS.indexOf(pl),
-            sel = s.menuCursor === idx;
-          ctx.fillStyle = sel ? "#3a1020" : "#131824";
-          ctx.fillRect(cx + 10, by, 228, 40);
-          if (sel) {
-            ctx.strokeStyle = "#ee4444";
-            ctx.lineWidth = 2;
-            ctx.strokeRect(cx + 10, by, 228, 40);
-          }
-          ctx.fillStyle = sel ? "#fff" : "#bbb";
-          ctx.font = 'bold 10px "Courier New",monospace';
-          ctx.textAlign = "center";
-          ctx.fillText(`[${idx + 1}] ${pl.name}`, cx + 124, by + 14);
-          ctx.fillStyle = "#688";
-          ctx.font = '8px "Courier New",monospace';
-          ctx.fillText(pl.description, cx + 124, by + 28);
-        }
+        ctx.fillStyle = sel ? "#fff" : "#bbb";
+        ctx.font = 'bold 12px "Courier New",monospace';
+        ctx.textAlign = "left";
+        ctx.fillText(`${pl.isRun ? "🏃" : "🏈"}  ${pl.name}`, listX + 14, by + 18);
+        ctx.fillStyle = "#778";
+        ctx.font = '9px "Courier New",monospace';
+        ctx.fillText(pl.description, listX + 14, by + 34);
       }
 
       // 4th down special teams buttons

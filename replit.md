@@ -76,8 +76,23 @@ A 2D side-scrolling American Football game playable in the browser, featuring 32
 - MatchPrep correctly displays the chosen teams: `homeTeam`/`awayTeam` are committed at the team_select → match_prep transition (was previously only set in startGame)
 - Player Styles: Cannon Arm (+25% throw speed), Scrambler (+45% sprint), Tank (30-55% tackle break)
 - QB style is deterministic per team index (% 3) but overridable in Player Customize screen
-- **13 offensive plays** (5 run, 8 pass): HB Dive, QB Option, Counter, Stretch, Jet Sweep | Quick Out, Fly Route, Crossing, Slants, RPO, Screen, Post, Hail Mary
-- **7 defensive formations**: Man Coverage, Zone Blitz, Engage 8, Cover 3, Quarter, Nickel Blitz, Goal Line — each changes AI behavior
+- **14 offensive plays** organized into 4 playbook tabs in `rPlayCall` (driven by `s.playCallTab` + `Play.category`):
+  - **RUN INSIDE**: HB Dive, Inside Zone, Power, Draw
+  - **RUN OUTSIDE**: Outside Zone, Toss Sweep, Jet Sweep
+  - **SHORT PASS**: Slant, Hitch, Checkdown Screen, RPO
+  - **DEEP PASS**: Post, Corner, 4 Verts
+  - Legacy ids (`option`, `counter`, `stretch`, `short_out`, `go_route`, `crossing`, `screen`, `hail_mary`) remain in the type union and `setupPlay` route table for back-compat with saved state and CPU AI fallbacks.
+- **8 defensive formations**: Man Coverage, Zone Blitz, Engage 8, Cover 3, Quarter, Nickel Blitz, Goal Line, **Run Contain** (new — DEs widen out to bottle up the perimeter, interior DLs collapse on the carrier; handled in the defensive AI block in `doAI`)
+- **Carrier moves** (`doCarrierMoves`, called from `doLive` only when user controls the carrier):
+  - **J / L** — left/right juke: 15px lateral burst with 400ms cooldown (`jukeCooldown`)
+  - **Space** — hurdle: 500ms tackle immunity (`hurdleTimer`); flashes gold; `checkTackle` skips the tackle check while >0
+  - **E** — stiff arm: 220-velocity knockback pulse on every defender within 20px + 450ms `stiffArmTimer` stun on each (defenders cannot tackle while stunned)
+  - All three timers tick down per-frame in `doPhysics`. Space binding only fires in `live` phase since `doCarrierMoves` is only invoked there.
+- **Smart CPU coaching**:
+  - `setupPlay` auto-picks a defensive call when user is on offense (situational by `down`/`distance`); after **3 consecutive successful runs** (`consecutiveRunGains >= 3`) it forces a run-stop call (`engage_8` / `run_contain` / `goal_line`) and sets `cpuAdjustWarning = true` for 4s. Banner pulses across the top of the HUD in `rHUD`.
+  - `selectedDefPlay` is cleared in `endPlay` so a fresh CPU pick fires every snap.
+  - **QB pocket awareness** in `doOffenseAI`: after `phaseTimer >= 0.6s`, if any defender comes within 20px of the QB the QB either fires an immediate checkdown to the RB (~55% chance) or scrambles directly away from the closest threat.
+- **OL engagement windows** (in `doBlockers`): run plays = 2.5s lane window for the RB to read+cut; pass plays = 1.5s so the pocket collapses naturally.
 - **4th down special teams**: on 4th down — PUNT and FG (if in range) buttons appear; tap-tap Kick Meter (Accuracy → Power); Denver +10% FG range; wind sway in Snow/Rain
 - **Sideline Reactions**: celebrate on big gains (3s), groan on losses (2s) with animated sideline crowd strip
 - **Penalties**: Holding (6% chance on big-gain plays with OL engaged, -10 yds), Pass Interference (5% on incomplete pass, auto-1st-down)
@@ -97,6 +112,9 @@ A 2D side-scrolling American Football game playable in the browser, featuring 32
 - Jersey colors applied via `applyJersey(team, jerseyType)` → {tc,ac,txc}; home team uses `s.homeJersey`, away uses `s.awayJersey` (independent of possession)
 - `GameSliders` cast via `as unknown as Record<string, number>` when indexing by string key (TS limitation)
 - ESC/P pause is gated by a phase blacklist in BOTH `setupListeners` keydown handler AND `onMouseDown` pause-button check — when adding new menu/non-gameplay phases, update BOTH lists
+- Carrier-move keys (J/L/Space/E) are read from `keysJP` (edge-triggered) inside `doCarrierMoves`, which is only called from the `live` phase — Space therefore safely doubles as snap (pre_snap) / skip (replay/intro)
+- New plays added to `PLAYS` MUST set a `category` ('run_inside' | 'run_outside' | 'short_pass' | 'deep_pass') or they will be invisible in the play-call screen and unselectable
+- New playbook plays alias their physics setup to existing IDs in `setupPlay` (e.g. `inside_zone`/`power`/`draw` → HB Dive RB route, `outside_zone`/`toss_sweep` → stretch-style edge runs); only routes/positions are aliased, not the play `id` itself
 - `kick_meter` phase is in both pause blacklists; Tab key only works in `live/pass_mode/ball_in_air/pre_snap` phases
 - Ball INT check tightened to `dist<14 && z<14 && vz<0` (low + descending) so passes don't get picked off mid-flight
 - `resetNames()` called at start of each setupPlay to reset the name-pool index for fresh formation names

@@ -1,22 +1,32 @@
 import type { Play, DefPlay } from './types';
 
+// Organized 4-tab playbook
+//   run_inside  — between-the-tackles power
+//   run_outside — perimeter speed runs
+//   short_pass  — quick rhythm throws
+//   deep_pass   — shot plays downfield
 export const PLAYS: Play[] = [
-  // ── Existing run plays ──
-  { id: 'hb_dive',   name: 'HB Dive',     isRun: true,  description: 'Power run up the middle' },
-  { id: 'option',    name: 'QB Option',   isRun: true,  description: 'QB keeps or pitches wide' },
-  { id: 'counter',   name: 'Counter',     isRun: true,  description: 'Misdirection run outside' },
-  { id: 'stretch',   name: 'Stretch',     isRun: true,  description: 'Wide run to the outside edge' },
-  { id: 'jet_sweep', name: 'Jet Sweep',   isRun: true,  description: 'WR in motion takes wide handoff' },
-  // ── Existing pass plays ──
-  { id: 'short_out', name: 'Quick Out',   isRun: false, description: 'Short pass to sideline WR' },
-  { id: 'go_route',  name: 'Fly Route',   isRun: false, description: 'Deep bomb downfield' },
-  { id: 'crossing',  name: 'Crossing',    isRun: false, description: 'Cross-field route over middle' },
-  { id: 'slant',     name: 'Slants',      isRun: false, description: 'Diagonal slant routes inside' },
-  // ── New pass plays ──
-  { id: 'rpo',       name: 'RPO',         isRun: false, description: 'Run-Pass Option — read & react' },
-  { id: 'screen',    name: 'Screen',      isRun: false, description: 'Quick dump-off behind the line' },
-  { id: 'post',      name: 'Post',        isRun: false, description: 'Up then diagonal to the post' },
-  { id: 'hail_mary', name: 'Hail Mary',   isRun: false, description: 'All receivers bomb to end zone' },
+  // ── RUN (Inside) ───────────────────────────────────────
+  { id: 'hb_dive',     name: 'HB Dive',         isRun: true,  category: 'run_inside',  description: 'Power run up the middle' },
+  { id: 'inside_zone', name: 'Inside Zone',     isRun: true,  category: 'run_inside',  description: 'Read the A-gap, cut to daylight' },
+  { id: 'power',       name: 'Power',           isRun: true,  category: 'run_inside',  description: 'Pulling guard, smash mouth' },
+  { id: 'draw',        name: 'Draw',            isRun: true,  category: 'run_inside',  description: 'Fake the pass, hand off late' },
+
+  // ── RUN (Outside) ──────────────────────────────────────
+  { id: 'outside_zone', name: 'Outside Zone',   isRun: true,  category: 'run_outside', description: 'Stretch the edge, find the cutback' },
+  { id: 'toss_sweep',   name: 'Toss Sweep',     isRun: true,  category: 'run_outside', description: 'Pitch wide, get to the corner' },
+  { id: 'jet_sweep',    name: 'Jet Sweep',      isRun: true,  category: 'run_outside', description: 'WR in motion takes the edge' },
+
+  // ── SHORT PASS ─────────────────────────────────────────
+  { id: 'slant',             name: 'Slant',           isRun: false, category: 'short_pass',  description: 'Diagonal slant inside' },
+  { id: 'hitch',             name: 'Hitch',           isRun: false, category: 'short_pass',  description: 'WR plants and turns back' },
+  { id: 'checkdown_screen',  name: 'Checkdown Screen',isRun: false, category: 'short_pass',  description: 'Quick dump-off behind the line' },
+  { id: 'rpo',               name: 'RPO',             isRun: false, category: 'short_pass',  description: 'Run-Pass Option, read & react' },
+
+  // ── DEEP PASS ──────────────────────────────────────────
+  { id: 'post',        name: 'Post',            isRun: false, category: 'deep_pass',   description: 'Up then break to the post' },
+  { id: 'corner',      name: 'Corner',          isRun: false, category: 'deep_pass',   description: 'Up then break to the corner' },
+  { id: 'four_verts',  name: '4 Verts',         isRun: false, category: 'deep_pass',   description: 'Four receivers stretch the field' },
 ];
 
 export const DEF_PLAYS: DefPlay[] = [
@@ -27,4 +37,5 @@ export const DEF_PLAYS: DefPlay[] = [
   { id: 'quarter',      name: 'Quarter',       description: '4 DBs deep — prevent long plays' },
   { id: 'nickel_blitz', name: 'Nickel Blitz',  description: '5 DBs + blitzing LBs from wide gaps' },
   { id: 'goal_line',    name: 'Goal Line',     description: 'Stack the line — stop the run cold' },
+  { id: 'run_contain',  name: 'Run Contain',   description: 'DEs widen out — bottle up the edges' },
 ];
