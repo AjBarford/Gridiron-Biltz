@@ -16,6 +16,11 @@ import type {
 import { TEAMS } from "./teams";
 import { PLAYS, DEF_PLAYS } from "./plays";
 import { getCommentary } from "./commentary";
+import {
+  ROSTER_DB_2026,
+  type RatedPlayer,
+  type Position,
+} from "./roster2026";
 
 // ═══════════════════════════════════════════════════════
 //  CONSTANTS
@@ -218,6 +223,42 @@ function nextRosterEntry(
   if (i >= list.length) return null;
   nameIdx[key] = i + 1;
   return list[i];
+}
+
+// ─── 2026 Roster DB → live engine bridge ───
+// Map an engine PlayerRole to one or more granular Positions in roster2026.
+function roleMatchesPos(role: PlayerRole, pos: Position): boolean {
+  if ((role as string) === (pos as string)) return true;
+  if (role === "DL") return pos === "DT" || pos === "LE" || pos === "RE";
+  if (role === "LB") return pos === "MLB" || pos === "OLB";
+  if (role === "S") return pos === "FS" || pos === "SS";
+  return false;
+}
+// Look up the best-matching RatedPlayer for a (team, role, jersey#).
+// Prefers exact jersey# at a matching position; falls back to highest-OVR starter at the role.
+function lookupRatings(
+  abbr: string,
+  role: PlayerRole,
+  num: number,
+): RatedPlayer | undefined {
+  const team = ROSTER_DB_2026[abbr];
+  if (!team) return undefined;
+  const exact = team.players.find(
+    (p) => p.num === num && roleMatchesPos(role, p.pos),
+  );
+  if (exact) return exact;
+  const candidates = team.players.filter((p) => roleMatchesPos(role, p.pos));
+  if (!candidates.length) return undefined;
+  return candidates.reduce((b, p) => (p.ovr > b.ovr ? p : b), candidates[0]);
+}
+// Read a numeric rating with a 70 (league-avg) fallback.
+function rate(p: Player | undefined, key: keyof RatedPlayer, fallback = 70): number {
+  const v = p?.ratings?.[key] as number | undefined;
+  return typeof v === "number" ? v : fallback;
+}
+// Has tendency tag?
+function hasTend(p: Player | undefined, tag: string): boolean {
+  return !!p?.ratings?.tend?.includes(tag as never);
 }
 
 // ═══════════════════════════════════════════════════════
@@ -1063,6 +1104,11 @@ export class GameEngine {
       const style = perPlayerStyle ?? s.customPlayerStyles[role] ?? rosterStyle ?? defStyle;
       // Heat Check: +5% top speed for the team in possession of momentum
       const heatBoost = s.heatCheckTeam === teamSide ? 1.05 : 1.0;
+      // 2026 DB lookup — attach rating snapshot for AI; QB also gets coaching context.
+      const ratings = lookupRatings(teamRef.abbr, role, playerNum);
+      const dbCoach = ROSTER_DB_2026[teamRef.abbr]?.coaching;
+      // Speed gets a small per-player nudge from the player's spd rating (60..99 → -8%..+12%).
+      const spdBoost = ratings?.spd != null ? 1 + (ratings.spd - 70) / 250 : 1;
       return {
         id,
         name: playerName,
@@ -1073,7 +1119,7 @@ export class GameEngine {
         role,
         isOffense: isOff,
         weight: WGT[role] ?? 2,
-        maxSpeed: (BASE_SPD[role] ?? 200) * speedMult * heatBoost,
+        maxSpeed: (BASE_SPD[role] ?? 200) * speedMult * heatBoost * spdBoost,
         isCarrier: false,
         isTackled: false,
         tackleTimer: 0,
@@ -1098,6 +1144,10 @@ export class GameEngine {
         jukeCooldown: 0,
         hurdleTimer: 0,
         stiffArmTimer: 0,
+        ratings,
+        coachOff: role === "QB" ? dbCoach?.off : undefined,
+        coachTempo: role === "QB" ? dbCoach?.tempo : undefined,
+        coachAggr: role === "QB" ? dbCoach?.fourthDownAggression : undefined,
       };
     };
 
@@ -2246,24 +2296,68 @@ export class GameEngine {
     if (!carrier) return;
     if (carrier.role === "QB" && s.selectedPlay && !s.selectedPlay.isRun) {
       const sx = PF_X0 + s.snapFieldPosition * YARD;
-      // Pocket awareness — if any defender is closing inside 20px, the QB either
-      // scrambles away from the threat or fires a checkdown to the RB immediately.
-      // Guarded by a small phaseTimer minimum so the QB has time to drop back
-      // and let routes develop instead of throwing into the dirt at the snap.
-      const threats = s.phaseTimer >= 0.6
+      // ─── Rating-driven QB AI ────────────────────────────────────────
+      const awr = rate(carrier, "awr", 70);   // decision making / sees pressure
+      const psr = rate(carrier, "psr", awr);  // pocket presence (falls back to awr)
+      const spd = rate(carrier, "spd", 70);
+      const arch = carrier.ratings?.arch;
+      // Base scramble bias by archetype + tendencies
+      let scrambleTend =
+        arch === "Scrambler" ? 0.65 :
+        arch === "Mobile Passer" ? 0.55 :
+        arch === "Field General" ? 0.22 :
+        arch === "Gunslinger" ? 0.18 :
+        0.35;
+      if (hasTend(carrier, "scramble_often")) scrambleTend += 0.15;
+      if (hasTend(carrier, "escape_pressure")) scrambleTend += 0.10;
+      if (hasTend(carrier, "pocket_passer")) scrambleTend -= 0.20;
+      if (carrier.style === "Scrambler") scrambleTend += 0.10;
+      scrambleTend += (spd - 70) / 200; // fast QBs scramble more
+      scrambleTend = clamp(scrambleTend, 0.05, 0.92);
+      // Coaching tempo / scheme → time before forcing a throw
+      const coachOff = carrier.coachOff;
+      let timeToThrow = 2.2;
+      if (coachOff === "Air Raid" || coachOff === "West Coast") timeToThrow = 1.85;
+      else if (coachOff === "Vertical Attack") timeToThrow = 3.05;
+      else if (coachOff === "Run Heavy") timeToThrow = 2.55;
+      if (carrier.coachTempo === "Fast") timeToThrow -= 0.20;
+      else if (carrier.coachTempo === "Slow") timeToThrow += 0.25;
+      // High awareness QB releases a touch quicker; low awareness holds the ball too long
+      timeToThrow += (75 - awr) / 120;
+      // Pressure radius: high-psr QBs sense pressure earlier (react at larger radius)
+      const pressureR = 14 + (psr / 100) * 16; // 14..30 px
+      // Score / clock situation
+      const offIsHome = s.possession === "home";
+      const ourScore = offIsHome ? s.homeScore : s.awayScore;
+      const oppScore = offIsHome ? s.awayScore : s.homeScore;
+      const scoreDiff = ourScore - oppScore;
+      const lateGame = s.quarter >= 4;
+      const desperate = lateGame && scoreDiff <= -7;
+      const closingOut = lateGame && scoreDiff >= 8;
+      // Don't sense pressure until QB has had a beat to drop back.
+      const threats = s.phaseTimer >= 0.45
         ? this.players.filter(
-            (p) => !p.isOffense && !p.isTackled && d2(p.x, p.y, carrier.x, carrier.y) < 20,
+            (p) => !p.isOffense && !p.isTackled && d2(p.x, p.y, carrier.x, carrier.y) < pressureR,
           )
         : [];
       if (threats.length > 0) {
-        // Closest threat — average a "flee" vector away from it
         const t0 = threats.reduce(
           (b, t) => (d2(t.x, t.y, carrier.x, carrier.y) < d2(b.x, b.y, carrier.x, carrier.y) ? t : b),
           threats[0],
         );
         const RB = this.players.find((p) => p.role === "RB" && !p.isTackled);
-        if (RB && Math.random() < 0.55) {
-          // Quick checkdown to the RB — fire immediately
+        // Checkdown chance: inverse of scramble tendency, modified by situation
+        let checkdownChance = (1 - scrambleTend) * 0.75;
+        if (desperate) checkdownChance *= 0.35;       // trailing late: don't dink-and-dunk
+        else if (closingOut) checkdownChance *= 1.30; // leading late: take the safe play
+        if (s.down === 4) checkdownChance *= 0.50;    // rarely checkdown short on 4th
+        if (s.distance >= 8) checkdownChance *= 0.85; // long yardage prefers a real throw
+        // Field General / safe_decisions QBs lean checkdown more
+        if (arch === "Field General" || hasTend(carrier, "safe_decisions") || hasTend(carrier, "check_down")) {
+          checkdownChance += 0.18;
+        }
+        checkdownChance = clamp(checkdownChance, 0.05, 0.92);
+        if (RB && Math.random() < checkdownChance) {
           const dx = RB.x - carrier.x, dy = RB.y - carrier.y;
           const dist_ = Math.sqrt(dx * dx + dy * dy) || 1;
           carrier.isCarrier = false;
@@ -2273,7 +2367,10 @@ export class GameEngine {
           this.ball.x = carrier.x;
           this.ball.y = carrier.y;
           this.ball.z = 10;
-          const tt = dist_ / PASS_SPD;
+          // Quick-release power scales with throw power (modest at this distance)
+          const thp = rate(carrier, "thp", 70);
+          const checkPower = PASS_SPD * (0.95 + (thp - 70) / 250);
+          const tt = dist_ / checkPower;
           this.ball.vx = dx / tt;
           this.ball.vy = dy / tt;
           this.ball.vz = (GRAVITY * tt) / 2;
@@ -2283,15 +2380,24 @@ export class GameEngine {
           s.phaseTimer = 0;
           return;
         }
-        // Otherwise scramble — move directly away from the closest defender
+        // Scramble — flee the closest defender. Mobile QBs run further before throwing.
         const fx = carrier.x - t0.x, fy = carrier.y - t0.y;
         const fd = Math.sqrt(fx * fx + fy * fy) || 1;
-        this.moveToward(carrier, carrier.x + (fx / fd) * 60, carrier.y + (fy / fd) * 40, carrier.maxSpeed * 0.85, dt);
-        if (s.phaseTimer > 2.2 + rnd(0, 0.8)) this.doOffensePassAI();
+        const flightSpd = carrier.maxSpeed * (0.80 + scrambleTend * 0.20);
+        this.moveToward(
+          carrier,
+          carrier.x + (fx / fd) * 60,
+          carrier.y + (fy / fd) * 40,
+          flightSpd,
+          dt,
+        );
+        // Mobile QBs hold the ball longer while scrambling; gunslingers chuck it.
+        const scrambleHold = arch === "Scrambler" || arch === "Mobile Passer" ? 1.0 : 0.6;
+        if (s.phaseTimer > timeToThrow + scrambleHold + rnd(0, 0.4)) this.doOffensePassAI();
         return;
       }
       this.moveToward(carrier, sx - 40, FH / 2, carrier.maxSpeed * 0.35, dt);
-      if (s.phaseTimer > 2.2 + rnd(0, 0.8)) this.doOffensePassAI();
+      if (s.phaseTimer > timeToThrow + rnd(0, 0.6)) this.doOffensePassAI();
     } else {
       const juke = Math.sin(s.phaseTimer * 3.2) * 65;
       this.moveToward(
@@ -2304,20 +2410,82 @@ export class GameEngine {
     }
   }
   private doOffensePassAI() {
+    const s = this.state;
     const QB = this.players.find((p) => p.role === "QB" && p.isCarrier);
     if (!QB || QB.isTackled) return;
-    const WRs = this.players.filter(
-      (p) => p.role === "WR" && p.isOffense && !p.isTackled,
+    // Eligible receivers: WRs + TE + RB
+    const eligible = this.players.filter(
+      (p) => p.isOffense && !p.isTackled &&
+        (p.role === "WR" || p.role === "TE" || p.role === "RB"),
     );
-    if (!WRs.length) return;
-    const target = WRs.reduce((b, w) => (w.x > b.x ? w : b), WRs[0]);
-    const dx = target.x - QB.x,
-      dy = target.y - QB.y;
-    const dist_ = Math.sqrt(dx ** 2 + dy ** 2) || 1;
-    // AI accuracy affected by qbAccuracy slider
-    const inaccuracy = (100 - this.state.sliders.qbAccuracy) * 0.6;
-    const jx = rnd(-inaccuracy, inaccuracy),
-      jy = rnd(-inaccuracy, inaccuracy);
+    if (!eligible.length) return;
+    // ─── Situational depth bias ───
+    const arch = QB.ratings?.arch;
+    const coachOff = QB.coachOff;
+    const offIsHome = s.possession === "home";
+    const ourScore = offIsHome ? s.homeScore : s.awayScore;
+    const oppScore = offIsHome ? s.awayScore : s.homeScore;
+    const scoreDiff = ourScore - oppScore;
+    const lateGame = s.quarter >= 4;
+    const desperate = lateGame && scoreDiff <= -7;
+    const closingOut = lateGame && scoreDiff >= 8;
+    // Score each receiver: depthFit + openness, weighted by situation
+    const yardsToGo = s.distance;
+    let preferredDepth: "short" | "mid" | "deep" = "mid";
+    if (desperate || s.distance >= 12) preferredDepth = "deep";
+    else if (closingOut || yardsToGo <= 4 || s.down === 1) preferredDepth = "short";
+    if (coachOff === "Vertical Attack" || arch === "Gunslinger" || hasTend(QB, "aggressive_deep")) {
+      if (preferredDepth === "mid") preferredDepth = "deep";
+    } else if (coachOff === "West Coast" || coachOff === "Air Raid" || arch === "Field General" ||
+               hasTend(QB, "quick_release") || hasTend(QB, "check_down")) {
+      if (preferredDepth === "deep") preferredDepth = "mid";
+    }
+    const depthIdeal = preferredDepth === "short" ? 80 : preferredDepth === "mid" ? 180 : 320;
+    // Receiver score: prefer closer-to-ideal depth + most separation from nearest defender
+    const defs = this.players.filter((p) => !p.isOffense && !p.isTackled);
+    const awr = rate(QB, "awr", 70);
+    const scored = eligible.map((wr) => {
+      const dx = wr.x - QB.x;
+      const dy = wr.y - QB.y;
+      const dist = Math.sqrt(dx * dx + dy * dy) || 1;
+      // separation: distance to nearest defender
+      let sep = 999;
+      for (const d of defs) {
+        const sd = d2(d.x, d.y, wr.x, wr.y);
+        if (sd < sep) sep = sd;
+      }
+      const depthFit = -Math.abs(dist - depthIdeal); // closer to ideal = higher
+      // High-awareness QBs weight openness more; gunslingers force it into windows
+      const sepWeight = arch === "Gunslinger" ? 0.6 : 1.2 + (awr - 70) / 100;
+      const score = depthFit + sep * sepWeight;
+      return { wr, dist, score };
+    });
+    scored.sort((a, b) => b.score - a.score);
+    const pick = scored[0];
+    const target = pick.wr;
+    const dx = target.x - QB.x;
+    const dy = target.y - QB.y;
+    const dist_ = pick.dist;
+    // ─── Throw power: scales with thp ───
+    const thp = rate(QB, "thp", 70);
+    const cannonBoost = QB.style === "Cannon Arm" ? 0.10 : 0;
+    const throwSpd = PASS_SPD * (0.85 + (thp - 70) / 180 + cannonBoost);
+    // ─── Accuracy: depth-scaled jitter, modified by pressure & awareness ───
+    const tha = rate(QB, "tha", 70);
+    const sliderInacc = (100 - s.sliders.qbAccuracy) * 0.6;
+    let depthMult = 0.20;
+    if (dist_ > 220) depthMult = 0.65;
+    else if (dist_ > 100) depthMult = 0.40;
+    let inaccuracy = (100 - tha) * depthMult + sliderInacc;
+    // Pressure penalty: if defender within 30px, all QBs miss more (floor 1.10×
+    // so elite-AWR QBs still take a real hit instead of getting a buff).
+    const pressured = defs.some((d) => d2(d.x, d.y, QB.x, QB.y) < 30);
+    if (pressured) inaccuracy *= Math.max(1.10, 1.15 + (80 - awr) / 100);
+    // Field General / safe_decisions tightens up under pressure
+    if (arch === "Field General" || hasTend(QB, "safe_decisions")) inaccuracy *= 0.85;
+    inaccuracy = Math.max(2, inaccuracy);
+    const jx = rnd(-inaccuracy, inaccuracy);
+    const jy = rnd(-inaccuracy, inaccuracy);
     QB.isCarrier = false;
     QB.isUserControlled = false;
     this.ball.carrier = null;
@@ -2325,14 +2493,14 @@ export class GameEngine {
     this.ball.x = QB.x;
     this.ball.y = QB.y;
     this.ball.z = 12;
-    const t = dist_ / PASS_SPD;
+    const t = dist_ / throwSpd;
     this.ball.vx = (dx + jx) / t;
     this.ball.vy = (dy + jy) / t;
     this.ball.vz = (GRAVITY * t) / 2;
     this.ball.spin = 18;
     this.ball.spinDir = dx > 0 ? 1 : -1;
-    this.state.phase = "ball_in_air";
-    this.state.phaseTimer = 0;
+    s.phase = "ball_in_air";
+    s.phaseTimer = 0;
     if (dist_ > 280) {
       this.camera.targetZoom = 0.8;
       this.showCommentary(getCommentary("big_pass"));
@@ -2383,7 +2551,10 @@ export class GameEngine {
     const dx = target.x - QB.x,
       dy = target.y - QB.y,
       dist_ = Math.sqrt(dx * dx + dy * dy) || 1;
-    const spd = QB.style === "Cannon Arm" ? PASS_SPD * 1.25 : PASS_SPD;
+    // User throw: thp scales speed; Cannon Arm style stacks on top
+    const thp = rate(QB, "thp", 70);
+    const cannon = QB.style === "Cannon Arm" ? 0.10 : 0;
+    const spd = PASS_SPD * (0.85 + (thp - 70) / 180 + cannon);
     QB.isCarrier = false;
     this.ball.carrier = null;
     this.ball.inFlight = true;
@@ -2416,18 +2587,20 @@ export class GameEngine {
     this.doRoutes(dt);
     this.doAnimations(dt);
     if (this.ball.landed) {
-      const WRs = this.players.filter(
-        (p) => p.role === "WR" && p.isOffense && !p.isTackled,
+      // AI now targets WR / TE / RB — let any of them catch a landed ball.
+      const receivers = this.players.filter(
+        (p) => p.isOffense && !p.isTackled &&
+          (p.role === "WR" || p.role === "TE" || p.role === "RB"),
       );
       let caught = false;
-      for (const wr of WRs) {
-        if (d2(wr.x, wr.y, this.ball.x, this.ball.y) < 30) {
-          wr.isCarrier = true;
-          wr.isUserControlled = userOnOffense;
-          this.ball.carrier = wr;
+      for (const r of receivers) {
+        if (d2(r.x, r.y, this.ball.x, this.ball.y) < 30) {
+          r.isCarrier = true;
+          r.isUserControlled = userOnOffense;
+          this.ball.carrier = r;
           this.ball.inFlight = false;
           this.ball.landed = false;
-          this.spawnParts(wr.x, wr.y, 8, "#ffe066", "star");
+          this.spawnParts(r.x, r.y, 8, "#ffe066", "star");
           s.phase = "live";
           caught = true;
           break;

@@ -19,7 +19,7 @@ A 2D side-scrolling American Football game playable in the browser, featuring 32
 - `artifacts/football-game/src/game/GameEngine.ts` — main game engine (~2550 lines): all logic, physics, AI, rendering
 - `artifacts/football-game/src/game/types.ts` — TypeScript interfaces (Player, GameState, GameSliders, etc.)
 - `artifacts/football-game/src/game/teams.ts` — 32 NFL-inspired teams + per-team `roster` data (jersey #, name, optional PlayerStyle) for 2026 simulation rosters. Lightweight name-pool source kept in sync with the deeper `roster2026.ts` database.
-- `artifacts/football-game/src/game/roster2026.ts` — full 2026 roster database (`ROSTER_DB_2026`): ~25 rated players per team across all 32 teams (QB/RB/WR/TE/OL/DL/LB/CB/S/K/P), 0–99 ratings, archetypes, AI tendencies + per-team `CoachingStaff` (offensive/defensive style, 4th-down aggression, tempo). Standalone DB intended for Franchise/Season/sim/draft/depth-chart/auto-sub layers; not yet consumed by the live `GameEngine` (the engine still pulls names via `team.roster`).
+- `artifacts/football-game/src/game/roster2026.ts` — full 2026 roster database (`ROSTER_DB_2026`): ~25 rated players per team across all 32 teams (QB/RB/WR/TE/OL/DL/LB/CB/S/K/P), 0–99 ratings, archetypes, AI tendencies + per-team `CoachingStaff` (offensive/defensive style, 4th-down aggression, tempo). Now actively consumed by `GameEngine` for QB AI (see "Rating-Driven QB AI" section); also intended for future Franchise/Season/sim/draft/depth-chart/auto-sub layers. `teams.ts` `roster` is still the primary source for jersey #s + display names.
 - `artifacts/football-game/src/game/plays.ts` — 13 offensive + 7 defensive play definitions
 - `artifacts/football-game/src/game/commentary.ts` — 8 event types × 7+ unique phrases
 - `artifacts/football-game/src/pages/Game.tsx` — React canvas wrapper (stable, rarely changes)
@@ -43,8 +43,20 @@ A 2D side-scrolling American Football game playable in the browser, featuring 32
 - **`CoachingStaff`**: `hc, off (Air Raid|West Coast|Balanced|Run Heavy|Vertical Attack), def (Blitz Heavy|Zone Coverage|Man Coverage|Hybrid), fourthDownAggression (0-100), tempo (Fast|Average|Slow), notes?`. Most aggressive on 4th down: **DET 96, PHI 92, BAL 88, NYG 84**; most conservative: **NEP/CAP 64**.
 - **Custom 2026 canon honored** (overrides real-world rosters): NYG QB1 J. Dart + RB1 C. Skattebo (Etienne moved to NOS); TEN QB1 C. Ward + WRs W. Robinson #7 + C. Tate #8; LVR QB1 F. Mendoza + QB2 K. Cousins; LAR WR D. Adams; CIN DL D. Lawrence; BAL RB T. Hickerson #33; IND QB D. Jones; NOS QB1 T. Shough + RB T. Etienne; DEN WR J. Waddle; ATL QB T. Tagovailoa; MIA QB1 M. Willis (Tagovailoa QB2); Tyreek Hill removed (free agent).
 - **Accessors**: `ALL_ROSTERS_2026[]` (stable order array), `getTeamRoster(abbr)`, `getDepthChart(abbr, pos)` (returns players at that position sorted by `ovr` desc), `getStarter(abbr, pos, injuredKeys?)` (skips players whose `${abbr}|${pos}|${num}` key is in the set — used for injury auto-sub).
-- **Wiring note**: this DB is standalone and NOT yet imported by `GameEngine`. The engine still pulls names/numbers via the lightweight `team.roster` on `NFLTeam`. To bridge for future Franchise/Sim modes, layer rating-based logic in `GameEngine.setupPlay` against `getDepthChart(team.abbr, role)` keyed by jersey `num`. The `teams.ts` `roster` data has been kept in sync with featured/canon players from `ROSTER_DB_2026`.
+- **Wiring note**: `GameEngine` now reads from `ROSTER_DB_2026` at `setupPlay` via `lookupRatings(abbr, role, jerseyNum)` (prefers exact jersey# at a matching `Position`, falls back to highest-OVR starter at the role using `roleMatchesPos`). Each `Player` carries an optional `ratings?: RatedPlayer` snapshot; QBs additionally carry `coachOff / coachTempo / coachAggr`. A small `spdBoost` (`1 + (spd-70)/250`) nudges `maxSpeed` per-player so faster guys are actually faster. The `teams.ts` `roster` data is still the source for player names/numbers/styles in `mk()`; the rating lookup layers ratings on top.
 - **Gotcha**: jersey numbers can repeat across positions on the same team (e.g. PHI #62 LG L. Johnson + #62 C C. Jurgens; SEA #7 RB K. Walker III + #7 QB D. Lock). This is fine because the engine keys by `${abbr}|${role}|${num}`. Don't dedupe by `num` alone.
+
+## Rating-Driven QB AI
+
+The CPU QB now reads its `ratings` snapshot + attached coaching context to make live decisions. Implemented in `doOffenseAI` (pressure response) and `doOffensePassAI` (target selection + accuracy). All knobs scale smoothly so league-average filler (no DB hit) still plays sanely.
+
+- **Pressure radius** = `14 + psr/100 * 16` px → high-pocket-presence QBs sense pressure earlier.
+- **Time-to-throw** baseline 2.2s, modified by `coachOff` (Air Raid/West Coast 1.85s, Vertical Attack 3.05s, Run Heavy 2.55s, Balanced 2.20s), `coachTempo` (Fast -0.20s / Slow +0.25s), and awareness (`+(75-awr)/120`).
+- **Scramble vs checkdown under pressure**: base `scrambleTend` from arch (Scrambler .65, Mobile .55, Field General .22, Gunslinger .18) + tendencies (`scramble_often +0.15`, `escape_pressure +0.10`, `pocket_passer -0.20`) + `(spd-70)/200` + style. Checkdown chance = `(1-scrambleTend) * 0.75` modified by situation (`*0.35` desperate-trailing, `*1.30` closing-out, `*0.50` 4th down, `*0.85` long yardage; `+0.18` for FG / `safe_decisions` / `check_down`).
+- **Target selection** (`doOffensePassAI`): preferred depth = short/mid/deep determined by `down`/`distance`/score+clock, then biased by coaching (`Vertical Attack` & Gunslinger & `aggressive_deep` push deeper; `West Coast`/`Air Raid` & FG & `quick_release`/`check_down` pull shorter). Each eligible WR/TE/RB scored by `-|dist - depthIdeal| + sep * sepWeight` where `sepWeight = 0.6` for Gunslingers (force throws), else `1.2 + (awr-70)/100` (smart QBs prioritize open guys).
+- **Throw power**: `PASS_SPD * (0.85 + (thp-70)/180 + cannonBoost)` → thp 70 = 1.0×, thp 99 ≈ 1.16×, plus +0.10 if `style==='Cannon Arm'`. Same formula in user-controlled `throwBall`.
+- **Accuracy**: depth-scaled jitter `(100 - tha) * depthMult + sliderInacc` where `depthMult` = 0.20 short / 0.40 mid / 0.65 deep. Pressure penalty: `*= 1.15 + (80-awr)/100` if any defender within 30px. FG / `safe_decisions` tightens *= 0.85. Floor 2.
+- **Situation flags** computed inline: `desperate = q4 && diff <= -7`, `closingOut = q4 && diff >= 8`.
 
 ## Architecture decisions
 
@@ -97,7 +109,7 @@ A 2D side-scrolling American Football game playable in the browser, featuring 32
 - Jersey Types (6): Home (team primary) · Away (white + team accent) · Alt (swapped) · Throwback (sepia-muted) · Rivalry (black + team accent) · Rush (monochrome team primary)
 - TeamSelect & MatchPrep both have a ◀ BACK button (top-left, also ESC key) — TeamSelect → play_now_sub; MatchPrep → team_select
 - MatchPrep correctly displays the chosen teams: `homeTeam`/`awayTeam` are committed at the team_select → match_prep transition (was previously only set in startGame)
-- Player Styles: Cannon Arm (+25% throw speed), Scrambler (+45% sprint), Tank (30-55% tackle break)
+- Player Styles: Cannon Arm (+10% throw-speed addend on top of `thp`-based formula in `doOffensePassAI` & `throwBall`), Scrambler (+45% sprint), Tank (30-55% tackle break)
 - QB style is deterministic per team index (% 3) but overridable in Player Customize screen
 - **14 offensive plays** organized into 4 playbook tabs in `rPlayCall` (driven by `s.playCallTab` + `Play.category`):
   - **RUN INSIDE**: HB Dive, Inside Zone, Power, Draw
