@@ -2100,11 +2100,21 @@ export class GameEngine {
     s.phaseTimer += dt;
     const userOnOffense = s.possession === s.controlledTeam;
     if (userOnOffense) {
-      if (this.keysJP.has(" ") || this.keysJP.has("Enter")) this.snapBall();
-      else if (this.mouse.down) {
+      // Manual snap (still supported for keyboard players)
+      if (this.keysJP.has(" ") || this.keysJP.has("Enter")) {
+        this.snapBall();
+        return;
+      }
+      // Hold-to-aim: instantly snap into pass_mode if user is already aiming
+      if (this.mouse.down) {
         this.snapBall();
         s.phase = "pass_mode";
+        return;
       }
+      // Mobile-friendly auto-snap: after picking a play in the playbook the
+      // ball hikes itself ~0.6s later so a single tap = play started.
+      // No play clock / delay-of-game ever fires.
+      if (s.phaseTimer > 0.6) this.snapBall();
     } else {
       if (s.phaseTimer > 2.0) this.snapBall();
     }
@@ -4197,7 +4207,7 @@ export class GameEngine {
     ctx.textAlign = "center";
     if (userOnOffense) {
       ctx.fillText(
-        "PRESS [SPACE] TO SNAP — HOLD [LEFT CLICK] TO AIM PASS",
+        "AUTO-SNAP IN PROGRESS — HOLD [LEFT CLICK] TO AIM PASS",
         CW / 2,
         CH - 28,
       );
