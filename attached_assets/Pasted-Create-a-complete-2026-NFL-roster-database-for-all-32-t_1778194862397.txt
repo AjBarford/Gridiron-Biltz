@@ -1,0 +1,265 @@
+Create a complete 2026 NFL roster database for all 32 teams for my football game.
+
+IMPORTANT:
+This is a CUSTOM 2026 NFL universe.
+
+Use my roster assignments as canon even if they differ from real-world NFL rosters.
+
+The database must support:
+- Play Now
+- Franchise Mode
+- Season Mode
+- Exhibition
+- Simulation engine
+- Draft logic
+- Team depth charts
+- Coaching tendencies
+- Player tendencies
+
+-----------------------------------
+ROSTER DATABASE REQUIREMENTS
+-----------------------------------
+
+For all 32 NFL teams, create:
+
+1. Full active roster
+- QB
+- RB
+- WR
+- TE
+- OL
+- DL
+- LB
+- CB
+- S
+- K
+- P
+
+2. Player ratings
+Use 0–99 overall system
+
+Include:
+- Speed
+- Acceleration
+- Throw power
+- Throw accuracy
+- Awareness
+- Agility
+- Strength
+- Catching
+- Route running
+- Tackling
+- Pass rush
+- Coverage
+- Stamina
+- Injury rating
+
+3. Player archetypes
+
+QB:
+- Scrambler
+- Field General
+- Gunslinger
+- Mobile Passer
+
+RB:
+- Power
+- Elusive
+- Receiving
+
+WR:
+- Deep Threat
+- Route Technician
+- Possession
+
+DEFENSE:
+- Pass Rusher
+- Run Stopper
+- Ball Hawk
+- Hybrid
+
+4. Tendencies
+Each player must have AI behavior tendencies.
+
+Examples:
+Scrambler QB:
+- Leaves pocket often
+- Uses designed runs
+
+Power arm QB:
+- More deep throws
+
+Field General:
+- Quick reads
+- Safer decisions
+
+-----------------------------------
+CUSTOM 2026 ROSTER ASSIGNMENTS
+-----------------------------------
+
+NEW YORK GIANTS
+QB1: Jaxson Dart
+RB1: Cam Skattebo
+
+Jaxson Dart:
+- Archetype: Scrambler
+- High mobility
+- Medium throw power
+- Aggressive downfield tendency
+
+Cam Skattebo:
+- Archetype: Power Runner
+
+TENNESSEE TITANS
+QB1: Cam Ward
+WR: Wan'Dale Robinson
+WR: Carnell Tate
+
+Cam Ward:
+- Mobile passer
+- Strong arm
+- Aggressive throw tendency
+
+LAS VEGAS RAIDERS
+QB1: Fernando Mendoza
+QB2: Kirk Cousins
+
+Fernando Mendoza:
+- Field General
+- Accurate
+- Medium mobility
+
+LOS ANGELES RAMS
+WR: Davante Adams
+
+CINCINNATI BENGALS
+DL: Dexter Lawrence
+
+BALTIMORE RAVENS
+RB: Trey Hickerson
+
+INDIANAPOLIS COLTS
+QB: Daniel Jones
+
+NEW ORLEANS SAINTS
+QB1: Tyler Shough
+RB: Travis Etienne
+
+DENVER BRONCOS
+WR: Jaylen Waddle
+
+ATLANTA FALCONS
+QB: Tua Tagovailoa
+
+MIAMI DOLPHINS
+QB: Malik Willis
+
+Tyreek Hill:
+- Removed from roster
+- Free agent
+
+-----------------------------------
+REAL PLAYER TENDENCIES
+-----------------------------------
+
+Lamar Jackson
+- Elite scrambler
+- Escape pressure frequently
+
+Josh Allen
+- Power arm
+- Aggressive deep throws
+- Break tackle tendency
+
+Bo Nix
+- Field General
+- Quick decision making
+
+Patrick Mahomes
+- Improviser
+- Off-platform throws
+
+Joe Burrow
+- Pocket precision
+
+-----------------------------------
+COACHING TENDENCIES
+-----------------------------------
+
+Every NFL coach needs AI coaching style.
+
+Include:
+
+Offensive style:
+- Air Raid
+- West Coast
+- Balanced
+- Run Heavy
+- Vertical Attack
+
+Defensive style:
+- Blitz Heavy
+- Zone Coverage
+- Man Coverage
+- Hybrid
+
+Examples:
+
+Baltimore
+- Aggressive blitzing
+
+Kansas City
+- Creative passing
+
+San Francisco
+- Motion-heavy offense
+
+Detroit
+- Aggressive 4th down calls
+
+-----------------------------------
+GAMEPLAY INTEGRATION
+-----------------------------------
+
+Use this roster database for:
+
+Play Now:
+Load exact roster
+
+Franchise:
+Track player progression
+
+Simulation:
+Use ratings + tendencies
+
+Depth chart logic:
+Auto substitutions
+
+Injury replacement:
+Use backups automatically
+
+-----------------------------------
+OUTPUT FORMAT
+-----------------------------------
+
+Store all data as JSON.
+
+Example:
+
+{
+ "team":"Giants",
+ "players":[
+   {
+     "name":"Jaxson Dart",
+     "position":"QB",
+     "overall":82,
+     "archetype":"Scrambler",
+     "throwPower":84,
+     "speed":86,
+     "decisionMaking":76,
+     "tendency":"scramble_often"
+   }
+ ]
+}
+
+Generate complete data for every NFL team.

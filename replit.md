@@ -18,7 +18,8 @@ A 2D side-scrolling American Football game playable in the browser, featuring 32
 
 - `artifacts/football-game/src/game/GameEngine.ts` — main game engine (~2550 lines): all logic, physics, AI, rendering
 - `artifacts/football-game/src/game/types.ts` — TypeScript interfaces (Player, GameState, GameSliders, etc.)
-- `artifacts/football-game/src/game/teams.ts` — 32 NFL-inspired teams + per-team `roster` data (jersey #, name, optional PlayerStyle) for 2026 simulation rosters
+- `artifacts/football-game/src/game/teams.ts` — 32 NFL-inspired teams + per-team `roster` data (jersey #, name, optional PlayerStyle) for 2026 simulation rosters. Lightweight name-pool source kept in sync with the deeper `roster2026.ts` database.
+- `artifacts/football-game/src/game/roster2026.ts` — full 2026 roster database (`ROSTER_DB_2026`): ~25 rated players per team across all 32 teams (QB/RB/WR/TE/OL/DL/LB/CB/S/K/P), 0–99 ratings, archetypes, AI tendencies + per-team `CoachingStaff` (offensive/defensive style, 4th-down aggression, tempo). Standalone DB intended for Franchise/Season/sim/draft/depth-chart/auto-sub layers; not yet consumed by the live `GameEngine` (the engine still pulls names via `team.roster`).
 - `artifacts/football-game/src/game/plays.ts` — 13 offensive + 7 defensive play definitions
 - `artifacts/football-game/src/game/commentary.ts` — 8 event types × 7+ unique phrases
 - `artifacts/football-game/src/pages/Game.tsx` — React canvas wrapper (stable, rarely changes)
@@ -32,6 +33,18 @@ A 2D side-scrolling American Football game playable in the browser, featuring 32
 - **Scorebook overlay** (B key): `rStatsOverlay` renders a full-screen broadcast scorebook with both teams' Passing/Rushing/Receiving/Defense tables. Toggle gated to gameplay phases only.
 - **Injury notification**: ~2% chance per tackle on a non-QB carrier triggers `s.playerOutText` banner (4.5s) and adds the player to `injuredOut: Set<string>` (keyed `${team}|${role}|${num}`).
 - **Pause blacklist** updated to include `broadcast_intro`.
+
+## 2026 Roster Database (`roster2026.ts`)
+
+- **`ROSTER_DB_2026: Record<abbr, TeamRoster2026>`** — keyed by 3-letter team abbr; each entry has `{ abbr, team, coaching, players[] }`.
+- **`RatedPlayer`** — `num`, `name`, `pos` (granular: `QB/RB/WR/TE/LT/LG/C/RG/RT/LE/DT/RE/MLB/OLB/CB/FS/SS/K/P`), `ovr` (0-99), `arch`, plus optional 0-99 ratings: `spd, acc, agi, str, awr, thp, tha, cat, rte, tak, psr, cov, sta, inj`. Undefined ratings should be treated as 70 (league avg) by consumers. Optional `tend[]` array of short AI tags.
+- **Archetypes**: QB → `Scrambler | Field General | Gunslinger | Mobile Passer`; RB → `Power | Elusive | Receiving`; WR → `Deep Threat | Route Technician | Possession`; TE → `Vertical | Blocking | Receiving`; OL → `Pass Protector | Run Blocker | Athletic`; DEF → `Pass Rusher | Run Stopper | Ball Hawk | Hybrid`; ST → `Power Leg | Accuracy | Directional`.
+- **Tendencies** (free-form short tags): `scramble_often, pocket_passer, aggressive_deep, check_down, play_action, rpo_run, off_platform, quick_release, escape_pressure, safe_decisions, break_tackles, cutback, pass_catcher, patient_runner, home_run_hitter, pass_block, contested_catch, yac_threat, deep_threat, crisp_routes, red_zone_target, block_tight, pull_blocker, reach_block, anchor, edge_speed, bull_rush, spy_qb, gap_shoot, two_gap, blitz_threat, press_man, zone_drop, jump_routes, big_hitter`.
+- **`CoachingStaff`**: `hc, off (Air Raid|West Coast|Balanced|Run Heavy|Vertical Attack), def (Blitz Heavy|Zone Coverage|Man Coverage|Hybrid), fourthDownAggression (0-100), tempo (Fast|Average|Slow), notes?`. Most aggressive on 4th down: **DET 96, PHI 92, BAL 88, NYG 84**; most conservative: **NEP/CAP 64**.
+- **Custom 2026 canon honored** (overrides real-world rosters): NYG QB1 J. Dart + RB1 C. Skattebo (Etienne moved to NOS); TEN QB1 C. Ward + WRs W. Robinson #7 + C. Tate #8; LVR QB1 F. Mendoza + QB2 K. Cousins; LAR WR D. Adams; CIN DL D. Lawrence; BAL RB T. Hickerson #33; IND QB D. Jones; NOS QB1 T. Shough + RB T. Etienne; DEN WR J. Waddle; ATL QB T. Tagovailoa; MIA QB1 M. Willis (Tagovailoa QB2); Tyreek Hill removed (free agent).
+- **Accessors**: `ALL_ROSTERS_2026[]` (stable order array), `getTeamRoster(abbr)`, `getDepthChart(abbr, pos)` (returns players at that position sorted by `ovr` desc), `getStarter(abbr, pos, injuredKeys?)` (skips players whose `${abbr}|${pos}|${num}` key is in the set — used for injury auto-sub).
+- **Wiring note**: this DB is standalone and NOT yet imported by `GameEngine`. The engine still pulls names/numbers via the lightweight `team.roster` on `NFLTeam`. To bridge for future Franchise/Sim modes, layer rating-based logic in `GameEngine.setupPlay` against `getDepthChart(team.abbr, role)` keyed by jersey `num`. The `teams.ts` `roster` data has been kept in sync with featured/canon players from `ROSTER_DB_2026`.
+- **Gotcha**: jersey numbers can repeat across positions on the same team (e.g. PHI #62 LG L. Johnson + #62 C C. Jurgens; SEA #7 RB K. Walker III + #7 QB D. Lock). This is fine because the engine keys by `${abbr}|${role}|${num}`. Don't dedupe by `num` alone.
 
 ## Architecture decisions
 
