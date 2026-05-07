@@ -1,16 +1,20 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { GameEngine } from '../game/GameEngine';
 import MobileControls, { isMobileDevice } from '../components/MobileControls';
 
 export const CANVAS_W = 960;
 export const CANVAS_H = 540;
 
-// Detect mobile once at module load (stable across renders)
-const IS_MOBILE = isMobileDevice();
+// Detect touch capability once — used only for wiring canvas touch forwarding.
+// Controls are always shown (toggle via pause/sliders); IS_TOUCH just gates
+// whether the canvas also forwards touch events to the engine.
+const IS_TOUCH = isMobileDevice();
 
 export default function Game() {
   const canvasRef  = useRef<HTMLCanvasElement>(null);
   const engineRef  = useRef<GameEngine | null>(null);
+  // engineReady triggers a re-render so MobileControls receives a non-null engine
+  const [engineReady, setEngineReady] = useState(false);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -20,10 +24,10 @@ export default function Game() {
 
     const engine = new GameEngine(canvas, ctx);
     engineRef.current = engine;
+    setEngineReady(true);   // ← triggers re-render, MobileControls now gets engine
 
     let animId: number;
     let lastTime = 0;
-
     function loop(time: number) {
       const dt = Math.min((time - lastTime) / 1000, 0.05);
       lastTime = time;
@@ -31,7 +35,6 @@ export default function Game() {
       engine.render();
       animId = requestAnimationFrame(loop);
     }
-
     animId = requestAnimationFrame(loop);
     return () => { cancelAnimationFrame(animId); engine.destroy(); };
   }, []);
@@ -70,9 +73,9 @@ export default function Game() {
   }
 
   // ── Mobile: translate canvas touches → engine mouse events ──────────────
-  // This handles menu navigation, kick-meter taps, and pre-snap clicks.
-  // The MobileControls overlay intercepts joystick/button touches before
-  // they reach the canvas, so there's no double-firing.
+  // Handles menu navigation, slider dragging, kick-meter taps, etc.
+  // MobileControls overlay intercepts joystick/button touches before they
+  // reach the canvas, so there's no double-firing on those elements.
   function canvasCoordsFromTouch(touch: React.Touch) {
     const rect   = canvasRef.current!.getBoundingClientRect();
     const scaleX = CANVAS_W / rect.width;
@@ -84,19 +87,13 @@ export default function Game() {
   }
 
   function handleTouchStart(e: React.TouchEvent<HTMLCanvasElement>) {
-    // Prevent scroll / pinch-zoom on the canvas
     e.preventDefault();
     const engine = engineRef.current;
     if (!engine) return;
-    // Use first changed touch — forward as LMB down for menu navigation
     const t = e.changedTouches[0];
     const { cx, cy } = canvasCoordsFromTouch(t);
-    // Try tap-to-switch-player first (returns true if a player was selected)
-    const switched = engine.tryTapPlayer(cx, cy);
-    if (!switched) {
-      // No player tapped — treat as a normal click (menu button, coin toss, etc.)
-      engine.onMouseDown(cx, cy, 0);
-    }
+    // Try tap-to-switch first; fall back to normal click (menus, kick meter…)
+    if (!engine.tryTapPlayer(cx, cy)) engine.onMouseDown(cx, cy, 0);
     engine.onMouseMove(cx, cy);
   }
 
@@ -104,9 +101,7 @@ export default function Game() {
     e.preventDefault();
     const engine = engineRef.current;
     if (!engine) return;
-    // Forward movement as mouse-move (for slider dragging on sliders screen)
-    const t = e.changedTouches[0];
-    const { cx, cy } = canvasCoordsFromTouch(t);
+    const { cx, cy } = canvasCoordsFromTouch(e.changedTouches[0]);
     engine.onMouseMove(cx, cy);
   }
 
@@ -114,8 +109,7 @@ export default function Game() {
     e.preventDefault();
     const engine = engineRef.current;
     if (!engine) return;
-    const t = e.changedTouches[0];
-    const { cx, cy } = canvasCoordsFromTouch(t);
+    const { cx, cy } = canvasCoordsFromTouch(e.changedTouches[0]);
     engine.onMouseUp(cx, cy, 0);
   }
 
@@ -126,9 +120,7 @@ export default function Game() {
         background: '#000',
         display: 'flex', alignItems: 'center', justifyContent: 'center',
         overflow: 'hidden',
-        // Prevent iOS bounce / overscroll interfering with game input
         touchAction: 'none',
-        WebkitOverflowScrolling: 'auto',
       }}
     >
       <canvas
@@ -141,17 +133,24 @@ export default function Game() {
         onMouseDown={handleCanvasMouseDown}
         onMouseUp={handleCanvasMouseUp}
         onContextMenu={(e) => e.preventDefault()}
-        // Mobile touch forwarding (menus, sliders, kick meter)
-        onTouchStart={IS_MOBILE ? handleTouchStart : undefined}
-        onTouchMove={IS_MOBILE ? handleTouchMove   : undefined}
-        onTouchEnd={IS_MOBILE ? handleTouchEnd    : undefined}
+        // Touch forwarding — only wired on touch devices to avoid ghost clicks
+        onTouchStart={IS_TOUCH ? handleTouchStart : undefined}
+        onTouchMove={IS_TOUCH ? handleTouchMove   : undefined}
+        onTouchEnd={IS_TOUCH ? handleTouchEnd    : undefined}
       />
 
-      {/* Mobile virtual controls — only mounted on touch devices */}
-      {IS_MOBILE && (
+      {/*
+        MobileControls is always mounted (desktop + mobile).
+        The engine's showControls flag controls visibility.
+        Toggle it via Pause menu → "CONTROLS: ON/OFF"
+        or via the Sliders/Settings screen → "ON-SCREEN CONTROLS".
+        engineReady ensures the engine ref is non-null when the overlay mounts.
+      */}
+      {engineReady && (
         <MobileControls
           engine={engineRef.current}
           canvasRef={canvasRef}
+          isTouchDevice={IS_TOUCH}
         />
       )}
     </div>

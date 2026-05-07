@@ -331,6 +331,9 @@ export class GameEngine {
   private boundKD!: (e: KeyboardEvent) => void;
   private boundKU!: (e: KeyboardEvent) => void;
 
+  // Persists across game resets — not stored in GameState
+  private showControls = true;
+
   // Kick meter state (private engine, not persisted to GameState render reads)
   private kickMeterNeedle = 50;
   private kickMeterFill = 0;
@@ -668,6 +671,16 @@ export class GameEngine {
   /** Return the current game phase so the overlay can show/hide controls. */
   public getPhase(): GamePhase {
     return this.state.phase;
+  }
+
+  /** Whether the on-screen joystick/button overlay is enabled. */
+  public getShowControls(): boolean {
+    return this.showControls;
+  }
+
+  /** Toggle the on-screen controls overlay on/off. */
+  public toggleShowControls() {
+    this.showControls = !this.showControls;
   }
 
   /**
@@ -1596,10 +1609,15 @@ export class GameEngine {
       this.state.phase = this.prevModalPhase;
       return;
     }
-    // Commentary toggle
-    if (mx > cx - 60 && mx < cx + 60 && my > cy + 140 && my < cy + 170) {
+    // Commentary toggle (shifted up to cy+130)
+    if (mx > cx - 60 && mx < cx + 60 && my > cy + 130 && my < cy + 162) {
       this.state.sliders.commentaryEnabled =
         !this.state.sliders.commentaryEnabled;
+      return;
+    }
+    // Controls overlay toggle (at cy+178)
+    if (mx > cx - 60 && mx < cx + 60 && my > cy + 178 && my < cy + 210) {
+      this.toggleShowControls();
       return;
     }
     // Check slider bars
@@ -1711,16 +1729,21 @@ export class GameEngine {
   private checkPauseClick(mx: number, my: number) {
     const cx = CW / 2,
       cy = CH / 2;
-    if (mx > cx - 100 && mx < cx + 100 && my > cy - 40 && my < cy - 8) {
+    if (mx > cx - 100 && mx < cx + 100 && my > cy - 50 && my < cy - 12) {
       this.togglePause();
       return;
     }
-    if (mx > cx - 100 && mx < cx + 100 && my > cy + 12 && my < cy + 44) {
+    if (mx > cx - 100 && mx < cx + 100 && my > cy + 4 && my < cy + 42) {
       this.startGame();
       return;
     }
-    if (mx > cx - 100 && mx < cx + 100 && my > cy + 60 && my < cy + 92) {
+    if (mx > cx - 100 && mx < cx + 100 && my > cy + 54 && my < cy + 92) {
       this.initState();
+      return;
+    }
+    // Controls toggle
+    if (mx > cx - 100 && mx < cx + 100 && my > cy + 108 && my < cy + 146) {
+      this.toggleShowControls();
       return;
     }
   }
@@ -3867,11 +3890,12 @@ export class GameEngine {
       cy = CH / 2;
     ctx.fillStyle = "rgba(0,0,0,0.78)";
     ctx.fillRect(0, 0, CW, CH);
+    // Extended panel to fit 4 buttons + controls toggle
     ctx.fillStyle = "#0d1322";
-    ctx.fillRect(cx - 140, cy - 140, 280, 296);
+    ctx.fillRect(cx - 140, cy - 140, 280, 358);
     ctx.strokeStyle = "#2a3a60";
     ctx.lineWidth = 2;
-    ctx.strokeRect(cx - 140, cy - 140, 280, 296);
+    ctx.strokeRect(cx - 140, cy - 140, 280, 358);
     ctx.fillStyle = "#FFE500";
     ctx.font = 'bold 22px "Courier New",monospace';
     ctx.textAlign = "center";
@@ -3905,6 +3929,15 @@ export class GameEngine {
     btn("▶  RESUME  [P / ESC]", cy - 50, "#fff", "#1a3060", "#4488ee");
     btn("↺  RESTART GAME", cy + 4, "#aaa", "#1a2535", "#3a5070");
     btn("✕  QUIT TO MENU", cy + 54, "#887", "#1a1520", "#504060");
+    // Controls toggle button
+    const ctrlOn = this.showControls;
+    btn(
+      `🕹  CONTROLS: ${ctrlOn ? "ON" : "OFF"}`,
+      cy + 108,
+      ctrlOn ? "#44ff88" : "#ff6666",
+      ctrlOn ? "#0d2a18" : "#2a0d0d",
+      ctrlOn ? "#33cc66" : "#cc3333",
+    );
   }
 
   // ─── LANDING ─────────────────────────────────────────
@@ -4906,7 +4939,7 @@ export class GameEngine {
     }
 
     // Commentary toggle
-    const tBy = cy + 140,
+    const tBy = cy + 130,
       active = s.sliders.commentaryEnabled;
     ctx.fillStyle = "#ccc";
     ctx.font = 'bold 11px "Courier New",monospace';
@@ -4921,6 +4954,22 @@ export class GameEngine {
     ctx.font = 'bold 12px "Courier New",monospace';
     ctx.textAlign = "center";
     ctx.fillText(active ? "✓ ENABLED" : "✗ DISABLED", cx, tBy + 28);
+
+    // Controls overlay toggle
+    const cBy = cy + 178, ctrlOn = this.showControls;
+    ctx.fillStyle = "#ccc";
+    ctx.font = 'bold 11px "Courier New",monospace';
+    ctx.textAlign = "center";
+    ctx.fillText("🕹  ON-SCREEN CONTROLS", cx, cBy + 2);
+    ctx.fillStyle = ctrlOn ? "#0d2a18" : "#2a0d0d";
+    ctx.fillRect(cx - 60, cBy + 8, 120, 30);
+    ctx.strokeStyle = ctrlOn ? "#33cc66" : "#cc3333";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(cx - 60, cBy + 8, 120, 30);
+    ctx.fillStyle = ctrlOn ? "#44ff88" : "#ff6666";
+    ctx.font = 'bold 12px "Courier New",monospace';
+    ctx.textAlign = "center";
+    ctx.fillText(ctrlOn ? "✓ SHOWN" : "✗ HIDDEN", cx, cBy + 28);
 
     // Back button
     ctx.fillStyle = "#1a3060";
