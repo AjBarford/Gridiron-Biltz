@@ -23,6 +23,16 @@ A 2D side-scrolling American Football game playable in the browser, featuring 32
 - `artifacts/football-game/src/game/commentary.ts` — 8 event types × 7+ unique phrases
 - `artifacts/football-game/src/pages/Game.tsx` — React canvas wrapper (stable, rarely changes)
 
+## Primetime Broadcast (new)
+
+- **Phase chain**: `commentary → broadcast_intro → intro → coin_toss → kickoff`. The new `broadcast_intro` phase is a 4-scene state machine driven by `s.broadcastScene` (0 = stadium exterior with city silhouette + lit pylons + stadium name from `getStadiumName(team)`, 1 = pulsing "TONIGHT'S PRIMETIME MATCHUP" title card, 2 = diagonal-split AWAY vs HOME card, 3 = 2×3 grid of player spotlight cards pulled from `team.roster.QB/RB/WR[0]` with deterministic season stat lines seeded by jersey #). Click advances scenes; SPACE/ENTER skips straight to the tunnel intro.
+- **Night mode lighting** (`rField` when `timeOfDay === 'Night'`): dark `rgba(0,0,28,0.60)` overlay + 4 corner stadium light banks rendered as radial gradients with `globalCompositeOperation='lighter'` (slight flicker via `sidelineAnimT`), plus 3 sweeping field-wash ellipses.
+- **Play clock** (`s.playClock`, init 25): ticks down in `doPreSnap`; visible HUD in `rPlayClock` (under the scoreboard, turns red ≤5s). Auto-snap at 0.6s always beats it, but a stalled state will fire **delay of game** (-5 yds, flag thrown by nearest ref). Reset to 25 in `setupPlay` and `endPlay`.
+- **Per-player stat tracking** (`s.gameStats: Record<string, PlayerStatLine>`, keyed `${team}|${num}|${role}`): accrued in `endPlay` via the `addStat(player, key, val)` helper. Sacks credit ONLY the defender (not a QB rushAtt) — the `isSack = isPass && carrier.role==='QB'` branch is checked first. INT credits (defender + QB passInt/passAtt) happen in `doBallInAir` BEFORE `switchPossession()` so team attribution is correct.
+- **Scorebook overlay** (B key): `rStatsOverlay` renders a full-screen broadcast scorebook with both teams' Passing/Rushing/Receiving/Defense tables. Toggle gated to gameplay phases only.
+- **Injury notification**: ~2% chance per tackle on a non-QB carrier triggers `s.playerOutText` banner (4.5s) and adds the player to `injuredOut: Set<string>` (keyed `${team}|${role}|${num}`).
+- **Pause blacklist** updated to include `broadcast_intro`.
+
 ## Architecture decisions
 
 - All game logic in a single `GameEngine` class with phase-based state machine

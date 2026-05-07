@@ -1,0 +1,121 @@
+Upgrade my football game presentation system to feel like a real primetime TV broadcast, similar to NFL Sunday Night Football / Monday Night Football.
+
+CORE PRESENTATION UPDATES:
+
+1. NIGHT GAME / PRIMETIME ATMOSPHERE
+- Add a full night-game presentation mode for games scheduled at night.
+- Stadium lighting should glow under dark skies.
+- Add bright field lights, crowd lighting effects, and darker sky backgrounds.
+- The entire broadcast presentation should feel cinematic and primetime.
+- Add subtle moving light effects and scoreboard glow.
+- If game time is daytime, use normal daylight visuals.
+
+2. PLAY CLOCK
+- Add a visible play clock on screen.
+- Display countdown before each snap.
+- Reset after every play.
+- Trigger delay-of-game penalty if clock reaches 0.
+
+3. TV BROADCAST INTRO SEQUENCE
+Before kickoff, show a full broadcast-style intro sequence:
+
+Scene 1:
+- Exterior shot of the stadium.
+
+Examples:
+- If Giants/Jets home game → show exterior of MetLife Stadium
+- If Packers home game → show exterior of Lambeau Field
+- Use correct stadium for each home team.
+
+Scene 2:
+- Broadcast title card animation
+- Show:
+  “Tonight’s Primetime Matchup”
+  [Away Team] vs [Home Team]
+
+Scene 3:
+- Crowd establishing shots
+- Stadium lights turning on
+- Fans cheering
+
+4. TUNNEL TEAM ENTRANCES
+Add realistic team tunnel intros.
+
+Sequence:
+- Team waiting in tunnel
+- Players jumping / getting hyped
+- Smoke/fog effects
+- Entire team runs out together
+- Camera follows them onto field
+
+This should feel like a real NFL entrance.
+
+5. PLAYER WARMUPS
+After tunnel entrance:
+- Show players warming up
+- Throwing footballs
+- Stretching
+- Receivers catching passes
+- Linemen practicing movement
+
+6. PLAYER STAT PRESENTATION
+Show player spotlight cards before kickoff.
+
+Display:
+- Player name
+- Position
+- Team
+- Season stats
+- Key performance numbers
+
+IMPORTANT:
+- Stats must match the correct player
+- Pull from accurate team roster data
+- Do not assign incorrect players or stats
+
+Examples:
+QB:
+Passing yards, TDs, INTs
+
+RB:
+Rushing yards, rushing TDs
+
+WR:
+Receiving yards, receptions, receiving TDs
+
+7. IMPROVED SCOREBOOK
+Expand scorebook detail.
+
+Include:
+- Passing stats
+- Rushing stats
+- Receiving stats
+- Tackles
+- Sacks
+- Interceptions
+- Field goals
+- Drive summaries
+- Time of possession
+- Quarter-by-quarter scoring
+- Play-by-play log
+
+8. PLAYER LEAVE GAME SYSTEM
+Add injury / substitution logic.
+
+Features:
+- Player can leave game due to injury/fatigue
+- Backup player automatically enters
+- Broadcast notification appears:
+  “[Player Name] has left the game”
+
+9. PRESENTATION FLOW
+Game flow should be:
+
+Stadium exterior shot →
+Broadcast intro →
+Tunnel entrances →
+Warmups →
+Player spotlight stats →
+Kickoff
+
+The entire presentation should feel polished, cinematic, and like a real NFL primetime broadcast.

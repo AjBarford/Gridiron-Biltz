@@ -88,10 +88,22 @@ export type GamePhase =
   | 'landing' | 'guest_warning' | 'favorite_team' | 'tutorial'
   | 'main_menu' | 'play_now_sub' | 'coming_soon'
   | 'team_select' | 'match_prep' | 'sliders' | 'player_customize'
-  | 'commentary' | 'intro' | 'coin_toss' | 'kickoff'
+  | 'commentary' | 'broadcast_intro' | 'intro' | 'coin_toss' | 'kickoff'
   | 'play_call' | 'pre_snap' | 'live' | 'pass_mode' | 'ball_in_air'
   | 'tackle_anim' | 'replay' | 'result' | 'touchdown' | 'turnover' | 'pause' | 'game_over'
   | 'kick_meter';
+
+// ── Per-player stat line tracked across the whole game ──
+export interface PlayerStatLine {
+  team: 'home' | 'away';
+  role: PlayerRole;
+  name: string;
+  num: number;
+  passAtt: number; passComp: number; passYds: number; passTD: number; passInt: number;
+  rushAtt: number; rushYds: number; rushTD: number;
+  rec: number; recYds: number; recTD: number;
+  tackles: number; sacks: number; ints: number;
+}
 
 export type Difficulty = 'Rookie' | 'Pro' | 'All-Star' | 'Champion' | 'Hall of Fame';
 export type Weather = 'Clear' | 'Rain' | 'Snow' | 'Thin Air';
@@ -172,4 +184,17 @@ export interface GameState {
   // Celebrations triggered after big plays — drives the on-screen animation
   celebrationName: '' | 'Rakai Dance' | 'Backflip Surf' | 'Zombieland' | 'Generic';
   celebrationTimer: number;
+  // Play clock — counts down between snaps; 0 → delay of game penalty
+  playClock: number;
+  delayOfGameFlag: boolean;
+  // Broadcast intro scene state machine (0 = stadium exterior, 1 = title card,
+  // 2 = matchup card, 3 = player spotlight, then transition to tunnel intro)
+  broadcastScene: number;
+  // Injury notification banner shown across the HUD when a player leaves
+  playerOutText: string;
+  playerOutTimer: number;
+  // Stats overlay toggle (B key) — full broadcast scorebook
+  showStats: boolean;
+  // Per-player stats keyed by `${team}|${num}` aggregated across the game
+  gameStats: Record<string, PlayerStatLine>;
 }
