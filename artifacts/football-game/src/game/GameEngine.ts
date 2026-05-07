@@ -1,69 +1,219 @@
-import type { Ball, Camera, DefPlay, GamePhase, GameState, JerseyType, NFLTeam, Particle, Player, PlayerRole, PlayerStyle, Vec2 } from './types';
-import { TEAMS } from './teams';
-import { PLAYS, DEF_PLAYS } from './plays';
-import { getCommentary } from './commentary';
+import type {
+  Ball,
+  Camera,
+  DefPlay,
+  GamePhase,
+  GameState,
+  JerseyType,
+  NFLTeam,
+  Particle,
+  Player,
+  PlayerRole,
+  PlayerStyle,
+  Vec2,
+} from "./types";
+import { TEAMS } from "./teams";
+import { PLAYS, DEF_PLAYS } from "./plays";
+import { getCommentary } from "./commentary";
 
 // ═══════════════════════════════════════════════════════
 //  CONSTANTS
 // ═══════════════════════════════════════════════════════
-const CW = 960, CH = 540, FW = 1200, FH = 480;
-const EZW = 100, YARD = 10, PF_X0 = EZW, PF_X1 = FW - EZW;
-const GRAVITY = 900, PASS_SPD = 560;
-const PW = 14, PH = 18;
-const BASE_FRICTION = 0.80;
+const CW = 960,
+  CH = 540,
+  FW = 1200,
+  FH = 480;
+const EZW = 100,
+  YARD = 10,
+  PF_X0 = EZW,
+  PF_X1 = FW - EZW;
+const GRAVITY = 900,
+  PASS_SPD = 560;
+const PW = 14,
+  PH = 18;
+const BASE_FRICTION = 0.8;
 const ACCEL = 720;
 
-type DiffKey = 'Rookie'|'Pro'|'All-Star'|'Champion'|'Hall of Fame';
+type DiffKey = "Rookie" | "Pro" | "All-Star" | "Champion" | "Hall of Fame";
 const DIFF: Record<DiffKey, { speed: number; pursuit: number }> = {
-  'Rookie':       { speed: 0.50, pursuit: 0.38 },
-  'Pro':          { speed: 0.65, pursuit: 0.55 },
-  'All-Star':     { speed: 0.80, pursuit: 0.72 },
-  'Champion':     { speed: 0.92, pursuit: 0.88 },
-  'Hall of Fame': { speed: 1.00, pursuit: 1.00 },
+  Rookie: { speed: 0.5, pursuit: 0.38 },
+  Pro: { speed: 0.65, pursuit: 0.55 },
+  "All-Star": { speed: 0.8, pursuit: 0.72 },
+  Champion: { speed: 0.92, pursuit: 0.88 },
+  "Hall of Fame": { speed: 1.0, pursuit: 1.0 },
 };
 const BASE_SPD: Record<string, number> = {
-  WR:290, CB:280, RB:268, S:272, LB:258, QB:232,
-  TE:250, DL:230, C:172, LG:170, RG:170, LT:168, RT:168,
+  WR: 290,
+  CB: 280,
+  RB: 268,
+  S: 272,
+  LB: 258,
+  QB: 232,
+  TE: 250,
+  DL: 230,
+  C: 172,
+  LG: 170,
+  RG: 170,
+  LT: 168,
+  RT: 168,
 };
 const WGT: Record<string, number> = {
-  C:3.2, LG:3.1, RG:3.1, LT:3.0, RT:3.0, DL:2.8, TE:2.3,
-  LB:2.1, RB:2.0, S:1.7, QB:1.6, CB:1.5, WR:1.4,
+  C: 3.2,
+  LG: 3.1,
+  RG: 3.1,
+  LT: 3.0,
+  RT: 3.0,
+  DL: 2.8,
+  TE: 2.3,
+  LB: 2.1,
+  RB: 2.0,
+  S: 1.7,
+  QB: 1.6,
+  CB: 1.5,
+  WR: 1.4,
 };
 const DEF_STYLE_BY_ROLE: Record<string, PlayerStyle> = {
-  QB:'Cannon Arm', RB:'Tank', WR:'Scrambler', CB:'Scrambler',
-  S:'Scrambler', TE:'Tank', LB:'Tank', DL:'Tank', C:'Tank',
-  LG:'Tank', RG:'Tank', LT:'Tank', RT:'Tank',
+  QB: "Cannon Arm",
+  RB: "Tank",
+  WR: "Scrambler",
+  CB: "Scrambler",
+  S: "Scrambler",
+  TE: "Tank",
+  LB: "Tank",
+  DL: "Tank",
+  C: "Tank",
+  LG: "Tank",
+  RG: "Tank",
+  LT: "Tank",
+  RT: "Tank",
 };
 
 // Player name pools (initials + last name style)
 const NAMES: Record<string, string[]> = {
-  QB:  ['J. Allen','L. Jackson','P. Mahomes','D. Prescott','J. Burrow','K. Murray'],
-  RB:  ['D. Henry','C. McCaffrey','J. Gibbs','T. Pollard','A. Jones','S. Barkley'],
-  WR:  ['J. Chase','S. Diggs','T. Hill','D. Adams','C. Lamb','J. Jefferson'],
-  TE:  ['T. Kelce','M. Andrews','D. Waller','T. Hockenson','D. Goedert','S. LaPorta'],
-  CB:  ['J. Ramsey','D. Gardner','C. Sutton','P. Peterson','T. Diggs','D. James'],
-  S:   ['D. Ward','M. Fitzpatrick','K. Fuller','J. Adams','A. Winfield','J. Byard'],
-  LB:  ['F. Warner','T. Edmunds','D. Leonard','J. Walker','M. Parsons','Z. Cunningham'],
-  DL:  ['M. Garrett','N. Bosa','C. Jones','A. Donald','Q. Williams','D. Tomlinson'],
-  C:   ['C. Linderbaum','E. Brown','T. Humphrey','R. Hennessy','C. Hughes','F. Ragnow'],
-  LG:  ['Q. Nelson','J. Zeitler','W. Gates','D. Andrews','B. Powers','A. Wylie'],
-  RG:  ['Z. Martin','T. Roullier','B. Hall','M. Feiler','P. Herbert','C. Jurgens'],
-  LT:  ['T. Smith','D. Bakhtiari','C. McGovern','R. Armstead','A. Thomas','G. Bradbury'],
-  RT:  ['L. Collins','B. Scherff','M. Onwenu','L. Nix','G. Little','J. Conklin'],
+  QB: [
+    "J. Allen",
+    "L. Jackson",
+    "P. Mahomes",
+    "D. Prescott",
+    "J. Burrow",
+    "K. Murray",
+  ],
+  RB: [
+    "D. Henry",
+    "C. McCaffrey",
+    "J. Gibbs",
+    "T. Pollard",
+    "A. Jones",
+    "S. Barkley",
+  ],
+  WR: [
+    "J. Chase",
+    "S. Diggs",
+    "T. Hill",
+    "D. Adams",
+    "C. Lamb",
+    "J. Jefferson",
+  ],
+  TE: [
+    "T. Kelce",
+    "M. Andrews",
+    "D. Waller",
+    "T. Hockenson",
+    "D. Goedert",
+    "S. LaPorta",
+  ],
+  CB: [
+    "J. Ramsey",
+    "D. Gardner",
+    "C. Sutton",
+    "P. Peterson",
+    "T. Diggs",
+    "D. James",
+  ],
+  S: [
+    "D. Ward",
+    "M. Fitzpatrick",
+    "K. Fuller",
+    "J. Adams",
+    "A. Winfield",
+    "J. Byard",
+  ],
+  LB: [
+    "F. Warner",
+    "T. Edmunds",
+    "D. Leonard",
+    "J. Walker",
+    "M. Parsons",
+    "Z. Cunningham",
+  ],
+  DL: [
+    "M. Garrett",
+    "N. Bosa",
+    "C. Jones",
+    "A. Donald",
+    "Q. Williams",
+    "D. Tomlinson",
+  ],
+  C: [
+    "C. Linderbaum",
+    "E. Brown",
+    "T. Humphrey",
+    "R. Hennessy",
+    "C. Hughes",
+    "F. Ragnow",
+  ],
+  LG: [
+    "Q. Nelson",
+    "J. Zeitler",
+    "W. Gates",
+    "D. Andrews",
+    "B. Powers",
+    "A. Wylie",
+  ],
+  RG: [
+    "Z. Martin",
+    "T. Roullier",
+    "B. Hall",
+    "M. Feiler",
+    "P. Herbert",
+    "C. Jurgens",
+  ],
+  LT: [
+    "T. Smith",
+    "D. Bakhtiari",
+    "C. McGovern",
+    "R. Armstead",
+    "A. Thomas",
+    "G. Bradbury",
+  ],
+  RT: [
+    "L. Collins",
+    "B. Scherff",
+    "M. Onwenu",
+    "L. Nix",
+    "G. Little",
+    "J. Conklin",
+  ],
 };
 const nameIdx: Record<string, number> = {};
 function nextName(role: string): string {
-  const pool = NAMES[role] ?? ['P. Player'];
+  const pool = NAMES[role] ?? ["P. Player"];
   const i = (nameIdx[role] ?? 0) % pool.length;
   nameIdx[role] = i + 1;
   return pool[i];
 }
-function resetNames() { Object.keys(nameIdx).forEach(k => delete nameIdx[k]); }
+function resetNames() {
+  Object.keys(nameIdx).forEach((k) => delete nameIdx[k]);
+}
 // Returns next roster entry from team for role, or null if none/exhausted
-function nextRosterEntry(team:NFLTeam, role:PlayerRole):{num:number;name:string;style?:PlayerStyle}|null {
-  const list = team.roster?.[role]; if (!list||list.length===0) return null;
+function nextRosterEntry(
+  team: NFLTeam,
+  role: PlayerRole,
+): { num: number; name: string; style?: PlayerStyle } | null {
+  const list = team.roster?.[role];
+  if (!list || list.length === 0) return null;
   const key = `R:${team.abbr}:${role}`;
-  const i = (nameIdx[key] ?? 0);
+  const i = nameIdx[key] ?? 0;
   if (i >= list.length) return null;
   nameIdx[key] = i + 1;
   return list[i];
@@ -72,41 +222,86 @@ function nextRosterEntry(team:NFLTeam, role:PlayerRole):{num:number;name:string;
 // ═══════════════════════════════════════════════════════
 //  HELPERS
 // ═══════════════════════════════════════════════════════
-const lerp = (a:number,b:number,t:number) => a+(b-a)*t;
-const clamp = (v:number,lo:number,hi:number) => Math.max(lo,Math.min(hi,v));
-const d2 = (ax:number,ay:number,bx:number,by:number) => Math.sqrt((bx-ax)**2+(by-ay)**2);
-const norm = (dx:number,dy:number):[number,number] => { const l=Math.sqrt(dx*dx+dy*dy)||1; return [dx/l,dy/l]; };
-const rnd = (lo:number,hi:number) => lo+Math.random()*(hi-lo);
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+const clamp = (v: number, lo: number, hi: number) =>
+  Math.max(lo, Math.min(hi, v));
+const d2 = (ax: number, ay: number, bx: number, by: number) =>
+  Math.sqrt((bx - ax) ** 2 + (by - ay) ** 2);
+const norm = (dx: number, dy: number): [number, number] => {
+  const l = Math.sqrt(dx * dx + dy * dy) || 1;
+  return [dx / l, dy / l];
+};
+const rnd = (lo: number, hi: number) => lo + Math.random() * (hi - lo);
 
-interface ColoredPlayer extends Player { tc:string; ac:string; txc:string; }
+interface ColoredPlayer extends Player {
+  tc: string;
+  ac: string;
+  txc: string;
+}
 
 // ─── JERSEY COLOR SYSTEM ─────────────────────────────
-const JERSEY_TYPES:JerseyType[]=['Home','Away','Alt','Throwback','Rivalry','Rush'];
-function hexToRgb(hex:string):[number,number,number] {
-  const h=hex.replace('#','');
-  return [parseInt(h.slice(0,2),16),parseInt(h.slice(2,4),16),parseInt(h.slice(4,6),16)];
+const JERSEY_TYPES: JerseyType[] = [
+  "Home",
+  "Away",
+  "Alt",
+  "Throwback",
+  "Rivalry",
+  "Rush",
+];
+function hexToRgb(hex: string): [number, number, number] {
+  const h = hex.replace("#", "");
+  return [
+    parseInt(h.slice(0, 2), 16),
+    parseInt(h.slice(2, 4), 16),
+    parseInt(h.slice(4, 6), 16),
+  ];
 }
-function rgbToHex(r:number,g:number,b:number):string {
-  const c=(n:number)=>Math.max(0,Math.min(255,Math.round(n))).toString(16).padStart(2,'0');
+function rgbToHex(r: number, g: number, b: number): string {
+  const c = (n: number) =>
+    Math.max(0, Math.min(255, Math.round(n)))
+      .toString(16)
+      .padStart(2, "0");
   return `#${c(r)}${c(g)}${c(b)}`;
 }
-function muteColor(hex:string,factor:number):string {
-  const [r,g,b]=hexToRgb(hex);
-  return rgbToHex(r*factor+115*(1-factor),g*factor+98*(1-factor),b*factor+72*(1-factor));
+function muteColor(hex: string, factor: number): string {
+  const [r, g, b] = hexToRgb(hex);
+  return rgbToHex(
+    r * factor + 115 * (1 - factor),
+    g * factor + 98 * (1 - factor),
+    b * factor + 72 * (1 - factor),
+  );
 }
-function applyJersey(team:NFLTeam,jersey:JerseyType):{tc:string;ac:string;txc:string} {
-  switch(jersey) {
-    case 'Home':       return { tc:team.primary, ac:team.secondary, txc:team.textColor };
-    case 'Away':       return { tc:'#ffffff', ac:team.primary, txc:team.primary };
-    case 'Alt':        return { tc:team.secondary, ac:team.primary, txc:'#ffffff' };
-    case 'Throwback':  return { tc:muteColor(team.primary,0.55), ac:muteColor(team.secondary,0.55), txc:'#fff5e0' };
-    case 'Rivalry':    return { tc:'#0a0a0a', ac:team.primary, txc:'#ffffff' };
-    case 'Rush':       return { tc:team.primary, ac:team.primary, txc:team.textColor };
+function applyJersey(
+  team: NFLTeam,
+  jersey: JerseyType,
+): { tc: string; ac: string; txc: string } {
+  switch (jersey) {
+    case "Home":
+      return { tc: team.primary, ac: team.secondary, txc: team.textColor };
+    case "Away":
+      return { tc: "#ffffff", ac: team.primary, txc: team.primary };
+    case "Alt":
+      return { tc: team.secondary, ac: team.primary, txc: "#ffffff" };
+    case "Throwback":
+      return {
+        tc: muteColor(team.primary, 0.55),
+        ac: muteColor(team.secondary, 0.55),
+        txc: "#fff5e0",
+      };
+    case "Rivalry":
+      return { tc: "#0a0a0a", ac: team.primary, txc: "#ffffff" };
+    case "Rush":
+      return { tc: team.primary, ac: team.primary, txc: team.textColor };
   }
 }
 
 // Slider definition helper
-interface SliderDef { key: keyof import('./types').GameSliders; label: string; desc: string; y: number; }
+interface SliderDef {
+  key: keyof import("./types").GameSliders;
+  label: string;
+  desc: string;
+  y: number;
+}
 
 // ═══════════════════════════════════════════════════════
 //  GAME ENGINE
@@ -115,8 +310,8 @@ export class GameEngine {
   private ctx: CanvasRenderingContext2D;
   private keys = new Set<string>();
   private keysJP = new Set<string>();
-  private mouse = { x:CW/2, y:CH/2, down:false };
-  private passTarget: Vec2|null = null;
+  private mouse = { x: CW / 2, y: CH / 2, down: false };
+  private passTarget: Vec2 | null = null;
 
   private state!: GameState;
   private players: ColoredPlayer[] = [];
@@ -124,2548 +319,5311 @@ export class GameEngine {
   private camera!: Camera;
   private particles: Particle[] = [];
 
-  private commentaryText = '';
+  private commentaryText = "";
   private commentaryTimer = 0;
   private weatherTimer = 0;
-  private activeSlider: string|null = null;
-  private prevModalPhase: GamePhase = 'match_prep';
-  private hoveredMenuBtn: string|null = null;
+  private activeSlider: string | null = null;
+  private prevModalPhase: GamePhase = "match_prep";
+  private hoveredMenuBtn: string | null = null;
   private menuAnimT = 0;
-  private audioCtx: AudioContext|null = null;
+  private audioCtx: AudioContext | null = null;
 
-  private boundKD!: (e:KeyboardEvent)=>void;
-  private boundKU!: (e:KeyboardEvent)=>void;
+  private boundKD!: (e: KeyboardEvent) => void;
+  private boundKU!: (e: KeyboardEvent) => void;
 
   // Kick meter state (private engine, not persisted to GameState render reads)
   private kickMeterNeedle = 50;
-  private kickMeterFill   = 0;
-  private kickMeterDir    = 1;
+  private kickMeterFill = 0;
+  private kickMeterDir = 1;
   // Sideline atmosphere
-  private sidelineAnimT   = 0;
+  private sidelineAnimT = 0;
   // Penalty tracking
   private hadEngagedBlock = false;
 
   // Slider positions (y relative to CH/2)
   private readonly SLIDERS: SliderDef[] = [
-    { key:'qbAccuracy',       label:'QB Accuracy',     desc:'Affects pass precision for you and AI',    y:-100 },
-    { key:'aiPassRush',       label:'AI Pass Rush',     desc:'How aggressively defenders rush the QB',   y: -40 },
-    { key:'speedThreshold',   label:'Speed Threshold',  desc:'Overall movement speed multiplier',        y:  20 },
-    { key:'commentaryVolume', label:'Commentary Vol.',  desc:'Volume for future audio integration',      y:  80 },
+    {
+      key: "qbAccuracy",
+      label: "QB Accuracy",
+      desc: "Affects pass precision for you and AI",
+      y: -100,
+    },
+    {
+      key: "aiPassRush",
+      label: "AI Pass Rush",
+      desc: "How aggressively defenders rush the QB",
+      y: -40,
+    },
+    {
+      key: "speedThreshold",
+      label: "Speed Threshold",
+      desc: "Overall movement speed multiplier",
+      y: 20,
+    },
+    {
+      key: "commentaryVolume",
+      label: "Commentary Vol.",
+      desc: "Volume for future audio integration",
+      y: 80,
+    },
   ];
 
-  constructor(canvas:HTMLCanvasElement, ctx:CanvasRenderingContext2D) {
-    void canvas; this.ctx = ctx;
-    this.initState(); this.setupListeners();
+  constructor(canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D) {
+    void canvas;
+    this.ctx = ctx;
+    this.initState();
+    this.setupListeners();
   }
 
   destroy() {
-    window.removeEventListener('keydown', this.boundKD);
-    window.removeEventListener('keyup', this.boundKU);
+    window.removeEventListener("keydown", this.boundKD);
+    window.removeEventListener("keyup", this.boundKU);
   }
 
   // ─── INPUT ───────────────────────────────────────────
   private setupListeners() {
-    this.boundKD = (e:KeyboardEvent) => {
+    this.boundKD = (e: KeyboardEvent) => {
       if (!this.keys.has(e.key)) this.keysJP.add(e.key);
       this.keys.add(e.key);
-      if ([' ','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Tab'].includes(e.key)) e.preventDefault();
-      if (e.key==='Escape'||e.key==='p'||e.key==='P') {
-        if (!['landing','guest_warning','favorite_team','tutorial',
-              'main_menu','play_now_sub','coming_soon',
-              'team_select','match_prep','sliders','player_customize',
-              'commentary','coin_toss','game_over','kick_meter'].includes(this.state.phase))
+      if (
+        [
+          " ",
+          "ArrowUp",
+          "ArrowDown",
+          "ArrowLeft",
+          "ArrowRight",
+          "Tab",
+        ].includes(e.key)
+      )
+        e.preventDefault();
+      if (e.key === "Escape" || e.key === "p" || e.key === "P") {
+        if (
+          ![
+            "landing",
+            "guest_warning",
+            "favorite_team",
+            "tutorial",
+            "main_menu",
+            "play_now_sub",
+            "coming_soon",
+            "team_select",
+            "match_prep",
+            "sliders",
+            "player_customize",
+            "commentary",
+            "coin_toss",
+            "game_over",
+            "kick_meter",
+          ].includes(this.state.phase)
+        )
           this.togglePause();
       }
-      if (e.key==='Tab') {
-        const ph=this.state.phase;
-        if (['live','pass_mode','ball_in_air','pre_snap'].includes(ph)) this.switchDefender();
+      if (e.key === "Tab") {
+        const ph = this.state.phase;
+        if (["live", "pass_mode", "ball_in_air", "pre_snap"].includes(ph))
+          this.switchDefender();
       }
     };
-    this.boundKU = (e:KeyboardEvent) => this.keys.delete(e.key);
-    window.addEventListener('keydown', this.boundKD);
-    window.addEventListener('keyup', this.boundKU);
+    this.boundKU = (e: KeyboardEvent) => this.keys.delete(e.key);
+    window.addEventListener("keydown", this.boundKD);
+    window.addEventListener("keyup", this.boundKU);
   }
 
-  onMouseMove(x:number,y:number) {
-    this.mouse.x=x; this.mouse.y=y;
-    if (this.activeSlider && this.mouse.down) this.applySliderValue(this.activeSlider,x);
-    this.updateHoverState(x,y);
+  onMouseMove(x: number, y: number) {
+    this.mouse.x = x;
+    this.mouse.y = y;
+    if (this.activeSlider && this.mouse.down)
+      this.applySliderValue(this.activeSlider, x);
+    this.updateHoverState(x, y);
   }
 
-  private updateHoverState(x:number,y:number) {
-    const ph=this.state.phase;
-    const prev=this.hoveredMenuBtn;
-    this.hoveredMenuBtn=null;
-    const cx=CW/2,cy=CH/2;
-    if (ph==='main_menu') {
-      const buttons=['play_now','franchise','career','customization','legends','playoff','practice','settings'];
-      for (let i=0;i<8;i++) {
-        const col=i<4?0:1, row=i%4;
-        const bx=col===0?cx-380:cx+20, by=cy-140+row*72;
-        if (x>bx&&x<bx+360&&y>by&&y<by+64) { this.hoveredMenuBtn=buttons[i]; break; }
+  private updateHoverState(x: number, y: number) {
+    const ph = this.state.phase;
+    const prev = this.hoveredMenuBtn;
+    this.hoveredMenuBtn = null;
+    const cx = CW / 2,
+      cy = CH / 2;
+    if (ph === "main_menu") {
+      const buttons = [
+        "play_now",
+        "franchise",
+        "career",
+        "customization",
+        "legends",
+        "playoff",
+        "practice",
+        "settings",
+      ];
+      for (let i = 0; i < 8; i++) {
+        const col = i < 4 ? 0 : 1,
+          row = i % 4;
+        const bx = col === 0 ? cx - 380 : cx + 20,
+          by = cy - 140 + row * 72;
+        if (x > bx && x < bx + 360 && y > by && y < by + 64) {
+          this.hoveredMenuBtn = buttons[i];
+          break;
+        }
       }
-      if (!this.hoveredMenuBtn && x>cx+260&&x<cx+390&&y>cy+200&&y<cy+228) this.hoveredMenuBtn='signout';
-    } else if (ph==='play_now_sub') {
-      const opts=['exhibition','live','eras','moments'];
-      for (let i=0;i<4;i++) {
-        const by=cy-140+i*82;
-        if (x>cx-280&&x<cx+280&&y>by&&y<by+72) { this.hoveredMenuBtn=opts[i]; break; }
+      if (
+        !this.hoveredMenuBtn &&
+        x > cx + 260 &&
+        x < cx + 390 &&
+        y > cy + 200 &&
+        y < cy + 228
+      )
+        this.hoveredMenuBtn = "signout";
+    } else if (ph === "play_now_sub") {
+      const opts = ["exhibition", "live", "eras", "moments"];
+      for (let i = 0; i < 4; i++) {
+        const by = cy - 140 + i * 82;
+        if (x > cx - 280 && x < cx + 280 && y > by && y < by + 72) {
+          this.hoveredMenuBtn = opts[i];
+          break;
+        }
       }
-      if (!this.hoveredMenuBtn && x>cx-80&&x<cx+80&&y>cy+202&&y<cy+232) this.hoveredMenuBtn='back';
+      if (
+        !this.hoveredMenuBtn &&
+        x > cx - 80 &&
+        x < cx + 80 &&
+        y > cy + 202 &&
+        y < cy + 232
+      )
+        this.hoveredMenuBtn = "back";
     }
-    if (prev!==this.hoveredMenuBtn && this.hoveredMenuBtn) this.playClick(true);
+    if (prev !== this.hoveredMenuBtn && this.hoveredMenuBtn)
+      this.playClick(true);
   }
 
-  private playClick(soft=false) {
+  private playClick(soft = false) {
     try {
-      const Ctx=window.AudioContext||(window as unknown as {webkitAudioContext:typeof AudioContext}).webkitAudioContext;
+      const Ctx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext })
+          .webkitAudioContext;
       if (!Ctx) return;
-      if (!this.audioCtx) this.audioCtx=new Ctx();
-      const c=this.audioCtx; if (c.state==='suspended') c.resume().catch(()=>{});
-      const osc=c.createOscillator(), gain=c.createGain();
-      osc.frequency.value=soft?720:1100; osc.type='triangle';
-      const vol=soft?0.018:0.045;
-      gain.gain.setValueAtTime(vol,c.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001,c.currentTime+0.06);
+      if (!this.audioCtx) this.audioCtx = new Ctx();
+      const c = this.audioCtx;
+      if (c.state === "suspended") c.resume().catch(() => {});
+      const osc = c.createOscillator(),
+        gain = c.createGain();
+      osc.frequency.value = soft ? 720 : 1100;
+      osc.type = "triangle";
+      const vol = soft ? 0.018 : 0.045;
+      gain.gain.setValueAtTime(vol, c.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, c.currentTime + 0.06);
       osc.connect(gain).connect(c.destination);
-      osc.start(); osc.stop(c.currentTime+0.07);
+      osc.start();
+      osc.stop(c.currentTime + 0.07);
     } catch {}
   }
 
-  onMouseDown(x:number,y:number,btn:number) {
-    if (btn!==0) return;
-    this.mouse={x,y,down:true};
-    const ph=this.state.phase;
-    const userOnOffense=this.state.possession===this.state.controlledTeam;
+  onMouseDown(x: number, y: number, btn: number) {
+    if (btn !== 0) return;
+    this.mouse = { x, y, down: true };
+    const ph = this.state.phase;
+    const userOnOffense = this.state.possession === this.state.controlledTeam;
 
     // Pause button (below scoreboard, right side)
     // kick_meter tap (Space/click both work)
-    if (ph==='kick_meter') { this.handleKickMeterTap(); return; }
+    if (ph === "kick_meter") {
+      this.handleKickMeterTap();
+      return;
+    }
 
-    if (y>52&&y<74&&x>CW-72&&x<CW-10) {
-      if (!['landing','guest_warning','favorite_team','tutorial',
-            'main_menu','play_now_sub','coming_soon',
-            'team_select','match_prep','sliders','player_customize',
-            'commentary','coin_toss','kickoff','game_over','kick_meter'].includes(ph)) {
-        this.togglePause(); return;
+    if (y > 52 && y < 74 && x > CW - 72 && x < CW - 10) {
+      if (
+        ![
+          "landing",
+          "guest_warning",
+          "favorite_team",
+          "tutorial",
+          "main_menu",
+          "play_now_sub",
+          "coming_soon",
+          "team_select",
+          "match_prep",
+          "sliders",
+          "player_customize",
+          "commentary",
+          "coin_toss",
+          "kickoff",
+          "game_over",
+          "kick_meter",
+        ].includes(ph)
+      ) {
+        this.togglePause();
+        return;
       }
     }
 
-    if (['main_menu','play_now_sub','team_select','match_prep','landing','guest_warning','favorite_team','tutorial','coming_soon'].includes(ph)) this.playClick(false);
-    if (ph==='pause')            { this.checkPauseClick(x,y); return; }
-    if (ph==='landing')          { this.checkLandingClick(x,y); return; }
-    if (ph==='guest_warning')    { this.checkGuestWarningClick(x,y); return; }
-    if (ph==='favorite_team')    { this.checkFavoriteTeamClick(x,y); return; }
-    if (ph==='tutorial')         { this.checkTutorialClick(x,y); return; }
-    if (ph==='main_menu')        { this.checkMainMenuClick(x,y); return; }
-    if (ph==='play_now_sub')     { this.checkPlayNowSubClick(x,y); return; }
-    if (ph==='coming_soon')      { this.state.phase='main_menu'; return; }
-    if (ph==='team_select')      { this.checkTeamSelectClick(x,y); }
-    if (ph==='match_prep')       { this.checkMatchPrepClick(x,y); }
-    if (ph==='sliders')          { this.checkSlidersClick(x,y); }
-    if (ph==='player_customize') { this.checkCustomizeClick(x,y); }
-    if (ph==='play_call')        { this.checkPlayCallClick(x,y); }
-    if (ph==='commentary')       { this.state.phase='coin_toss'; this.state.phaseTimer=0; }
-    if (ph==='coin_toss'&&this.state.coinTossWinner) { this.state.phase='kickoff'; this.state.phaseTimer=0; }
-    if (ph==='kickoff'&&this.state.phaseTimer>1.5)   { this.endKickoff(); }
-    if (ph==='game_over')        { this.initState(); }
-    if (ph==='result'||ph==='turnover') { this.state.phaseTimer=99; }
-    if (ph==='live'&&userOnOffense) { this.state.phase='pass_mode'; }
+    if (
+      [
+        "main_menu",
+        "play_now_sub",
+        "team_select",
+        "match_prep",
+        "landing",
+        "guest_warning",
+        "favorite_team",
+        "tutorial",
+        "coming_soon",
+      ].includes(ph)
+    )
+      this.playClick(false);
+    if (ph === "pause") {
+      this.checkPauseClick(x, y);
+      return;
+    }
+    if (ph === "landing") {
+      this.checkLandingClick(x, y);
+      return;
+    }
+    if (ph === "guest_warning") {
+      this.checkGuestWarningClick(x, y);
+      return;
+    }
+    if (ph === "favorite_team") {
+      this.checkFavoriteTeamClick(x, y);
+      return;
+    }
+    if (ph === "tutorial") {
+      this.checkTutorialClick(x, y);
+      return;
+    }
+    if (ph === "main_menu") {
+      this.checkMainMenuClick(x, y);
+      return;
+    }
+    if (ph === "play_now_sub") {
+      this.checkPlayNowSubClick(x, y);
+      return;
+    }
+    if (ph === "coming_soon") {
+      this.state.phase = "main_menu";
+      return;
+    }
+    if (ph === "team_select") {
+      this.checkTeamSelectClick(x, y);
+    }
+    if (ph === "match_prep") {
+      this.checkMatchPrepClick(x, y);
+    }
+    if (ph === "sliders") {
+      this.checkSlidersClick(x, y);
+    }
+    if (ph === "player_customize") {
+      this.checkCustomizeClick(x, y);
+    }
+    if (ph === "play_call") {
+      this.checkPlayCallClick(x, y);
+    }
+    if (ph === "commentary") {
+      this.state.phase = "coin_toss";
+      this.state.phaseTimer = 0;
+    }
+    if (ph === "coin_toss" && this.state.coinTossWinner) {
+      this.state.phase = "kickoff";
+      this.state.phaseTimer = 0;
+    }
+    if (ph === "kickoff" && this.state.phaseTimer > 1.5) {
+      this.endKickoff();
+    }
+    if (ph === "game_over") {
+      this.initState();
+    }
+    if (ph === "result" || ph === "turnover") {
+      this.state.phaseTimer = 99;
+    }
+    if (ph === "live" && userOnOffense) {
+      this.state.phase = "pass_mode";
+    }
   }
 
-  onMouseUp(x:number,y:number,btn:number) {
-    if (btn!==0) return;
-    this.mouse={x,y,down:false};
-    this.activeSlider=null;
-    if (this.state.phase==='pass_mode') this.throwBall();
+  onMouseUp(x: number, y: number, btn: number) {
+    if (btn !== 0) return;
+    this.mouse = { x, y, down: false };
+    this.activeSlider = null;
+    if (this.state.phase === "pass_mode") this.throwBall();
   }
 
   // ─── SLIDER HELPER ───────────────────────────────────
-  private applySliderValue(key:string,mx:number) {
-    const cx=CW/2, lo=cx-190, hi=cx+190;
-    const v=Math.round(clamp((mx-lo)/(hi-lo)*100,0,100));
-    const sl=this.state.sliders as unknown as Record<string,number|boolean>;
-    if (key in sl && typeof sl[key]==='number') sl[key]=v;
+  private applySliderValue(key: string, mx: number) {
+    const cx = CW / 2,
+      lo = cx - 190,
+      hi = cx + 190;
+    const v = Math.round(clamp(((mx - lo) / (hi - lo)) * 100, 0, 100));
+    const sl = this.state.sliders as unknown as Record<
+      string,
+      number | boolean
+    >;
+    if (key in sl && typeof sl[key] === "number") sl[key] = v;
   }
 
-  private getSpeedMult():number { return 1.0+(this.state.sliders.speedThreshold-50)/200; }
+  private getSpeedMult(): number {
+    return 1.0 + (this.state.sliders.speedThreshold - 50) / 200;
+  }
 
   // ─── STATE INIT ──────────────────────────────────────
   private initState() {
     this.state = {
-      phase:'landing',
-      down:1, distance:10, fieldPosition:20, snapFieldPosition:20,
-      homeScore:0, awayScore:0, quarter:1, timeRemaining:180,
-      homeTeam:TEAMS[13], awayTeam:TEAMS[17],
-      possession:'home', selectedPlay:null, selectedDefPlay:null,
-      difficulty:'Pro',
-      settings:{ weather:'Clear', timeOfDay:'Day' },
-      sliders:{ qbAccuracy:75, aiPassRush:60, speedThreshold:50, commentaryVolume:80, commentaryEnabled:true },
-      homeJersey:'Home', awayJersey:'Away',
-      userName:'COACH', comingSoonText:'', prevMenuPhase:'main_menu',
-      customPlayerStyles:{},
-      favoriteTeamIdx:0,
-      guestMode:false, tutorialStep:0,
-      phaseTimer:0, resultText:'', firstDownMarker:30,
-      selectedTeam1:13, selectedTeam2:17, selectedDifficulty:1,
-      menuCursor:0, lastGainYards:0, tdAnimTimer:0, turnoverText:'',
-      controlledTeam:'home', pausePrevPhase:'play_call',
-      commentaryStep:0, coinTossWinner:null, kickingTeam:'away',
-      kickMeterType:'punt', kickMeterPhase:0, kickMeterAccuracy:50, kickMeterPower:0,
-      penaltyFlag:false,
-      lastPlayIsRun:false, consecutiveRunGains:0,
-      sidelineReaction:'none', sidelineTimer:0,
+      phase: "landing",
+      down: 1,
+      distance: 10,
+      fieldPosition: 20,
+      snapFieldPosition: 20,
+      homeScore: 0,
+      awayScore: 0,
+      quarter: 1,
+      timeRemaining: 180,
+      homeTeam: TEAMS[13],
+      awayTeam: TEAMS[17],
+      possession: "home",
+      selectedPlay: null,
+      selectedDefPlay: null,
+      difficulty: "Pro",
+      settings: { weather: "Clear", timeOfDay: "Day" },
+      sliders: {
+        qbAccuracy: 75,
+        aiPassRush: 60,
+        speedThreshold: 50,
+        commentaryVolume: 80,
+        commentaryEnabled: true,
+      },
+      homeJersey: "Home",
+      awayJersey: "Away",
+      userName: "COACH",
+      comingSoonText: "",
+      prevMenuPhase: "main_menu",
+      customPlayerStyles: {},
+      favoriteTeamIdx: 0,
+      guestMode: false,
+      tutorialStep: 0,
+      phaseTimer: 0,
+      resultText: "",
+      firstDownMarker: 30,
+      selectedTeam1: 13,
+      selectedTeam2: 17,
+      selectedDifficulty: 1,
+      menuCursor: 0,
+      lastGainYards: 0,
+      tdAnimTimer: 0,
+      turnoverText: "",
+      controlledTeam: "home",
+      pausePrevPhase: "play_call",
+      commentaryStep: 0,
+      coinTossWinner: null,
+      kickingTeam: "away",
+      kickMeterType: "punt",
+      kickMeterPhase: 0,
+      kickMeterAccuracy: 50,
+      kickMeterPower: 0,
+      penaltyFlag: false,
+      lastPlayIsRun: false,
+      consecutiveRunGains: 0,
+      sidelineReaction: "none",
+      sidelineTimer: 0,
     };
-    this.camera={x:FW/2,y:FH/2,zoom:1.0,targetZoom:1.0,shakeX:0,shakeY:0,shakeMag:0,shakeFade:0.82};
-    this.ball=this.mkBall(FW/2,FH/2);
-    this.players=[]; this.particles=[];
-    this.commentaryText=''; this.commentaryTimer=0;
-    this.activeSlider=null;
+    this.camera = {
+      x: FW / 2,
+      y: FH / 2,
+      zoom: 1.0,
+      targetZoom: 1.0,
+      shakeX: 0,
+      shakeY: 0,
+      shakeMag: 0,
+      shakeFade: 0.82,
+    };
+    this.ball = this.mkBall(FW / 2, FH / 2);
+    this.players = [];
+    this.particles = [];
+    this.commentaryText = "";
+    this.commentaryTimer = 0;
+    this.activeSlider = null;
   }
 
   private startGame() {
-    const s=this.state;
-    const diffs:DiffKey[]=['Rookie','Pro','All-Star','Champion','Hall of Fame'];
-    s.difficulty=diffs[s.selectedDifficulty];
-    s.homeTeam=TEAMS[s.selectedTeam1]; s.awayTeam=TEAMS[s.selectedTeam2];
-    s.homeScore=0; s.awayScore=0; s.quarter=1; s.timeRemaining=180;
-    s.possession='home'; s.fieldPosition=20; s.down=1; s.distance=10;
-    s.firstDownMarker=30; s.commentaryStep=0; s.coinTossWinner=null; s.kickingTeam='away';
-    s.phase='commentary'; s.phaseTimer=0;
-    this.camera.x=FW/2; this.camera.y=FH/2; this.camera.zoom=1.0; this.camera.targetZoom=1.0;
-    this.particles=[]; this.commentaryText=''; this.commentaryTimer=0;
+    const s = this.state;
+    const diffs: DiffKey[] = [
+      "Rookie",
+      "Pro",
+      "All-Star",
+      "Champion",
+      "Hall of Fame",
+    ];
+    s.difficulty = diffs[s.selectedDifficulty];
+    s.homeTeam = TEAMS[s.selectedTeam1];
+    s.awayTeam = TEAMS[s.selectedTeam2];
+    s.homeScore = 0;
+    s.awayScore = 0;
+    s.quarter = 1;
+    s.timeRemaining = 180;
+    s.possession = "home";
+    s.fieldPosition = 20;
+    s.down = 1;
+    s.distance = 10;
+    s.firstDownMarker = 30;
+    s.commentaryStep = 0;
+    s.coinTossWinner = null;
+    s.kickingTeam = "away";
+    s.phase = "commentary";
+    s.phaseTimer = 0;
+    this.camera.x = FW / 2;
+    this.camera.y = FH / 2;
+    this.camera.zoom = 1.0;
+    this.camera.targetZoom = 1.0;
+    this.particles = [];
+    this.commentaryText = "";
+    this.commentaryTimer = 0;
   }
 
-  private mkBall(x:number,y:number):Ball {
-    return {x,y,z:0,vx:0,vy:0,vz:0,spin:0,spinDir:1,carrier:null,inFlight:false,landed:false,incomplete:false,shadow:0};
+  private mkBall(x: number, y: number): Ball {
+    return {
+      x,
+      y,
+      z: 0,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      spin: 0,
+      spinDir: 1,
+      carrier: null,
+      inFlight: false,
+      landed: false,
+      incomplete: false,
+      shadow: 0,
+    };
   }
 
-  private getFriction():number {
-    const w=this.state.settings.weather;
-    if (w==='Snow') return 0.90;
-    if (w==='Rain') return 0.87;
-    if (w==='Thin Air') return 0.78; // less drag at altitude
+  private getFriction(): number {
+    const w = this.state.settings.weather;
+    if (w === "Snow") return 0.9;
+    if (w === "Rain") return 0.87;
+    if (w === "Thin Air") return 0.78; // less drag at altitude
     return BASE_FRICTION;
   }
 
   // ─── FORMATION SETUP ─────────────────────────────────
   private setupPlay() {
-    this.players=[]; this.particles=[];
+    this.players = [];
+    this.particles = [];
     resetNames();
-    const s=this.state;
-    const sx=PF_X0+s.fieldPosition*YARD, cy=FH/2;
-    const play=s.selectedPlay!;
-    const userOnOffense=s.possession===s.controlledTeam;
-    const oTeam=s.possession==='home'?s.homeTeam:s.awayTeam;
-    const dTeam=s.possession==='home'?s.awayTeam:s.homeTeam;
-    const speedMult=this.getSpeedMult();
+    const s = this.state;
+    const sx = PF_X0 + s.fieldPosition * YARD,
+      cy = FH / 2;
+    const play = s.selectedPlay!;
+    const userOnOffense = s.possession === s.controlledTeam;
+    const oTeam = s.possession === "home" ? s.homeTeam : s.awayTeam;
+    const dTeam = s.possession === "home" ? s.awayTeam : s.homeTeam;
+    const speedMult = this.getSpeedMult();
 
     // QB style: deterministic per team + customization override
-    const qbStyles:PlayerStyle[]=['Cannon Arm','Scrambler','Tank'];
-    const qbDefaultStyle=qbStyles[s.selectedTeam1%3];
+    const qbStyles: PlayerStyle[] = ["Cannon Arm", "Scrambler", "Tank"];
+    const qbDefaultStyle = qbStyles[s.selectedTeam1 % 3];
 
-    const mk=(id:number,role:PlayerRole,x:number,y:number,isOff:boolean,num:number):ColoredPlayer=>{
-      const defStyle=role==='QB'?qbDefaultStyle:(DEF_STYLE_BY_ROLE[role]??'Tank');
+    const mk = (
+      id: number,
+      role: PlayerRole,
+      x: number,
+      y: number,
+      isOff: boolean,
+      num: number,
+    ): ColoredPlayer => {
+      const defStyle =
+        role === "QB" ? qbDefaultStyle : (DEF_STYLE_BY_ROLE[role] ?? "Tank");
       // Per-team jersey: home wears homeJersey, away wears awayJersey
-      const teamSide:'home'|'away'=(isOff===(s.possession==='home'))?'home':'away';
-      const teamRef=teamSide==='home'?s.homeTeam:s.awayTeam;
-      const jerseyType=teamSide==='home'?s.homeJersey:s.awayJersey;
-      const colors=applyJersey(teamRef,jerseyType);
-      const tc=colors.tc, ac=colors.ac, txc=colors.txc;
+      const teamSide: "home" | "away" =
+        isOff === (s.possession === "home") ? "home" : "away";
+      const teamRef = teamSide === "home" ? s.homeTeam : s.awayTeam;
+      const jerseyType = teamSide === "home" ? s.homeJersey : s.awayJersey;
+      const colors = applyJersey(teamRef, jerseyType);
+      const tc = colors.tc,
+        ac = colors.ac,
+        txc = colors.txc;
       // Pull from team roster first; fall back to default name pool
-      const rosterEntry=nextRosterEntry(teamRef,role);
-      const playerName=rosterEntry?rosterEntry.name:nextName(role);
-      const playerNum=rosterEntry?rosterEntry.num:num;
-      const rosterStyle=rosterEntry?.style;
-      const style=(s.customPlayerStyles[role]??rosterStyle??defStyle);
+      const rosterEntry = nextRosterEntry(teamRef, role);
+      const playerName = rosterEntry ? rosterEntry.name : nextName(role);
+      const playerNum = rosterEntry ? rosterEntry.num : num;
+      const rosterStyle = rosterEntry?.style;
+      const style = s.customPlayerStyles[role] ?? rosterStyle ?? defStyle;
       return {
-        id,name:playerName,x,y,vx:0,vy:0,role,isOffense:isOff,
-        weight:WGT[role]??2, maxSpeed:(BASE_SPD[role]??200)*speedMult,
-        isCarrier:false,isTackled:false,tackleTimer:0,
-        routePoints:[],routeIndex:0,routeActive:false,
-        number:playerNum,isUserControlled:false,
-        blockTarget:null,coverTarget:null,
-        engaged:false,engagedTimer:0,facingRight:isOff,
-        animFrame:0,animTimer:0, style, stamina:100,
-        tc,ac,txc, gapAssignment:null,
+        id,
+        name: playerName,
+        x,
+        y,
+        vx: 0,
+        vy: 0,
+        role,
+        isOffense: isOff,
+        weight: WGT[role] ?? 2,
+        maxSpeed: (BASE_SPD[role] ?? 200) * speedMult,
+        isCarrier: false,
+        isTackled: false,
+        tackleTimer: 0,
+        routePoints: [],
+        routeIndex: 0,
+        routeActive: false,
+        number: playerNum,
+        isUserControlled: false,
+        blockTarget: null,
+        coverTarget: null,
+        engaged: false,
+        engagedTimer: 0,
+        facingRight: isOff,
+        animFrame: 0,
+        animTimer: 0,
+        style,
+        stamina: 100,
+        tc,
+        ac,
+        txc,
+        gapAssignment: null,
       };
     };
 
-    const C  =mk(0, 'C',  sx,      cy,       true, 55);
-    const LG =mk(1, 'LG', sx,      cy-20,    true, 67);
-    const RG =mk(2, 'RG', sx,      cy+20,    true, 73);
-    const LT =mk(3, 'LT', sx,      cy-40,    true, 74);
-    const RT =mk(4, 'RT', sx,      cy+40,    true, 76);
-    const TE =mk(5, 'TE', sx,      cy-62,    true, 89);
-    const QB =mk(6, 'QB', sx-58,   cy,       true, 12);
-    const RB =mk(7, 'RB', sx-108,  cy,       true, 28);
-    const WL =mk(8, 'WR', sx-12,   cy-190,   true, 88);
-    const WR2=mk(9, 'WR', sx-12,   cy+190,   true, 80);
-    const WM =mk(10,'WR', sx-12,   cy-120,   true, 84);
-    const D1 =mk(11,'DL', sx+24,   cy-28,    false,92);
-    const D2 =mk(12,'DL', sx+24,   cy-9,     false,96);
-    const D3 =mk(13,'DL', sx+24,   cy+9,     false,99);
-    const D4 =mk(14,'DL', sx+24,   cy+28,    false,91);
-    const MB =mk(15,'LB', sx+72,   cy,       false,54);
-    const LL =mk(16,'LB', sx+72,   cy-55,    false,58);
-    const LR =mk(17,'LB', sx+72,   cy+55,    false,51);
-    const CL =mk(18,'CB', sx+26,   cy-190,   false,23);
-    const CR =mk(19,'CB', sx+26,   cy+190,   false,27);
-    const FS =mk(20,'S',  sx+155,  cy,       false,39);
-    const SS =mk(21,'S',  sx+155,  cy-80,    false,33);
+    const C = mk(0, "C", sx, cy, true, 55);
+    const LG = mk(1, "LG", sx, cy - 20, true, 67);
+    const RG = mk(2, "RG", sx, cy + 20, true, 73);
+    const LT = mk(3, "LT", sx, cy - 40, true, 74);
+    const RT = mk(4, "RT", sx, cy + 40, true, 76);
+    const TE = mk(5, "TE", sx, cy - 62, true, 89);
+    const QB = mk(6, "QB", sx - 58, cy, true, 12);
+    const RB = mk(7, "RB", sx - 108, cy, true, 28);
+    const WL = mk(8, "WR", sx - 12, cy - 190, true, 88);
+    const WR2 = mk(9, "WR", sx - 12, cy + 190, true, 80);
+    const WM = mk(10, "WR", sx - 12, cy - 120, true, 84);
+    const D1 = mk(11, "DL", sx + 24, cy - 28, false, 92);
+    const D2 = mk(12, "DL", sx + 24, cy - 9, false, 96);
+    const D3 = mk(13, "DL", sx + 24, cy + 9, false, 99);
+    const D4 = mk(14, "DL", sx + 24, cy + 28, false, 91);
+    const MB = mk(15, "LB", sx + 72, cy, false, 54);
+    const LL = mk(16, "LB", sx + 72, cy - 55, false, 58);
+    const LR = mk(17, "LB", sx + 72, cy + 55, false, 51);
+    const CL = mk(18, "CB", sx + 26, cy - 190, false, 23);
+    const CR = mk(19, "CB", sx + 26, cy + 190, false, 27);
+    const FS = mk(20, "S", sx + 155, cy, false, 39);
+    const SS = mk(21, "S", sx + 155, cy - 80, false, 33);
 
     // Gap assignments: A=middle, B=inner, C=outer (for second-level blocking)
-    C.blockTarget=D2.id;  C.gapAssignment='A';
-    LG.blockTarget=D1.id; LG.gapAssignment='B';
-    RG.blockTarget=D3.id; RG.gapAssignment='B';
-    LT.blockTarget=D4.id; LT.gapAssignment='C';
-    RT.blockTarget=MB.id; RT.gapAssignment='C';
-    CL.coverTarget=WL.id; CR.coverTarget=WR2.id; SS.coverTarget=WM.id;
+    C.blockTarget = D2.id;
+    C.gapAssignment = "A";
+    LG.blockTarget = D1.id;
+    LG.gapAssignment = "B";
+    RG.blockTarget = D3.id;
+    RG.gapAssignment = "B";
+    LT.blockTarget = D4.id;
+    LT.gapAssignment = "C";
+    RT.blockTarget = MB.id;
+    RT.gapAssignment = "C";
+    CL.coverTarget = WL.id;
+    CR.coverTarget = WR2.id;
+    SS.coverTarget = WM.id;
 
     if (!play.isRun) {
-      if (play.id==='short_out') {
-        WL.routePoints=[{x:sx+80,y:WL.y},{x:sx+80,y:45}];
-        WR2.routePoints=[{x:sx+80,y:WR2.y},{x:sx+80,y:FH-45}];
-        WM.routePoints=[{x:sx+65,y:WM.y},{x:sx+65,y:cy-40}];
-      } else if (play.id==='go_route') {
-        WL.routePoints=[{x:sx+400,y:WL.y}];
-        WR2.routePoints=[{x:sx+400,y:WR2.y}];
-        WM.routePoints=[{x:sx+360,y:WM.y}];
-      } else if (play.id==='crossing') {
-        WL.routePoints=[{x:sx+80,y:WL.y},{x:sx+260,y:cy-25}];
-        WR2.routePoints=[{x:sx+80,y:WR2.y},{x:sx+260,y:cy+25}];
-        WM.routePoints=[{x:sx+60,y:WM.y},{x:sx+190,y:cy}];
-      } else if (play.id==='slant') {
-        WL.routePoints=[{x:sx+55,y:WL.y},{x:sx+160,y:cy-60}];
-        WR2.routePoints=[{x:sx+55,y:WR2.y},{x:sx+160,y:cy+60}];
-        WM.routePoints=[{x:sx+50,y:WM.y},{x:sx+140,y:cy-20}];
-      } else if (play.id==='rpo') {
+      if (play.id === "short_out") {
+        WL.routePoints = [
+          { x: sx + 80, y: WL.y },
+          { x: sx + 80, y: 45 },
+        ];
+        WR2.routePoints = [
+          { x: sx + 80, y: WR2.y },
+          { x: sx + 80, y: FH - 45 },
+        ];
+        WM.routePoints = [
+          { x: sx + 65, y: WM.y },
+          { x: sx + 65, y: cy - 40 },
+        ];
+      } else if (play.id === "go_route") {
+        WL.routePoints = [{ x: sx + 400, y: WL.y }];
+        WR2.routePoints = [{ x: sx + 400, y: WR2.y }];
+        WM.routePoints = [{ x: sx + 360, y: WM.y }];
+      } else if (play.id === "crossing") {
+        WL.routePoints = [
+          { x: sx + 80, y: WL.y },
+          { x: sx + 260, y: cy - 25 },
+        ];
+        WR2.routePoints = [
+          { x: sx + 80, y: WR2.y },
+          { x: sx + 260, y: cy + 25 },
+        ];
+        WM.routePoints = [
+          { x: sx + 60, y: WM.y },
+          { x: sx + 190, y: cy },
+        ];
+      } else if (play.id === "slant") {
+        WL.routePoints = [
+          { x: sx + 55, y: WL.y },
+          { x: sx + 160, y: cy - 60 },
+        ];
+        WR2.routePoints = [
+          { x: sx + 55, y: WR2.y },
+          { x: sx + 160, y: cy + 60 },
+        ];
+        WM.routePoints = [
+          { x: sx + 50, y: WM.y },
+          { x: sx + 140, y: cy - 20 },
+        ];
+      } else if (play.id === "rpo") {
         // RPO: short slants + RB flat route
-        WL.routePoints=[{x:sx+60,y:WL.y},{x:sx+130,y:cy-90}];
-        WR2.routePoints=[{x:sx+60,y:WR2.y},{x:sx+130,y:cy+90}];
-        WM.routePoints=[{x:sx+50,y:WM.y},{x:sx+110,y:cy-40}];
-        RB.routePoints=[{x:sx+20,y:cy+120}]; RB.routeActive=true;
-      } else if (play.id==='screen') {
+        WL.routePoints = [
+          { x: sx + 60, y: WL.y },
+          { x: sx + 130, y: cy - 90 },
+        ];
+        WR2.routePoints = [
+          { x: sx + 60, y: WR2.y },
+          { x: sx + 130, y: cy + 90 },
+        ];
+        WM.routePoints = [
+          { x: sx + 50, y: WM.y },
+          { x: sx + 110, y: cy - 40 },
+        ];
+        RB.routePoints = [{ x: sx + 20, y: cy + 120 }];
+        RB.routeActive = true;
+      } else if (play.id === "screen") {
         // Screen: WRs run deep decoys, WL gets quick flat route
-        WL.routePoints=[{x:sx+15,y:cy-220}]; // flat/screen route close to LOS
-        WR2.routePoints=[{x:sx+320,y:WR2.y}]; // deep decoy
-        WM.routePoints=[{x:sx+300,y:WM.y}];   // deep decoy
-      } else if (play.id==='post') {
+        WL.routePoints = [{ x: sx + 15, y: cy - 220 }]; // flat/screen route close to LOS
+        WR2.routePoints = [{ x: sx + 320, y: WR2.y }]; // deep decoy
+        WM.routePoints = [{ x: sx + 300, y: WM.y }]; // deep decoy
+      } else if (play.id === "post") {
         // Post: up then diagonal inward
-        WL.routePoints=[{x:sx+110,y:WL.y},{x:sx+320,y:cy-55}];
-        WR2.routePoints=[{x:sx+110,y:WR2.y},{x:sx+320,y:cy+55}];
-        WM.routePoints=[{x:sx+100,y:WM.y},{x:sx+290,y:cy}];
-      } else if (play.id==='hail_mary') {
+        WL.routePoints = [
+          { x: sx + 110, y: WL.y },
+          { x: sx + 320, y: cy - 55 },
+        ];
+        WR2.routePoints = [
+          { x: sx + 110, y: WR2.y },
+          { x: sx + 320, y: cy + 55 },
+        ];
+        WM.routePoints = [
+          { x: sx + 100, y: WM.y },
+          { x: sx + 290, y: cy },
+        ];
+      } else if (play.id === "hail_mary") {
         // Hail Mary: all WRs sprint to end zone
-        WL.routePoints=[{x:sx+560,y:cy-70}];
-        WR2.routePoints=[{x:sx+560,y:cy+70}];
-        WM.routePoints=[{x:sx+560,y:cy}];
+        WL.routePoints = [{ x: sx + 560, y: cy - 70 }];
+        WR2.routePoints = [{ x: sx + 560, y: cy + 70 }];
+        WM.routePoints = [{ x: sx + 560, y: cy }];
       }
-      WL.routeActive=WR2.routeActive=WM.routeActive=true;
+      WL.routeActive = WR2.routeActive = WM.routeActive = true;
     } else {
-      if (play.id==='hb_dive')  RB.routePoints=[{x:sx+240,y:cy}];
-      if (play.id==='option')   RB.routePoints=[{x:sx+60,y:cy+110},{x:sx+340,y:cy+130}];
-      if (play.id==='counter')  RB.routePoints=[{x:sx+30,y:cy+60},{x:sx+280,y:cy-90}];
-      if (play.id==='stretch')  RB.routePoints=[{x:sx+20,y:cy+200},{x:sx+350,y:cy+180}];
-      if (play.id==='jet_sweep') {
+      if (play.id === "hb_dive") RB.routePoints = [{ x: sx + 240, y: cy }];
+      if (play.id === "option")
+        RB.routePoints = [
+          { x: sx + 60, y: cy + 110 },
+          { x: sx + 340, y: cy + 130 },
+        ];
+      if (play.id === "counter")
+        RB.routePoints = [
+          { x: sx + 30, y: cy + 60 },
+          { x: sx + 280, y: cy - 90 },
+        ];
+      if (play.id === "stretch")
+        RB.routePoints = [
+          { x: sx + 20, y: cy + 200 },
+          { x: sx + 350, y: cy + 180 },
+        ];
+      if (play.id === "jet_sweep") {
         // RB repositioned wide for the sweep
-        RB.x=sx-12; RB.y=cy+175;
-        RB.routePoints=[{x:sx+30,y:cy+190},{x:sx+360,y:cy+175}];
+        RB.x = sx - 12;
+        RB.y = cy + 175;
+        RB.routePoints = [
+          { x: sx + 30, y: cy + 190 },
+          { x: sx + 360, y: cy + 175 },
+        ];
       }
     }
 
-    this.players=[C,LG,RG,LT,RT,TE,QB,RB,WL,WR2,WM,D1,D2,D3,D4,MB,LL,LR,CL,CR,FS,SS];
-    QB.isCarrier=true;
-    if (userOnOffense) QB.isUserControlled=true;
-    else MB.isUserControlled=true;
-    this.ball=this.mkBall(QB.x,QB.y); this.ball.carrier=QB;
-    s.snapFieldPosition=s.fieldPosition;
-    s.phase='pre_snap'; s.phaseTimer=0;
-    const hz=CW/2/this.camera.zoom;
-    this.camera.x=clamp(QB.x,hz+20,FW-hz-20);
-    this.camera.y=FH/2; this.camera.targetZoom=1.0; this.camera.zoom=1.0;
+    this.players = [
+      C,
+      LG,
+      RG,
+      LT,
+      RT,
+      TE,
+      QB,
+      RB,
+      WL,
+      WR2,
+      WM,
+      D1,
+      D2,
+      D3,
+      D4,
+      MB,
+      LL,
+      LR,
+      CL,
+      CR,
+      FS,
+      SS,
+    ];
+    QB.isCarrier = true;
+    if (userOnOffense) QB.isUserControlled = true;
+    else MB.isUserControlled = true;
+    this.ball = this.mkBall(QB.x, QB.y);
+    this.ball.carrier = QB;
+    s.snapFieldPosition = s.fieldPosition;
+    s.phase = "pre_snap";
+    s.phaseTimer = 0;
+    const hz = CW / 2 / this.camera.zoom;
+    this.camera.x = clamp(QB.x, hz + 20, FW - hz - 20);
+    this.camera.y = FH / 2;
+    this.camera.targetZoom = 1.0;
+    this.camera.zoom = 1.0;
   }
 
   // ═══════════════════════════════════════════════════════
   //  MAIN UPDATE
   // ═══════════════════════════════════════════════════════
-  update(dt:number) {
+  update(dt: number) {
     this.pollGamepad();
-    if (this.commentaryTimer>0) { this.commentaryTimer-=dt; if (this.commentaryTimer<0) this.commentaryTimer=0; }
-    switch(this.state.phase) {
-      case 'landing':          this.doLanding(dt);         break;
-      case 'guest_warning':    /* handled by clicks */      break;
-      case 'favorite_team':    this.doFavoriteTeam(dt);    break;
-      case 'tutorial':         this.doTutorial(dt);         break;
-      case 'main_menu':        this.menuAnimT+=dt; break;
-      case 'play_now_sub':     this.menuAnimT+=dt; break;
-      case 'coming_soon':      this.menuAnimT+=dt; if(this.keysJP.has(' ')||this.keysJP.has('Enter')||this.keysJP.has('Escape')) this.state.phase='main_menu'; break;
-      case 'team_select':      this.doTeamSelect(dt);       break;
-      case 'match_prep':       this.doMatchPrep(dt);        break;
-      case 'sliders':          /* handled by clicks */      break;
-      case 'player_customize': /* handled by clicks */      break;
-      case 'commentary':       this.doCommentary(dt);       break;
-      case 'coin_toss':        this.doCoinToss(dt);         break;
-      case 'kickoff':          this.doKickoff(dt);          break;
-      case 'play_call':        this.doPlayCall(dt);         break;
-      case 'pre_snap':         this.doPreSnap(dt);          break;
-      case 'live':             this.doLive(dt);             break;
-      case 'pass_mode':        this.doPassMode(dt);         break;
-      case 'ball_in_air':      this.doBallInAir(dt);        break;
-      case 'tackle_anim':      this.doTackleAnim(dt);       break;
-      case 'result':           this.doResult(dt);           break;
-      case 'touchdown':        this.doTouchdown(dt);        break;
-      case 'turnover':         this.doTurnover(dt);         break;
-      case 'kick_meter':       this.doKickMeter(dt);        break;
-      case 'pause': case 'game_over': break;
+    if (this.commentaryTimer > 0) {
+      this.commentaryTimer -= dt;
+      if (this.commentaryTimer < 0) this.commentaryTimer = 0;
+    }
+    switch (this.state.phase) {
+      case "landing":
+        this.doLanding(dt);
+        break;
+      case "guest_warning":
+        /* handled by clicks */ break;
+      case "favorite_team":
+        this.doFavoriteTeam(dt);
+        break;
+      case "tutorial":
+        this.doTutorial(dt);
+        break;
+      case "main_menu":
+        this.menuAnimT += dt;
+        break;
+      case "play_now_sub":
+        this.menuAnimT += dt;
+        break;
+      case "coming_soon":
+        this.menuAnimT += dt;
+        if (
+          this.keysJP.has(" ") ||
+          this.keysJP.has("Enter") ||
+          this.keysJP.has("Escape")
+        )
+          this.state.phase = "main_menu";
+        break;
+      case "team_select":
+        this.doTeamSelect(dt);
+        break;
+      case "match_prep":
+        this.doMatchPrep(dt);
+        break;
+      case "sliders":
+        /* handled by clicks */ break;
+      case "player_customize":
+        /* handled by clicks */ break;
+      case "commentary":
+        this.doCommentary(dt);
+        break;
+      case "coin_toss":
+        this.doCoinToss(dt);
+        break;
+      case "kickoff":
+        this.doKickoff(dt);
+        break;
+      case "play_call":
+        this.doPlayCall(dt);
+        break;
+      case "pre_snap":
+        this.doPreSnap(dt);
+        break;
+      case "live":
+        this.doLive(dt);
+        break;
+      case "pass_mode":
+        this.doPassMode(dt);
+        break;
+      case "ball_in_air":
+        this.doBallInAir(dt);
+        break;
+      case "tackle_anim":
+        this.doTackleAnim(dt);
+        break;
+      case "result":
+        this.doResult(dt);
+        break;
+      case "touchdown":
+        this.doTouchdown(dt);
+        break;
+      case "turnover":
+        this.doTurnover(dt);
+        break;
+      case "kick_meter":
+        this.doKickMeter(dt);
+        break;
+      case "pause":
+      case "game_over":
+        break;
     }
     // Sideline animation timer
-    const ss=this.state;
-    if (ss.sidelineTimer>0) ss.sidelineTimer=Math.max(0,ss.sidelineTimer-dt);
-    else if (ss.sidelineTimer===0&&ss.sidelineReaction!=='none') ss.sidelineReaction='none';
-    this.sidelineAnimT+=dt;
-    this.doParticles(dt); this.doCamera(dt); this.weatherTimer+=dt; this.keysJP.clear();
+    const ss = this.state;
+    if (ss.sidelineTimer > 0)
+      ss.sidelineTimer = Math.max(0, ss.sidelineTimer - dt);
+    else if (ss.sidelineTimer === 0 && ss.sidelineReaction !== "none")
+      ss.sidelineReaction = "none";
+    this.sidelineAnimT += dt;
+    this.doParticles(dt);
+    this.doCamera(dt);
+    this.weatherTimer += dt;
+    this.keysJP.clear();
   }
 
   private pollGamepad() {
-    const pads=navigator.getGamepads?.();
+    const pads = navigator.getGamepads?.();
     if (!pads) return;
     for (const pad of pads) {
       if (!pad) continue;
-      const ax=pad.axes[0]??0, ay=pad.axes[1]??0;
-      const set=(k:string,c:boolean)=>c?this.keys.add(k):this.keys.delete(k);
-      set('a',ax<-0.3); set('d',ax>0.3); set('w',ay<-0.3); set('s',ay>0.3);
-      const aBtn=pad.buttons[0]?.pressed??false;
-      if (aBtn&&!this.keys.has(' ')) this.keysJP.add(' ');
-      set(' ',aBtn); break;
+      const ax = pad.axes[0] ?? 0,
+        ay = pad.axes[1] ?? 0;
+      const set = (k: string, c: boolean) =>
+        c ? this.keys.add(k) : this.keys.delete(k);
+      set("a", ax < -0.3);
+      set("d", ax > 0.3);
+      set("w", ay < -0.3);
+      set("s", ay > 0.3);
+      const aBtn = pad.buttons[0]?.pressed ?? false;
+      if (aBtn && !this.keys.has(" ")) this.keysJP.add(" ");
+      set(" ", aBtn);
+      break;
     }
   }
 
   // ─── PHASE: LANDING ──────────────────────────────────
-  private doLanding(_dt:number) {
-    if (this.keysJP.has(' ')||this.keysJP.has('Enter')) { this.state.guestMode=true; this.state.userName='GUEST'; this.state.phase='main_menu'; }
+  private doLanding(_dt: number) {
+    if (this.keysJP.has(" ") || this.keysJP.has("Enter")) {
+      this.state.guestMode = true;
+      this.state.userName = "GUEST";
+      this.state.phase = "main_menu";
+    }
   }
-  private checkLandingClick(mx:number,my:number) {
-    const cx=CW/2,cy=CH/2;
-    if (mx>cx-130&&mx<cx+130&&my>cy+30&&my<cy+72) {
-      this.state.guestMode=false; this.state.userName='COACH'; this.state.phase='favorite_team'; return;
+  private checkLandingClick(mx: number, my: number) {
+    const cx = CW / 2,
+      cy = CH / 2;
+    if (mx > cx - 130 && mx < cx + 130 && my > cy + 30 && my < cy + 72) {
+      this.state.guestMode = false;
+      this.state.userName = "COACH";
+      this.state.phase = "favorite_team";
+      return;
     }
-    if (mx>cx-130&&mx<cx+130&&my>cy+82&&my<cy+124) {
-      this.state.guestMode=false; this.state.userName='COACH'; this.state.phase='favorite_team'; return;
+    if (mx > cx - 130 && mx < cx + 130 && my > cy + 82 && my < cy + 124) {
+      this.state.guestMode = false;
+      this.state.userName = "COACH";
+      this.state.phase = "favorite_team";
+      return;
     }
-    if (mx>cx-130&&mx<cx+130&&my>cy+134&&my<cy+162) {
-      this.state.guestMode=true; this.state.userName='GUEST'; this.state.phase='guest_warning'; return;
+    if (mx > cx - 130 && mx < cx + 130 && my > cy + 134 && my < cy + 162) {
+      this.state.guestMode = true;
+      this.state.userName = "GUEST";
+      this.state.phase = "guest_warning";
+      return;
     }
   }
 
   // ─── PHASE: GUEST WARNING ────────────────────────────
-  private checkGuestWarningClick(mx:number,my:number) {
-    const cx=CW/2,cy=CH/2;
-    if (mx>cx-110&&mx<cx+10&&my>cy+20&&my<cy+58)  { this.state.phase='main_menu'; this.state.userName='GUEST'; return; }
-    if (mx>cx+10 &&mx<cx+130&&my>cy+20&&my<cy+58) { this.state.phase='landing'; this.state.guestMode=false; return; }
+  private checkGuestWarningClick(mx: number, my: number) {
+    const cx = CW / 2,
+      cy = CH / 2;
+    if (mx > cx - 110 && mx < cx + 10 && my > cy + 20 && my < cy + 58) {
+      this.state.phase = "main_menu";
+      this.state.userName = "GUEST";
+      return;
+    }
+    if (mx > cx + 10 && mx < cx + 130 && my > cy + 20 && my < cy + 58) {
+      this.state.phase = "landing";
+      this.state.guestMode = false;
+      return;
+    }
   }
 
   // ─── PHASE: FAVORITE TEAM ────────────────────────────
-  private doFavoriteTeam(_dt:number) {
-    if (this.keysJP.has('Enter')||this.keysJP.has(' ')) { this.state.phase='tutorial'; }
-  }
-  private checkFavoriteTeamClick(mx:number,my:number) {
-    const cx=CW/2,sy=100,cols=8,rows=4,bw=108,bh=52,gap=6;
-    const totalW=cols*(bw+gap)-gap, startX=cx-totalW/2;
-    for (let r=0;r<rows;r++) for (let c=0;c<cols;c++) {
-      const ti=r*cols+c; if(ti>=TEAMS.length) continue;
-      const bx=startX+c*(bw+gap), by2=sy+r*(bh+gap);
-      if (mx>bx&&mx<bx+bw&&my>by2&&my<by2+bh) { this.state.favoriteTeamIdx=ti; break; }
+  private doFavoriteTeam(_dt: number) {
+    if (this.keysJP.has("Enter") || this.keysJP.has(" ")) {
+      this.state.phase = "tutorial";
     }
-    if (mx>cx-110&&mx<cx+110&&my>CH-58&&my<CH-18) { this.state.phase='tutorial'; }
+  }
+  private checkFavoriteTeamClick(mx: number, my: number) {
+    const cx = CW / 2,
+      sy = 100,
+      cols = 8,
+      rows = 4,
+      bw = 108,
+      bh = 52,
+      gap = 6;
+    const totalW = cols * (bw + gap) - gap,
+      startX = cx - totalW / 2;
+    for (let r = 0; r < rows; r++)
+      for (let c = 0; c < cols; c++) {
+        const ti = r * cols + c;
+        if (ti >= TEAMS.length) continue;
+        const bx = startX + c * (bw + gap),
+          by2 = sy + r * (bh + gap);
+        if (mx > bx && mx < bx + bw && my > by2 && my < by2 + bh) {
+          this.state.favoriteTeamIdx = ti;
+          break;
+        }
+      }
+    if (mx > cx - 110 && mx < cx + 110 && my > CH - 58 && my < CH - 18) {
+      this.state.phase = "tutorial";
+    }
   }
 
   // ─── PHASE: TUTORIAL ─────────────────────────────────
-  private doTutorial(dt:number) {
-    this.state.phaseTimer+=dt;
-    if (this.keysJP.has('Enter')||this.keysJP.has(' ')) this.state.phase='main_menu';
+  private doTutorial(dt: number) {
+    this.state.phaseTimer += dt;
+    if (this.keysJP.has("Enter") || this.keysJP.has(" "))
+      this.state.phase = "main_menu";
   }
-  private checkTutorialClick(mx:number,my:number) {
-    const cx=CW/2;
-    if (mx>cx-130&&mx<cx+130&&my>CH-58&&my<CH-18) this.state.phase='main_menu';
+  private checkTutorialClick(mx: number, my: number) {
+    const cx = CW / 2;
+    if (mx > cx - 130 && mx < cx + 130 && my > CH - 58 && my < CH - 18)
+      this.state.phase = "main_menu";
   }
 
   // ─── PHASE: MAIN MENU ────────────────────────────────
-  private checkMainMenuClick(mx:number,my:number) {
-    const cx=CW/2,cy=CH/2;
-    const buttons:[string,string][]=[
-      ['play_now','Play Now'],['franchise','Franchise Mode'],['career','Career Mode'],['customization','Customization'],
-      ['legends','Gridiron Legends'],['playoff','Playoff Mode'],['practice','Practice'],['settings','Settings'],
+  private checkMainMenuClick(mx: number, my: number) {
+    const cx = CW / 2,
+      cy = CH / 2;
+    const buttons: [string, string][] = [
+      ["play_now", "Play Now"],
+      ["franchise", "Franchise Mode"],
+      ["career", "Career Mode"],
+      ["customization", "Customization"],
+      ["legends", "Gridiron Legends"],
+      ["playoff", "Playoff Mode"],
+      ["practice", "Practice"],
+      ["settings", "Settings"],
     ];
-    for (let i=0;i<8;i++) {
-      const col=i<4?0:1, row=i%4;
-      const bx=col===0?cx-380:cx+20, by=cy-140+row*72;
-      if (mx>bx&&mx<bx+360&&my>by&&my<by+64) {
-        const id=buttons[i][0];
-        if (id==='play_now') { this.state.phase='play_now_sub'; this.menuAnimT=0; }
-        else { this.state.comingSoonText=buttons[i][1]; this.state.phase='coming_soon'; this.menuAnimT=0; }
+    for (let i = 0; i < 8; i++) {
+      const col = i < 4 ? 0 : 1,
+        row = i % 4;
+      const bx = col === 0 ? cx - 380 : cx + 20,
+        by = cy - 140 + row * 72;
+      if (mx > bx && mx < bx + 360 && my > by && my < by + 64) {
+        const id = buttons[i][0];
+        if (id === "play_now") {
+          this.state.phase = "play_now_sub";
+          this.menuAnimT = 0;
+        } else {
+          this.state.comingSoonText = buttons[i][1];
+          this.state.phase = "coming_soon";
+          this.menuAnimT = 0;
+        }
         return;
       }
     }
-    if (mx>cx+260&&mx<cx+390&&my>cy+200&&my<cy+228) { this.state.phase='landing'; this.state.guestMode=false; return; }
+    if (mx > cx + 260 && mx < cx + 390 && my > cy + 200 && my < cy + 228) {
+      this.state.phase = "landing";
+      this.state.guestMode = false;
+      return;
+    }
   }
 
   // ─── PHASE: PLAY NOW SUB ─────────────────────────────
-  private checkPlayNowSubClick(mx:number,my:number) {
-    const cx=CW/2,cy=CH/2;
-    for (let i=0;i<4;i++) {
-      const by=cy-140+i*82;
-      if (mx>cx-280&&mx<cx+280&&my>by&&my<by+72) {
+  private checkPlayNowSubClick(mx: number, my: number) {
+    const cx = CW / 2,
+      cy = CH / 2;
+    for (let i = 0; i < 4; i++) {
+      const by = cy - 140 + i * 82;
+      if (mx > cx - 280 && mx < cx + 280 && my > by && my < by + 72) {
         // All 4 options route to team_select; preload favorite team for logged-in users
-        if (!this.state.guestMode) this.state.selectedTeam1=this.state.favoriteTeamIdx;
-        this.state.phase='team_select'; return;
+        if (!this.state.guestMode)
+          this.state.selectedTeam1 = this.state.favoriteTeamIdx;
+        this.state.phase = "team_select";
+        return;
       }
     }
-    if (mx>cx-80&&mx<cx+80&&my>cy+202&&my<cy+232) { this.state.phase='main_menu'; return; }
+    if (mx > cx - 80 && mx < cx + 80 && my > cy + 202 && my < cy + 232) {
+      this.state.phase = "main_menu";
+      return;
+    }
   }
 
   // ─── PHASE: TEAM SELECT ──────────────────────────────
-  private doTeamSelect(_dt:number) {
-    const s=this.state;
-    if (this.keysJP.has('ArrowLeft'))  s.menuCursor=Math.max(0,s.menuCursor-1);
-    if (this.keysJP.has('ArrowRight')) s.menuCursor=Math.min(1,s.menuCursor+1);
-    if (s.menuCursor===0) {
-      if (this.keysJP.has('ArrowUp'))   s.selectedTeam1=(s.selectedTeam1-1+TEAMS.length)%TEAMS.length;
-      if (this.keysJP.has('ArrowDown')) s.selectedTeam1=(s.selectedTeam1+1)%TEAMS.length;
+  private doTeamSelect(_dt: number) {
+    const s = this.state;
+    if (this.keysJP.has("ArrowLeft"))
+      s.menuCursor = Math.max(0, s.menuCursor - 1);
+    if (this.keysJP.has("ArrowRight"))
+      s.menuCursor = Math.min(1, s.menuCursor + 1);
+    if (s.menuCursor === 0) {
+      if (this.keysJP.has("ArrowUp"))
+        s.selectedTeam1 = (s.selectedTeam1 - 1 + TEAMS.length) % TEAMS.length;
+      if (this.keysJP.has("ArrowDown"))
+        s.selectedTeam1 = (s.selectedTeam1 + 1) % TEAMS.length;
     } else {
-      if (this.keysJP.has('ArrowUp'))   s.selectedTeam2=(s.selectedTeam2-1+TEAMS.length)%TEAMS.length;
-      if (this.keysJP.has('ArrowDown')) s.selectedTeam2=(s.selectedTeam2+1)%TEAMS.length;
+      if (this.keysJP.has("ArrowUp"))
+        s.selectedTeam2 = (s.selectedTeam2 - 1 + TEAMS.length) % TEAMS.length;
+      if (this.keysJP.has("ArrowDown"))
+        s.selectedTeam2 = (s.selectedTeam2 + 1) % TEAMS.length;
     }
-    if (this.keysJP.has('Enter')||this.keysJP.has(' ')) { s.homeTeam=TEAMS[s.selectedTeam1]; s.awayTeam=TEAMS[s.selectedTeam2]; if (s.homeTeam.city==='Denver'||s.awayTeam.city==='Denver') s.settings.weather='Thin Air'; s.phase='match_prep'; }
-    if (this.keysJP.has('Escape')) s.phase='play_now_sub';
+    if (this.keysJP.has("Enter") || this.keysJP.has(" ")) {
+      s.homeTeam = TEAMS[s.selectedTeam1];
+      s.awayTeam = TEAMS[s.selectedTeam2];
+      if (s.homeTeam.city === "Denver" || s.awayTeam.city === "Denver")
+        s.settings.weather = "Thin Air";
+      s.phase = "match_prep";
+    }
+    if (this.keysJP.has("Escape")) s.phase = "play_now_sub";
   }
-  private checkTeamSelectClick(mx:number,my:number) {
-    const s=this.state;
-    const panelW=240,panelY=80,visCount=6,rowH=38;
-    const leftX=CW/2-panelW-28, rightX=CW/2+28;
+  private checkTeamSelectClick(mx: number, my: number) {
+    const s = this.state;
+    const panelW = 240,
+      panelY = 80,
+      visCount = 6,
+      rowH = 38;
+    const leftX = CW / 2 - panelW - 28,
+      rightX = CW / 2 + 28;
     // Back button (top-left)
-    if (mx>14&&mx<102&&my>14&&my<46) { s.phase='play_now_sub'; return; }
-    if (mx>CW/2-110&&mx<CW/2+110&&my>CH-52&&my<CH-14) { s.homeTeam=TEAMS[s.selectedTeam1]; s.awayTeam=TEAMS[s.selectedTeam2]; if (s.homeTeam.city==='Denver'||s.awayTeam.city==='Denver') s.settings.weather='Thin Air'; s.phase='match_prep'; return; }
+    if (mx > 14 && mx < 102 && my > 14 && my < 46) {
+      s.phase = "play_now_sub";
+      return;
+    }
+    if (
+      mx > CW / 2 - 110 &&
+      mx < CW / 2 + 110 &&
+      my > CH - 52 &&
+      my < CH - 14
+    ) {
+      s.homeTeam = TEAMS[s.selectedTeam1];
+      s.awayTeam = TEAMS[s.selectedTeam2];
+      if (s.homeTeam.city === "Denver" || s.awayTeam.city === "Denver")
+        s.settings.weather = "Thin Air";
+      s.phase = "match_prep";
+      return;
+    }
     // Jersey cycle row at y=395-423 (under each panel)
-    if (my>395&&my<423) {
-      for (let col=0;col<2;col++) {
-        const px=col===0?leftX:rightX;
-        const cur=col===0?s.homeJersey:s.awayJersey;
-        const ji=JERSEY_TYPES.indexOf(cur);
-        if (mx>px&&mx<px+34) {
-          const next=JERSEY_TYPES[(ji-1+JERSEY_TYPES.length)%JERSEY_TYPES.length];
-          if (col===0) s.homeJersey=next; else s.awayJersey=next; return;
+    if (my > 395 && my < 423) {
+      for (let col = 0; col < 2; col++) {
+        const px = col === 0 ? leftX : rightX;
+        const cur = col === 0 ? s.homeJersey : s.awayJersey;
+        const ji = JERSEY_TYPES.indexOf(cur);
+        if (mx > px && mx < px + 34) {
+          const next =
+            JERSEY_TYPES[(ji - 1 + JERSEY_TYPES.length) % JERSEY_TYPES.length];
+          if (col === 0) s.homeJersey = next;
+          else s.awayJersey = next;
+          return;
         }
-        if (mx>px+panelW-34&&mx<px+panelW) {
-          const next=JERSEY_TYPES[(ji+1)%JERSEY_TYPES.length];
-          if (col===0) s.homeJersey=next; else s.awayJersey=next; return;
+        if (mx > px + panelW - 34 && mx < px + panelW) {
+          const next = JERSEY_TYPES[(ji + 1) % JERSEY_TYPES.length];
+          if (col === 0) s.homeJersey = next;
+          else s.awayJersey = next;
+          return;
         }
       }
     }
-    for (let col=0;col<2;col++) {
-      const px=col===0?leftX:rightX;
-      const tidx=col===0?s.selectedTeam1:s.selectedTeam2;
-      const start=Math.max(0,Math.min(TEAMS.length-visCount,tidx-Math.floor(visCount/2)));
-      if (mx>px&&mx<px+panelW&&my>panelY&&my<panelY+300) {
-        for (let i=0;i<visCount;i++) {
-          const ti=start+i; const ry=panelY+28+i*rowH;
-          if (my>ry&&my<ry+rowH) { if(col===0) s.selectedTeam1=ti; else s.selectedTeam2=ti; s.menuCursor=col; break; }
+    for (let col = 0; col < 2; col++) {
+      const px = col === 0 ? leftX : rightX;
+      const tidx = col === 0 ? s.selectedTeam1 : s.selectedTeam2;
+      const start = Math.max(
+        0,
+        Math.min(TEAMS.length - visCount, tidx - Math.floor(visCount / 2)),
+      );
+      if (mx > px && mx < px + panelW && my > panelY && my < panelY + 300) {
+        for (let i = 0; i < visCount; i++) {
+          const ti = start + i;
+          const ry = panelY + 28 + i * rowH;
+          if (my > ry && my < ry + rowH) {
+            if (col === 0) s.selectedTeam1 = ti;
+            else s.selectedTeam2 = ti;
+            s.menuCursor = col;
+            break;
+          }
         }
       }
     }
   }
 
   // ─── PHASE: MATCH PREP ───────────────────────────────
-  private doMatchPrep(_dt:number) {
-    if (this.keysJP.has('Enter')||this.keysJP.has(' ')) this.startGame();
-    if (this.keysJP.has('Escape')) this.state.phase='team_select';
+  private doMatchPrep(_dt: number) {
+    if (this.keysJP.has("Enter") || this.keysJP.has(" ")) this.startGame();
+    if (this.keysJP.has("Escape")) this.state.phase = "team_select";
   }
-  private checkMatchPrepClick(mx:number,my:number) {
-    const s=this.state, cx=CW/2;
+  private checkMatchPrepClick(mx: number, my: number) {
+    const s = this.state,
+      cx = CW / 2;
     // Back button (top-left)
-    if (mx>14&&mx<102&&my>14&&my<46) { s.phase='team_select'; return; }
-    if (mx>cx-120&&mx<cx+120&&my>CH-58&&my<CH-18) { this.startGame(); return; }
+    if (mx > 14 && mx < 102 && my > 14 && my < 46) {
+      s.phase = "team_select";
+      return;
+    }
+    if (mx > cx - 120 && mx < cx + 120 && my > CH - 58 && my < CH - 18) {
+      this.startGame();
+      return;
+    }
     // Sliders button
-    if (mx>cx-225&&mx<cx-130&&my>CH-58&&my<CH-18) { this.prevModalPhase='match_prep'; s.phase='sliders'; return; }
+    if (mx > cx - 225 && mx < cx - 130 && my > CH - 58 && my < CH - 18) {
+      this.prevModalPhase = "match_prep";
+      s.phase = "sliders";
+      return;
+    }
     // Customize button
-    if (mx>cx+130&&mx<cx+225&&my>CH-58&&my<CH-18) { this.prevModalPhase='match_prep'; s.phase='player_customize'; return; }
+    if (mx > cx + 130 && mx < cx + 225 && my > CH - 58 && my < CH - 18) {
+      this.prevModalPhase = "match_prep";
+      s.phase = "player_customize";
+      return;
+    }
     // Weather row y~200 (4 options: Clear/Rain/Snow/Thin Air)
-    if (my>195&&my<223) {
+    if (my > 195 && my < 223) {
       // drawRow uses bx=cx-120+i*134 — but with 4 opts the row layout uses tighter spacing.
       // For backward compatibility with the renderer, recompute: 4 buttons, 118w each.
-      for (let i=0;i<4;i++) {
-        const bx=cx-120+i*134;
-        if (mx>bx&&mx<bx+118) {
-          s.settings.weather=(['Clear','Rain','Snow','Thin Air'] as const)[i];
+      for (let i = 0; i < 4; i++) {
+        const bx = cx - 120 + i * 134;
+        if (mx > bx && mx < bx + 118) {
+          s.settings.weather = (["Clear", "Rain", "Snow", "Thin Air"] as const)[
+            i
+          ];
           break;
         }
       }
     }
     // Time row y~250
-    if (my>245&&my<273) {
-      if (mx>cx-200&&mx<cx-70) s.settings.timeOfDay='Day';
-      else if (mx>cx-60&&mx<cx+60) s.settings.timeOfDay='Afternoon';
-      else if (mx>cx+70&&mx<cx+200) s.settings.timeOfDay='Night';
+    if (my > 245 && my < 273) {
+      if (mx > cx - 200 && mx < cx - 70) s.settings.timeOfDay = "Day";
+      else if (mx > cx - 60 && mx < cx + 60) s.settings.timeOfDay = "Afternoon";
+      else if (mx > cx + 70 && mx < cx + 200) s.settings.timeOfDay = "Night";
     }
     // Difficulty row y~300
-    if (my>295&&my<323) {
-      for (let i=0;i<5;i++) { const bx=cx-260+i*130; if (mx>bx&&mx<bx+118) { s.selectedDifficulty=i; break; } }
+    if (my > 295 && my < 323) {
+      for (let i = 0; i < 5; i++) {
+        const bx = cx - 260 + i * 130;
+        if (mx > bx && mx < bx + 118) {
+          s.selectedDifficulty = i;
+          break;
+        }
+      }
     }
     // Control row y~350
-    if (my>345&&my<373) {
-      if (mx>cx-140&&mx<cx) s.controlledTeam='home';
-      else if (mx>cx&&mx<cx+140) s.controlledTeam='away';
+    if (my > 345 && my < 373) {
+      if (mx > cx - 140 && mx < cx) s.controlledTeam = "home";
+      else if (mx > cx && mx < cx + 140) s.controlledTeam = "away";
     }
   }
 
   // ─── PHASE: SLIDERS ──────────────────────────────────
-  private checkSlidersClick(mx:number,my:number) {
-    const cx=CW/2, cy=CH/2;
+  private checkSlidersClick(mx: number, my: number) {
+    const cx = CW / 2,
+      cy = CH / 2;
     // Back button
-    if (mx>cx-100&&mx<cx+100&&my>CH-60&&my<CH-20) { this.state.phase=this.prevModalPhase; return; }
+    if (mx > cx - 100 && mx < cx + 100 && my > CH - 60 && my < CH - 20) {
+      this.state.phase = this.prevModalPhase;
+      return;
+    }
     // Commentary toggle
-    if (mx>cx-60&&mx<cx+60&&my>cy+140&&my<cy+170) { this.state.sliders.commentaryEnabled=!this.state.sliders.commentaryEnabled; return; }
+    if (mx > cx - 60 && mx < cx + 60 && my > cy + 140 && my < cy + 170) {
+      this.state.sliders.commentaryEnabled =
+        !this.state.sliders.commentaryEnabled;
+      return;
+    }
     // Check slider bars
     for (const sl of this.SLIDERS) {
-      const by=cy+sl.y, bx0=cx-190, bx1=cx+190;
-      if (my>by+8&&my<by+32&&mx>bx0-10&&mx<bx1+10) {
-        this.activeSlider=sl.key; this.applySliderValue(sl.key,mx); return;
+      const by = cy + sl.y,
+        bx0 = cx - 190,
+        bx1 = cx + 190;
+      if (my > by + 8 && my < by + 32 && mx > bx0 - 10 && mx < bx1 + 10) {
+        this.activeSlider = sl.key;
+        this.applySliderValue(sl.key, mx);
+        return;
       }
     }
   }
 
   // ─── PHASE: PLAYER CUSTOMIZE ─────────────────────────
-  private checkCustomizeClick(mx:number,my:number) {
-    const cx=CW/2, cy=CH/2;
-    if (mx>cx-100&&mx<cx+100&&my>CH-60&&my<CH-20) { this.state.phase=this.prevModalPhase; return; }
-    const customizable:PlayerRole[]=['QB','RB','WR','TE','LB','CB','S'];
-    const styles:PlayerStyle[]=['Cannon Arm','Scrambler','Tank'];
-    customizable.forEach((role,i)=>{
-      const row=cy-120+i*60;
-      styles.forEach((style,j)=>{
-        const bx=cx-80+j*140;
-        if (mx>bx-60&&mx<bx+60&&my>row-2&&my<row+32) {
-          this.state.customPlayerStyles[role]=style; return;
+  private checkCustomizeClick(mx: number, my: number) {
+    const cx = CW / 2,
+      cy = CH / 2;
+    if (mx > cx - 100 && mx < cx + 100 && my > CH - 60 && my < CH - 20) {
+      this.state.phase = this.prevModalPhase;
+      return;
+    }
+    const customizable: PlayerRole[] = [
+      "QB",
+      "RB",
+      "WR",
+      "TE",
+      "LB",
+      "CB",
+      "S",
+    ];
+    const styles: PlayerStyle[] = ["Cannon Arm", "Scrambler", "Tank"];
+    customizable.forEach((role, i) => {
+      const row = cy - 120 + i * 60;
+      styles.forEach((style, j) => {
+        const bx = cx - 80 + j * 140;
+        if (mx > bx - 60 && mx < bx + 60 && my > row - 2 && my < row + 32) {
+          this.state.customPlayerStyles[role] = style;
+          return;
         }
       });
     });
   }
 
   // ─── PHASE: COMMENTARY ───────────────────────────────
-  private doCommentary(dt:number) {
-    const s=this.state; s.phaseTimer+=dt;
-    s.commentaryStep=Math.min(Math.floor(s.phaseTimer/1.4),3);
-    if (s.phaseTimer>6.0||this.keysJP.has(' ')||this.keysJP.has('Enter')) { s.phase='coin_toss'; s.phaseTimer=0; }
+  private doCommentary(dt: number) {
+    const s = this.state;
+    s.phaseTimer += dt;
+    s.commentaryStep = Math.min(Math.floor(s.phaseTimer / 1.4), 3);
+    if (
+      s.phaseTimer > 6.0 ||
+      this.keysJP.has(" ") ||
+      this.keysJP.has("Enter")
+    ) {
+      s.phase = "coin_toss";
+      s.phaseTimer = 0;
+    }
   }
 
   // ─── PHASE: COIN TOSS ────────────────────────────────
-  private doCoinToss(dt:number) {
-    const s=this.state; s.phaseTimer+=dt;
-    if (s.phaseTimer>1.2&&!s.coinTossWinner) {
-      s.coinTossWinner=Math.random()<0.5?'home':'away';
-      s.possession=s.coinTossWinner;
-      s.kickingTeam=s.coinTossWinner==='home'?'away':'home';
+  private doCoinToss(dt: number) {
+    const s = this.state;
+    s.phaseTimer += dt;
+    if (s.phaseTimer > 1.2 && !s.coinTossWinner) {
+      s.coinTossWinner = Math.random() < 0.5 ? "home" : "away";
+      s.possession = s.coinTossWinner;
+      s.kickingTeam = s.coinTossWinner === "home" ? "away" : "home";
     }
-    if (s.coinTossWinner&&(s.phaseTimer>4.5||this.keysJP.has(' ')||this.keysJP.has('Enter'))) { s.phase='kickoff'; s.phaseTimer=0; }
+    if (
+      s.coinTossWinner &&
+      (s.phaseTimer > 4.5 || this.keysJP.has(" ") || this.keysJP.has("Enter"))
+    ) {
+      s.phase = "kickoff";
+      s.phaseTimer = 0;
+    }
   }
 
   // ─── PHASE: KICKOFF ──────────────────────────────────
-  private doKickoff(dt:number) {
-    this.state.phaseTimer+=dt;
-    if (this.state.phaseTimer>3.5||this.keysJP.has(' ')||this.keysJP.has('Enter')) this.endKickoff();
+  private doKickoff(dt: number) {
+    this.state.phaseTimer += dt;
+    if (
+      this.state.phaseTimer > 3.5 ||
+      this.keysJP.has(" ") ||
+      this.keysJP.has("Enter")
+    )
+      this.endKickoff();
   }
   private endKickoff() {
-    const s=this.state;
-    s.fieldPosition=20; s.down=1; s.distance=10; s.firstDownMarker=30;
-    s.phase='play_call'; s.phaseTimer=0; this.players=[];
+    const s = this.state;
+    s.fieldPosition = 20;
+    s.down = 1;
+    s.distance = 10;
+    s.firstDownMarker = 30;
+    s.phase = "play_call";
+    s.phaseTimer = 0;
+    this.players = [];
   }
 
   // ─── PAUSE ───────────────────────────────────────────
   private togglePause() {
-    const s=this.state;
-    if (s.phase==='pause') s.phase=s.pausePrevPhase;
-    else { s.pausePrevPhase=s.phase; s.phase='pause'; }
+    const s = this.state;
+    if (s.phase === "pause") s.phase = s.pausePrevPhase;
+    else {
+      s.pausePrevPhase = s.phase;
+      s.phase = "pause";
+    }
   }
-  private checkPauseClick(mx:number,my:number) {
-    const cx=CW/2,cy=CH/2;
-    if (mx>cx-100&&mx<cx+100&&my>cy-40&&my<cy-8)  { this.togglePause(); return; }
-    if (mx>cx-100&&mx<cx+100&&my>cy+12&&my<cy+44)  { this.startGame(); return; }
-    if (mx>cx-100&&mx<cx+100&&my>cy+60&&my<cy+92)  { this.initState(); return; }
+  private checkPauseClick(mx: number, my: number) {
+    const cx = CW / 2,
+      cy = CH / 2;
+    if (mx > cx - 100 && mx < cx + 100 && my > cy - 40 && my < cy - 8) {
+      this.togglePause();
+      return;
+    }
+    if (mx > cx - 100 && mx < cx + 100 && my > cy + 12 && my < cy + 44) {
+      this.startGame();
+      return;
+    }
+    if (mx > cx - 100 && mx < cx + 100 && my > cy + 60 && my < cy + 92) {
+      this.initState();
+      return;
+    }
   }
 
   // ─── PHASE: PLAY CALL ────────────────────────────────
-  private doPlayCall(_dt:number) {
-    const s=this.state, userOnOffense=s.possession===s.controlledTeam;
+  private doPlayCall(_dt: number) {
+    const s = this.state,
+      userOnOffense = s.possession === s.controlledTeam;
     if (userOnOffense) {
       // Key 1–9 for play selection
-      for (let i=1;i<=PLAYS.length;i++) if (this.keysJP.has(String(i))) { s.menuCursor=i-1; s.selectedPlay=PLAYS[i-1]; }
-      if (this.keysJP.has('ArrowUp'))   s.menuCursor=Math.max(0,s.menuCursor-1);
-      if (this.keysJP.has('ArrowDown')) s.menuCursor=Math.min(PLAYS.length-1,s.menuCursor+1);
-      if (this.keysJP.has('ArrowLeft')||this.keysJP.has('ArrowRight'))
-        s.menuCursor=s.menuCursor<5?s.menuCursor+5:s.menuCursor-5;
-      s.selectedPlay=PLAYS[s.menuCursor];
-      if (this.keysJP.has('Enter')||this.keysJP.has(' ')) { if(s.selectedPlay) this.setupPlay(); }
+      for (let i = 1; i <= PLAYS.length; i++)
+        if (this.keysJP.has(String(i))) {
+          s.menuCursor = i - 1;
+          s.selectedPlay = PLAYS[i - 1];
+        }
+      if (this.keysJP.has("ArrowUp"))
+        s.menuCursor = Math.max(0, s.menuCursor - 1);
+      if (this.keysJP.has("ArrowDown"))
+        s.menuCursor = Math.min(PLAYS.length - 1, s.menuCursor + 1);
+      if (this.keysJP.has("ArrowLeft") || this.keysJP.has("ArrowRight"))
+        s.menuCursor = s.menuCursor < 5 ? s.menuCursor + 5 : s.menuCursor - 5;
+      s.selectedPlay = PLAYS[s.menuCursor];
+      if (this.keysJP.has("Enter") || this.keysJP.has(" ")) {
+        if (s.selectedPlay) this.setupPlay();
+      }
     } else {
       // 4th down — CPU decides to punt/FG or go for it
-      if (s.down===4&&!s.selectedPlay) {
-        const isDenver=s.homeTeam.city==='Denver'||s.awayTeam.city==='Denver';
-        const fgRange=isDenver?50:57;
-        if (s.fieldPosition>=fgRange&&Math.random()<0.55) { this.doCPUFG(); return; }
-        else if (s.fieldPosition<55) { this.doCPUPunt(); return; }
+      if (s.down === 4 && !s.selectedPlay) {
+        const isDenver =
+          s.homeTeam.city === "Denver" || s.awayTeam.city === "Denver";
+        const fgRange = isDenver ? 50 : 57;
+        if (s.fieldPosition >= fgRange && Math.random() < 0.55) {
+          this.doCPUFG();
+          return;
+        } else if (s.fieldPosition < 55) {
+          this.doCPUPunt();
+          return;
+        }
         // else go for it — fall through to play selection
       }
-      for (let i=1;i<=DEF_PLAYS.length;i++) if (this.keysJP.has(String(i))) { s.menuCursor=i-1; s.selectedDefPlay=DEF_PLAYS[i-1]; }
-      if (this.keysJP.has('ArrowUp'))   s.menuCursor=Math.max(0,s.menuCursor-1);
-      if (this.keysJP.has('ArrowDown')) s.menuCursor=Math.min(DEF_PLAYS.length-1,s.menuCursor+1);
-      s.selectedDefPlay=DEF_PLAYS[s.menuCursor];
-      if (!s.selectedPlay) s.selectedPlay=this.selectCPUPlay();
-      if (this.keysJP.has('Enter')||this.keysJP.has(' ')) { if(s.selectedDefPlay) this.setupPlay(); }
+      for (let i = 1; i <= DEF_PLAYS.length; i++)
+        if (this.keysJP.has(String(i))) {
+          s.menuCursor = i - 1;
+          s.selectedDefPlay = DEF_PLAYS[i - 1];
+        }
+      if (this.keysJP.has("ArrowUp"))
+        s.menuCursor = Math.max(0, s.menuCursor - 1);
+      if (this.keysJP.has("ArrowDown"))
+        s.menuCursor = Math.min(DEF_PLAYS.length - 1, s.menuCursor + 1);
+      s.selectedDefPlay = DEF_PLAYS[s.menuCursor];
+      if (!s.selectedPlay) s.selectedPlay = this.selectCPUPlay();
+      if (this.keysJP.has("Enter") || this.keysJP.has(" ")) {
+        if (s.selectedDefPlay) this.setupPlay();
+      }
     }
   }
-  private checkPlayCallClick(mx:number,my:number) {
-    const cx=CW/2,cy=CH/2, s=this.state, userOnOffense=s.possession===s.controlledTeam;
+  private checkPlayCallClick(mx: number, my: number) {
+    const cx = CW / 2,
+      cy = CH / 2,
+      s = this.state,
+      userOnOffense = s.possession === s.controlledTeam;
     if (userOnOffense) {
       // 4th down special teams buttons
-      if (s.down===4) {
+      if (s.down === 4) {
         // PUNT button: cx-220 to cx-20, cy+145 to cy+183
-        if (mx>cx-220&&mx<cx-20&&my>cy+145&&my<cy+183) {
-          s.kickMeterType='punt'; s.kickMeterPhase=0; s.kickMeterAccuracy=50; s.kickMeterPower=0;
-          this.kickMeterNeedle=50; this.kickMeterFill=0; this.kickMeterDir=1;
-          s.phase='kick_meter'; s.phaseTimer=0; this.players=[]; return;
+        if (mx > cx - 220 && mx < cx - 20 && my > cy + 145 && my < cy + 183) {
+          s.kickMeterType = "punt";
+          s.kickMeterPhase = 0;
+          s.kickMeterAccuracy = 50;
+          s.kickMeterPower = 0;
+          this.kickMeterNeedle = 50;
+          this.kickMeterFill = 0;
+          this.kickMeterDir = 1;
+          s.phase = "kick_meter";
+          s.phaseTimer = 0;
+          this.players = [];
+          return;
         }
         // FG button: cx+20 to cx+220
-        const isDenver=s.homeTeam.city==='Denver'||s.awayTeam.city==='Denver';
-        if (s.fieldPosition>=(isDenver?50:57)&&mx>cx+20&&mx<cx+220&&my>cy+145&&my<cy+183) {
-          s.kickMeterType='fg'; s.kickMeterPhase=0; s.kickMeterAccuracy=50; s.kickMeterPower=0;
-          this.kickMeterNeedle=50; this.kickMeterFill=0; this.kickMeterDir=1;
-          s.phase='kick_meter'; s.phaseTimer=0; this.players=[]; return;
+        const isDenver =
+          s.homeTeam.city === "Denver" || s.awayTeam.city === "Denver";
+        if (
+          s.fieldPosition >= (isDenver ? 50 : 57) &&
+          mx > cx + 20 &&
+          mx < cx + 220 &&
+          my > cy + 145 &&
+          my < cy + 183
+        ) {
+          s.kickMeterType = "fg";
+          s.kickMeterPhase = 0;
+          s.kickMeterAccuracy = 50;
+          s.kickMeterPower = 0;
+          this.kickMeterNeedle = 50;
+          this.kickMeterFill = 0;
+          this.kickMeterDir = 1;
+          s.phase = "kick_meter";
+          s.phaseTimer = 0;
+          this.players = [];
+          return;
         }
       }
       // Plays grid: 5 run (left col) + 8 pass (right col)
-      const top=cy-100;
-      const runPlays=PLAYS.filter(p=>p.isRun), pasPlays=PLAYS.filter(p=>!p.isRun);
-      for (let i=0;i<Math.max(runPlays.length,pasPlays.length);i++) {
-        const y0=top+50+i*56;
-        if (my>y0&&my<y0+50) {
-          if (mx>cx-228&&mx<cx-8&&i<runPlays.length)  { const idx=PLAYS.indexOf(runPlays[i]); this.state.menuCursor=idx; this.state.selectedPlay=PLAYS[idx]; this.setupPlay(); return; }
-          if (mx>cx+8&&mx<cx+228&&i<pasPlays.length)  { const idx=PLAYS.indexOf(pasPlays[i]); this.state.menuCursor=idx; this.state.selectedPlay=PLAYS[idx]; this.setupPlay(); return; }
+      const top = cy - 100;
+      const runPlays = PLAYS.filter((p) => p.isRun),
+        pasPlays = PLAYS.filter((p) => !p.isRun);
+      for (let i = 0; i < Math.max(runPlays.length, pasPlays.length); i++) {
+        const y0 = top + 50 + i * 56;
+        if (my > y0 && my < y0 + 50) {
+          if (mx > cx - 228 && mx < cx - 8 && i < runPlays.length) {
+            const idx = PLAYS.indexOf(runPlays[i]);
+            this.state.menuCursor = idx;
+            this.state.selectedPlay = PLAYS[idx];
+            this.setupPlay();
+            return;
+          }
+          if (mx > cx + 8 && mx < cx + 228 && i < pasPlays.length) {
+            const idx = PLAYS.indexOf(pasPlays[i]);
+            this.state.menuCursor = idx;
+            this.state.selectedPlay = PLAYS[idx];
+            this.setupPlay();
+            return;
+          }
         }
       }
     } else {
-      const top=cy-80;
-      for (let i=0;i<DEF_PLAYS.length;i++) {
-        const y0=top+50+i*56;
-        if (my>y0&&my<y0+50&&mx>cx-228&&mx<cx+228) {
-          this.state.menuCursor=i; this.state.selectedDefPlay=DEF_PLAYS[i];
-          if (!this.state.selectedPlay) this.state.selectedPlay=this.selectCPUPlay();
-          this.setupPlay(); return;
+      const top = cy - 80;
+      for (let i = 0; i < DEF_PLAYS.length; i++) {
+        const y0 = top + 50 + i * 56;
+        if (my > y0 && my < y0 + 50 && mx > cx - 228 && mx < cx + 228) {
+          this.state.menuCursor = i;
+          this.state.selectedDefPlay = DEF_PLAYS[i];
+          if (!this.state.selectedPlay)
+            this.state.selectedPlay = this.selectCPUPlay();
+          this.setupPlay();
+          return;
         }
       }
     }
   }
 
   // ─── PHASE: PRE-SNAP ─────────────────────────────────
-  private doPreSnap(dt:number) {
-    const s=this.state; s.phaseTimer+=dt;
-    const userOnOffense=s.possession===s.controlledTeam;
+  private doPreSnap(dt: number) {
+    const s = this.state;
+    s.phaseTimer += dt;
+    const userOnOffense = s.possession === s.controlledTeam;
     if (userOnOffense) {
-      if (this.keysJP.has(' ')||this.keysJP.has('Enter')) this.snapBall();
-      else if (this.mouse.down) { this.snapBall(); s.phase='pass_mode'; }
+      if (this.keysJP.has(" ") || this.keysJP.has("Enter")) this.snapBall();
+      else if (this.mouse.down) {
+        this.snapBall();
+        s.phase = "pass_mode";
+      }
     } else {
-      if (s.phaseTimer>2.0) this.snapBall();
+      if (s.phaseTimer > 2.0) this.snapBall();
     }
   }
   private snapBall() {
-    const play=this.state.selectedPlay!, QB=this.players.find(p=>p.role==='QB')!, RB=this.players.find(p=>p.role==='RB')!;
-    const userOnOffense=this.state.possession===this.state.controlledTeam;
+    const play = this.state.selectedPlay!,
+      QB = this.players.find((p) => p.role === "QB")!,
+      RB = this.players.find((p) => p.role === "RB")!;
+    const userOnOffense = this.state.possession === this.state.controlledTeam;
     if (play.isRun) {
-      QB.isCarrier=false; QB.isUserControlled=false;
-      RB.isCarrier=true; RB.routeActive=false;
-      if (userOnOffense) RB.isUserControlled=true;
-      this.ball.carrier=RB;
+      QB.isCarrier = false;
+      QB.isUserControlled = false;
+      RB.isCarrier = true;
+      RB.routeActive = false;
+      if (userOnOffense) RB.isUserControlled = true;
+      this.ball.carrier = RB;
     }
-    this.state.phase='live'; this.state.phaseTimer=0;
+    this.state.phase = "live";
+    this.state.phaseTimer = 0;
   }
 
   // ─── PHASE: LIVE ─────────────────────────────────────
-  private doLive(dt:number) {
-    const s=this.state; s.phaseTimer+=dt;
-    const userOnOffense=s.possession===s.controlledTeam;
-    const carrier=this.players.find(p=>p.isCarrier&&!p.isTackled);
+  private doLive(dt: number) {
+    const s = this.state;
+    s.phaseTimer += dt;
+    const userOnOffense = s.possession === s.controlledTeam;
+    const carrier = this.players.find((p) => p.isCarrier && !p.isTackled);
     if (carrier) {
-      if (userOnOffense) this.applyInput(carrier,dt);
+      if (userOnOffense) this.applyInput(carrier, dt);
       else this.doOffenseAI(dt);
-      this.ball.x=carrier.x; this.ball.y=carrier.y;
+      this.ball.x = carrier.x;
+      this.ball.y = carrier.y;
     }
     if (!userOnOffense) {
-      const ud=this.players.find(p=>p.isUserControlled&&!p.isOffense&&!p.isTackled);
-      if (ud) this.applyInput(ud,dt);
+      const ud = this.players.find(
+        (p) => p.isUserControlled && !p.isOffense && !p.isTackled,
+      );
+      if (ud) this.applyInput(ud, dt);
     }
     // Stamina recovery for user-controlled non-sprinting
     for (const p of this.players) {
-      if (!p.isUserControlled||p.isTackled) continue;
-      const sprinting=this.keys.has('Shift')||this.keys.has('ShiftLeft')||this.keys.has('ShiftRight');
-      if (!sprinting) p.stamina=Math.min(100,p.stamina+8*dt);
+      if (!p.isUserControlled || p.isTackled) continue;
+      const sprinting =
+        this.keys.has("Shift") ||
+        this.keys.has("ShiftLeft") ||
+        this.keys.has("ShiftRight");
+      if (!sprinting) p.stamina = Math.min(100, p.stamina + 8 * dt);
     }
-    this.doPhysics(dt); this.doAI(dt,false); this.doBlockers(dt); this.doRoutes(dt); this.doAnimations(dt);
+    this.doPhysics(dt);
+    this.doAI(dt, false);
+    this.doBlockers(dt);
+    this.doRoutes(dt);
+    this.doAnimations(dt);
     this.checkTackle();
-    if (carrier&&!carrier.isTackled) {
-      if (carrier.x>=PF_X1) { this.onTouchdown(); return; }
-      if (carrier.x<PF_X0)  { carrier.x=PF_X0; carrier.vx=0; }
+    if (carrier && !carrier.isTackled) {
+      if (carrier.x >= PF_X1) {
+        this.onTouchdown();
+        return;
+      }
+      if (carrier.x < PF_X0) {
+        carrier.x = PF_X0;
+        carrier.vx = 0;
+      }
     }
   }
 
   // ─── OFFENSE AI ──────────────────────────────────────
-  private doOffenseAI(dt:number) {
-    const s=this.state, carrier=this.players.find(p=>p.isCarrier&&!p.isTackled);
+  private doOffenseAI(dt: number) {
+    const s = this.state,
+      carrier = this.players.find((p) => p.isCarrier && !p.isTackled);
     if (!carrier) return;
-    if (carrier.role==='QB'&&s.selectedPlay&&!s.selectedPlay.isRun) {
-      const sx=PF_X0+s.snapFieldPosition*YARD;
-      this.moveToward(carrier,sx-40,FH/2,carrier.maxSpeed*0.35,dt);
-      if (s.phaseTimer>2.2+rnd(0,0.8)) this.doOffensePassAI();
+    if (carrier.role === "QB" && s.selectedPlay && !s.selectedPlay.isRun) {
+      const sx = PF_X0 + s.snapFieldPosition * YARD;
+      this.moveToward(carrier, sx - 40, FH / 2, carrier.maxSpeed * 0.35, dt);
+      if (s.phaseTimer > 2.2 + rnd(0, 0.8)) this.doOffensePassAI();
     } else {
-      const juke=Math.sin(s.phaseTimer*3.2)*65;
-      this.moveToward(carrier,PF_X1+200,FH/2+juke,carrier.maxSpeed*0.87,dt);
+      const juke = Math.sin(s.phaseTimer * 3.2) * 65;
+      this.moveToward(
+        carrier,
+        PF_X1 + 200,
+        FH / 2 + juke,
+        carrier.maxSpeed * 0.87,
+        dt,
+      );
     }
   }
   private doOffensePassAI() {
-    const QB=this.players.find(p=>p.role==='QB'&&p.isCarrier);
-    if (!QB||QB.isTackled) return;
-    const WRs=this.players.filter(p=>p.role==='WR'&&p.isOffense&&!p.isTackled);
+    const QB = this.players.find((p) => p.role === "QB" && p.isCarrier);
+    if (!QB || QB.isTackled) return;
+    const WRs = this.players.filter(
+      (p) => p.role === "WR" && p.isOffense && !p.isTackled,
+    );
     if (!WRs.length) return;
-    const target=WRs.reduce((b,w)=>w.x>b.x?w:b,WRs[0]);
-    const dx=target.x-QB.x, dy=target.y-QB.y;
-    const dist_=Math.sqrt(dx**2+dy**2)||1;
+    const target = WRs.reduce((b, w) => (w.x > b.x ? w : b), WRs[0]);
+    const dx = target.x - QB.x,
+      dy = target.y - QB.y;
+    const dist_ = Math.sqrt(dx ** 2 + dy ** 2) || 1;
     // AI accuracy affected by qbAccuracy slider
-    const inaccuracy=(100-this.state.sliders.qbAccuracy)*0.6;
-    const jx=rnd(-inaccuracy,inaccuracy), jy=rnd(-inaccuracy,inaccuracy);
-    QB.isCarrier=false; QB.isUserControlled=false;
-    this.ball.carrier=null; this.ball.inFlight=true;
-    this.ball.x=QB.x; this.ball.y=QB.y; this.ball.z=12;
-    const t=dist_/PASS_SPD;
-    this.ball.vx=(dx+jx)/t; this.ball.vy=(dy+jy)/t; this.ball.vz=(GRAVITY*t)/2;
-    this.ball.spin=18; this.ball.spinDir=dx>0?1:-1;
-    this.state.phase='ball_in_air'; this.state.phaseTimer=0;
-    if (dist_>280) { this.camera.targetZoom=0.80; this.showCommentary(getCommentary('big_pass')); }
+    const inaccuracy = (100 - this.state.sliders.qbAccuracy) * 0.6;
+    const jx = rnd(-inaccuracy, inaccuracy),
+      jy = rnd(-inaccuracy, inaccuracy);
+    QB.isCarrier = false;
+    QB.isUserControlled = false;
+    this.ball.carrier = null;
+    this.ball.inFlight = true;
+    this.ball.x = QB.x;
+    this.ball.y = QB.y;
+    this.ball.z = 12;
+    const t = dist_ / PASS_SPD;
+    this.ball.vx = (dx + jx) / t;
+    this.ball.vy = (dy + jy) / t;
+    this.ball.vz = (GRAVITY * t) / 2;
+    this.ball.spin = 18;
+    this.ball.spinDir = dx > 0 ? 1 : -1;
+    this.state.phase = "ball_in_air";
+    this.state.phaseTimer = 0;
+    if (dist_ > 280) {
+      this.camera.targetZoom = 0.8;
+      this.showCommentary(getCommentary("big_pass"));
+    }
   }
 
   // ─── PASS MODE ───────────────────────────────────────
-  private doPassMode(dt:number) {
-    const s=this.state; s.phaseTimer+=dt;
-    if (s.possession!==s.controlledTeam) { s.phase='live'; return; }
-    const QB=this.players.find(p=>p.role==='QB'&&p.isCarrier);
-    if (!QB) { s.phase='live'; return; }
-    let qax=0,qay=0;
-    if (this.keys.has('a')||this.keys.has('ArrowLeft'))  qax-=380;
-    if (this.keys.has('d')||this.keys.has('ArrowRight')) qax+=380;
-    if (this.keys.has('w')||this.keys.has('ArrowUp'))    qay-=380;
-    if (this.keys.has('s')||this.keys.has('ArrowDown'))  qay+=380;
-    QB.vx=lerp(QB.vx,qax*0.22,0.25); QB.vy=lerp(QB.vy,qay*0.22,0.25);
-    this.passTarget=this.s2w(this.mouse.x,this.mouse.y);
-    this.doPhysics(dt); this.doAI(dt,false); this.doBlockers(dt); this.doRoutes(dt); this.doAnimations(dt);
-    this.ball.x=QB.x; this.ball.y=QB.y;
+  private doPassMode(dt: number) {
+    const s = this.state;
+    s.phaseTimer += dt;
+    if (s.possession !== s.controlledTeam) {
+      s.phase = "live";
+      return;
+    }
+    const QB = this.players.find((p) => p.role === "QB" && p.isCarrier);
+    if (!QB) {
+      s.phase = "live";
+      return;
+    }
+    let qax = 0,
+      qay = 0;
+    if (this.keys.has("a") || this.keys.has("ArrowLeft")) qax -= 380;
+    if (this.keys.has("d") || this.keys.has("ArrowRight")) qax += 380;
+    if (this.keys.has("w") || this.keys.has("ArrowUp")) qay -= 380;
+    if (this.keys.has("s") || this.keys.has("ArrowDown")) qay += 380;
+    QB.vx = lerp(QB.vx, qax * 0.22, 0.25);
+    QB.vy = lerp(QB.vy, qay * 0.22, 0.25);
+    this.passTarget = this.s2w(this.mouse.x, this.mouse.y);
+    this.doPhysics(dt);
+    this.doAI(dt, false);
+    this.doBlockers(dt);
+    this.doRoutes(dt);
+    this.doAnimations(dt);
+    this.ball.x = QB.x;
+    this.ball.y = QB.y;
     this.checkTackle();
-    if (QB.isTackled) { this.passTarget=null; this.showCommentary(getCommentary('sack')); }
-    this.camera.targetZoom=1.0;
+    if (QB.isTackled) {
+      this.passTarget = null;
+      this.showCommentary(getCommentary("sack"));
+    }
+    this.camera.targetZoom = 1.0;
   }
 
   private throwBall() {
-    const QB=this.players.find(p=>p.role==='QB'&&p.isCarrier);
-    if (!QB||QB.isTackled) return;
-    const target=this.passTarget??this.s2w(this.mouse.x,this.mouse.y);
-    const dx=target.x-QB.x, dy=target.y-QB.y, dist_=Math.sqrt(dx*dx+dy*dy)||1;
-    const spd=QB.style==='Cannon Arm'?PASS_SPD*1.25:PASS_SPD;
-    QB.isCarrier=false;
-    this.ball.carrier=null; this.ball.inFlight=true;
-    this.ball.x=QB.x; this.ball.y=QB.y; this.ball.z=12;
-    const t=dist_/spd;
-    this.ball.vx=dx/t; this.ball.vy=dy/t; this.ball.vz=(GRAVITY*t)/2;
-    this.ball.spin=18; this.ball.spinDir=dx>0?1:-1;
-    this.passTarget=null;
-    this.state.phase='ball_in_air'; this.state.phaseTimer=0;
-    if (dist_>280) { this.camera.targetZoom=0.80; this.showCommentary(getCommentary('big_pass')); }
+    const QB = this.players.find((p) => p.role === "QB" && p.isCarrier);
+    if (!QB || QB.isTackled) return;
+    const target = this.passTarget ?? this.s2w(this.mouse.x, this.mouse.y);
+    const dx = target.x - QB.x,
+      dy = target.y - QB.y,
+      dist_ = Math.sqrt(dx * dx + dy * dy) || 1;
+    const spd = QB.style === "Cannon Arm" ? PASS_SPD * 1.25 : PASS_SPD;
+    QB.isCarrier = false;
+    this.ball.carrier = null;
+    this.ball.inFlight = true;
+    this.ball.x = QB.x;
+    this.ball.y = QB.y;
+    this.ball.z = 12;
+    const t = dist_ / spd;
+    this.ball.vx = dx / t;
+    this.ball.vy = dy / t;
+    this.ball.vz = (GRAVITY * t) / 2;
+    this.ball.spin = 18;
+    this.ball.spinDir = dx > 0 ? 1 : -1;
+    this.passTarget = null;
+    this.state.phase = "ball_in_air";
+    this.state.phaseTimer = 0;
+    if (dist_ > 280) {
+      this.camera.targetZoom = 0.8;
+      this.showCommentary(getCommentary("big_pass"));
+    }
   }
 
   // ─── BALL IN AIR ─────────────────────────────────────
-  private doBallInAir(dt:number) {
-    const s=this.state; s.phaseTimer+=dt;
-    const userOnOffense=s.possession===s.controlledTeam;
-    this.doBallPhysics(dt); this.doAI(dt,true); this.doPhysics(dt); this.doRoutes(dt); this.doAnimations(dt);
+  private doBallInAir(dt: number) {
+    const s = this.state;
+    s.phaseTimer += dt;
+    const userOnOffense = s.possession === s.controlledTeam;
+    this.doBallPhysics(dt);
+    this.doAI(dt, true);
+    this.doPhysics(dt);
+    this.doRoutes(dt);
+    this.doAnimations(dt);
     if (this.ball.landed) {
-      const WRs=this.players.filter(p=>p.role==='WR'&&p.isOffense&&!p.isTackled);
-      let caught=false;
+      const WRs = this.players.filter(
+        (p) => p.role === "WR" && p.isOffense && !p.isTackled,
+      );
+      let caught = false;
       for (const wr of WRs) {
-        if (d2(wr.x,wr.y,this.ball.x,this.ball.y)<30) {
-          wr.isCarrier=true; wr.isUserControlled=userOnOffense;
-          this.ball.carrier=wr; this.ball.inFlight=false; this.ball.landed=false;
-          this.spawnParts(wr.x,wr.y,8,'#ffe066','star');
-          s.phase='live'; caught=true; break;
+        if (d2(wr.x, wr.y, this.ball.x, this.ball.y) < 30) {
+          wr.isCarrier = true;
+          wr.isUserControlled = userOnOffense;
+          this.ball.carrier = wr;
+          this.ball.inFlight = false;
+          this.ball.landed = false;
+          this.spawnParts(wr.x, wr.y, 8, "#ffe066", "star");
+          s.phase = "live";
+          caught = true;
+          break;
         }
       }
-      if (!caught) { this.showCommentary(getCommentary('incomplete')); this.endPlay(0,'Incomplete Pass'); return; }
-    }
-    const defs=this.players.filter(p=>!p.isOffense&&(p.role==='CB'||p.role==='S'));
-    for (const def of defs) {
-      if (d2(def.x,def.y,this.ball.x,this.ball.y)<14&&this.ball.z<14&&this.ball.vz<0) {
-        def.isCarrier=true; def.isOffense=true; def.facingRight=false;
-        def.isUserControlled=!userOnOffense;
-        this.ball.inFlight=false; this.ball.carrier=def;
-        this.spawnParts(def.x,def.y,14,'#ff4444','hit');
-        this.showCommentary(getCommentary('interception'));
-        s.turnoverText='⚡ INTERCEPTION!'; this.switchPossession();
-        s.resultText='Intercepted!'; s.phase='turnover'; s.phaseTimer=0; return;
+      if (!caught) {
+        this.showCommentary(getCommentary("incomplete"));
+        this.endPlay(0, "Incomplete Pass");
+        return;
       }
     }
-    if (s.phaseTimer>6.5) { this.showCommentary(getCommentary('incomplete')); this.endPlay(0,'Incomplete Pass'); }
+    const defs = this.players.filter(
+      (p) => !p.isOffense && (p.role === "CB" || p.role === "S"),
+    );
+    for (const def of defs) {
+      if (
+        d2(def.x, def.y, this.ball.x, this.ball.y) < 14 &&
+        this.ball.z < 14 &&
+        this.ball.vz < 0
+      ) {
+        def.isCarrier = true;
+        def.isOffense = true;
+        def.facingRight = false;
+        def.isUserControlled = !userOnOffense;
+        this.ball.inFlight = false;
+        this.ball.carrier = def;
+        this.spawnParts(def.x, def.y, 14, "#ff4444", "hit");
+        this.showCommentary(getCommentary("interception"));
+        s.turnoverText = "⚡ INTERCEPTION!";
+        this.switchPossession();
+        s.resultText = "Intercepted!";
+        s.phase = "turnover";
+        s.phaseTimer = 0;
+        return;
+      }
+    }
+    if (s.phaseTimer > 6.5) {
+      this.showCommentary(getCommentary("incomplete"));
+      this.endPlay(0, "Incomplete Pass");
+    }
   }
 
   // ─── TACKLE ANIM ─────────────────────────────────────
-  private doTackleAnim(dt:number) {
-    this.state.phaseTimer+=dt;
-    if (this.state.phaseTimer>1.1) {
-      const gain=Math.round((this.ball.x-(PF_X0+this.state.snapFieldPosition*YARD))/YARD);
-      const carrier=this.players.find(p=>p.isCarrier);
-      if (carrier?.role==='QB'&&gain<0) this.showCommentary(getCommentary('sack'));
-      else if (gain>=15) this.showCommentary(getCommentary('big_run'));
-      this.endPlay(gain,'');
+  private doTackleAnim(dt: number) {
+    this.state.phaseTimer += dt;
+    if (this.state.phaseTimer > 1.1) {
+      const gain = Math.round(
+        (this.ball.x - (PF_X0 + this.state.snapFieldPosition * YARD)) / YARD,
+      );
+      const carrier = this.players.find((p) => p.isCarrier);
+      if (carrier?.role === "QB" && gain < 0)
+        this.showCommentary(getCommentary("sack"));
+      else if (gain >= 15) this.showCommentary(getCommentary("big_run"));
+      this.endPlay(gain, "");
     }
   }
 
   // ─── END PLAY ────────────────────────────────────────
-  private endPlay(gainYds:number,overrideText:string) {
-    const s=this.state;
+  private endPlay(gainYds: number, overrideText: string) {
+    const s = this.state;
     // Reset block tracking for next play
-    this.hadEngagedBlock=false;
-    s.lastGainYards=gainYds;
-    s.fieldPosition=clamp(s.snapFieldPosition+gainYds,0,100);
-    let txt=overrideText;
+    this.hadEngagedBlock = false;
+    s.lastGainYards = gainYds;
+    s.fieldPosition = clamp(s.snapFieldPosition + gainYds, 0, 100);
+    let txt = overrideText;
     if (!txt) {
-      if (gainYds>0) txt=`+${gainYds} yd${gainYds!==1?'s':''}`;
-      else if (gainYds<0) txt=`${gainYds} yd${gainYds!==-1?'s':''} loss`;
-      else txt='No gain';
+      if (gainYds > 0) txt = `+${gainYds} yd${gainYds !== 1 ? "s" : ""}`;
+      else if (gainYds < 0)
+        txt = `${gainYds} yd${gainYds !== -1 ? "s" : ""} loss`;
+      else txt = "No gain";
     }
     // Check for penalty flag
-    const pen=this.checkPenalty(gainYds);
-    if (pen) { txt=`🟡 ${pen}`; s.penaltyFlag=true; } else s.penaltyFlag=false;
+    const pen = this.checkPenalty(gainYds);
+    if (pen) {
+      txt = `🟡 ${pen}`;
+      s.penaltyFlag = true;
+    } else s.penaltyFlag = false;
 
-    if (s.fieldPosition>=100) { this.onTouchdown(); return; }
-    if (s.fieldPosition<=0) {
-      if (s.possession==='home') s.awayScore+=2; else s.homeScore+=2;
-      txt='⚠ SAFETY — 2 pts!';
+    if (s.fieldPosition >= 100) {
+      this.onTouchdown();
+      return;
+    }
+    if (s.fieldPosition <= 0) {
+      if (s.possession === "home") s.awayScore += 2;
+      else s.homeScore += 2;
+      txt = "⚠ SAFETY — 2 pts!";
     }
 
     // Sequencing: track consecutive run gains for sideline hype
-    const isRun=s.selectedPlay?.isRun??false;
-    s.lastPlayIsRun=isRun;
-    if (isRun&&gainYds>=5) s.consecutiveRunGains=(s.consecutiveRunGains??0)+1;
-    else s.consecutiveRunGains=0;
+    const isRun = s.selectedPlay?.isRun ?? false;
+    s.lastPlayIsRun = isRun;
+    if (isRun && gainYds >= 5)
+      s.consecutiveRunGains = (s.consecutiveRunGains ?? 0) + 1;
+    else s.consecutiveRunGains = 0;
 
     // Sideline reaction
-    if (gainYds>=15||s.fieldPosition>=100) {
-      s.sidelineReaction='celebrate'; s.sidelineTimer=3;
-    } else if (gainYds<0) {
-      s.sidelineReaction='groan'; s.sidelineTimer=2;
+    if (gainYds >= 15 || s.fieldPosition >= 100) {
+      s.sidelineReaction = "celebrate";
+      s.sidelineTimer = 3;
+    } else if (gainYds < 0) {
+      s.sidelineReaction = "groan";
+      s.sidelineTimer = 2;
     } else {
-      s.sidelineReaction='none'; s.sidelineTimer=0;
+      s.sidelineReaction = "none";
+      s.sidelineTimer = 0;
     }
 
-    s.distance-=gainYds;
-    if (s.distance<=0) {
-      s.down=1; s.distance=10; s.firstDownMarker=Math.min(100,s.fieldPosition+10);
-      txt+='\u2014FIRST DOWN!'; this.showCommentary(getCommentary('first_down'));
+    s.distance -= gainYds;
+    if (s.distance <= 0) {
+      s.down = 1;
+      s.distance = 10;
+      s.firstDownMarker = Math.min(100, s.fieldPosition + 10);
+      txt += "\u2014FIRST DOWN!";
+      this.showCommentary(getCommentary("first_down"));
     } else {
       s.down++;
-      if (s.down>4) {
-        s.turnoverText='TURNOVER ON DOWNS'; this.switchPossession();
-        s.resultText=txt; s.phase='turnover'; s.phaseTimer=0; return;
+      if (s.down > 4) {
+        s.turnoverText = "TURNOVER ON DOWNS";
+        this.switchPossession();
+        s.resultText = txt;
+        s.phase = "turnover";
+        s.phaseTimer = 0;
+        return;
       }
     }
-    s.timeRemaining-=Math.max(5,rnd(5,14));
-    if (s.timeRemaining<=0) {
-      s.quarter++; s.timeRemaining=180;
-      if (s.quarter>4) { s.phase='game_over'; return; }
-      if (s.quarter===3) {
-        s.kickingTeam=s.kickingTeam==='home'?'away':'home';
-        s.possession=s.kickingTeam==='home'?'away':'home';
-        s.down=1; s.distance=10; s.phase='kickoff'; s.phaseTimer=0; this.players=[]; return;
+    s.timeRemaining -= Math.max(5, rnd(5, 14));
+    if (s.timeRemaining <= 0) {
+      s.quarter++;
+      s.timeRemaining = 180;
+      if (s.quarter > 4) {
+        s.phase = "game_over";
+        return;
+      }
+      if (s.quarter === 3) {
+        s.kickingTeam = s.kickingTeam === "home" ? "away" : "home";
+        s.possession = s.kickingTeam === "home" ? "away" : "home";
+        s.down = 1;
+        s.distance = 10;
+        s.phase = "kickoff";
+        s.phaseTimer = 0;
+        this.players = [];
+        return;
       }
     }
-    s.resultText=txt; s.phase='result'; s.phaseTimer=0; this.camera.targetZoom=1.0;
+    s.resultText = txt;
+    s.phase = "result";
+    s.phaseTimer = 0;
+    this.camera.targetZoom = 1.0;
   }
 
   private onTouchdown() {
-    const s=this.state;
-    if (s.possession==='home') s.homeScore+=7; else s.awayScore+=7;
-    s.fieldPosition=100;
-    this.spawnParts(this.ball.x,this.ball.y,55,'#FFD700','confetti');
-    this.spawnParts(this.ball.x,this.ball.y,25,'#fff','star');
-    this.camera.shakeMag=10; this.showCommentary(getCommentary('touchdown'));
-    s.phase='touchdown'; s.tdAnimTimer=0; s.phaseTimer=0; this.camera.targetZoom=0.85;
+    const s = this.state;
+    if (s.possession === "home") s.homeScore += 7;
+    else s.awayScore += 7;
+    s.fieldPosition = 100;
+    this.spawnParts(this.ball.x, this.ball.y, 55, "#FFD700", "confetti");
+    this.spawnParts(this.ball.x, this.ball.y, 25, "#fff", "star");
+    this.camera.shakeMag = 10;
+    this.showCommentary(getCommentary("touchdown"));
+    s.phase = "touchdown";
+    s.tdAnimTimer = 0;
+    s.phaseTimer = 0;
+    this.camera.targetZoom = 0.85;
   }
   private switchPossession() {
-    const s=this.state;
-    s.possession=s.possession==='home'?'away':'home';
-    s.fieldPosition=clamp(100-s.fieldPosition,5,95);
-    s.down=1; s.distance=10; s.firstDownMarker=Math.min(100,s.fieldPosition+10);
+    const s = this.state;
+    s.possession = s.possession === "home" ? "away" : "home";
+    s.fieldPosition = clamp(100 - s.fieldPosition, 5, 95);
+    s.down = 1;
+    s.distance = 10;
+    s.firstDownMarker = Math.min(100, s.fieldPosition + 10);
   }
-  private doResult(dt:number) {
-    this.state.phaseTimer+=dt;
-    if (this.state.phaseTimer>2.2) { this.state.phase='play_call'; this.state.phaseTimer=0; this.players=[]; }
-  }
-  private doTouchdown(dt:number) {
-    const s=this.state; s.phaseTimer+=dt; s.tdAnimTimer+=dt;
-    if (Math.random()<0.4) {
-      const cols=['#FFD700','#FF4444','#4444FF','#44FF44','#FF8800','#FF44FF'];
-      this.spawnParts(rnd(200,800),rnd(100,300),2,cols[Math.floor(Math.random()*cols.length)],'confetti');
+  private doResult(dt: number) {
+    this.state.phaseTimer += dt;
+    if (this.state.phaseTimer > 2.2) {
+      this.state.phase = "play_call";
+      this.state.phaseTimer = 0;
+      this.players = [];
     }
-    if (s.phaseTimer>3.5) {
+  }
+  private doTouchdown(dt: number) {
+    const s = this.state;
+    s.phaseTimer += dt;
+    s.tdAnimTimer += dt;
+    if (Math.random() < 0.4) {
+      const cols = [
+        "#FFD700",
+        "#FF4444",
+        "#4444FF",
+        "#44FF44",
+        "#FF8800",
+        "#FF44FF",
+      ];
+      this.spawnParts(
+        rnd(200, 800),
+        rnd(100, 300),
+        2,
+        cols[Math.floor(Math.random() * cols.length)],
+        "confetti",
+      );
+    }
+    if (s.phaseTimer > 3.5) {
       this.switchPossession();
-      s.kickingTeam=s.possession==='home'?'away':'home';
-      s.fieldPosition=20; s.down=1; s.distance=10; s.firstDownMarker=30;
-      s.phase='kickoff'; s.phaseTimer=0; this.players=[]; this.camera.targetZoom=1.0;
+      s.kickingTeam = s.possession === "home" ? "away" : "home";
+      s.fieldPosition = 20;
+      s.down = 1;
+      s.distance = 10;
+      s.firstDownMarker = 30;
+      s.phase = "kickoff";
+      s.phaseTimer = 0;
+      this.players = [];
+      this.camera.targetZoom = 1.0;
     }
   }
-  private doTurnover(dt:number) {
-    this.state.phaseTimer+=dt;
-    if (this.state.phaseTimer>2.8) { this.state.phase='play_call'; this.state.phaseTimer=0; this.players=[]; }
+  private doTurnover(dt: number) {
+    this.state.phaseTimer += dt;
+    if (this.state.phaseTimer > 2.8) {
+      this.state.phase = "play_call";
+      this.state.phaseTimer = 0;
+      this.players = [];
+    }
   }
 
   // ─── PHYSICS ─────────────────────────────────────────
-  private applyInput(p:ColoredPlayer,dt:number) {
-    let ax=0,ay=0;
-    if (this.keys.has('a')||this.keys.has('ArrowLeft'))  ax-=ACCEL;
-    if (this.keys.has('d')||this.keys.has('ArrowRight')) ax+=ACCEL;
-    if (this.keys.has('w')||this.keys.has('ArrowUp'))    ay-=ACCEL;
-    if (this.keys.has('s')||this.keys.has('ArrowDown'))  ay+=ACCEL;
-    const isSprinting=(this.keys.has('Shift')||this.keys.has('ShiftLeft')||this.keys.has('ShiftRight'))&&p.stamina>5;
-    const sprintBoost=p.style==='Scrambler'?1.45:1.25;
-    const effectiveMax=isSprinting?p.maxSpeed*sprintBoost:p.maxSpeed;
-    if (isSprinting&&(ax!==0||ay!==0)) p.stamina=Math.max(0,p.stamina-18*dt);
-    else p.stamina=Math.min(100,p.stamina+8*dt);
-    p.vx+=ax*dt; p.vy+=ay*dt;
-    const spd=Math.sqrt(p.vx**2+p.vy**2);
-    if (spd>effectiveMax) { p.vx=p.vx/spd*effectiveMax; p.vy=p.vy/spd*effectiveMax; }
-    if (ax>0) p.facingRight=true; else if (ax<0) p.facingRight=false;
+  private applyInput(p: ColoredPlayer, dt: number) {
+    let ax = 0,
+      ay = 0;
+    if (this.keys.has("a") || this.keys.has("ArrowLeft")) ax -= ACCEL;
+    if (this.keys.has("d") || this.keys.has("ArrowRight")) ax += ACCEL;
+    if (this.keys.has("w") || this.keys.has("ArrowUp")) ay -= ACCEL;
+    if (this.keys.has("s") || this.keys.has("ArrowDown")) ay += ACCEL;
+    const isSprinting =
+      (this.keys.has("Shift") ||
+        this.keys.has("ShiftLeft") ||
+        this.keys.has("ShiftRight")) &&
+      p.stamina > 5;
+    const sprintBoost = p.style === "Scrambler" ? 1.45 : 1.25;
+    const effectiveMax = isSprinting ? p.maxSpeed * sprintBoost : p.maxSpeed;
+    if (isSprinting && (ax !== 0 || ay !== 0))
+      p.stamina = Math.max(0, p.stamina - 18 * dt);
+    else p.stamina = Math.min(100, p.stamina + 8 * dt);
+    p.vx += ax * dt;
+    p.vy += ay * dt;
+    const spd = Math.sqrt(p.vx ** 2 + p.vy ** 2);
+    if (spd > effectiveMax) {
+      p.vx = (p.vx / spd) * effectiveMax;
+      p.vy = (p.vy / spd) * effectiveMax;
+    }
+    if (ax > 0) p.facingRight = true;
+    else if (ax < 0) p.facingRight = false;
   }
 
-  private doPhysics(dt:number) {
-    const fr=this.getFriction();
+  private doPhysics(dt: number) {
+    const fr = this.getFriction();
     for (const p of this.players) {
       if (p.isTackled) continue;
-      p.vx*=fr; p.vy*=fr;
-      p.x+=p.vx*dt; p.y+=p.vy*dt;
-      p.x=clamp(p.x,8,FW-8); p.y=clamp(p.y,26,FH-26);
+      p.vx *= fr;
+      p.vy *= fr;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.x = clamp(p.x, 8, FW - 8);
+      p.y = clamp(p.y, 26, FH - 26);
     }
   }
 
-  private doBallPhysics(dt:number) {
+  private doBallPhysics(dt: number) {
     if (!this.ball.inFlight) return;
-    this.ball.x+=this.ball.vx*dt; this.ball.y+=this.ball.vy*dt;
-    this.ball.vz-=GRAVITY*dt; this.ball.z+=this.ball.vz*dt;
-    this.ball.spin*=0.975;
-    if (this.ball.z<=0) {
-      this.ball.z=0;
-      if (Math.abs(this.ball.vz)>60) {
-        this.ball.vz*=-0.32; this.ball.vx*=0.65; this.ball.vy*=0.65;
-        this.spawnParts(this.ball.x,this.ball.y,4,'#7ec850','turf');
-      } else { this.ball.vz=0; this.ball.inFlight=false; this.ball.landed=true; }
+    this.ball.x += this.ball.vx * dt;
+    this.ball.y += this.ball.vy * dt;
+    this.ball.vz -= GRAVITY * dt;
+    this.ball.z += this.ball.vz * dt;
+    this.ball.spin *= 0.975;
+    if (this.ball.z <= 0) {
+      this.ball.z = 0;
+      if (Math.abs(this.ball.vz) > 60) {
+        this.ball.vz *= -0.32;
+        this.ball.vx *= 0.65;
+        this.ball.vy *= 0.65;
+        this.spawnParts(this.ball.x, this.ball.y, 4, "#7ec850", "turf");
+      } else {
+        this.ball.vz = 0;
+        this.ball.inFlight = false;
+        this.ball.landed = true;
+      }
     }
-    this.ball.shadow=this.ball.z;
+    this.ball.shadow = this.ball.z;
   }
 
   // ─── AI ──────────────────────────────────────────────
-  private doAI(dt:number,ballInAir:boolean) {
-    const ds=DIFF[this.state.difficulty];
-    const carrier=this.players.find(p=>p.isCarrier&&!p.isTackled);
-    const defFormation=this.state.selectedDefPlay?.id??'man_coverage';
-    const isRunPlay=this.state.selectedPlay?.isRun??false;
-    const runDelay=isRunPlay&&this.state.phaseTimer<1.5;
+  private doAI(dt: number, ballInAir: boolean) {
+    const ds = DIFF[this.state.difficulty];
+    const carrier = this.players.find((p) => p.isCarrier && !p.isTackled);
+    const defFormation = this.state.selectedDefPlay?.id ?? "man_coverage";
+    const isRunPlay = this.state.selectedPlay?.isRun ?? false;
+    const runDelay = isRunPlay && this.state.phaseTimer < 1.5;
     // aiPassRush slider affects rush speed (0.6-1.4x multiplier)
-    const rushMult=0.6+(this.state.sliders.aiPassRush/100)*0.8;
+    const rushMult = 0.6 + (this.state.sliders.aiPassRush / 100) * 0.8;
 
     for (const p of this.players) {
-      if (p.isUserControlled||p.isTackled||p.isOffense) continue;
-      const spd=p.maxSpeed*ds.speed*rushMult;
+      if (p.isUserControlled || p.isTackled || p.isOffense) continue;
+      const spd = p.maxSpeed * ds.speed * rushMult;
 
-      if (runDelay&&(p.role==='DL'||p.role==='LB')) { p.vx*=0.82; p.vy*=0.82; continue; }
-
-      if (defFormation==='engage_8') {
-        if (p.role==='DL'||p.role==='LB') {
-          const tgt=carrier??this.players.find(q=>q.role==='QB');
-          if (tgt) { const ip=this.intercept(p,tgt,spd*1.2,ds.pursuit); this.moveToward(p,ip.x,ip.y,spd*1.2,dt); }
-        } else if (carrier) this.moveToward(p,carrier.x,carrier.y,spd*0.8,dt);
+      if (runDelay && (p.role === "DL" || p.role === "LB")) {
+        p.vx *= 0.82;
+        p.vy *= 0.82;
         continue;
       }
-      if (defFormation==='zone_blitz') {
-        if (p.role==='DL') { const tgt=carrier??this.players.find(q=>q.role==='QB'); if(tgt){const ip=this.intercept(p,tgt,spd,ds.pursuit);this.moveToward(p,ip.x,ip.y,spd,dt);} }
-        else if (p.role==='LB') { const QB=this.players.find(q=>q.role==='QB'); if(QB){const ip=this.intercept(p,QB,spd,ds.pursuit);this.moveToward(p,ip.x,ip.y,spd,dt);} }
-        else if (p.role==='CB') { const zx=PF_X0+this.state.fieldPosition*YARD+100; this.moveToward(p,zx,p.y,spd*0.55,dt); }
-        else if (p.role==='S') { if(ballInAir){const[lx,ly]=this.landingZone();this.moveToward(p,lx,ly,spd,dt);}else if(carrier)this.moveToward(p,carrier.x,carrier.y,spd*0.9,dt); }
+
+      if (defFormation === "engage_8") {
+        if (p.role === "DL" || p.role === "LB") {
+          const tgt = carrier ?? this.players.find((q) => q.role === "QB");
+          if (tgt) {
+            const ip = this.intercept(p, tgt, spd * 1.2, ds.pursuit);
+            this.moveToward(p, ip.x, ip.y, spd * 1.2, dt);
+          }
+        } else if (carrier)
+          this.moveToward(p, carrier.x, carrier.y, spd * 0.8, dt);
         continue;
       }
-      if (defFormation==='cover_3') {
-        if (p.role==='DL') { const tgt=carrier??this.players.find(q=>q.role==='QB'); if(tgt){const ip=this.intercept(p,tgt,spd,ds.pursuit);this.moveToward(p,ip.x,ip.y,spd,dt);} }
-        else if (p.role==='LB') { if(carrier){const ip=this.intercept(p,carrier,spd*0.9,ds.pursuit);this.moveToward(p,ip.x,ip.y,spd*0.9,dt);} }
-        else { const deepX=PF_X0+this.state.fieldPosition*YARD+200; this.moveToward(p,deepX,p.y,spd*0.5,dt); }
+      if (defFormation === "zone_blitz") {
+        if (p.role === "DL") {
+          const tgt = carrier ?? this.players.find((q) => q.role === "QB");
+          if (tgt) {
+            const ip = this.intercept(p, tgt, spd, ds.pursuit);
+            this.moveToward(p, ip.x, ip.y, spd, dt);
+          }
+        } else if (p.role === "LB") {
+          const QB = this.players.find((q) => q.role === "QB");
+          if (QB) {
+            const ip = this.intercept(p, QB, spd, ds.pursuit);
+            this.moveToward(p, ip.x, ip.y, spd, dt);
+          }
+        } else if (p.role === "CB") {
+          const zx = PF_X0 + this.state.fieldPosition * YARD + 100;
+          this.moveToward(p, zx, p.y, spd * 0.55, dt);
+        } else if (p.role === "S") {
+          if (ballInAir) {
+            const [lx, ly] = this.landingZone();
+            this.moveToward(p, lx, ly, spd, dt);
+          } else if (carrier)
+            this.moveToward(p, carrier.x, carrier.y, spd * 0.9, dt);
+        }
+        continue;
+      }
+      if (defFormation === "cover_3") {
+        if (p.role === "DL") {
+          const tgt = carrier ?? this.players.find((q) => q.role === "QB");
+          if (tgt) {
+            const ip = this.intercept(p, tgt, spd, ds.pursuit);
+            this.moveToward(p, ip.x, ip.y, spd, dt);
+          }
+        } else if (p.role === "LB") {
+          if (carrier) {
+            const ip = this.intercept(p, carrier, spd * 0.9, ds.pursuit);
+            this.moveToward(p, ip.x, ip.y, spd * 0.9, dt);
+          }
+        } else {
+          const deepX = PF_X0 + this.state.fieldPosition * YARD + 200;
+          this.moveToward(p, deepX, p.y, spd * 0.5, dt);
+        }
         continue;
       }
       // Quarter (4 DBs — prevent scheme, soft rush)
-      if (defFormation==='quarter') {
-        if (p.role==='DL') {
-          const tgt=carrier??this.players.find(q=>q.role==='QB');
-          if(tgt){const ip=this.intercept(p,tgt,spd*0.65,ds.pursuit);this.moveToward(p,ip.x,ip.y,spd*0.65,dt);}
-        } else if (p.role==='LB') {
-          const zx=PF_X0+this.state.fieldPosition*YARD+90; this.moveToward(p,zx,p.y,spd*0.6,dt);
+      if (defFormation === "quarter") {
+        if (p.role === "DL") {
+          const tgt = carrier ?? this.players.find((q) => q.role === "QB");
+          if (tgt) {
+            const ip = this.intercept(p, tgt, spd * 0.65, ds.pursuit);
+            this.moveToward(p, ip.x, ip.y, spd * 0.65, dt);
+          }
+        } else if (p.role === "LB") {
+          const zx = PF_X0 + this.state.fieldPosition * YARD + 90;
+          this.moveToward(p, zx, p.y, spd * 0.6, dt);
         } else {
-          if(ballInAir){const[lx,ly]=this.landingZone();this.moveToward(p,lx,ly,spd,dt);}
-          else{const deepX=PF_X0+this.state.fieldPosition*YARD+240;this.moveToward(p,deepX,p.y,spd*0.5,dt);}
+          if (ballInAir) {
+            const [lx, ly] = this.landingZone();
+            this.moveToward(p, lx, ly, spd, dt);
+          } else {
+            const deepX = PF_X0 + this.state.fieldPosition * YARD + 240;
+            this.moveToward(p, deepX, p.y, spd * 0.5, dt);
+          }
         }
         continue;
       }
       // Nickel Blitz (5 DBs, LBs blitz from wide outside angles)
-      if (defFormation==='nickel_blitz') {
-        if (p.role==='DL') {
-          const tgt=carrier??this.players.find(q=>q.role==='QB');
-          if(tgt){const ip=this.intercept(p,tgt,spd*1.1,ds.pursuit);this.moveToward(p,ip.x,ip.y,spd*1.1,dt);}
-        } else if (p.role==='LB') {
-          const tgt=carrier??this.players.find(q=>q.role==='QB');
-          if(tgt){const wideOff=p.id%2===0?-70:70; const ip=this.intercept(p,tgt,spd*1.15,ds.pursuit);this.moveToward(p,ip.x,ip.y+wideOff,spd*1.15,dt);}
-        } else if (p.role==='CB') {
-          const cid=p.coverTarget, cov=cid!==null?this.players.find(q=>q.id===cid):null;
-          if(ballInAir){const[lx,ly]=this.landingZone();this.moveToward(p,lx,ly,spd*1.05,dt);}
-          else if(cov) this.moveToward(p,cov.x+12,cov.y,spd,dt);
-          else if(carrier) this.moveToward(p,carrier.x,carrier.y,spd*0.8,dt);
+      if (defFormation === "nickel_blitz") {
+        if (p.role === "DL") {
+          const tgt = carrier ?? this.players.find((q) => q.role === "QB");
+          if (tgt) {
+            const ip = this.intercept(p, tgt, spd * 1.1, ds.pursuit);
+            this.moveToward(p, ip.x, ip.y, spd * 1.1, dt);
+          }
+        } else if (p.role === "LB") {
+          const tgt = carrier ?? this.players.find((q) => q.role === "QB");
+          if (tgt) {
+            const wideOff = p.id % 2 === 0 ? -70 : 70;
+            const ip = this.intercept(p, tgt, spd * 1.15, ds.pursuit);
+            this.moveToward(p, ip.x, ip.y + wideOff, spd * 1.15, dt);
+          }
+        } else if (p.role === "CB") {
+          const cid = p.coverTarget,
+            cov = cid !== null ? this.players.find((q) => q.id === cid) : null;
+          if (ballInAir) {
+            const [lx, ly] = this.landingZone();
+            this.moveToward(p, lx, ly, spd * 1.05, dt);
+          } else if (cov) this.moveToward(p, cov.x + 12, cov.y, spd, dt);
+          else if (carrier)
+            this.moveToward(p, carrier.x, carrier.y, spd * 0.8, dt);
         } else {
-          if(ballInAir){const[lx,ly]=this.landingZone();this.moveToward(p,lx,ly,spd,dt);}
-          else if(carrier){const ip=this.intercept(p,carrier,spd,ds.pursuit);this.moveToward(p,ip.x,ip.y,spd,dt);}
+          if (ballInAir) {
+            const [lx, ly] = this.landingZone();
+            this.moveToward(p, lx, ly, spd, dt);
+          } else if (carrier) {
+            const ip = this.intercept(p, carrier, spd, ds.pursuit);
+            this.moveToward(p, ip.x, ip.y, spd, dt);
+          }
         }
         continue;
       }
       // Goal Line (everyone crashes middle gaps hard)
-      if (defFormation==='goal_line') {
-        const tgt=carrier??this.players.find(q=>q.role==='RB'&&q.isOffense)??this.players.find(q=>q.role==='QB');
+      if (defFormation === "goal_line") {
+        const tgt =
+          carrier ??
+          this.players.find((q) => q.role === "RB" && q.isOffense) ??
+          this.players.find((q) => q.role === "QB");
         if (!tgt) continue;
-        const gapOff=p.role==='DL'?(p.id%2===0?-14:14):(p.role==='LB'?0:(p.id%2===0?-24:24));
-        const ip=this.intercept(p,tgt,spd*1.2,ds.pursuit);
-        this.moveToward(p,ip.x,ip.y+gapOff,spd*1.2,dt);
+        const gapOff =
+          p.role === "DL"
+            ? p.id % 2 === 0
+              ? -14
+              : 14
+            : p.role === "LB"
+              ? 0
+              : p.id % 2 === 0
+                ? -24
+                : 24;
+        const ip = this.intercept(p, tgt, spd * 1.2, ds.pursuit);
+        this.moveToward(p, ip.x, ip.y + gapOff, spd * 1.2, dt);
         continue;
       }
       // Man coverage (default)
-      if (p.role==='DL') {
-        const tgt=carrier??this.players.find(q=>q.role==='QB');
+      if (p.role === "DL") {
+        const tgt = carrier ?? this.players.find((q) => q.role === "QB");
         if (!tgt) continue;
         // Approach from angle on run plays (not a direct beeline)
-        if (isRunPlay&&!runDelay) {
-          const angleBias=p.id%2===0?-35:35;
-          const ip=this.intercept(p,tgt,spd,ds.pursuit);
-          this.moveToward(p,ip.x,ip.y+angleBias,spd,dt);
+        if (isRunPlay && !runDelay) {
+          const angleBias = p.id % 2 === 0 ? -35 : 35;
+          const ip = this.intercept(p, tgt, spd, ds.pursuit);
+          this.moveToward(p, ip.x, ip.y + angleBias, spd, dt);
         } else {
-          const ip=this.intercept(p,tgt,spd,ds.pursuit); this.moveToward(p,ip.x,ip.y,spd,dt);
+          const ip = this.intercept(p, tgt, spd, ds.pursuit);
+          this.moveToward(p, ip.x, ip.y, spd, dt);
         }
-      } else if (p.role==='LB') {
+      } else if (p.role === "LB") {
         if (carrier) {
-          const ip=this.intercept(p,carrier,spd*0.9,ds.pursuit);
-          const yOff=isRunPlay?(p.id%2===0?-28:28):0;
-          this.moveToward(p,ip.x,ip.y+yOff,spd*0.9,dt);
+          const ip = this.intercept(p, carrier, spd * 0.9, ds.pursuit);
+          const yOff = isRunPlay ? (p.id % 2 === 0 ? -28 : 28) : 0;
+          this.moveToward(p, ip.x, ip.y + yOff, spd * 0.9, dt);
         }
-      } else if (p.role==='CB') {
-        const cid=p.coverTarget, cov=cid!==null?this.players.find(q=>q.id===cid):null;
-        if (ballInAir) { const[lx,ly]=this.landingZone(); this.moveToward(p,lx,ly,spd,dt); }
-        else if (cov) this.moveToward(p,cov.x+22,cov.y,spd*0.93,dt);
-        else if (carrier) this.moveToward(p,carrier.x,carrier.y,spd*0.7,dt);
-      } else if (p.role==='S') {
-        if (ballInAir) { const[lx,ly]=this.landingZone(); this.moveToward(p,lx,ly,spd,dt); }
-        else if (carrier) { const ip=this.intercept(p,carrier,spd*0.88,ds.pursuit); this.moveToward(p,ip.x,ip.y,spd*0.88,dt); }
+      } else if (p.role === "CB") {
+        const cid = p.coverTarget,
+          cov = cid !== null ? this.players.find((q) => q.id === cid) : null;
+        if (ballInAir) {
+          const [lx, ly] = this.landingZone();
+          this.moveToward(p, lx, ly, spd, dt);
+        } else if (cov) this.moveToward(p, cov.x + 22, cov.y, spd * 0.93, dt);
+        else if (carrier)
+          this.moveToward(p, carrier.x, carrier.y, spd * 0.7, dt);
+      } else if (p.role === "S") {
+        if (ballInAir) {
+          const [lx, ly] = this.landingZone();
+          this.moveToward(p, lx, ly, spd, dt);
+        } else if (carrier) {
+          const ip = this.intercept(p, carrier, spd * 0.88, ds.pursuit);
+          this.moveToward(p, ip.x, ip.y, spd * 0.88, dt);
+        }
       }
     }
   }
 
-  private landingZone():[number,number] {
-    if (!this.ball.inFlight) return[this.ball.x,this.ball.y];
-    const t=this.ball.vz>0?(this.ball.vz*2)/GRAVITY:0.4;
-    return[clamp(this.ball.x+this.ball.vx*t,PF_X0,PF_X1),clamp(this.ball.y+this.ball.vy*t,30,FH-30)];
+  private landingZone(): [number, number] {
+    if (!this.ball.inFlight) return [this.ball.x, this.ball.y];
+    const t = this.ball.vz > 0 ? (this.ball.vz * 2) / GRAVITY : 0.4;
+    return [
+      clamp(this.ball.x + this.ball.vx * t, PF_X0, PF_X1),
+      clamp(this.ball.y + this.ball.vy * t, 30, FH - 30),
+    ];
   }
-  private intercept(p:ColoredPlayer,tgt:ColoredPlayer,spd:number,pursuit:number):Vec2 {
-    const dist_=d2(p.x,p.y,tgt.x,tgt.y), t=dist_/(spd+1);
-    return{x:tgt.x+tgt.vx*t*pursuit,y:tgt.y+tgt.vy*t*pursuit};
+  private intercept(
+    p: ColoredPlayer,
+    tgt: ColoredPlayer,
+    spd: number,
+    pursuit: number,
+  ): Vec2 {
+    const dist_ = d2(p.x, p.y, tgt.x, tgt.y),
+      t = dist_ / (spd + 1);
+    return { x: tgt.x + tgt.vx * t * pursuit, y: tgt.y + tgt.vy * t * pursuit };
   }
-  private moveToward(p:ColoredPlayer,tx:number,ty:number,spd:number,dt:number) {
-    const dx=tx-p.x,dy=ty-p.y;
-    if (Math.sqrt(dx*dx+dy*dy)<5) return;
-    const[nx,ny]=norm(dx,dy);
-    p.vx+=nx*ACCEL*1.6*dt; p.vy+=ny*ACCEL*1.6*dt;
-    const s=Math.sqrt(p.vx**2+p.vy**2);
-    if (s>spd) { p.vx=p.vx/s*spd; p.vy=p.vy/s*spd; }
-    p.facingRight=dx>0;
+  private moveToward(
+    p: ColoredPlayer,
+    tx: number,
+    ty: number,
+    spd: number,
+    dt: number,
+  ) {
+    const dx = tx - p.x,
+      dy = ty - p.y;
+    if (Math.sqrt(dx * dx + dy * dy) < 5) return;
+    const [nx, ny] = norm(dx, dy);
+    p.vx += nx * ACCEL * 1.6 * dt;
+    p.vy += ny * ACCEL * 1.6 * dt;
+    const s = Math.sqrt(p.vx ** 2 + p.vy ** 2);
+    if (s > spd) {
+      p.vx = (p.vx / s) * spd;
+      p.vy = (p.vy / s) * spd;
+    }
+    p.facingRight = dx > 0;
   }
 
   // Gap-based blocking: A/B/C gaps; climbs to second level (LBs) after 2s
   // Gap Locking: on RUN plays, blockers stay engaged for an extra 1.5s (4.0s vs 2.5s)
-  private doBlockers(dt:number) {
-    const olRoles=new Set(['C','LG','RG','LT','RT']);
-    const QB=this.players.find(p=>p.role==='QB');
-    const carrier=this.players.find(p=>p.isCarrier&&!p.isTackled);
-    const blockTime=this.state.phaseTimer;
-    const isRunPlay=this.state.selectedPlay?.isRun===true;
-    const blockWindow=isRunPlay?4.0:2.5; // Gap Locking +1.5s on runs
-    const blockEffective=blockTime<blockWindow;
-    const climbToSecondLevel=blockTime>2.0; // after 2s, target LBs
+  // Pass Protection: LT/RT dynamically track closest rusher per side; RB chips unblocked blitzers
+  private doBlockers(dt: number) {
+    const olRoles = new Set(["C", "LG", "RG", "LT", "RT"]);
+    const QB = this.players.find((p) => p.role === "QB");
+    const carrier = this.players.find((p) => p.isCarrier && !p.isTackled);
+    const blockTime = this.state.phaseTimer;
+    const isRunPlay = this.state.selectedPlay?.isRun === true;
+    const blockWindow = isRunPlay ? 4.0 : 2.5; // Gap Locking +1.5s on runs
+    const blockEffective = blockTime < blockWindow;
+    const climbToSecondLevel = blockTime > 2.0;
 
-    for (const ol of this.players) {
-      if (!olRoles.has(ol.role)) continue;
-      let targetId=ol.blockTarget;
+    // ─── PASS PROTECTION: re-assign targets every frame ──────────
+    if (!isRunPlay && QB && blockEffective) {
+      // All active pass rushers within threat range, sorted by proximity to QB
+      const rushers = this.players
+        .filter(p =>
+          !p.isOffense && !p.isTackled &&
+          (p.role === 'DL' || p.role === 'LB') &&
+          d2(p.x, p.y, QB.x, QB.y) < 280
+        )
+        .sort((a, b) => d2(a.x, a.y, QB.x, QB.y) - d2(b.x, b.y, QB.x, QB.y));
 
-      // Second-level climb: after 2s, OL targets the nearest LB in their gap area
-      if (climbToSecondLevel&&blockTime<blockWindow+0.5) {
-        const lbs=this.players.filter(p=>p.role==='LB'&&!p.isTackled);
-        if (lbs.length>0) {
-          const nearest=lbs.reduce((a,b)=>d2(ol.x,ol.y,a.x,a.y)<d2(ol.x,ol.y,b.x,b.y)?a:b);
-          targetId=nearest.id;
+      const assigned = new Set<number>();
+
+      // Tackles first: LT owns rushers above QB (lower y), RT owns rushers below QB (higher y)
+      const LT = this.players.find(p => p.role === 'LT');
+      const RT = this.players.find(p => p.role === 'RT');
+      if (LT) {
+        const thr = rushers.find(r => r.y < QB.y && !assigned.has(r.id))
+                 ?? rushers.find(r => !assigned.has(r.id));
+        if (thr) { LT.blockTarget = thr.id; assigned.add(thr.id); }
+      }
+      if (RT) {
+        const thr = rushers.find(r => r.y >= QB.y && !assigned.has(r.id))
+                 ?? rushers.find(r => !assigned.has(r.id));
+        if (thr) { RT.blockTarget = thr.id; assigned.add(thr.id); }
+      }
+
+      // Interior OL (C, LG, RG): each picks up the closest unassigned rusher
+      for (const ol of this.players.filter(p => p.role === 'C' || p.role === 'LG' || p.role === 'RG')) {
+        const thr = rushers
+          .filter(r => !assigned.has(r.id))
+          .sort((a, b) => d2(ol.x, ol.y, a.x, a.y) - d2(ol.x, ol.y, b.x, b.y))[0];
+        if (thr) { ol.blockTarget = thr.id; assigned.add(thr.id); }
+      }
+
+      // TE edge protection: picks the closest rusher threatening the edge of the pocket
+      const TE = this.players.find(p => p.role === 'TE');
+      if (TE) {
+        const thr = rushers
+          .filter(r => !assigned.has(r.id))
+          .sort((a, b) => d2(TE.x, TE.y, a.x, a.y) - d2(TE.x, TE.y, b.x, b.y))[0];
+        if (thr) { TE.blockTarget = thr.id; assigned.add(thr.id); }
+      }
+
+      // RB chip block: if not a carrier and not running a route, chip the closest unblocked rusher
+      const RB = this.players.find(p => p.role === 'RB' && !p.isCarrier && !p.routeActive);
+      if (RB) {
+        const thr = rushers
+          .filter(r => !assigned.has(r.id))
+          .sort((a, b) => d2(RB.x, RB.y, a.x, a.y) - d2(RB.x, RB.y, b.x, b.y))[0];
+        if (thr) { RB.blockTarget = thr.id; assigned.add(thr.id); }
+        else RB.blockTarget = null;
+      }
+    }
+
+    // ─── EXECUTE BLOCKING (apply physics toward targets) ─────────
+    // On pass plays: OL + TE + RB-as-protector all move to their assigned targets
+    // On run plays: OL only (gap-based, static assignments from setupPlay)
+    const blockerFilter = (p: ColoredPlayer) => {
+      if (olRoles.has(p.role)) return true;
+      if (!isRunPlay && p.role === 'TE') return true;
+      if (!isRunPlay && p.role === 'RB' && !p.isCarrier && !p.routeActive) return true;
+      return false;
+    };
+
+    for (const ol of this.players.filter(blockerFilter)) {
+      let targetId = ol.blockTarget;
+
+      // Run play second-level climb: OL re-targets nearest LB after 2s
+      if (isRunPlay && climbToSecondLevel && blockTime < blockWindow + 0.5) {
+        const lbs = this.players.filter((p) => p.role === "LB" && !p.isTackled);
+        if (lbs.length > 0) {
+          const nearest = lbs.reduce((a, b) =>
+            d2(ol.x, ol.y, a.x, a.y) < d2(ol.x, ol.y, b.x, b.y) ? a : b,
+          );
+          targetId = nearest.id;
         }
       }
 
-      const def=this.players.find(p=>p.id===targetId);
-      if (!def) continue;
-      const dist_=d2(ol.x,ol.y,def.x,def.y);
-      if (dist_<30&&blockEffective) {
-        def.vx*=0.55; def.vy*=0.55;
-        ol.engaged=true; ol.engagedTimer=blockTime;
-        this.hadEngagedBlock=true; // track for holding penalty
-        const ref=carrier??QB;
-        if (ref) {
-          const mx=(def.x+ref.x)/2, my=(def.y+ref.y)/2;
-          this.moveToward(ol,mx,my,100,dt);
+      const def = this.players.find((p) => p.id === targetId);
+      if (!def) {
+        // No target: RB or TE without assignment drifts toward pocket depth
+        if (!isRunPlay && QB && (ol.role === 'RB' || ol.role === 'TE')) {
+          this.moveToward(ol, QB.x - 28, QB.y, 80, dt);
         }
-      } else if (dist_<55) {
-        this.moveToward(ol,def.x,def.y,85,dt);
+        continue;
+      }
+
+      const dist_ = d2(ol.x, ol.y, def.x, def.y);
+      const engageRange = ol.role === 'RB' ? 28 : 30;
+      const approachRange = ol.role === 'RB' ? 90 : 58;
+      const approachSpeed = ol.role === 'RB' ? 160 : 90;
+
+      if (dist_ < engageRange && blockEffective) {
+        // Engaged: strongly slow the pass rusher and pin them
+        def.vx *= 0.48;
+        def.vy *= 0.48;
+        ol.engaged = true;
+        ol.engagedTimer = blockTime;
+        if (olRoles.has(ol.role)) this.hadEngagedBlock = true; // OL holding penalty only
+        const ref = carrier ?? QB;
+        if (ref) {
+          const mx = (def.x + ref.x) / 2,
+            my = (def.y + ref.y) / 2;
+          this.moveToward(ol, mx, my, 110, dt);
+        }
+      } else if (dist_ < approachRange) {
+        // Approaching: hustle toward the threat
+        this.moveToward(ol, def.x, def.y, approachSpeed, dt);
+        ol.engaged = false;
+      } else if (!isRunPlay && QB) {
+        // No nearby threat: hold pocket position between QB and nearest rusher
+        const nearRusher = this.players
+          .filter(p => !p.isOffense && !p.isTackled && (p.role === 'DL' || p.role === 'LB'))
+          .sort((a, b) => d2(a.x, a.y, QB.x, QB.y) - d2(b.x, b.y, QB.x, QB.y))[0];
+        if (nearRusher) {
+          const px = (QB.x + nearRusher.x) / 2;
+          const py = (QB.y + nearRusher.y) / 2;
+          this.moveToward(ol, px, py, 55, dt);
+        }
+        ol.engaged = false;
       } else {
-        ol.engaged=false;
+        ol.engaged = false;
       }
     }
   }
 
-  private doRoutes(dt:number) {
+  private doRoutes(dt: number) {
     for (const p of this.players) {
-      if (!p.routeActive||p.routeIndex>=p.routePoints.length) continue;
-      const tgt=p.routePoints[p.routeIndex];
-      if (d2(p.x,p.y,tgt.x,tgt.y)<14) p.routeIndex++;
-      else this.moveToward(p,tgt.x,tgt.y,p.maxSpeed,dt);
+      if (!p.routeActive || p.routeIndex >= p.routePoints.length) continue;
+      const tgt = p.routePoints[p.routeIndex];
+      if (d2(p.x, p.y, tgt.x, tgt.y) < 14) p.routeIndex++;
+      else this.moveToward(p, tgt.x, tgt.y, p.maxSpeed, dt);
     }
   }
 
   private checkTackle() {
-    const carrier=this.players.find(p=>p.isCarrier&&!p.isTackled);
+    const carrier = this.players.find((p) => p.isCarrier && !p.isTackled);
     if (!carrier) return;
-    for (const def of this.players.filter(p=>!p.isOffense&&!p.isTackled)) {
-      if (d2(def.x,def.y,carrier.x,carrier.y)>17) continue;
-      const defSpd=Math.sqrt(def.vx**2+def.vy**2);
-      const wRatio=def.weight/carrier.weight;
-      const tackle=wRatio*(0.55+(defSpd/(carrier.maxSpeed+1))*0.45);
+    for (const def of this.players.filter(
+      (p) => !p.isOffense && !p.isTackled,
+    )) {
+      if (d2(def.x, def.y, carrier.x, carrier.y) > 17) continue;
+      const defSpd = Math.sqrt(def.vx ** 2 + def.vy ** 2);
+      const wRatio = def.weight / carrier.weight;
+      const tackle = wRatio * (0.55 + (defSpd / (carrier.maxSpeed + 1)) * 0.45);
       // Tank momentum-based break: faster = higher break chance (up to 55% at full speed)
-      if (carrier.style==='Tank') {
-        const speedRatio=clamp(Math.sqrt(carrier.vx**2+carrier.vy**2)/carrier.maxSpeed,0,1);
-        const breakChance=0.30+speedRatio*0.25; // 30-55% based on momentum
-        if (Math.random()<breakChance) {
-          this.spawnParts(carrier.x,carrier.y,6,'#ffe066','hit');
-          def.vx*=-0.3; def.vy*=-0.3; continue;
+      if (carrier.style === "Tank") {
+        const speedRatio = clamp(
+          Math.sqrt(carrier.vx ** 2 + carrier.vy ** 2) / carrier.maxSpeed,
+          0,
+          1,
+        );
+        const breakChance = 0.3 + speedRatio * 0.25; // 30-55% based on momentum
+        if (Math.random() < breakChance) {
+          this.spawnParts(carrier.x, carrier.y, 6, "#ffe066", "hit");
+          def.vx *= -0.3;
+          def.vy *= -0.3;
+          continue;
         }
-      } else if (carrier.weight>def.weight+0.35&&Math.random()<0.08) {
+      } else if (carrier.weight > def.weight + 0.35 && Math.random() < 0.08) {
         // Non-tank still has small chance if much heavier
-        def.vx*=-0.2; def.vy*=-0.2; continue;
+        def.vx *= -0.2;
+        def.vy *= -0.2;
+        continue;
       }
-      if (tackle>0.38) {
-        carrier.isTackled=true; carrier.vx=0; carrier.vy=0;
-        this.ball.x=carrier.x; this.ball.y=carrier.y; this.ball.carrier=carrier;
-        this.camera.shakeMag=5+Math.min(7,defSpd/42);
-        this.spawnParts(carrier.x,carrier.y,14,'#7ec850','turf');
-        this.spawnParts(carrier.x,carrier.y,8,'#ffcc88','hit');
-        this.state.phase='tackle_anim'; this.state.phaseTimer=0; break;
+      if (tackle > 0.38) {
+        carrier.isTackled = true;
+        carrier.vx = 0;
+        carrier.vy = 0;
+        this.ball.x = carrier.x;
+        this.ball.y = carrier.y;
+        this.ball.carrier = carrier;
+        this.camera.shakeMag = 5 + Math.min(7, defSpd / 42);
+        this.spawnParts(carrier.x, carrier.y, 14, "#7ec850", "turf");
+        this.spawnParts(carrier.x, carrier.y, 8, "#ffcc88", "hit");
+        this.state.phase = "tackle_anim";
+        this.state.phaseTimer = 0;
+        break;
       }
     }
   }
 
-  private doAnimations(dt:number) {
+  private doAnimations(dt: number) {
     for (const p of this.players) {
-      p.animTimer+=dt;
-      if (p.animTimer>0.1) { p.animTimer=0; if(Math.sqrt(p.vx**2+p.vy**2)>18) p.animFrame=(p.animFrame+1)%4; else p.animFrame=0; }
+      p.animTimer += dt;
+      if (p.animTimer > 0.1) {
+        p.animTimer = 0;
+        if (Math.sqrt(p.vx ** 2 + p.vy ** 2) > 18)
+          p.animFrame = (p.animFrame + 1) % 4;
+        else p.animFrame = 0;
+      }
     }
   }
 
   // ─── PARTICLES ───────────────────────────────────────
-  private spawnParts(x:number,y:number,n:number,color:string,type:Particle['type']) {
-    for (let i=0;i<n;i++) {
-      const ang=rnd(0,Math.PI*2),spd=rnd(55,220);
-      this.particles.push({x,y,vx:Math.cos(ang)*spd,vy:Math.sin(ang)*spd,life:rnd(0.35,0.85),maxLife:0.85,color,size:rnd(2,5),type,gravity:type==='turf'?320:type==='confetti'?180:75});
+  private spawnParts(
+    x: number,
+    y: number,
+    n: number,
+    color: string,
+    type: Particle["type"],
+  ) {
+    for (let i = 0; i < n; i++) {
+      const ang = rnd(0, Math.PI * 2),
+        spd = rnd(55, 220);
+      this.particles.push({
+        x,
+        y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        life: rnd(0.35, 0.85),
+        maxLife: 0.85,
+        color,
+        size: rnd(2, 5),
+        type,
+        gravity: type === "turf" ? 320 : type === "confetti" ? 180 : 75,
+      });
     }
   }
-  private doParticles(dt:number) {
-    for (let i=this.particles.length-1;i>=0;i--) {
-      const p=this.particles[i]; p.life-=dt;
-      if (p.life<=0) { this.particles.splice(i,1); continue; }
-      p.x+=p.vx*dt; p.y+=p.vy*dt; p.vy+=p.gravity*dt; p.vx*=0.95; p.vy*=0.96;
+  private doParticles(dt: number) {
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const p = this.particles[i];
+      p.life -= dt;
+      if (p.life <= 0) {
+        this.particles.splice(i, 1);
+        continue;
+      }
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vy += p.gravity * dt;
+      p.vx *= 0.95;
+      p.vy *= 0.96;
     }
   }
 
-  private showCommentary(text:string) {
+  private showCommentary(text: string) {
     if (!this.state.sliders.commentaryEnabled) return;
-    this.commentaryText=text; this.commentaryTimer=3.5;
+    this.commentaryText = text;
+    this.commentaryTimer = 3.5;
   }
 
   // ─── CAMERA ──────────────────────────────────────────
-  private doCamera(dt:number) {
-    const cam=this.camera, ph=this.state.phase;
-    if (['landing','guest_warning','favorite_team','tutorial','team_select','match_prep','sliders','player_customize','commentary','coin_toss','kickoff','pause','kick_meter'].includes(ph)) {
-      cam.x=FW/2; cam.y=FH/2; cam.zoom=1.0; cam.targetZoom=1.0; cam.shakeX=0; cam.shakeY=0; cam.shakeMag=0; return;
+  private doCamera(dt: number) {
+    const cam = this.camera,
+      ph = this.state.phase;
+    if (
+      [
+        "landing",
+        "guest_warning",
+        "favorite_team",
+        "tutorial",
+        "team_select",
+        "match_prep",
+        "sliders",
+        "player_customize",
+        "commentary",
+        "coin_toss",
+        "kickoff",
+        "pause",
+        "kick_meter",
+      ].includes(ph)
+    ) {
+      cam.x = FW / 2;
+      cam.y = FH / 2;
+      cam.zoom = 1.0;
+      cam.targetZoom = 1.0;
+      cam.shakeX = 0;
+      cam.shakeY = 0;
+      cam.shakeMag = 0;
+      return;
     }
-    if (cam.shakeMag>0.5) { cam.shakeX=rnd(-cam.shakeMag,cam.shakeMag); cam.shakeY=rnd(-cam.shakeMag,cam.shakeMag); cam.shakeMag*=cam.shakeFade; }
-    else { cam.shakeX=0; cam.shakeY=0; cam.shakeMag=0; }
-    cam.zoom=lerp(cam.zoom,cam.targetZoom,7*dt);
-    let tx=FW/2;
-    const carrier=this.players.find(p=>p.isCarrier&&!p.isTackled);
-    if (carrier) tx=carrier.x;
-    else if (this.ball.inFlight) tx=this.ball.x;
-    else { const QB=this.players.find(p=>p.role==='QB'); if(QB) tx=QB.x; }
-    const hz=(CW/2)/cam.zoom;
-    tx=clamp(tx,hz+30,FW-hz-30);
-    cam.x=lerp(cam.x,tx,5.5*dt); cam.y=lerp(cam.y,FH/2,5.5*dt);
+    if (cam.shakeMag > 0.5) {
+      cam.shakeX = rnd(-cam.shakeMag, cam.shakeMag);
+      cam.shakeY = rnd(-cam.shakeMag, cam.shakeMag);
+      cam.shakeMag *= cam.shakeFade;
+    } else {
+      cam.shakeX = 0;
+      cam.shakeY = 0;
+      cam.shakeMag = 0;
+    }
+    cam.zoom = lerp(cam.zoom, cam.targetZoom, 7 * dt);
+    let tx = FW / 2;
+    const carrier = this.players.find((p) => p.isCarrier && !p.isTackled);
+    if (carrier) tx = carrier.x;
+    else if (this.ball.inFlight) tx = this.ball.x;
+    else {
+      const QB = this.players.find((p) => p.role === "QB");
+      if (QB) tx = QB.x;
+    }
+    const hz = CW / 2 / cam.zoom;
+    tx = clamp(tx, hz + 30, FW - hz - 30);
+    cam.x = lerp(cam.x, tx, 5.5 * dt);
+    cam.y = lerp(cam.y, FH / 2, 5.5 * dt);
   }
-  private w2s(wx:number,wy:number):Vec2 {
-    const c=this.camera;
-    return{x:(wx-c.x)*c.zoom+CW/2+c.shakeX,y:(wy-c.y)*c.zoom+CH/2+c.shakeY};
+  private w2s(wx: number, wy: number): Vec2 {
+    const c = this.camera;
+    return {
+      x: (wx - c.x) * c.zoom + CW / 2 + c.shakeX,
+      y: (wy - c.y) * c.zoom + CH / 2 + c.shakeY,
+    };
   }
-  private s2w(sx:number,sy:number):Vec2 {
-    const c=this.camera;
-    return{x:(sx-CW/2-c.shakeX)/c.zoom+c.x,y:(sy-CH/2-c.shakeY)/c.zoom+c.y};
+  private s2w(sx: number, sy: number): Vec2 {
+    const c = this.camera;
+    return {
+      x: (sx - CW / 2 - c.shakeX) / c.zoom + c.x,
+      y: (sy - CH / 2 - c.shakeY) / c.zoom + c.y,
+    };
   }
 
   // ═══════════════════════════════════════════════════════
   //  RENDER — MAIN DISPATCH
   // ═══════════════════════════════════════════════════════
   render() {
-    const ctx=this.ctx;
-    ctx.fillStyle='#0a0e18'; ctx.fillRect(0,0,CW,CH);
-    const ph=this.state.phase;
-    if (ph==='landing')          { this.rLanding(); return; }
-    if (ph==='guest_warning')    { this.rLanding(); this.rGuestWarning(); return; }
-    if (ph==='favorite_team')    { this.rFavoriteTeam(); return; }
-    if (ph==='tutorial')         { this.rTutorial(); return; }
-    if (ph==='main_menu')        { this.rMainMenu(); return; }
-    if (ph==='play_now_sub')     { this.rMainMenu(); this.rPlayNowSub(); return; }
-    if (ph==='coming_soon')      { this.rMainMenu(); this.rComingSoon(); return; }
-    if (ph==='team_select')      { this.rTeamSelect(); return; }
-    if (ph==='match_prep')       { this.rMatchPrep(); return; }
-    if (ph==='sliders')          { this.rSliders(); return; }
-    if (ph==='player_customize') { this.rPlayerCustomize(); return; }
-    if (ph==='commentary')       { this.rCommentary(); return; }
-    if (ph==='coin_toss')        { this.rCoinToss(); return; }
+    const ctx = this.ctx;
+    ctx.fillStyle = "#0a0e18";
+    ctx.fillRect(0, 0, CW, CH);
+    const ph = this.state.phase;
+    if (ph === "landing") {
+      this.rLanding();
+      return;
+    }
+    if (ph === "guest_warning") {
+      this.rLanding();
+      this.rGuestWarning();
+      return;
+    }
+    if (ph === "favorite_team") {
+      this.rFavoriteTeam();
+      return;
+    }
+    if (ph === "tutorial") {
+      this.rTutorial();
+      return;
+    }
+    if (ph === "main_menu") {
+      this.rMainMenu();
+      return;
+    }
+    if (ph === "play_now_sub") {
+      this.rMainMenu();
+      this.rPlayNowSub();
+      return;
+    }
+    if (ph === "coming_soon") {
+      this.rMainMenu();
+      this.rComingSoon();
+      return;
+    }
+    if (ph === "team_select") {
+      this.rTeamSelect();
+      return;
+    }
+    if (ph === "match_prep") {
+      this.rMatchPrep();
+      return;
+    }
+    if (ph === "sliders") {
+      this.rSliders();
+      return;
+    }
+    if (ph === "player_customize") {
+      this.rPlayerCustomize();
+      return;
+    }
+    if (ph === "commentary") {
+      this.rCommentary();
+      return;
+    }
+    if (ph === "coin_toss") {
+      this.rCoinToss();
+      return;
+    }
 
     ctx.save();
-    ctx.translate(CW/2+this.camera.shakeX,CH/2+this.camera.shakeY);
-    ctx.scale(this.camera.zoom,this.camera.zoom);
-    ctx.translate(-this.camera.x,-this.camera.y);
-    this.rField(); this.rFirstDown(); this.rWeather(); this.rParticles(); this.rPlayers(); this.rBall();
+    ctx.translate(CW / 2 + this.camera.shakeX, CH / 2 + this.camera.shakeY);
+    ctx.scale(this.camera.zoom, this.camera.zoom);
+    ctx.translate(-this.camera.x, -this.camera.y);
+    this.rField();
+    this.rFirstDown();
+    this.rWeather();
+    this.rParticles();
+    this.rPlayers();
+    this.rBall();
     ctx.restore();
 
-    if (ph==='kickoff') { this.rHUD(); this.rKickoff(); return; }
-    if (ph==='kick_meter') { this.rKickMeter(); return; }
-    this.rHUD(); this.rCommentaryOverlay(); this.rSidelineReactions();
-    if (ph==='play_call')                          this.rPlayCall();
-    else if (ph==='pre_snap')                      this.rPreSnap();
-    else if (ph==='pass_mode')                     this.rPassMode();
-    else if (ph==='result')                        this.rResult();
-    else if (ph==='touchdown')                     this.rTouchdown();
-    else if (ph==='turnover')                      this.rTurnover();
-    else if (ph==='game_over')                     this.rGameOver();
-    else if (ph==='live'||ph==='ball_in_air')      this.rLiveHint();
-    else if (ph==='pause')                         this.rPause();
+    if (ph === "kickoff") {
+      this.rHUD();
+      this.rKickoff();
+      return;
+    }
+    if (ph === "kick_meter") {
+      this.rKickMeter();
+      return;
+    }
+    this.rHUD();
+    this.rCommentaryOverlay();
+    this.rSidelineReactions();
+    if (ph === "play_call") this.rPlayCall();
+    else if (ph === "pre_snap") this.rPreSnap();
+    else if (ph === "pass_mode") this.rPassMode();
+    else if (ph === "result") this.rResult();
+    else if (ph === "touchdown") this.rTouchdown();
+    else if (ph === "turnover") this.rTurnover();
+    else if (ph === "game_over") this.rGameOver();
+    else if (ph === "live" || ph === "ball_in_air") this.rLiveHint();
+    else if (ph === "pause") this.rPause();
   }
 
   // ─── FIELD ───────────────────────────────────────────
   private rField() {
-    const ctx=this.ctx, s=this.state;
-    ctx.fillStyle='#2d7a2d'; ctx.fillRect(0,0,FW,FH);
-    for (let i=0;i<10;i++) { ctx.fillStyle=i%2===0?'#2d7a2d':'#287228'; ctx.fillRect(PF_X0+i*100,22,100,FH-44); }
-    ctx.fillStyle='#235823'; ctx.fillRect(0,0,FW,22); ctx.fillRect(0,FH-22,FW,22);
-    const oTeam=s.possession==='home'?s.homeTeam:s.awayTeam;
-    const dTeam=s.possession==='home'?s.awayTeam:s.homeTeam;
-    ctx.fillStyle=oTeam.primary; ctx.fillRect(0,0,EZW,FH);
-    ctx.fillStyle=dTeam.primary; ctx.fillRect(PF_X1,0,EZW,FH);
-    ctx.save(); ctx.font='bold 20px "Courier New",monospace'; ctx.textAlign='center';
-    ctx.fillStyle=oTeam.secondary;
-    ctx.save(); ctx.translate(EZW/2,FH/2); ctx.rotate(-Math.PI/2); ctx.fillText(oTeam.name.toUpperCase(),0,7); ctx.restore();
-    ctx.fillStyle=dTeam.secondary;
-    ctx.save(); ctx.translate(PF_X1+EZW/2,FH/2); ctx.rotate(Math.PI/2); ctx.fillText(dTeam.name.toUpperCase(),0,7); ctx.restore();
+    const ctx = this.ctx,
+      s = this.state;
+    ctx.fillStyle = "#2d7a2d";
+    ctx.fillRect(0, 0, FW, FH);
+    for (let i = 0; i < 10; i++) {
+      ctx.fillStyle = i % 2 === 0 ? "#2d7a2d" : "#287228";
+      ctx.fillRect(PF_X0 + i * 100, 22, 100, FH - 44);
+    }
+    ctx.fillStyle = "#235823";
+    ctx.fillRect(0, 0, FW, 22);
+    ctx.fillRect(0, FH - 22, FW, 22);
+    const oTeam = s.possession === "home" ? s.homeTeam : s.awayTeam;
+    const dTeam = s.possession === "home" ? s.awayTeam : s.homeTeam;
+    ctx.fillStyle = oTeam.primary;
+    ctx.fillRect(0, 0, EZW, FH);
+    ctx.fillStyle = dTeam.primary;
+    ctx.fillRect(PF_X1, 0, EZW, FH);
+    ctx.save();
+    ctx.font = 'bold 20px "Courier New",monospace';
+    ctx.textAlign = "center";
+    ctx.fillStyle = oTeam.secondary;
+    ctx.save();
+    ctx.translate(EZW / 2, FH / 2);
+    ctx.rotate(-Math.PI / 2);
+    ctx.fillText(oTeam.name.toUpperCase(), 0, 7);
     ctx.restore();
-    ctx.strokeStyle='#fff'; ctx.lineWidth=3;
-    ctx.beginPath(); ctx.moveTo(PF_X0,0); ctx.lineTo(PF_X0,FH); ctx.moveTo(PF_X1,0); ctx.lineTo(PF_X1,FH); ctx.stroke();
-    ctx.strokeStyle='rgba(255,255,255,0.75)'; ctx.lineWidth=2;
-    for (let y=10;y<=100;y+=10) { if(y===0||y===100)continue; const lx=PF_X0+y*YARD; ctx.beginPath(); ctx.moveTo(lx,22); ctx.lineTo(lx,FH-22); ctx.stroke(); }
-    ctx.strokeStyle='rgba(255,255,255,0.45)'; ctx.lineWidth=1.5;
-    for (let y=5;y<100;y+=5) { if(y%10===0)continue; const lx=PF_X0+y*YARD; ctx.beginPath(); ctx.moveTo(lx-4,FH/2-60); ctx.lineTo(lx+4,FH/2-60); ctx.moveTo(lx-4,FH/2+60); ctx.lineTo(lx+4,FH/2+60); ctx.stroke(); }
-    ctx.fillStyle='rgba(255,255,255,0.65)'; ctx.font='bold 13px "Courier New",monospace'; ctx.textAlign='center';
-    [10,20,30,40,50,40,30,20,10].forEach((n,i)=>{ const lx=PF_X0+(i+1)*100; ctx.fillText(String(n),lx,38); ctx.fillText(String(n),lx,FH-26); });
-    ctx.strokeStyle='#fff'; ctx.lineWidth=3; ctx.strokeRect(PF_X0,22,PF_X1-PF_X0,FH-44);
-    if (s.settings.timeOfDay==='Night') {
-      ctx.fillStyle='rgba(0,0,30,0.45)'; ctx.fillRect(0,0,FW,FH);
-      ctx.save(); ctx.globalCompositeOperation='lighter'; ctx.fillStyle='rgba(255,255,200,0.04)';
-      for (let lx=300;lx<=900;lx+=300) { ctx.beginPath(); ctx.ellipse(lx,FH/2,200,FH/2,0,0,Math.PI*2); ctx.fill(); }
+    ctx.fillStyle = dTeam.secondary;
+    ctx.save();
+    ctx.translate(PF_X1 + EZW / 2, FH / 2);
+    ctx.rotate(Math.PI / 2);
+    ctx.fillText(dTeam.name.toUpperCase(), 0, 7);
+    ctx.restore();
+    ctx.restore();
+    ctx.strokeStyle = "#fff";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(PF_X0, 0);
+    ctx.lineTo(PF_X0, FH);
+    ctx.moveTo(PF_X1, 0);
+    ctx.lineTo(PF_X1, FH);
+    ctx.stroke();
+    ctx.strokeStyle = "rgba(255,255,255,0.75)";
+    ctx.lineWidth = 2;
+    for (let y = 10; y <= 100; y += 10) {
+      if (y === 0 || y === 100) continue;
+      const lx = PF_X0 + y * YARD;
+      ctx.beginPath();
+      ctx.moveTo(lx, 22);
+      ctx.lineTo(lx, FH - 22);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = "rgba(255,255,255,0.45)";
+    ctx.lineWidth = 1.5;
+    for (let y = 5; y < 100; y += 5) {
+      if (y % 10 === 0) continue;
+      const lx = PF_X0 + y * YARD;
+      ctx.beginPath();
+      ctx.moveTo(lx - 4, FH / 2 - 60);
+      ctx.lineTo(lx + 4, FH / 2 - 60);
+      ctx.moveTo(lx - 4, FH / 2 + 60);
+      ctx.lineTo(lx + 4, FH / 2 + 60);
+      ctx.stroke();
+    }
+    ctx.fillStyle = "rgba(255,255,255,0.65)";
+    ctx.font = 'bold 13px "Courier New",monospace';
+    ctx.textAlign = "center";
+    [10, 20, 30, 40, 50, 40, 30, 20, 10].forEach((n, i) => {
+      const lx = PF_X0 + (i + 1) * 100;
+      ctx.fillText(String(n), lx, 38);
+      ctx.fillText(String(n), lx, FH - 26);
+    });
+    ctx.strokeStyle = "#fff";
+    ctx.lineWidth = 3;
+    ctx.strokeRect(PF_X0, 22, PF_X1 - PF_X0, FH - 44);
+    if (s.settings.timeOfDay === "Night") {
+      ctx.fillStyle = "rgba(0,0,30,0.45)";
+      ctx.fillRect(0, 0, FW, FH);
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      ctx.fillStyle = "rgba(255,255,200,0.04)";
+      for (let lx = 300; lx <= 900; lx += 300) {
+        ctx.beginPath();
+        ctx.ellipse(lx, FH / 2, 200, FH / 2, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.restore();
-    } else if (s.settings.timeOfDay==='Afternoon') { ctx.fillStyle='rgba(255,180,80,0.07)'; ctx.fillRect(0,0,FW,FH); }
+    } else if (s.settings.timeOfDay === "Afternoon") {
+      ctx.fillStyle = "rgba(255,180,80,0.07)";
+      ctx.fillRect(0, 0, FW, FH);
+    }
   }
 
   private rFirstDown() {
-    const ctx=this.ctx, fx=PF_X0+this.state.firstDownMarker*YARD;
-    if (fx<=PF_X0||fx>=PF_X1) return;
-    ctx.strokeStyle='#FFE500'; ctx.lineWidth=3; ctx.setLineDash([7,5]);
-    ctx.beginPath(); ctx.moveTo(fx,22); ctx.lineTo(fx,FH-22); ctx.stroke(); ctx.setLineDash([]);
+    const ctx = this.ctx,
+      fx = PF_X0 + this.state.firstDownMarker * YARD;
+    if (fx <= PF_X0 || fx >= PF_X1) return;
+    ctx.strokeStyle = "#FFE500";
+    ctx.lineWidth = 3;
+    ctx.setLineDash([7, 5]);
+    ctx.beginPath();
+    ctx.moveTo(fx, 22);
+    ctx.lineTo(fx, FH - 22);
+    ctx.stroke();
+    ctx.setLineDash([]);
   }
 
   private rWeather() {
-    const ctx=this.ctx, w=this.state.settings.weather, t=this.weatherTimer;
-    if (w==='Rain') {
-      ctx.strokeStyle='rgba(150,180,255,0.25)'; ctx.lineWidth=1;
-      for (let i=0;i<35;i++) { const rx=((i*137.5+t*320)%FW),ry=((i*71.3+t*480)%FH); ctx.beginPath(); ctx.moveTo(rx,ry); ctx.lineTo(rx-6,ry+18); ctx.stroke(); }
-    } else if (w==='Snow') {
-      ctx.fillStyle='rgba(230,240,255,0.55)';
-      for (let i=0;i<25;i++) { const sx=((i*89.7+t*40)%FW),sy=((i*53.1+t*70)%FH); ctx.beginPath(); ctx.arc(sx,sy,rnd(1,2.5),0,Math.PI*2); ctx.fill(); }
+    const ctx = this.ctx,
+      w = this.state.settings.weather,
+      t = this.weatherTimer;
+    if (w === "Rain") {
+      ctx.strokeStyle = "rgba(150,180,255,0.25)";
+      ctx.lineWidth = 1;
+      for (let i = 0; i < 35; i++) {
+        const rx = (i * 137.5 + t * 320) % FW,
+          ry = (i * 71.3 + t * 480) % FH;
+        ctx.beginPath();
+        ctx.moveTo(rx, ry);
+        ctx.lineTo(rx - 6, ry + 18);
+        ctx.stroke();
+      }
+    } else if (w === "Snow") {
+      ctx.fillStyle = "rgba(230,240,255,0.55)";
+      for (let i = 0; i < 25; i++) {
+        const sx = (i * 89.7 + t * 40) % FW,
+          sy = (i * 53.1 + t * 70) % FH;
+        ctx.beginPath();
+        ctx.arc(sx, sy, rnd(1, 2.5), 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
   }
 
   // ─── PLAYERS ─────────────────────────────────────────
   private rPlayers() {
-    const ctx=this.ctx;
+    const ctx = this.ctx;
     for (const p of this.players) {
-      const px=p.x-PW/2, py=p.y-PH/2;
-      ctx.fillStyle='rgba(0,0,0,0.28)'; ctx.beginPath(); ctx.ellipse(p.x,p.y+PH/2+2,PW/2+1,3,0,0,Math.PI*2); ctx.fill();
-      ctx.fillStyle=p.isTackled?'#666':p.tc; ctx.fillRect(px,py,PW,PH);
-      ctx.fillStyle=p.isTackled?'#555':p.ac; ctx.fillRect(px,py,PW,5); ctx.fillRect(px,py+PH-5,PW,5);
-      ctx.fillStyle=p.txc||'#fff'; ctx.font='bold 7px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText(String(p.number),p.x,p.y+4);
-      if (!p.isTackled&&Math.sqrt(p.vx**2+p.vy**2)>25) { const lo=[0,3,0,-3][p.animFrame]; ctx.fillStyle=p.ac; ctx.fillRect(px+1,py+PH-6,4,6+lo); ctx.fillRect(px+PW-5,py+PH-6,4,6-lo); }
-      ctx.fillStyle='rgba(255,255,255,0.5)'; ctx.font='6px "Courier New",monospace'; ctx.fillText(p.role,p.x,py-2);
-      if (p.isCarrier&&!p.isTackled) {
-        ctx.strokeStyle='#FFE500'; ctx.lineWidth=2; ctx.strokeRect(px-2,py-2,PW+4,PH+4);
-        ctx.fillStyle='#8B4513'; ctx.beginPath(); ctx.ellipse(p.facingRight?p.x+PW/2+3:p.x-PW/2-3,p.y,5,3.5,0.4,0,Math.PI*2); ctx.fill();
+      const px = p.x - PW / 2,
+        py = p.y - PH / 2;
+      ctx.fillStyle = "rgba(0,0,0,0.28)";
+      ctx.beginPath();
+      ctx.ellipse(p.x, p.y + PH / 2 + 2, PW / 2 + 1, 3, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = p.isTackled ? "#666" : p.tc;
+      ctx.fillRect(px, py, PW, PH);
+      ctx.fillStyle = p.isTackled ? "#555" : p.ac;
+      ctx.fillRect(px, py, PW, 5);
+      ctx.fillRect(px, py + PH - 5, PW, 5);
+      ctx.fillStyle = p.txc || "#fff";
+      ctx.font = 'bold 7px "Courier New",monospace';
+      ctx.textAlign = "center";
+      ctx.fillText(String(p.number), p.x, p.y + 4);
+      if (!p.isTackled && Math.sqrt(p.vx ** 2 + p.vy ** 2) > 25) {
+        const lo = [0, 3, 0, -3][p.animFrame];
+        ctx.fillStyle = p.ac;
+        ctx.fillRect(px + 1, py + PH - 6, 4, 6 + lo);
+        ctx.fillRect(px + PW - 5, py + PH - 6, 4, 6 - lo);
       }
-      if (p.isUserControlled&&!p.isCarrier&&!p.isOffense&&!p.isTackled) { ctx.strokeStyle='#00ddff'; ctx.lineWidth=2; ctx.strokeRect(px-2,py-2,PW+4,PH+4); }
-      if (p.isTackled) { ctx.fillStyle='rgba(255,80,80,0.35)'; ctx.fillRect(px-2,py-2,PW+4,PH+4); }
+      ctx.fillStyle = "rgba(255,255,255,0.5)";
+      ctx.font = '6px "Courier New",monospace';
+      ctx.fillText(p.role, p.x, py - 2);
+      if (p.isCarrier && !p.isTackled) {
+        ctx.strokeStyle = "#FFE500";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(px - 2, py - 2, PW + 4, PH + 4);
+        ctx.fillStyle = "#8B4513";
+        ctx.beginPath();
+        ctx.ellipse(
+          p.facingRight ? p.x + PW / 2 + 3 : p.x - PW / 2 - 3,
+          p.y,
+          5,
+          3.5,
+          0.4,
+          0,
+          Math.PI * 2,
+        );
+        ctx.fill();
+      }
+      if (p.isUserControlled && !p.isCarrier && !p.isOffense && !p.isTackled) {
+        ctx.strokeStyle = "#00ddff";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(px - 2, py - 2, PW + 4, PH + 4);
+      }
+      if (p.isTackled) {
+        ctx.fillStyle = "rgba(255,80,80,0.35)";
+        ctx.fillRect(px - 2, py - 2, PW + 4, PH + 4);
+      }
       // Player name on hover-style display (above head)
-      ctx.fillStyle='rgba(255,255,255,0.45)'; ctx.font='5.5px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText(p.name,p.x,py-8);
+      ctx.fillStyle = "rgba(255,255,255,0.45)";
+      ctx.font = '5.5px "Courier New",monospace';
+      ctx.textAlign = "center";
+      ctx.fillText(p.name, p.x, py - 8);
       // Stamina bar
-      if (p.isUserControlled&&!p.isTackled) {
-        const bw=PW+4,bx2=px-2,by2=py-14;
-        ctx.fillStyle='#222'; ctx.fillRect(bx2,by2,bw,3);
-        const ratio=p.stamina/100;
-        ctx.fillStyle=ratio>0.5?'#44ff44':ratio>0.25?'#ffaa00':'#ff4444';
-        ctx.fillRect(bx2,by2,bw*ratio,3);
+      if (p.isUserControlled && !p.isTackled) {
+        const bw = PW + 4,
+          bx2 = px - 2,
+          by2 = py - 14;
+        ctx.fillStyle = "#222";
+        ctx.fillRect(bx2, by2, bw, 3);
+        const ratio = p.stamina / 100;
+        ctx.fillStyle =
+          ratio > 0.5 ? "#44ff44" : ratio > 0.25 ? "#ffaa00" : "#ff4444";
+        ctx.fillRect(bx2, by2, bw * ratio, 3);
       }
     }
   }
 
   private rBall() {
-    const ctx=this.ctx;
+    const ctx = this.ctx;
     if (this.ball.carrier) return;
-    const bx=this.ball.x, by=this.ball.y-this.ball.z*0.38;
-    if (this.ball.z>2) { const sr=Math.max(2.5,8-this.ball.z*0.04); ctx.fillStyle=`rgba(0,0,0,${Math.max(0.05,0.3-this.ball.z*0.0025)})`; ctx.beginPath(); ctx.ellipse(bx,this.ball.y,sr,sr*0.38,0,0,Math.PI*2); ctx.fill(); }
-    ctx.save(); ctx.translate(bx,by); ctx.rotate(this.ball.spin*0.13);
-    ctx.fillStyle='#8B4513'; ctx.beginPath(); ctx.ellipse(0,0,9,5.5,0,0,Math.PI*2); ctx.fill();
-    ctx.strokeStyle='#fff'; ctx.lineWidth=1.2; ctx.beginPath(); ctx.moveTo(-3,-1.5); ctx.lineTo(3,-1.5); ctx.moveTo(-2.5,0); ctx.lineTo(2.5,0); ctx.moveTo(-3,1.5); ctx.lineTo(3,1.5); ctx.stroke(); ctx.restore();
+    const bx = this.ball.x,
+      by = this.ball.y - this.ball.z * 0.38;
+    if (this.ball.z > 2) {
+      const sr = Math.max(2.5, 8 - this.ball.z * 0.04);
+      ctx.fillStyle = `rgba(0,0,0,${Math.max(0.05, 0.3 - this.ball.z * 0.0025)})`;
+      ctx.beginPath();
+      ctx.ellipse(bx, this.ball.y, sr, sr * 0.38, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.save();
+    ctx.translate(bx, by);
+    ctx.rotate(this.ball.spin * 0.13);
+    ctx.fillStyle = "#8B4513";
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 9, 5.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#fff";
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(-3, -1.5);
+    ctx.lineTo(3, -1.5);
+    ctx.moveTo(-2.5, 0);
+    ctx.lineTo(2.5, 0);
+    ctx.moveTo(-3, 1.5);
+    ctx.lineTo(3, 1.5);
+    ctx.stroke();
+    ctx.restore();
   }
 
   private rParticles() {
-    const ctx=this.ctx;
+    const ctx = this.ctx;
     for (const p of this.particles) {
-      ctx.globalAlpha=Math.max(0,p.life/p.maxLife); ctx.fillStyle=p.color;
-      if (p.type==='confetti') { ctx.save(); ctx.translate(p.x,p.y); ctx.rotate(p.life*5); ctx.fillRect(-p.size/2,-p.size/4,p.size,p.size*0.5); ctx.restore(); }
-      else { ctx.beginPath(); ctx.arc(p.x,p.y,p.size,0,Math.PI*2); ctx.fill(); }
+      ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+      ctx.fillStyle = p.color;
+      if (p.type === "confetti") {
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.life * 5);
+        ctx.fillRect(-p.size / 2, -p.size / 4, p.size, p.size * 0.5);
+        ctx.restore();
+      } else {
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
-    ctx.globalAlpha=1;
+    ctx.globalAlpha = 1;
   }
 
   // ─── HUD (ESPN/FOX TV STYLE) ─────────────────────────
   private rHUD() {
-    const ctx=this.ctx, s=this.state;
-    const home=s.homeTeam, away=s.awayTeam;
-    const userOnOffense=s.possession===s.controlledTeam;
+    const ctx = this.ctx,
+      s = this.state;
+    const home = s.homeTeam,
+      away = s.awayTeam;
+    const userOnOffense = s.possession === s.controlledTeam;
 
     // Scoreboard bar — full-width dark strip
-    ctx.fillStyle='rgba(8,10,20,0.95)'; ctx.fillRect(0,0,CW,50);
-    ctx.strokeStyle='rgba(255,255,255,0.08)'; ctx.lineWidth=1; ctx.strokeRect(0,0,CW,50);
+    ctx.fillStyle = "rgba(8,10,20,0.95)";
+    ctx.fillRect(0, 0, CW, 50);
+    ctx.strokeStyle = "rgba(255,255,255,0.08)";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(0, 0, CW, 50);
     // Network bug (top-left logo area)
-    ctx.fillStyle='#cc2200'; ctx.fillRect(0,0,5,50);
+    ctx.fillStyle = "#cc2200";
+    ctx.fillRect(0, 0, 5, 50);
 
     // Home block — authentic team color
-    ctx.fillStyle=home.primary; ctx.fillRect(6,4,118,42);
-    ctx.fillStyle=home.secondary; ctx.fillRect(6,40,118,6); // accent stripe
-    ctx.fillStyle=home.textColor;
-    ctx.font='bold 9px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText(home.name,65,17);
-    ctx.font='bold 22px "Courier New",monospace'; ctx.fillText(String(s.homeScore),65,40);
-    if (s.controlledTeam==='home') { ctx.fillStyle='#00ddff'; ctx.font='bold 7px "Courier New",monospace'; ctx.fillText('YOU',65,6); }
-    if (s.possession==='home') { ctx.fillStyle='#FFE500'; ctx.font='8px sans-serif'; ctx.fillText('▶',126,28); }
+    ctx.fillStyle = home.primary;
+    ctx.fillRect(6, 4, 118, 42);
+    ctx.fillStyle = home.secondary;
+    ctx.fillRect(6, 40, 118, 6); // accent stripe
+    ctx.fillStyle = home.textColor;
+    ctx.font = 'bold 9px "Courier New",monospace';
+    ctx.textAlign = "center";
+    ctx.fillText(home.name, 65, 17);
+    ctx.font = 'bold 22px "Courier New",monospace';
+    ctx.fillText(String(s.homeScore), 65, 40);
+    if (s.controlledTeam === "home") {
+      ctx.fillStyle = "#00ddff";
+      ctx.font = 'bold 7px "Courier New",monospace';
+      ctx.fillText("YOU", 65, 6);
+    }
+    if (s.possession === "home") {
+      ctx.fillStyle = "#FFE500";
+      ctx.font = "8px sans-serif";
+      ctx.fillText("▶", 126, 28);
+    }
 
     // Away block
-    ctx.fillStyle=away.primary; ctx.fillRect(CW-124,4,118,42);
-    ctx.fillStyle=away.secondary; ctx.fillRect(CW-124,40,118,6);
-    ctx.fillStyle=away.textColor;
-    ctx.font='bold 9px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText(away.name,CW-65,17);
-    ctx.font='bold 22px "Courier New",monospace'; ctx.fillText(String(s.awayScore),CW-65,40);
-    if (s.controlledTeam==='away') { ctx.fillStyle='#00ddff'; ctx.font='bold 7px "Courier New",monospace'; ctx.fillText('YOU',CW-65,6); }
-    if (s.possession==='away') { ctx.fillStyle='#FFE500'; ctx.font='8px sans-serif'; ctx.fillText('◀',CW-130,28); }
+    ctx.fillStyle = away.primary;
+    ctx.fillRect(CW - 124, 4, 118, 42);
+    ctx.fillStyle = away.secondary;
+    ctx.fillRect(CW - 124, 40, 118, 6);
+    ctx.fillStyle = away.textColor;
+    ctx.font = 'bold 9px "Courier New",monospace';
+    ctx.textAlign = "center";
+    ctx.fillText(away.name, CW - 65, 17);
+    ctx.font = 'bold 22px "Courier New",monospace';
+    ctx.fillText(String(s.awayScore), CW - 65, 40);
+    if (s.controlledTeam === "away") {
+      ctx.fillStyle = "#00ddff";
+      ctx.font = 'bold 7px "Courier New",monospace';
+      ctx.fillText("YOU", CW - 65, 6);
+    }
+    if (s.possession === "away") {
+      ctx.fillStyle = "#FFE500";
+      ctx.font = "8px sans-serif";
+      ctx.fillText("◀", CW - 130, 28);
+    }
 
     // Center clock + quarter
-    ctx.fillStyle='#fff'; ctx.font='bold 11px "Courier New",monospace'; ctx.textAlign='center';
-    ctx.fillText(`Q${s.quarter}`,CW/2,16);
-    const mm=Math.floor(s.timeRemaining/60), ss2=Math.floor(s.timeRemaining%60);
-    ctx.font='bold 19px "Courier New",monospace'; ctx.fillText(`${mm}:${ss2.toString().padStart(2,'0')}`,CW/2,40);
+    ctx.fillStyle = "#fff";
+    ctx.font = 'bold 11px "Courier New",monospace';
+    ctx.textAlign = "center";
+    ctx.fillText(`Q${s.quarter}`, CW / 2, 16);
+    const mm = Math.floor(s.timeRemaining / 60),
+      ss2 = Math.floor(s.timeRemaining % 60);
+    ctx.font = 'bold 19px "Courier New",monospace';
+    ctx.fillText(`${mm}:${ss2.toString().padStart(2, "0")}`, CW / 2, 40);
 
     // Difficulty badge
-    ctx.fillStyle='#444'; ctx.font='8px "Courier New",monospace'; ctx.textAlign='left';
-    ctx.fillText(s.difficulty,135,14);
+    ctx.fillStyle = "#444";
+    ctx.font = '8px "Courier New",monospace';
+    ctx.textAlign = "left";
+    ctx.fillText(s.difficulty, 135, 14);
     // Weather badge
-    const wicon=s.settings.weather==='Rain'?'🌧':s.settings.weather==='Snow'?'❄':s.settings.weather==='Thin Air'?'🏔':'☀';
-    const ticon=s.settings.timeOfDay==='Night'?'🌙':s.settings.timeOfDay==='Afternoon'?'🌅':'';
-    ctx.font='10px sans-serif'; ctx.fillText(wicon+ticon,135,30);
+    const wicon =
+      s.settings.weather === "Rain"
+        ? "🌧"
+        : s.settings.weather === "Snow"
+          ? "❄"
+          : s.settings.weather === "Thin Air"
+            ? "🏔"
+            : "☀";
+    const ticon =
+      s.settings.timeOfDay === "Night"
+        ? "🌙"
+        : s.settings.timeOfDay === "Afternoon"
+          ? "🌅"
+          : "";
+    ctx.font = "10px sans-serif";
+    ctx.fillText(wicon + ticon, 135, 30);
 
     // Down & Distance bar
-    ctx.fillStyle='rgba(6,8,18,0.92)'; ctx.fillRect(0,50,CW,24);
-    ctx.strokeStyle='rgba(255,255,255,0.06)'; ctx.lineWidth=1; ctx.strokeRect(0,50,CW,24);
-    const inPlay=['live','pass_mode','ball_in_air','tackle_anim','pre_snap','result'].includes(s.phase);
+    ctx.fillStyle = "rgba(6,8,18,0.92)";
+    ctx.fillRect(0, 50, CW, 24);
+    ctx.strokeStyle = "rgba(255,255,255,0.06)";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(0, 50, CW, 24);
+    const inPlay = [
+      "live",
+      "pass_mode",
+      "ball_in_air",
+      "tackle_anim",
+      "pre_snap",
+      "result",
+    ].includes(s.phase);
     if (inPlay) {
-      const dn=['1ST','2ND','3RD','4TH'][s.down-1]??`${s.down}TH`;
-      const yl=s.fieldPosition<=50?`OWN ${Math.round(s.fieldPosition)}`:`OPP ${Math.round(100-s.fieldPosition)}`;
+      const dn = ["1ST", "2ND", "3RD", "4TH"][s.down - 1] ?? `${s.down}TH`;
+      const yl =
+        s.fieldPosition <= 50
+          ? `OWN ${Math.round(s.fieldPosition)}`
+          : `OPP ${Math.round(100 - s.fieldPosition)}`;
       // Down colored indicator
-      const dnColor=s.down===1?'#44ff44':s.down===2?'#ffcc00':s.down===3?'#ff8800':'#ff4444';
-      ctx.fillStyle=dnColor; ctx.font='bold 11px "Courier New",monospace'; ctx.textAlign='left';
-      ctx.fillText(dn,138,65);
-      ctx.fillStyle='#ccc'; ctx.font='bold 11px "Courier New",monospace'; ctx.textAlign='center';
-      ctx.fillText(`& ${s.distance}  ·  ${yl}`,CW/2-10,65);
+      const dnColor =
+        s.down === 1
+          ? "#44ff44"
+          : s.down === 2
+            ? "#ffcc00"
+            : s.down === 3
+              ? "#ff8800"
+              : "#ff4444";
+      ctx.fillStyle = dnColor;
+      ctx.font = 'bold 11px "Courier New",monospace';
+      ctx.textAlign = "left";
+      ctx.fillText(dn, 138, 65);
+      ctx.fillStyle = "#ccc";
+      ctx.font = 'bold 11px "Courier New",monospace';
+      ctx.textAlign = "center";
+      ctx.fillText(`& ${s.distance}  ·  ${yl}`, CW / 2 - 10, 65);
     }
-    if (!userOnOffense&&['live','pre_snap','ball_in_air'].includes(s.phase)) {
-      ctx.fillStyle='#00ddff'; ctx.font='bold 8px "Courier New",monospace'; ctx.textAlign='left'; ctx.fillText('DEF MLB #54',138,58);
-      ctx.fillStyle='#556'; ctx.font='7px "Courier New",monospace'; ctx.fillText('[TAB] switch',138,68);
+    if (
+      !userOnOffense &&
+      ["live", "pre_snap", "ball_in_air"].includes(s.phase)
+    ) {
+      ctx.fillStyle = "#00ddff";
+      ctx.font = 'bold 8px "Courier New",monospace';
+      ctx.textAlign = "left";
+      ctx.fillText("DEF MLB #54", 138, 58);
+      ctx.fillStyle = "#556";
+      ctx.font = '7px "Courier New",monospace';
+      ctx.fillText("[TAB] switch", 138, 68);
     }
 
     // Pause button below scoreboard
-    ctx.fillStyle='#151a28'; ctx.fillRect(CW-72,52,62,20);
-    ctx.strokeStyle='#2a3a4e'; ctx.lineWidth=1; ctx.strokeRect(CW-72,52,62,20);
-    ctx.fillStyle='#556'; ctx.font='bold 9px "Courier New",monospace'; ctx.textAlign='center';
-    ctx.fillText('⏸ PAUSE [P]',CW-41,65);
+    ctx.fillStyle = "#151a28";
+    ctx.fillRect(CW - 72, 52, 62, 20);
+    ctx.strokeStyle = "#2a3a4e";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(CW - 72, 52, 62, 20);
+    ctx.fillStyle = "#556";
+    ctx.font = 'bold 9px "Courier New",monospace';
+    ctx.textAlign = "center";
+    ctx.fillText("⏸ PAUSE [P]", CW - 41, 65);
 
     this.rMiniMap();
   }
 
   private rMiniMap() {
-    const ctx=this.ctx, s=this.state;
-    const mw=180,mh=9,mx2=CW/2-mw/2,my2=76;
-    ctx.fillStyle='#111'; ctx.fillRect(mx2-2,my2-2,mw+4,mh+4);
-    ctx.fillStyle='#286628'; ctx.fillRect(mx2,my2,mw,mh);
-    const fdx=mx2+(s.firstDownMarker/100)*mw;
-    ctx.fillStyle='#FFE500'; ctx.fillRect(fdx-1,my2,2,mh);
-    const bpx=mx2+(s.fieldPosition/100)*mw;
-    const pt=s.possession==='home'?s.homeTeam:s.awayTeam;
-    ctx.fillStyle=pt.secondary; ctx.fillRect(bpx-3,my2,6,mh);
+    const ctx = this.ctx,
+      s = this.state;
+    const mw = 180,
+      mh = 9,
+      mx2 = CW / 2 - mw / 2,
+      my2 = 76;
+    ctx.fillStyle = "#111";
+    ctx.fillRect(mx2 - 2, my2 - 2, mw + 4, mh + 4);
+    ctx.fillStyle = "#286628";
+    ctx.fillRect(mx2, my2, mw, mh);
+    const fdx = mx2 + (s.firstDownMarker / 100) * mw;
+    ctx.fillStyle = "#FFE500";
+    ctx.fillRect(fdx - 1, my2, 2, mh);
+    const bpx = mx2 + (s.fieldPosition / 100) * mw;
+    const pt = s.possession === "home" ? s.homeTeam : s.awayTeam;
+    ctx.fillStyle = pt.secondary;
+    ctx.fillRect(bpx - 3, my2, 6, mh);
   }
 
   // ─── COMMENTARY OVERLAY ──────────────────────────────
   private rCommentaryOverlay() {
-    if (this.commentaryTimer<=0||!this.commentaryText) return;
-    const ctx=this.ctx;
-    const a=Math.min(1,this.commentaryTimer)*Math.min(1,(this.commentaryTimer/3.5)*4);
-    ctx.globalAlpha=Math.max(0,a);
+    if (this.commentaryTimer <= 0 || !this.commentaryText) return;
+    const ctx = this.ctx;
+    const a =
+      Math.min(1, this.commentaryTimer) *
+      Math.min(1, (this.commentaryTimer / 3.5) * 4);
+    ctx.globalAlpha = Math.max(0, a);
     // ESPN-style bottom ticker
-    ctx.fillStyle='rgba(0,0,0,0.82)'; ctx.fillRect(0,CH-40,CW,40);
-    ctx.fillStyle='#cc2200'; ctx.fillRect(0,CH-40,5,40);
-    ctx.fillStyle='#ffe066'; ctx.font='bold 13px "Courier New",monospace'; ctx.textAlign='center';
-    ctx.fillText(this.commentaryText,CW/2,CH-17);
-    ctx.globalAlpha=1;
+    ctx.fillStyle = "rgba(0,0,0,0.82)";
+    ctx.fillRect(0, CH - 40, CW, 40);
+    ctx.fillStyle = "#cc2200";
+    ctx.fillRect(0, CH - 40, 5, 40);
+    ctx.fillStyle = "#ffe066";
+    ctx.font = 'bold 13px "Courier New",monospace';
+    ctx.textAlign = "center";
+    ctx.fillText(this.commentaryText, CW / 2, CH - 17);
+    ctx.globalAlpha = 1;
   }
 
   // ─── PLAY CALL ───────────────────────────────────────
   private rPlayCall() {
-    const ctx=this.ctx, s=this.state, cx=CW/2,cy=CH/2, userOnOffense=s.possession===s.controlledTeam;
-    ctx.fillStyle='rgba(0,0,0,0.88)'; ctx.fillRect(0,72,CW,CH-72);
+    const ctx = this.ctx,
+      s = this.state,
+      cx = CW / 2,
+      cy = CH / 2,
+      userOnOffense = s.possession === s.controlledTeam;
+    ctx.fillStyle = "rgba(0,0,0,0.88)";
+    ctx.fillRect(0, 72, CW, CH - 72);
     // Larger panel for 5-run/8-pass layout
-    const panH=s.down===4?310:290;
-    ctx.fillStyle='#0d1322'; ctx.fillRect(cx-250,cy-130,500,panH); ctx.strokeStyle='#2a3a5e'; ctx.lineWidth=2; ctx.strokeRect(cx-250,cy-130,500,panH);
+    const panH = s.down === 4 ? 310 : 290;
+    ctx.fillStyle = "#0d1322";
+    ctx.fillRect(cx - 250, cy - 130, 500, panH);
+    ctx.strokeStyle = "#2a3a5e";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(cx - 250, cy - 130, 500, panH);
     if (userOnOffense) {
-      ctx.fillStyle='#fff'; ctx.font='bold 14px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('◀  OFFENSIVE PLAYBOOK  ▶',cx,cy-107);
-      ctx.strokeStyle='#2a3a5e'; ctx.lineWidth=1; ctx.beginPath(); ctx.moveTo(cx,cy-92); ctx.lineTo(cx,cy+130); ctx.stroke();
-      ctx.fillStyle='#778'; ctx.font='bold 10px "Courier New",monospace';
-      ctx.fillText('🏃 RUN',cx-120,cy-92); ctx.fillText('🏈 PASS',cx+120,cy-92);
+      ctx.fillStyle = "#fff";
+      ctx.font = 'bold 14px "Courier New",monospace';
+      ctx.textAlign = "center";
+      ctx.fillText("◀  OFFENSIVE PLAYBOOK  ▶", cx, cy - 107);
+      ctx.strokeStyle = "#2a3a5e";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 92);
+      ctx.lineTo(cx, cy + 130);
+      ctx.stroke();
+      ctx.fillStyle = "#778";
+      ctx.font = 'bold 10px "Courier New",monospace';
+      ctx.fillText("🏃 RUN", cx - 120, cy - 92);
+      ctx.fillText("🏈 PASS", cx + 120, cy - 92);
 
-      const runPlays=PLAYS.filter(p=>p.isRun);
-      const pasPlays=PLAYS.filter(p=>!p.isRun);
-      const maxRows=Math.max(runPlays.length,pasPlays.length);
-      const ROW_H=46;
-      for (let i=0;i<maxRows;i++) {
-        const by=cy-80+i*ROW_H;
+      const runPlays = PLAYS.filter((p) => p.isRun);
+      const pasPlays = PLAYS.filter((p) => !p.isRun);
+      const maxRows = Math.max(runPlays.length, pasPlays.length);
+      const ROW_H = 46;
+      for (let i = 0; i < maxRows; i++) {
+        const by = cy - 80 + i * ROW_H;
         // Run side
-        if (i<runPlays.length) {
-          const pl=runPlays[i], idx=PLAYS.indexOf(pl), sel=s.menuCursor===idx;
-          ctx.fillStyle=sel?'#1a3060':'#131824'; ctx.fillRect(cx-238,by,228,40);
-          if (sel) { ctx.strokeStyle='#4488ee'; ctx.lineWidth=2; ctx.strokeRect(cx-238,by,228,40); }
-          ctx.fillStyle=sel?'#fff':'#bbb'; ctx.font='bold 10px "Courier New",monospace'; ctx.textAlign='center';
-          ctx.fillText(`[${idx+1}] ${pl.name}`,cx-124,by+14);
-          ctx.fillStyle='#668'; ctx.font='8px "Courier New",monospace'; ctx.fillText(pl.description,cx-124,by+28);
+        if (i < runPlays.length) {
+          const pl = runPlays[i],
+            idx = PLAYS.indexOf(pl),
+            sel = s.menuCursor === idx;
+          ctx.fillStyle = sel ? "#1a3060" : "#131824";
+          ctx.fillRect(cx - 238, by, 228, 40);
+          if (sel) {
+            ctx.strokeStyle = "#4488ee";
+            ctx.lineWidth = 2;
+            ctx.strokeRect(cx - 238, by, 228, 40);
+          }
+          ctx.fillStyle = sel ? "#fff" : "#bbb";
+          ctx.font = 'bold 10px "Courier New",monospace';
+          ctx.textAlign = "center";
+          ctx.fillText(`[${idx + 1}] ${pl.name}`, cx - 124, by + 14);
+          ctx.fillStyle = "#668";
+          ctx.font = '8px "Courier New",monospace';
+          ctx.fillText(pl.description, cx - 124, by + 28);
         }
         // Pass side
-        if (i<pasPlays.length) {
-          const pl=pasPlays[i], idx=PLAYS.indexOf(pl), sel=s.menuCursor===idx;
-          ctx.fillStyle=sel?'#3a1020':'#131824'; ctx.fillRect(cx+10,by,228,40);
-          if (sel) { ctx.strokeStyle='#ee4444'; ctx.lineWidth=2; ctx.strokeRect(cx+10,by,228,40); }
-          ctx.fillStyle=sel?'#fff':'#bbb'; ctx.font='bold 10px "Courier New",monospace'; ctx.textAlign='center';
-          ctx.fillText(`[${idx+1}] ${pl.name}`,cx+124,by+14);
-          ctx.fillStyle='#688'; ctx.font='8px "Courier New",monospace'; ctx.fillText(pl.description,cx+124,by+28);
+        if (i < pasPlays.length) {
+          const pl = pasPlays[i],
+            idx = PLAYS.indexOf(pl),
+            sel = s.menuCursor === idx;
+          ctx.fillStyle = sel ? "#3a1020" : "#131824";
+          ctx.fillRect(cx + 10, by, 228, 40);
+          if (sel) {
+            ctx.strokeStyle = "#ee4444";
+            ctx.lineWidth = 2;
+            ctx.strokeRect(cx + 10, by, 228, 40);
+          }
+          ctx.fillStyle = sel ? "#fff" : "#bbb";
+          ctx.font = 'bold 10px "Courier New",monospace';
+          ctx.textAlign = "center";
+          ctx.fillText(`[${idx + 1}] ${pl.name}`, cx + 124, by + 14);
+          ctx.fillStyle = "#688";
+          ctx.font = '8px "Courier New",monospace';
+          ctx.fillText(pl.description, cx + 124, by + 28);
         }
       }
 
       // 4th down special teams buttons
-      if (s.down===4) {
-        const isDenver=s.homeTeam.city==='Denver'||s.awayTeam.city==='Denver';
-        const inFGRange=s.fieldPosition>=(isDenver?50:57);
-        const btnY=cy+148;
-        ctx.fillStyle='#1a1a2a'; ctx.fillRect(cx-220,btnY,190,32);
-        ctx.strokeStyle='#ffcc00'; ctx.lineWidth=2; ctx.strokeRect(cx-220,btnY,190,32);
-        ctx.fillStyle='#ffcc00'; ctx.font='bold 12px "Courier New",monospace'; ctx.textAlign='center';
-        ctx.fillText('⬆ PUNT',cx-125,btnY+20);
+      if (s.down === 4) {
+        const isDenver =
+          s.homeTeam.city === "Denver" || s.awayTeam.city === "Denver";
+        const inFGRange = s.fieldPosition >= (isDenver ? 50 : 57);
+        const btnY = cy + 148;
+        ctx.fillStyle = "#1a1a2a";
+        ctx.fillRect(cx - 220, btnY, 190, 32);
+        ctx.strokeStyle = "#ffcc00";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(cx - 220, btnY, 190, 32);
+        ctx.fillStyle = "#ffcc00";
+        ctx.font = 'bold 12px "Courier New",monospace';
+        ctx.textAlign = "center";
+        ctx.fillText("⬆ PUNT", cx - 125, btnY + 20);
         if (inFGRange) {
-          ctx.fillStyle='#1a2a1a'; ctx.fillRect(cx+30,btnY,190,32);
-          ctx.strokeStyle='#44ff88'; ctx.lineWidth=2; ctx.strokeRect(cx+30,btnY,190,32);
-          ctx.fillStyle='#44ff88'; ctx.font='bold 12px "Courier New",monospace';
-          ctx.fillText(`🏉 FIELD GOAL (${isDenver?'50+':'57+'}yd)`,cx+125,btnY+20);
+          ctx.fillStyle = "#1a2a1a";
+          ctx.fillRect(cx + 30, btnY, 190, 32);
+          ctx.strokeStyle = "#44ff88";
+          ctx.lineWidth = 2;
+          ctx.strokeRect(cx + 30, btnY, 190, 32);
+          ctx.fillStyle = "#44ff88";
+          ctx.font = 'bold 12px "Courier New",monospace';
+          ctx.fillText(
+            `🏉 FIELD GOAL (${isDenver ? "50+" : "57+"}yd)`,
+            cx + 125,
+            btnY + 20,
+          );
         }
       }
-      ctx.fillStyle='#4488ee'; ctx.font='bold 10px "Courier New",monospace'; ctx.textAlign='center';
-      ctx.fillText(s.down===4?'4TH DOWN — Go for it, Punt, or FG!':'⚔ YOUR OFFENSE  [SPACE to snap]',cx,cy+140+(s.down===4?20:0));
+      ctx.fillStyle = "#4488ee";
+      ctx.font = 'bold 10px "Courier New",monospace';
+      ctx.textAlign = "center";
+      ctx.fillText(
+        s.down === 4
+          ? "4TH DOWN — Go for it, Punt, or FG!"
+          : "⚔ YOUR OFFENSE  [SPACE to snap]",
+        cx,
+        cy + 140 + (s.down === 4 ? 20 : 0),
+      );
     } else {
-      ctx.fillStyle='#ee8844'; ctx.font='bold 14px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('🛡 PICK DEFENSIVE FORMATION',cx,cy-107);
-      ctx.fillStyle='#556'; ctx.font='9px "Courier New",monospace'; ctx.fillText('[TAB] switch defender',cx,cy-89);
-      for (let i=0;i<DEF_PLAYS.length;i++) {
-        const dp=DEF_PLAYS[i], by=cy-78+i*52, sel=s.menuCursor===i;
-        ctx.fillStyle=sel?'#1a2540':'#131824'; ctx.fillRect(cx-218,by,436,45);
-        if (sel) { ctx.strokeStyle='#ee8844'; ctx.lineWidth=2; ctx.strokeRect(cx-218,by,436,45); }
-        ctx.fillStyle=sel?'#fff':'#bbb'; ctx.font='bold 11px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText(`[${i+1}] ${dp.name}`,cx,by+16);
-        ctx.fillStyle='#778'; ctx.font='9px "Courier New",monospace'; ctx.fillText(dp.description,cx,by+32);
+      ctx.fillStyle = "#ee8844";
+      ctx.font = 'bold 14px "Courier New",monospace';
+      ctx.textAlign = "center";
+      ctx.fillText("🛡 PICK DEFENSIVE FORMATION", cx, cy - 107);
+      ctx.fillStyle = "#556";
+      ctx.font = '9px "Courier New",monospace';
+      ctx.fillText("[TAB] switch defender", cx, cy - 89);
+      for (let i = 0; i < DEF_PLAYS.length; i++) {
+        const dp = DEF_PLAYS[i],
+          by = cy - 78 + i * 52,
+          sel = s.menuCursor === i;
+        ctx.fillStyle = sel ? "#1a2540" : "#131824";
+        ctx.fillRect(cx - 218, by, 436, 45);
+        if (sel) {
+          ctx.strokeStyle = "#ee8844";
+          ctx.lineWidth = 2;
+          ctx.strokeRect(cx - 218, by, 436, 45);
+        }
+        ctx.fillStyle = sel ? "#fff" : "#bbb";
+        ctx.font = 'bold 11px "Courier New",monospace';
+        ctx.textAlign = "center";
+        ctx.fillText(`[${i + 1}] ${dp.name}`, cx, by + 16);
+        ctx.fillStyle = "#778";
+        ctx.font = '9px "Courier New",monospace';
+        ctx.fillText(dp.description, cx, by + 32);
       }
-      ctx.fillStyle='#ee8844'; ctx.font='bold 10px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('[SPACE] to confirm',cx,cy+120+(DEF_PLAYS.length-4)*52);
+      ctx.fillStyle = "#ee8844";
+      ctx.font = 'bold 10px "Courier New",monospace';
+      ctx.textAlign = "center";
+      ctx.fillText(
+        "[SPACE] to confirm",
+        cx,
+        cy + 120 + (DEF_PLAYS.length - 4) * 52,
+      );
     }
   }
 
   private rPreSnap() {
-    const ctx=this.ctx, s=this.state, userOnOffense=s.possession===s.controlledTeam;
-    ctx.fillStyle='rgba(0,0,0,0.65)'; ctx.fillRect(0,CH-55,CW,55);
-    ctx.fillStyle='#ffe066'; ctx.font='bold 13px "Courier New",monospace'; ctx.textAlign='center';
+    const ctx = this.ctx,
+      s = this.state,
+      userOnOffense = s.possession === s.controlledTeam;
+    ctx.fillStyle = "rgba(0,0,0,0.65)";
+    ctx.fillRect(0, CH - 55, CW, 55);
+    ctx.fillStyle = "#ffe066";
+    ctx.font = 'bold 13px "Courier New",monospace';
+    ctx.textAlign = "center";
     if (userOnOffense) {
-      ctx.fillText('PRESS [SPACE] TO SNAP — HOLD [LEFT CLICK] TO AIM PASS',CW/2,CH-28);
-      const pl=s.selectedPlay; if(pl){ctx.fillStyle='#fff';ctx.font='10px "Courier New",monospace';ctx.fillText(`▶ ${pl.name} · ${pl.description}`,CW/2,CH-10);}
+      ctx.fillText(
+        "PRESS [SPACE] TO SNAP — HOLD [LEFT CLICK] TO AIM PASS",
+        CW / 2,
+        CH - 28,
+      );
+      const pl = s.selectedPlay;
+      if (pl) {
+        ctx.fillStyle = "#fff";
+        ctx.font = '10px "Courier New",monospace';
+        ctx.fillText(`▶ ${pl.name} · ${pl.description}`, CW / 2, CH - 10);
+      }
     } else {
-      ctx.fillText('CPU HIKING SOON — GET IN POSITION!',CW/2,CH-28);
-      ctx.fillStyle='#00ddff'; ctx.font='10px "Courier New",monospace'; ctx.fillText('WASD: Move MLB #54  ·  SHIFT: Sprint',CW/2,CH-10);
+      ctx.fillText("CPU HIKING SOON — GET IN POSITION!", CW / 2, CH - 28);
+      ctx.fillStyle = "#00ddff";
+      ctx.font = '10px "Courier New",monospace';
+      ctx.fillText("WASD: Move MLB #54  ·  SHIFT: Sprint", CW / 2, CH - 10);
     }
   }
 
   private rPassMode() {
-    const QB=this.players.find(p=>p.role==='QB');
-    if (QB&&this.passTarget) this.rTrajectory(QB,this.passTarget);
-    const ctx=this.ctx;
-    ctx.fillStyle='rgba(0,0,0,0.65)'; ctx.fillRect(0,CH-38,CW,38);
-    ctx.fillStyle='#ff9933'; ctx.font='bold 13px "Courier New",monospace'; ctx.textAlign='center';
-    ctx.fillText('AIM WITH MOUSE — RELEASE LEFT CLICK TO THROW',CW/2,CH-14);
+    const QB = this.players.find((p) => p.role === "QB");
+    if (QB && this.passTarget) this.rTrajectory(QB, this.passTarget);
+    const ctx = this.ctx;
+    ctx.fillStyle = "rgba(0,0,0,0.65)";
+    ctx.fillRect(0, CH - 38, CW, 38);
+    ctx.fillStyle = "#ff9933";
+    ctx.font = 'bold 13px "Courier New",monospace';
+    ctx.textAlign = "center";
+    ctx.fillText(
+      "AIM WITH MOUSE — RELEASE LEFT CLICK TO THROW",
+      CW / 2,
+      CH - 14,
+    );
   }
-  private rTrajectory(QB:ColoredPlayer,target:Vec2) {
-    const ctx=this.ctx, start=this.w2s(QB.x,QB.y), end=this.w2s(target.x,target.y);
-    const dx=end.x-start.x,dy=end.y-start.y, arcH=Math.min(90,Math.sqrt(dx**2+dy**2)*0.28);
-    for (let i=0;i<=22;i++) { const t=i/22; ctx.globalAlpha=(1-t*0.55)*0.88; ctx.fillStyle='#ffe066'; ctx.beginPath(); ctx.arc(start.x+dx*t,start.y+dy*t-arcH*Math.sin(t*Math.PI),3-t*1.2,0,Math.PI*2); ctx.fill(); }
-    ctx.globalAlpha=1;
-    ctx.strokeStyle='rgba(255,224,102,0.75)'; ctx.lineWidth=1.5; ctx.setLineDash([4,3]);
-    ctx.beginPath(); ctx.arc(end.x,end.y,15,0,Math.PI*2); ctx.stroke(); ctx.setLineDash([]);
-    ctx.beginPath(); ctx.moveTo(end.x-20,end.y); ctx.lineTo(end.x+20,end.y); ctx.moveTo(end.x,end.y-20); ctx.lineTo(end.x,end.y+20); ctx.stroke();
+  private rTrajectory(QB: ColoredPlayer, target: Vec2) {
+    const ctx = this.ctx,
+      start = this.w2s(QB.x, QB.y),
+      end = this.w2s(target.x, target.y);
+    const dx = end.x - start.x,
+      dy = end.y - start.y,
+      arcH = Math.min(90, Math.sqrt(dx ** 2 + dy ** 2) * 0.28);
+    for (let i = 0; i <= 22; i++) {
+      const t = i / 22;
+      ctx.globalAlpha = (1 - t * 0.55) * 0.88;
+      ctx.fillStyle = "#ffe066";
+      ctx.beginPath();
+      ctx.arc(
+        start.x + dx * t,
+        start.y + dy * t - arcH * Math.sin(t * Math.PI),
+        3 - t * 1.2,
+        0,
+        Math.PI * 2,
+      );
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = "rgba(255,224,102,0.75)";
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    ctx.arc(end.x, end.y, 15, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.moveTo(end.x - 20, end.y);
+    ctx.lineTo(end.x + 20, end.y);
+    ctx.moveTo(end.x, end.y - 20);
+    ctx.lineTo(end.x, end.y + 20);
+    ctx.stroke();
   }
 
   private rLiveHint() {
-    const ctx=this.ctx, s=this.state, userOnOffense=s.possession===s.controlledTeam;
-    ctx.fillStyle='rgba(0,0,0,0.5)'; ctx.fillRect(0,CH-30,CW,30);
-    ctx.fillStyle='#888'; ctx.font='10px "Courier New",monospace'; ctx.textAlign='center';
+    const ctx = this.ctx,
+      s = this.state,
+      userOnOffense = s.possession === s.controlledTeam;
+    ctx.fillStyle = "rgba(0,0,0,0.5)";
+    ctx.fillRect(0, CH - 30, CW, 30);
+    ctx.fillStyle = "#888";
+    ctx.font = '10px "Courier New",monospace';
+    ctx.textAlign = "center";
     if (userOnOffense) {
-      const c=this.players.find(p=>p.isCarrier);
-      if (c?.role==='QB') ctx.fillText('WASD: Move QB  ·  HOLD LMB: Aim pass  ·  SHIFT: Sprint',CW/2,CH-10);
-      else ctx.fillText('WASD: Run  ·  SHIFT: Sprint  ·  [TANK] breaks tackles — build momentum!',CW/2,CH-10);
-    } else { ctx.fillStyle='#00ddff'; ctx.fillText('WASD: Move MLB #54  ·  SHIFT: Sprint  ·  Chase the ball carrier!',CW/2,CH-10); }
+      const c = this.players.find((p) => p.isCarrier);
+      if (c?.role === "QB")
+        ctx.fillText(
+          "WASD: Move QB  ·  HOLD LMB: Aim pass  ·  SHIFT: Sprint",
+          CW / 2,
+          CH - 10,
+        );
+      else
+        ctx.fillText(
+          "WASD: Run  ·  SHIFT: Sprint  ·  [TANK] breaks tackles — build momentum!",
+          CW / 2,
+          CH - 10,
+        );
+    } else {
+      ctx.fillStyle = "#00ddff";
+      ctx.fillText(
+        "WASD: Move MLB #54  ·  SHIFT: Sprint  ·  Chase the ball carrier!",
+        CW / 2,
+        CH - 10,
+      );
+    }
   }
 
   private rResult() {
-    const ctx=this.ctx, s=this.state, a=Math.min(1,s.phaseTimer*3);
-    ctx.fillStyle=`rgba(0,0,0,${a*0.72})`; ctx.fillRect(0,72,CW,CH-72);
-    ctx.fillStyle=`rgba(255,255,255,${a})`; ctx.font='bold 30px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText(s.resultText,CW/2,CH/2-10);
-    if (s.resultText.includes('FIRST DOWN')) { ctx.fillStyle=`rgba(255,228,80,${a})`; ctx.font='bold 18px "Courier New",monospace'; ctx.fillText('⚡ FIRST DOWN!',CW/2,CH/2+30); }
-    ctx.fillStyle=`rgba(150,150,150,${a*0.7})`; ctx.font='11px "Courier New",monospace'; ctx.fillText('Click or wait for next play...',CW/2,CH/2+68);
+    const ctx = this.ctx,
+      s = this.state,
+      a = Math.min(1, s.phaseTimer * 3);
+    ctx.fillStyle = `rgba(0,0,0,${a * 0.72})`;
+    ctx.fillRect(0, 72, CW, CH - 72);
+    ctx.fillStyle = `rgba(255,255,255,${a})`;
+    ctx.font = 'bold 30px "Courier New",monospace';
+    ctx.textAlign = "center";
+    ctx.fillText(s.resultText, CW / 2, CH / 2 - 10);
+    if (s.resultText.includes("FIRST DOWN")) {
+      ctx.fillStyle = `rgba(255,228,80,${a})`;
+      ctx.font = 'bold 18px "Courier New",monospace';
+      ctx.fillText("⚡ FIRST DOWN!", CW / 2, CH / 2 + 30);
+    }
+    ctx.fillStyle = `rgba(150,150,150,${a * 0.7})`;
+    ctx.font = '11px "Courier New",monospace';
+    ctx.fillText("Click or wait for next play...", CW / 2, CH / 2 + 68);
   }
 
   private rTouchdown() {
-    const ctx=this.ctx, s=this.state;
-    ctx.fillStyle='rgba(0,0,0,0.7)'; ctx.fillRect(0,0,CW,CH);
-    const pulse=1+Math.sin(s.tdAnimTimer*9)*0.045;
-    ctx.save(); ctx.translate(CW/2,CH/2-20); ctx.scale(pulse,pulse);
-    ctx.fillStyle='#FFD700'; ctx.font='bold 52px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('TOUCHDOWN!',0,0); ctx.restore();
-    const tm=s.possession==='home'?s.homeTeam:s.awayTeam;
-    ctx.fillStyle=tm.secondary; ctx.font='bold 20px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText(tm.name.toUpperCase(),CW/2,CH/2+30);
-    ctx.fillStyle='#ccc'; ctx.font='14px "Courier New",monospace'; ctx.fillText(`${s.homeTeam.abbr} ${s.homeScore}  ·  ${s.awayTeam.abbr} ${s.awayScore}`,CW/2,CH/2+58);
+    const ctx = this.ctx,
+      s = this.state;
+    ctx.fillStyle = "rgba(0,0,0,0.7)";
+    ctx.fillRect(0, 0, CW, CH);
+    const pulse = 1 + Math.sin(s.tdAnimTimer * 9) * 0.045;
+    ctx.save();
+    ctx.translate(CW / 2, CH / 2 - 20);
+    ctx.scale(pulse, pulse);
+    ctx.fillStyle = "#FFD700";
+    ctx.font = 'bold 52px "Courier New",monospace';
+    ctx.textAlign = "center";
+    ctx.fillText("TOUCHDOWN!", 0, 0);
+    ctx.restore();
+    const tm = s.possession === "home" ? s.homeTeam : s.awayTeam;
+    ctx.fillStyle = tm.secondary;
+    ctx.font = 'bold 20px "Courier New",monospace';
+    ctx.textAlign = "center";
+    ctx.fillText(tm.name.toUpperCase(), CW / 2, CH / 2 + 30);
+    ctx.fillStyle = "#ccc";
+    ctx.font = '14px "Courier New",monospace';
+    ctx.fillText(
+      `${s.homeTeam.abbr} ${s.homeScore}  ·  ${s.awayTeam.abbr} ${s.awayScore}`,
+      CW / 2,
+      CH / 2 + 58,
+    );
   }
 
   private rTurnover() {
-    const ctx=this.ctx, s=this.state, a=Math.min(1,s.phaseTimer*2.5);
-    ctx.fillStyle=`rgba(0,0,0,${a*0.78})`; ctx.fillRect(0,72,CW,CH-72);
-    ctx.fillStyle=`rgba(255,80,80,${a})`; ctx.font='bold 28px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText(s.turnoverText,CW/2,CH/2-10);
-    const nt=s.possession==='home'?s.homeTeam:s.awayTeam;
-    ctx.fillStyle=`rgba(200,200,200,${a})`; ctx.font='bold 15px "Courier New",monospace'; ctx.fillText(`${nt.name.toUpperCase()} takes over`,CW/2,CH/2+30);
-    ctx.fillStyle=`rgba(160,160,160,${a})`; ctx.font='12px "Courier New",monospace'; ctx.fillText(s.resultText,CW/2,CH/2+58);
+    const ctx = this.ctx,
+      s = this.state,
+      a = Math.min(1, s.phaseTimer * 2.5);
+    ctx.fillStyle = `rgba(0,0,0,${a * 0.78})`;
+    ctx.fillRect(0, 72, CW, CH - 72);
+    ctx.fillStyle = `rgba(255,80,80,${a})`;
+    ctx.font = 'bold 28px "Courier New",monospace';
+    ctx.textAlign = "center";
+    ctx.fillText(s.turnoverText, CW / 2, CH / 2 - 10);
+    const nt = s.possession === "home" ? s.homeTeam : s.awayTeam;
+    ctx.fillStyle = `rgba(200,200,200,${a})`;
+    ctx.font = 'bold 15px "Courier New",monospace';
+    ctx.fillText(`${nt.name.toUpperCase()} takes over`, CW / 2, CH / 2 + 30);
+    ctx.fillStyle = `rgba(160,160,160,${a})`;
+    ctx.font = '12px "Courier New",monospace';
+    ctx.fillText(s.resultText, CW / 2, CH / 2 + 58);
   }
 
   private rGameOver() {
-    const ctx=this.ctx, s=this.state;
-    ctx.fillStyle='rgba(0,0,0,0.93)'; ctx.fillRect(0,0,CW,CH);
-    ctx.fillStyle='#FFE500'; ctx.font='bold 44px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('FINAL SCORE',CW/2,CH/2-90);
-    ctx.fillStyle=s.homeTeam.secondary; ctx.font='bold 22px "Courier New",monospace'; ctx.fillText(`${s.homeTeam.name}  ${s.homeScore}`,CW/2,CH/2-30);
-    ctx.fillStyle=s.awayTeam.secondary; ctx.fillText(`${s.awayTeam.name}  ${s.awayScore}`,CW/2,CH/2+10);
-    const winner=s.homeScore>s.awayScore?s.homeTeam:s.homeScore<s.awayScore?s.awayTeam:null;
-    if (winner) { ctx.fillStyle=winner.secondary; ctx.font='bold 20px "Courier New",monospace'; ctx.fillText(`${winner.name.toUpperCase()} WINS!`,CW/2,CH/2+60); }
-    else { ctx.fillStyle='#aaa'; ctx.font='bold 18px "Courier New",monospace'; ctx.fillText('TIE GAME',CW/2,CH/2+60); }
-    ctx.fillStyle='#FFE500'; ctx.fillRect(CW/2-110,CH/2+95,220,38);
-    ctx.fillStyle='#000'; ctx.font='bold 14px "Courier New",monospace'; ctx.fillText('PLAY AGAIN  [CLICK]',CW/2,CH/2+119);
+    const ctx = this.ctx,
+      s = this.state;
+    ctx.fillStyle = "rgba(0,0,0,0.93)";
+    ctx.fillRect(0, 0, CW, CH);
+    ctx.fillStyle = "#FFE500";
+    ctx.font = 'bold 44px "Courier New",monospace';
+    ctx.textAlign = "center";
+    ctx.fillText("FINAL SCORE", CW / 2, CH / 2 - 90);
+    ctx.fillStyle = s.homeTeam.secondary;
+    ctx.font = 'bold 22px "Courier New",monospace';
+    ctx.fillText(`${s.homeTeam.name}  ${s.homeScore}`, CW / 2, CH / 2 - 30);
+    ctx.fillStyle = s.awayTeam.secondary;
+    ctx.fillText(`${s.awayTeam.name}  ${s.awayScore}`, CW / 2, CH / 2 + 10);
+    const winner =
+      s.homeScore > s.awayScore
+        ? s.homeTeam
+        : s.homeScore < s.awayScore
+          ? s.awayTeam
+          : null;
+    if (winner) {
+      ctx.fillStyle = winner.secondary;
+      ctx.font = 'bold 20px "Courier New",monospace';
+      ctx.fillText(`${winner.name.toUpperCase()} WINS!`, CW / 2, CH / 2 + 60);
+    } else {
+      ctx.fillStyle = "#aaa";
+      ctx.font = 'bold 18px "Courier New",monospace';
+      ctx.fillText("TIE GAME", CW / 2, CH / 2 + 60);
+    }
+    ctx.fillStyle = "#FFE500";
+    ctx.fillRect(CW / 2 - 110, CH / 2 + 95, 220, 38);
+    ctx.fillStyle = "#000";
+    ctx.font = 'bold 14px "Courier New",monospace';
+    ctx.fillText("PLAY AGAIN  [CLICK]", CW / 2, CH / 2 + 119);
   }
 
   private rPause() {
-    const ctx=this.ctx, s=this.state, cx=CW/2,cy=CH/2;
-    ctx.fillStyle='rgba(0,0,0,0.78)'; ctx.fillRect(0,0,CW,CH);
-    ctx.fillStyle='#0d1322'; ctx.fillRect(cx-140,cy-140,280,296); ctx.strokeStyle='#2a3a60'; ctx.lineWidth=2; ctx.strokeRect(cx-140,cy-140,280,296);
-    ctx.fillStyle='#FFE500'; ctx.font='bold 22px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('GAME PAUSED',cx,cy-100);
-    const mm2=Math.floor(s.timeRemaining/60),ss3=Math.floor(s.timeRemaining%60);
-    ctx.fillStyle='#889'; ctx.font='11px "Courier New",monospace';
-    ctx.fillText(`Q${s.quarter}  ${mm2}:${ss3.toString().padStart(2,'0')}  ·  ${s.homeTeam.name} ${s.homeScore} – ${s.awayTeam.name} ${s.awayScore}`,cx,cy-72);
-    const btn=(label:string,y:number,fg:string,bg:string,border:string)=>{ ctx.fillStyle=bg;ctx.fillRect(cx-100,y,200,38);ctx.strokeStyle=border;ctx.lineWidth=2;ctx.strokeRect(cx-100,y,200,38);ctx.fillStyle=fg;ctx.font='bold 13px "Courier New",monospace';ctx.textAlign='center';ctx.fillText(label,cx,y+24); };
-    btn('▶  RESUME  [P / ESC]',cy-50,'#fff','#1a3060','#4488ee');
-    btn('↺  RESTART GAME',cy+4,'#aaa','#1a2535','#3a5070');
-    btn('✕  QUIT TO MENU',cy+54,'#887','#1a1520','#504060');
+    const ctx = this.ctx,
+      s = this.state,
+      cx = CW / 2,
+      cy = CH / 2;
+    ctx.fillStyle = "rgba(0,0,0,0.78)";
+    ctx.fillRect(0, 0, CW, CH);
+    ctx.fillStyle = "#0d1322";
+    ctx.fillRect(cx - 140, cy - 140, 280, 296);
+    ctx.strokeStyle = "#2a3a60";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(cx - 140, cy - 140, 280, 296);
+    ctx.fillStyle = "#FFE500";
+    ctx.font = 'bold 22px "Courier New",monospace';
+    ctx.textAlign = "center";
+    ctx.fillText("GAME PAUSED", cx, cy - 100);
+    const mm2 = Math.floor(s.timeRemaining / 60),
+      ss3 = Math.floor(s.timeRemaining % 60);
+    ctx.fillStyle = "#889";
+    ctx.font = '11px "Courier New",monospace';
+    ctx.fillText(
+      `Q${s.quarter}  ${mm2}:${ss3.toString().padStart(2, "0")}  ·  ${s.homeTeam.name} ${s.homeScore} – ${s.awayTeam.name} ${s.awayScore}`,
+      cx,
+      cy - 72,
+    );
+    const btn = (
+      label: string,
+      y: number,
+      fg: string,
+      bg: string,
+      border: string,
+    ) => {
+      ctx.fillStyle = bg;
+      ctx.fillRect(cx - 100, y, 200, 38);
+      ctx.strokeStyle = border;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(cx - 100, y, 200, 38);
+      ctx.fillStyle = fg;
+      ctx.font = 'bold 13px "Courier New",monospace';
+      ctx.textAlign = "center";
+      ctx.fillText(label, cx, y + 24);
+    };
+    btn("▶  RESUME  [P / ESC]", cy - 50, "#fff", "#1a3060", "#4488ee");
+    btn("↺  RESTART GAME", cy + 4, "#aaa", "#1a2535", "#3a5070");
+    btn("✕  QUIT TO MENU", cy + 54, "#887", "#1a1520", "#504060");
   }
 
   // ─── LANDING ─────────────────────────────────────────
   private rLanding() {
-    const ctx=this.ctx, cx=CW/2, cy=CH/2;
-    const grad=ctx.createLinearGradient(0,0,0,CH); grad.addColorStop(0,'#04080f'); grad.addColorStop(1,'#0a1820');
-    ctx.fillStyle=grad; ctx.fillRect(0,0,CW,CH);
-    ctx.fillStyle='#0d2210'; ctx.fillRect(0,CH*0.55,CW,CH*0.45);
-    ctx.strokeStyle='rgba(255,255,255,0.07)'; ctx.lineWidth=2;
-    for (let i=0;i<10;i++) { const lx=i*(CW/10); ctx.beginPath(); ctx.moveTo(lx,CH*0.55); ctx.lineTo(lx,CH); ctx.stroke(); }
-    ctx.fillStyle='#FFE500'; ctx.font='bold 58px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('GRIDIRON',cx,cy-62);
-    ctx.fillStyle='#fff'; ctx.font='bold 58px "Courier New",monospace'; ctx.fillText('BLITZ',cx,cy-2);
-    ctx.fillStyle='#445'; ctx.font='11px "Courier New",monospace'; ctx.fillText('2D American Football · 32 Teams · Physics-Based Gameplay',cx,cy+22);
+    const ctx = this.ctx,
+      cx = CW / 2,
+      cy = CH / 2;
+    const grad = ctx.createLinearGradient(0, 0, 0, CH);
+    grad.addColorStop(0, "#04080f");
+    grad.addColorStop(1, "#0a1820");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, CW, CH);
+    ctx.fillStyle = "#0d2210";
+    ctx.fillRect(0, CH * 0.55, CW, CH * 0.45);
+    ctx.strokeStyle = "rgba(255,255,255,0.07)";
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 10; i++) {
+      const lx = i * (CW / 10);
+      ctx.beginPath();
+      ctx.moveTo(lx, CH * 0.55);
+      ctx.lineTo(lx, CH);
+      ctx.stroke();
+    }
+    ctx.fillStyle = "#FFE500";
+    ctx.font = 'bold 58px "Courier New",monospace';
+    ctx.textAlign = "center";
+    ctx.fillText("GRIDIRON", cx, cy - 62);
+    ctx.fillStyle = "#fff";
+    ctx.font = 'bold 58px "Courier New",monospace';
+    ctx.fillText("BLITZ", cx, cy - 2);
+    ctx.fillStyle = "#445";
+    ctx.font = '11px "Courier New",monospace';
+    ctx.fillText(
+      "2D American Football · 32 Teams · Physics-Based Gameplay",
+      cx,
+      cy + 22,
+    );
 
     // 3 buttons
-    ctx.fillStyle='#1d7fd4'; ctx.fillRect(cx-130,cy+42,260,40);
-    ctx.strokeStyle='#4aabff'; ctx.lineWidth=2; ctx.strokeRect(cx-130,cy+42,260,40);
-    ctx.fillStyle='#fff'; ctx.font='bold 12px "Courier New",monospace'; ctx.textAlign='center';
-    ctx.fillText('▶  LOG IN WITH REPLIT',cx,cy+67);
+    ctx.fillStyle = "#1d7fd4";
+    ctx.fillRect(cx - 130, cy + 42, 260, 40);
+    ctx.strokeStyle = "#4aabff";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(cx - 130, cy + 42, 260, 40);
+    ctx.fillStyle = "#fff";
+    ctx.font = 'bold 12px "Courier New",monospace';
+    ctx.textAlign = "center";
+    ctx.fillText("▶  LOG IN WITH REPLIT", cx, cy + 67);
 
-    ctx.fillStyle='#1e4a7a'; ctx.fillRect(cx-130,cy+90,260,40);
-    ctx.strokeStyle='#2a6aaa'; ctx.lineWidth=2; ctx.strokeRect(cx-130,cy+90,260,40);
-    ctx.fillStyle='#ccc'; ctx.font='bold 12px "Courier New",monospace';
-    ctx.fillText('CREATE ACCOUNT',cx,cy+115);
+    ctx.fillStyle = "#1e4a7a";
+    ctx.fillRect(cx - 130, cy + 90, 260, 40);
+    ctx.strokeStyle = "#2a6aaa";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(cx - 130, cy + 90, 260, 40);
+    ctx.fillStyle = "#ccc";
+    ctx.font = 'bold 12px "Courier New",monospace';
+    ctx.fillText("CREATE ACCOUNT", cx, cy + 115);
 
-    ctx.fillStyle='#161e2e'; ctx.fillRect(cx-130,cy+138,260,32);
-    ctx.strokeStyle='#2a3a4e'; ctx.lineWidth=2; ctx.strokeRect(cx-130,cy+138,260,32);
-    ctx.fillStyle='#778'; ctx.font='11px "Courier New",monospace';
-    ctx.fillText('PLAY AS GUEST',cx,cy+159);
+    ctx.fillStyle = "#161e2e";
+    ctx.fillRect(cx - 130, cy + 138, 260, 32);
+    ctx.strokeStyle = "#2a3a4e";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(cx - 130, cy + 138, 260, 32);
+    ctx.fillStyle = "#778";
+    ctx.font = '11px "Courier New",monospace';
+    ctx.fillText("PLAY AS GUEST", cx, cy + 159);
 
-    ctx.fillStyle='#334'; ctx.font='9px "Courier New",monospace'; ctx.fillText('[SPACE / ENTER] to start',cx,cy+188);
+    ctx.fillStyle = "#334";
+    ctx.font = '9px "Courier New",monospace';
+    ctx.fillText("[SPACE / ENTER] to start", cx, cy + 188);
   }
 
   // ─── GUEST WARNING OVERLAY ───────────────────────────
   private rGuestWarning() {
-    const ctx=this.ctx, cx=CW/2, cy=CH/2;
-    ctx.fillStyle='rgba(0,0,0,0.82)'; ctx.fillRect(0,0,CW,CH);
-    ctx.fillStyle='#0d1322'; ctx.fillRect(cx-200,cy-90,400,220); ctx.strokeStyle='#cc4400'; ctx.lineWidth=3; ctx.strokeRect(cx-200,cy-90,400,220);
-    ctx.fillStyle='#ff8800'; ctx.font='bold 18px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('⚠  GUEST MODE',cx,cy-60);
-    ctx.fillStyle='#bbb'; ctx.font='13px "Courier New",monospace'; ctx.fillText('Progress will not be saved.',cx,cy-30);
-    ctx.fillStyle='#889'; ctx.font='10px "Courier New",monospace'; ctx.fillText('Your scores and settings reset when you close the game.',cx,cy-10);
-    ctx.fillStyle='#1a6030'; ctx.fillRect(cx-120,cy+20,110,38); ctx.strokeStyle='#2a8040'; ctx.lineWidth=2; ctx.strokeRect(cx-120,cy+20,110,38);
-    ctx.fillStyle='#44ff88'; ctx.font='bold 12px "Courier New",monospace'; ctx.fillText('CONTINUE',cx-65,cy+44);
-    ctx.fillStyle='#3a1020'; ctx.fillRect(cx+10,cy+20,110,38); ctx.strokeStyle='#6a2030'; ctx.lineWidth=2; ctx.strokeRect(cx+10,cy+20,110,38);
-    ctx.fillStyle='#ff8888'; ctx.font='bold 12px "Courier New",monospace'; ctx.fillText('GO BACK',cx+65,cy+44);
+    const ctx = this.ctx,
+      cx = CW / 2,
+      cy = CH / 2;
+    ctx.fillStyle = "rgba(0,0,0,0.82)";
+    ctx.fillRect(0, 0, CW, CH);
+    ctx.fillStyle = "#0d1322";
+    ctx.fillRect(cx - 200, cy - 90, 400, 220);
+    ctx.strokeStyle = "#cc4400";
+    ctx.lineWidth = 3;
+    ctx.strokeRect(cx - 200, cy - 90, 400, 220);
+    ctx.fillStyle = "#ff8800";
+    ctx.font = 'bold 18px "Courier New",monospace';
+    ctx.textAlign = "center";
+    ctx.fillText("⚠  GUEST MODE", cx, cy - 60);
+    ctx.fillStyle = "#bbb";
+    ctx.font = '13px "Courier New",monospace';
+    ctx.fillText("Progress will not be saved.", cx, cy - 30);
+    ctx.fillStyle = "#889";
+    ctx.font = '10px "Courier New",monospace';
+    ctx.fillText(
+      "Your scores and settings reset when you close the game.",
+      cx,
+      cy - 10,
+    );
+    ctx.fillStyle = "#1a6030";
+    ctx.fillRect(cx - 120, cy + 20, 110, 38);
+    ctx.strokeStyle = "#2a8040";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(cx - 120, cy + 20, 110, 38);
+    ctx.fillStyle = "#44ff88";
+    ctx.font = 'bold 12px "Courier New",monospace';
+    ctx.fillText("CONTINUE", cx - 65, cy + 44);
+    ctx.fillStyle = "#3a1020";
+    ctx.fillRect(cx + 10, cy + 20, 110, 38);
+    ctx.strokeStyle = "#6a2030";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(cx + 10, cy + 20, 110, 38);
+    ctx.fillStyle = "#ff8888";
+    ctx.font = 'bold 12px "Courier New",monospace';
+    ctx.fillText("GO BACK", cx + 65, cy + 44);
   }
 
   // ─── FAVORITE TEAM ───────────────────────────────────
   private rFavoriteTeam() {
-    const ctx=this.ctx, s=this.state, cx=CW/2;
-    const grad=ctx.createLinearGradient(0,0,0,CH); grad.addColorStop(0,'#060b14'); grad.addColorStop(1,'#0c1628');
-    ctx.fillStyle=grad; ctx.fillRect(0,0,CW,CH);
-    ctx.fillStyle='#FFE500'; ctx.font='bold 22px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('PICK YOUR FAVORITE TEAM',cx,44);
-    ctx.fillStyle='#445'; ctx.font='10px "Courier New",monospace'; ctx.fillText('Shown in the scoreboard and used for quick-start games',cx,62);
-    const cols=8,rows=4,bw=108,bh=48,gap=5;
-    const totalW=cols*(bw+gap)-gap, startX=cx-totalW/2;
-    for (let r=0;r<rows;r++) for (let c=0;c<cols;c++) {
-      const ti=r*cols+c; if(ti>=TEAMS.length)continue;
-      const team=TEAMS[ti], bx=startX+c*(bw+gap), by=96+r*(bh+gap), sel=ti===s.favoriteTeamIdx;
-      ctx.fillStyle=sel?team.primary:'#111820'; ctx.fillRect(bx,by,bw,bh);
-      ctx.strokeStyle=sel?team.secondary:'#1e2a38'; ctx.lineWidth=sel?2:1; ctx.strokeRect(bx,by,bw,bh);
-      if (sel) { ctx.fillStyle=team.secondary; ctx.fillRect(bx,by+bh-4,bw,4); }
-      ctx.fillStyle=sel?(team.textColor||'#fff'):'#889'; ctx.font=sel?'bold 9px "Courier New",monospace':'8px "Courier New",monospace'; ctx.textAlign='center';
-      ctx.fillText(team.name,bx+bw/2,by+bh/2+4);
-    }
-    const fav=TEAMS[s.favoriteTeamIdx];
-    ctx.fillStyle=fav.primary; ctx.fillRect(cx-120,CH-58,240,38); ctx.strokeStyle=fav.secondary; ctx.lineWidth=2; ctx.strokeRect(cx-120,CH-58,240,38);
-    ctx.fillStyle=fav.textColor||'#fff'; ctx.font='bold 13px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText(`CONFIRM: ${fav.name}  [ENTER]`,cx,CH-34);
+    const ctx = this.ctx,
+      s = this.state,
+      cx = CW / 2;
+    const grad = ctx.createLinearGradient(0, 0, 0, CH);
+    grad.addColorStop(0, "#060b14");
+    grad.addColorStop(1, "#0c1628");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, CW, CH);
+    ctx.fillStyle = "#FFE500";
+    ctx.font = 'bold 22px "Courier New",monospace';
+    ctx.textAlign = "center";
+    ctx.fillText("PICK YOUR FAVORITE TEAM", cx, 44);
+    ctx.fillStyle = "#445";
+    ctx.font = '10px "Courier New",monospace';
+    ctx.fillText(
+      "Shown in the scoreboard and used for quick-start games",
+      cx,
+      62,
+    );
+    const cols = 8,
+      rows = 4,
+      bw = 108,
+      bh = 48,
+      gap = 5;
+    const totalW = cols * (bw + gap) - gap,
+      startX = cx - totalW / 2;
+    for (let r = 0; r < rows; r++)
+      for (let c = 0; c < cols; c++) {
+        const ti = r * cols + c;
+        if (ti >= TEAMS.length) continue;
+        const team = TEAMS[ti],
+          bx = startX + c * (bw + gap),
+          by = 96 + r * (bh + gap),
+          sel = ti === s.favoriteTeamIdx;
+        ctx.fillStyle = sel ? team.primary : "#111820";
+        ctx.fillRect(bx, by, bw, bh);
+        ctx.strokeStyle = sel ? team.secondary : "#1e2a38";
+        ctx.lineWidth = sel ? 2 : 1;
+        ctx.strokeRect(bx, by, bw, bh);
+        if (sel) {
+          ctx.fillStyle = team.secondary;
+          ctx.fillRect(bx, by + bh - 4, bw, 4);
+        }
+        ctx.fillStyle = sel ? team.textColor || "#fff" : "#889";
+        ctx.font = sel
+          ? 'bold 9px "Courier New",monospace'
+          : '8px "Courier New",monospace';
+        ctx.textAlign = "center";
+        ctx.fillText(team.name, bx + bw / 2, by + bh / 2 + 4);
+      }
+    const fav = TEAMS[s.favoriteTeamIdx];
+    ctx.fillStyle = fav.primary;
+    ctx.fillRect(cx - 120, CH - 58, 240, 38);
+    ctx.strokeStyle = fav.secondary;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(cx - 120, CH - 58, 240, 38);
+    ctx.fillStyle = fav.textColor || "#fff";
+    ctx.font = 'bold 13px "Courier New",monospace';
+    ctx.textAlign = "center";
+    ctx.fillText(`CONFIRM: ${fav.name}  [ENTER]`, cx, CH - 34);
   }
 
   // ─── TUTORIAL ────────────────────────────────────────
   private rTutorial() {
-    const ctx=this.ctx, cx=CW/2, cy=CH/2;
-    const grad=ctx.createLinearGradient(0,0,0,CH); grad.addColorStop(0,'#060b14'); grad.addColorStop(1,'#0c1628');
-    ctx.fillStyle=grad; ctx.fillRect(0,0,CW,CH);
-    ctx.fillStyle='#FFE500'; ctx.font='bold 24px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('HOW TO PLAY',cx,44);
-    ctx.fillStyle='#445'; ctx.font='10px "Courier New",monospace'; ctx.fillText('Master these 4 control schemes to dominate on the field',cx,62);
+    const ctx = this.ctx,
+      cx = CW / 2,
+      cy = CH / 2;
+    const grad = ctx.createLinearGradient(0, 0, 0, CH);
+    grad.addColorStop(0, "#060b14");
+    grad.addColorStop(1, "#0c1628");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, CW, CH);
+    ctx.fillStyle = "#FFE500";
+    ctx.font = 'bold 24px "Courier New",monospace';
+    ctx.textAlign = "center";
+    ctx.fillText("HOW TO PLAY", cx, 44);
+    ctx.fillStyle = "#445";
+    ctx.font = '10px "Courier New",monospace';
+    ctx.fillText(
+      "Master these 4 control schemes to dominate on the field",
+      cx,
+      62,
+    );
 
-    const panel=(px:number,py:number,pw:number,ph:number,title:string,lines:string[],color:string)=>{
-      ctx.fillStyle='#0d1420'; ctx.fillRect(px,py,pw,ph); ctx.strokeStyle=color; ctx.lineWidth=2; ctx.strokeRect(px,py,pw,ph);
-      ctx.fillStyle=color; ctx.fillRect(px,py,pw,22); ctx.fillStyle='#000'; ctx.font='bold 11px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText(title,px+pw/2,py+16);
-      lines.forEach((l,i)=>{ ctx.fillStyle='#ccc'; ctx.font='10px "Courier New",monospace'; ctx.textAlign='left'; ctx.fillText(l,px+10,py+36+i*18); });
+    const panel = (
+      px: number,
+      py: number,
+      pw: number,
+      ph: number,
+      title: string,
+      lines: string[],
+      color: string,
+    ) => {
+      ctx.fillStyle = "#0d1420";
+      ctx.fillRect(px, py, pw, ph);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(px, py, pw, ph);
+      ctx.fillStyle = color;
+      ctx.fillRect(px, py, pw, 22);
+      ctx.fillStyle = "#000";
+      ctx.font = 'bold 11px "Courier New",monospace';
+      ctx.textAlign = "center";
+      ctx.fillText(title, px + pw / 2, py + 16);
+      lines.forEach((l, i) => {
+        ctx.fillStyle = "#ccc";
+        ctx.font = '10px "Courier New",monospace';
+        ctx.textAlign = "left";
+        ctx.fillText(l, px + 10, py + 36 + i * 18);
+      });
     };
 
-    panel(40,80,200,160,'WASD / MOVEMENT',['W/A/S/D — Move player','SHIFT — Sprint (drains','  stamina)','Space/Enter — Snap ball'],'#4488ee');
-    panel(260,80,200,160,'ARROW KEYS',['↑↓←→ — Also moves player','Works same as WASD','Good for left-handed','players!'],'#44aa44');
-    panel(480,80,200,160,'MOUSE / PASS',['Hold LMB — Aim pass','Release — Throw ball','Trajectory shown on','  screen as dots'],'#ee8844');
-    panel(700,80,200,160,'GAMEPAD',['Left stick — Move','A button — Snap/Action','Aim pass with right stick','Full controller support'],'#aa44aa');
+    panel(
+      40,
+      80,
+      200,
+      160,
+      "WASD / MOVEMENT",
+      [
+        "W/A/S/D — Move player",
+        "SHIFT — Sprint (drains",
+        "  stamina)",
+        "Space/Enter — Snap ball",
+      ],
+      "#4488ee",
+    );
+    panel(
+      260,
+      80,
+      200,
+      160,
+      "ARROW KEYS",
+      [
+        "↑↓←→ — Also moves player",
+        "Works same as WASD",
+        "Good for left-handed",
+        "players!",
+      ],
+      "#44aa44",
+    );
+    panel(
+      480,
+      80,
+      200,
+      160,
+      "MOUSE / PASS",
+      [
+        "Hold LMB — Aim pass",
+        "Release — Throw ball",
+        "Trajectory shown on",
+        "  screen as dots",
+      ],
+      "#ee8844",
+    );
+    panel(
+      700,
+      80,
+      200,
+      160,
+      "GAMEPAD",
+      [
+        "Left stick — Move",
+        "A button — Snap/Action",
+        "Aim pass with right stick",
+        "Full controller support",
+      ],
+      "#aa44aa",
+    );
 
     // Key roles
-    ctx.fillStyle='#0d1420'; ctx.fillRect(40,255,820,130); ctx.strokeStyle='#2a3a5e'; ctx.lineWidth=1; ctx.strokeRect(40,255,820,130);
-    ctx.fillStyle='#FFE500'; ctx.font='bold 11px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('YOUR ROLE EACH DRIVE',cx,275);
-    const roleRows=[
-      ['OFFENSE','QB (Cannon Arm)','Higher throw speed. Lead receivers deep.','Hold LMB to aim, release to fire.'],
-      ['OFFENSE','RB (Tank)','30-55% tackle break at full speed.','Build momentum before contact.'],
-      ['DEFENSE','MLB #54','Cyan highlighted linebacker.','WASD to chase and tackle the ball carrier.'],
+    ctx.fillStyle = "#0d1420";
+    ctx.fillRect(40, 255, 820, 130);
+    ctx.strokeStyle = "#2a3a5e";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(40, 255, 820, 130);
+    ctx.fillStyle = "#FFE500";
+    ctx.font = 'bold 11px "Courier New",monospace';
+    ctx.textAlign = "center";
+    ctx.fillText("YOUR ROLE EACH DRIVE", cx, 275);
+    const roleRows = [
+      [
+        "OFFENSE",
+        "QB (Cannon Arm)",
+        "Higher throw speed. Lead receivers deep.",
+        "Hold LMB to aim, release to fire.",
+      ],
+      [
+        "OFFENSE",
+        "RB (Tank)",
+        "30-55% tackle break at full speed.",
+        "Build momentum before contact.",
+      ],
+      [
+        "DEFENSE",
+        "MLB #54",
+        "Cyan highlighted linebacker.",
+        "WASD to chase and tackle the ball carrier.",
+      ],
     ];
-    roleRows.forEach((row,i)=>{
-      const ry=292+i*28; const tagColor=row[0]==='OFFENSE'?'#4488ee':'#ee4444';
-      ctx.fillStyle=tagColor; ctx.font='bold 9px "Courier New",monospace'; ctx.textAlign='left'; ctx.fillText(row[0],60,ry);
-      ctx.fillStyle='#ffe066'; ctx.font='bold 11px "Courier New",monospace'; ctx.fillText(row[1],140,ry);
-      ctx.fillStyle='#ccc'; ctx.font='10px "Courier New",monospace'; ctx.fillText(row[2],320,ry);
-      ctx.fillStyle='#889'; ctx.font='9px "Courier New",monospace'; ctx.fillText(row[3],600,ry);
+    roleRows.forEach((row, i) => {
+      const ry = 292 + i * 28;
+      const tagColor = row[0] === "OFFENSE" ? "#4488ee" : "#ee4444";
+      ctx.fillStyle = tagColor;
+      ctx.font = 'bold 9px "Courier New",monospace';
+      ctx.textAlign = "left";
+      ctx.fillText(row[0], 60, ry);
+      ctx.fillStyle = "#ffe066";
+      ctx.font = 'bold 11px "Courier New",monospace';
+      ctx.fillText(row[1], 140, ry);
+      ctx.fillStyle = "#ccc";
+      ctx.font = '10px "Courier New",monospace';
+      ctx.fillText(row[2], 320, ry);
+      ctx.fillStyle = "#889";
+      ctx.font = '9px "Courier New",monospace';
+      ctx.fillText(row[3], 600, ry);
     });
 
     // Skip button
-    ctx.fillStyle='#FFE500'; ctx.fillRect(cx-130,CH-58,260,38); ctx.strokeStyle='#cc9900'; ctx.lineWidth=2; ctx.strokeRect(cx-130,CH-58,260,38);
-    ctx.fillStyle='#000'; ctx.font='bold 14px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('SKIP TUTORIAL  [SPACE / ENTER]',cx,CH-34);
+    ctx.fillStyle = "#FFE500";
+    ctx.fillRect(cx - 130, CH - 58, 260, 38);
+    ctx.strokeStyle = "#cc9900";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(cx - 130, CH - 58, 260, 38);
+    ctx.fillStyle = "#000";
+    ctx.font = 'bold 14px "Courier New",monospace';
+    ctx.textAlign = "center";
+    ctx.fillText("SKIP TUTORIAL  [SPACE / ENTER]", cx, CH - 34);
   }
 
   // ─── TEAM SELECT ─────────────────────────────────────
   private rTeamSelect() {
-    const ctx=this.ctx, s=this.state;
-    const grad=ctx.createLinearGradient(0,0,0,CH); grad.addColorStop(0,'#060b14'); grad.addColorStop(1,'#0c1628');
-    ctx.fillStyle=grad; ctx.fillRect(0,0,CW,CH);
-    ctx.fillStyle='#FFE500'; ctx.font='bold 28px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('SELECT YOUR TEAMS',CW/2,44);
-    ctx.fillStyle='#334'; ctx.font='10px "Courier New",monospace'; ctx.fillText('Use ARROW KEYS to navigate · ENTER to continue',CW/2,62);
-    const panelW=240,panelH=300,panelY=80,visCount=6,rowH=38;
-    const leftX=CW/2-panelW-28, rightX=CW/2+28;
-    const drawPanel=(tidx:number,px:number,label:string,colId:number)=>{
-      const active=s.menuCursor===colId;
-      ctx.fillStyle=active?'#111e35':'#0e141f'; ctx.fillRect(px,panelY,panelW,panelH);
-      ctx.strokeStyle=active?'#4488ee':'#2a3040'; ctx.lineWidth=2; ctx.strokeRect(px,panelY,panelW,panelH);
-      ctx.fillStyle=active?'#4488ee':'#556'; ctx.font='bold 11px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText(label,px+panelW/2,panelY+20);
-      const start=Math.max(0,Math.min(TEAMS.length-visCount,tidx-Math.floor(visCount/2)));
-      for (let i=0;i<visCount;i++) {
-        const ti=start+i; if(ti>=TEAMS.length)break;
-        const team=TEAMS[ti], ry=panelY+28+i*rowH, sel=ti===tidx;
-        ctx.fillStyle=sel?team.primary:'#141926'; ctx.fillRect(px+8,ry+2,panelW-16,rowH-4);
-        if (sel) { ctx.strokeStyle=team.secondary; ctx.lineWidth=2; ctx.strokeRect(px+8,ry+2,panelW-16,rowH-4); }
-        ctx.fillStyle=team.primary; ctx.fillRect(px+14,ry+6,18,20); ctx.fillStyle=team.secondary; ctx.fillRect(px+14,ry+16,18,10);
-        ctx.fillStyle=sel?(team.textColor||'#fff'):'#ccc'; ctx.font=sel?'bold 10px "Courier New",monospace':'10px "Courier New",monospace'; ctx.textAlign='left';
-        ctx.fillText(team.name,px+40,ry+18); ctx.fillStyle='#556'; ctx.font='8px "Courier New",monospace'; ctx.fillText(team.city,px+40,ry+30);
+    const ctx = this.ctx,
+      s = this.state;
+    const grad = ctx.createLinearGradient(0, 0, 0, CH);
+    grad.addColorStop(0, "#060b14");
+    grad.addColorStop(1, "#0c1628");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, CW, CH);
+    ctx.fillStyle = "#FFE500";
+    ctx.font = 'bold 28px "Courier New",monospace';
+    ctx.textAlign = "center";
+    ctx.fillText("SELECT YOUR TEAMS", CW / 2, 44);
+    ctx.fillStyle = "#334";
+    ctx.font = '10px "Courier New",monospace';
+    ctx.fillText("Use ARROW KEYS to navigate · ENTER to continue", CW / 2, 62);
+    const panelW = 240,
+      panelH = 300,
+      panelY = 80,
+      visCount = 6,
+      rowH = 38;
+    const leftX = CW / 2 - panelW - 28,
+      rightX = CW / 2 + 28;
+    const drawPanel = (
+      tidx: number,
+      px: number,
+      label: string,
+      colId: number,
+    ) => {
+      const active = s.menuCursor === colId;
+      ctx.fillStyle = active ? "#111e35" : "#0e141f";
+      ctx.fillRect(px, panelY, panelW, panelH);
+      ctx.strokeStyle = active ? "#4488ee" : "#2a3040";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(px, panelY, panelW, panelH);
+      ctx.fillStyle = active ? "#4488ee" : "#556";
+      ctx.font = 'bold 11px "Courier New",monospace';
+      ctx.textAlign = "center";
+      ctx.fillText(label, px + panelW / 2, panelY + 20);
+      const start = Math.max(
+        0,
+        Math.min(TEAMS.length - visCount, tidx - Math.floor(visCount / 2)),
+      );
+      for (let i = 0; i < visCount; i++) {
+        const ti = start + i;
+        if (ti >= TEAMS.length) break;
+        const team = TEAMS[ti],
+          ry = panelY + 28 + i * rowH,
+          sel = ti === tidx;
+        ctx.fillStyle = sel ? team.primary : "#141926";
+        ctx.fillRect(px + 8, ry + 2, panelW - 16, rowH - 4);
+        if (sel) {
+          ctx.strokeStyle = team.secondary;
+          ctx.lineWidth = 2;
+          ctx.strokeRect(px + 8, ry + 2, panelW - 16, rowH - 4);
+        }
+        ctx.fillStyle = team.primary;
+        ctx.fillRect(px + 14, ry + 6, 18, 20);
+        ctx.fillStyle = team.secondary;
+        ctx.fillRect(px + 14, ry + 16, 18, 10);
+        ctx.fillStyle = sel ? team.textColor || "#fff" : "#ccc";
+        ctx.font = sel
+          ? 'bold 10px "Courier New",monospace'
+          : '10px "Courier New",monospace';
+        ctx.textAlign = "left";
+        ctx.fillText(team.name, px + 40, ry + 18);
+        ctx.fillStyle = "#556";
+        ctx.font = '8px "Courier New",monospace';
+        ctx.fillText(team.city, px + 40, ry + 30);
       }
-      const sel=TEAMS[tidx];
-      ctx.fillStyle=sel.primary; ctx.fillRect(px+8,panelY+panelH-38,panelW-16,30);
-      ctx.fillStyle=sel.textColor||'#fff'; ctx.font='bold 10px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText(sel.name.toUpperCase(),px+panelW/2,panelY+panelH-20);
+      const sel = TEAMS[tidx];
+      ctx.fillStyle = sel.primary;
+      ctx.fillRect(px + 8, panelY + panelH - 38, panelW - 16, 30);
+      ctx.fillStyle = sel.textColor || "#fff";
+      ctx.font = 'bold 10px "Courier New",monospace';
+      ctx.textAlign = "center";
+      ctx.fillText(
+        sel.name.toUpperCase(),
+        px + panelW / 2,
+        panelY + panelH - 20,
+      );
     };
-    drawPanel(s.selectedTeam1,leftX,'HOME TEAM',0);
-    drawPanel(s.selectedTeam2,rightX,'AWAY TEAM',1);
-    ctx.fillStyle='#FFE500'; ctx.font='bold 20px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('VS',CW/2,panelY+panelH/2+8);
+    drawPanel(s.selectedTeam1, leftX, "HOME TEAM", 0);
+    drawPanel(s.selectedTeam2, rightX, "AWAY TEAM", 1);
+    ctx.fillStyle = "#FFE500";
+    ctx.font = 'bold 20px "Courier New",monospace';
+    ctx.textAlign = "center";
+    ctx.fillText("VS", CW / 2, panelY + panelH / 2 + 8);
 
     // Per-team jersey selectors (◀ Type ▶)
-    const drawJerseySel=(px:number,team:NFLTeam,jt:JerseyType)=>{
-      const cols=applyJersey(team,jt);
-      ctx.fillStyle='rgba(15,22,38,0.88)'; ctx.fillRect(px,395,panelW,28);
-      ctx.strokeStyle='rgba(120,160,220,0.45)'; ctx.lineWidth=1; ctx.strokeRect(px+0.5,395.5,panelW-1,27);
+    const drawJerseySel = (px: number, team: NFLTeam, jt: JerseyType) => {
+      const cols = applyJersey(team, jt);
+      ctx.fillStyle = "rgba(15,22,38,0.88)";
+      ctx.fillRect(px, 395, panelW, 28);
+      ctx.strokeStyle = "rgba(120,160,220,0.45)";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(px + 0.5, 395.5, panelW - 1, 27);
       // arrows
-      ctx.fillStyle='#1a2535'; ctx.fillRect(px,395,34,28); ctx.fillRect(px+panelW-34,395,34,28);
-      ctx.fillStyle='#FFE500'; ctx.font='bold 14px "Courier New",monospace'; ctx.textAlign='center';
-      ctx.fillText('◀',px+17,414); ctx.fillText('▶',px+panelW-17,414);
+      ctx.fillStyle = "#1a2535";
+      ctx.fillRect(px, 395, 34, 28);
+      ctx.fillRect(px + panelW - 34, 395, 34, 28);
+      ctx.fillStyle = "#FFE500";
+      ctx.font = 'bold 14px "Courier New",monospace';
+      ctx.textAlign = "center";
+      ctx.fillText("◀", px + 17, 414);
+      ctx.fillText("▶", px + panelW - 17, 414);
       // jersey swatch
-      ctx.fillStyle=cols.tc; ctx.fillRect(px+40,401,16,16); ctx.fillStyle=cols.ac; ctx.fillRect(px+40,409,16,8);
-      ctx.fillStyle='#cce0ff'; ctx.font='bold 11px "Courier New",monospace';
-      ctx.fillText(`JERSEY: ${jt}`,px+panelW/2+8,414);
+      ctx.fillStyle = cols.tc;
+      ctx.fillRect(px + 40, 401, 16, 16);
+      ctx.fillStyle = cols.ac;
+      ctx.fillRect(px + 40, 409, 16, 8);
+      ctx.fillStyle = "#cce0ff";
+      ctx.font = 'bold 11px "Courier New",monospace';
+      ctx.fillText(`JERSEY: ${jt}`, px + panelW / 2 + 8, 414);
     };
-    drawJerseySel(leftX,TEAMS[s.selectedTeam1],s.homeJersey);
-    drawJerseySel(rightX,TEAMS[s.selectedTeam2],s.awayJersey);
+    drawJerseySel(leftX, TEAMS[s.selectedTeam1], s.homeJersey);
+    drawJerseySel(rightX, TEAMS[s.selectedTeam2], s.awayJersey);
 
-    ctx.fillStyle='#FFE500'; ctx.fillRect(CW/2-110,CH-52,220,38);
-    ctx.fillStyle='#000'; ctx.font='bold 14px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('CONTINUE  [ENTER]',CW/2,CH-28);
+    ctx.fillStyle = "#FFE500";
+    ctx.fillRect(CW / 2 - 110, CH - 52, 220, 38);
+    ctx.fillStyle = "#000";
+    ctx.font = 'bold 14px "Courier New",monospace';
+    ctx.textAlign = "center";
+    ctx.fillText("CONTINUE  [ENTER]", CW / 2, CH - 28);
     // Back button (top-left)
-    ctx.fillStyle='#1a2535'; ctx.fillRect(14,14,88,32); ctx.strokeStyle='#4488ee'; ctx.lineWidth=2; ctx.strokeRect(14,14,88,32);
-    ctx.fillStyle='#aac8ff'; ctx.font='bold 11px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('◀ BACK',58,34);
+    ctx.fillStyle = "#1a2535";
+    ctx.fillRect(14, 14, 88, 32);
+    ctx.strokeStyle = "#4488ee";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(14, 14, 88, 32);
+    ctx.fillStyle = "#aac8ff";
+    ctx.font = 'bold 11px "Courier New",monospace';
+    ctx.textAlign = "center";
+    ctx.fillText("◀ BACK", 58, 34);
   }
 
   // ─── MAIN MENU ───────────────────────────────────────
   private rMainMenu() {
-    const ctx=this.ctx, s=this.state, cx=CW/2, cy=CH/2;
+    const ctx = this.ctx,
+      s = this.state,
+      cx = CW / 2,
+      cy = CH / 2;
     // Stadium background gradient
-    const grad=ctx.createLinearGradient(0,0,0,CH); grad.addColorStop(0,'#04080f'); grad.addColorStop(0.55,'#0a1628'); grad.addColorStop(1,'#03070d');
-    ctx.fillStyle=grad; ctx.fillRect(0,0,CW,CH);
+    const grad = ctx.createLinearGradient(0, 0, 0, CH);
+    grad.addColorStop(0, "#04080f");
+    grad.addColorStop(0.55, "#0a1628");
+    grad.addColorStop(1, "#03070d");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, CW, CH);
     // Field silhouette
-    ctx.fillStyle='rgba(20,80,40,0.18)'; ctx.fillRect(0,CH-160,CW,160);
-    for (let i=0;i<11;i++) { ctx.fillStyle='rgba(255,255,255,0.04)'; ctx.fillRect(i*(CW/10),CH-160,2,160); }
+    ctx.fillStyle = "rgba(20,80,40,0.18)";
+    ctx.fillRect(0, CH - 160, CW, 160);
+    for (let i = 0; i < 11; i++) {
+      ctx.fillStyle = "rgba(255,255,255,0.04)";
+      ctx.fillRect(i * (CW / 10), CH - 160, 2, 160);
+    }
     // Soft accent glow
-    const rg=ctx.createRadialGradient(cx,cy,40,cx,cy,460);
-    rg.addColorStop(0,'rgba(80,140,220,0.10)'); rg.addColorStop(1,'rgba(0,0,0,0)');
-    ctx.fillStyle=rg; ctx.fillRect(0,0,CW,CH);
+    const rg = ctx.createRadialGradient(cx, cy, 40, cx, cy, 460);
+    rg.addColorStop(0, "rgba(80,140,220,0.10)");
+    rg.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = rg;
+    ctx.fillRect(0, 0, CW, CH);
 
     // Title bar
-    ctx.fillStyle='rgba(255,229,0,0.92)'; ctx.font='bold 22px "Courier New",monospace'; ctx.textAlign='center';
-    ctx.fillText('GRIDIRON BLITZ',cx,40);
-    ctx.fillStyle='#5a7090'; ctx.font='10px "Courier New",monospace'; ctx.fillText('SEASON 2026 · MAIN MENU',cx,58);
+    ctx.fillStyle = "rgba(255,229,0,0.92)";
+    ctx.font = 'bold 22px "Courier New",monospace';
+    ctx.textAlign = "center";
+    ctx.fillText("GRIDIRON BLITZ", cx, 40);
+    ctx.fillStyle = "#5a7090";
+    ctx.font = '10px "Courier New",monospace';
+    ctx.fillText("SEASON 2026 · MAIN MENU", cx, 58);
 
     // Container (glassmorphism)
-    const W=820,H=440, x0=cx-W/2, y0=cy-H/2+10;
-    ctx.fillStyle='rgba(15,22,38,0.78)'; ctx.fillRect(x0,y0,W,H);
-    ctx.strokeStyle='rgba(255,255,255,0.10)'; ctx.lineWidth=1; ctx.strokeRect(x0+0.5,y0+0.5,W-1,H-1);
+    const W = 820,
+      H = 440,
+      x0 = cx - W / 2,
+      y0 = cy - H / 2 + 10;
+    ctx.fillStyle = "rgba(15,22,38,0.78)";
+    ctx.fillRect(x0, y0, W, H);
+    ctx.strokeStyle = "rgba(255,255,255,0.10)";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x0 + 0.5, y0 + 0.5, W - 1, H - 1);
     // top inner highlight
-    const top=ctx.createLinearGradient(0,y0,0,y0+60); top.addColorStop(0,'rgba(255,255,255,0.06)'); top.addColorStop(1,'rgba(255,255,255,0)');
-    ctx.fillStyle=top; ctx.fillRect(x0,y0,W,60);
+    const top = ctx.createLinearGradient(0, y0, 0, y0 + 60);
+    top.addColorStop(0, "rgba(255,255,255,0.06)");
+    top.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = top;
+    ctx.fillRect(x0, y0, W, 60);
 
     // Greeting bar
-    const fav=TEAMS[s.favoriteTeamIdx];
-    ctx.fillStyle='#cce0ff'; ctx.font='bold 14px "Courier New",monospace'; ctx.textAlign='left';
-    ctx.fillText(s.guestMode?`WELCOME, ${s.userName}`:`WELCOME BACK, ${s.userName}`,x0+24,y0+28);
-    ctx.fillStyle='#7a8aa0'; ctx.font='10px "Courier New",monospace';
-    ctx.fillText(s.guestMode?'Playing as Guest · Progress will not save':'Logged in via Replit',x0+24,y0+46);
+    const fav = TEAMS[s.favoriteTeamIdx];
+    ctx.fillStyle = "#cce0ff";
+    ctx.font = 'bold 14px "Courier New",monospace';
+    ctx.textAlign = "left";
+    ctx.fillText(
+      s.guestMode ? `WELCOME, ${s.userName}` : `WELCOME BACK, ${s.userName}`,
+      x0 + 24,
+      y0 + 28,
+    );
+    ctx.fillStyle = "#7a8aa0";
+    ctx.font = '10px "Courier New",monospace';
+    ctx.fillText(
+      s.guestMode
+        ? "Playing as Guest · Progress will not save"
+        : "Logged in via Replit",
+      x0 + 24,
+      y0 + 46,
+    );
     // Favorite team chip
     if (!s.guestMode) {
-      ctx.fillStyle=fav.primary; ctx.fillRect(x0+W-220,y0+18,200,32);
-      ctx.fillStyle=fav.secondary; ctx.fillRect(x0+W-220,y0+18,6,32);
-      ctx.fillStyle=fav.textColor||'#fff'; ctx.font='bold 11px "Courier New",monospace'; ctx.textAlign='center';
-      ctx.fillText(`★ FAV: ${fav.name.toUpperCase()}`,x0+W-120,y0+38);
+      ctx.fillStyle = fav.primary;
+      ctx.fillRect(x0 + W - 220, y0 + 18, 200, 32);
+      ctx.fillStyle = fav.secondary;
+      ctx.fillRect(x0 + W - 220, y0 + 18, 6, 32);
+      ctx.fillStyle = fav.textColor || "#fff";
+      ctx.font = 'bold 11px "Courier New",monospace';
+      ctx.textAlign = "center";
+      ctx.fillText(`★ FAV: ${fav.name.toUpperCase()}`, x0 + W - 120, y0 + 38);
     }
 
     // 8 buttons in 2x4 grid
-    const buttons:[string,string,string][]=[
-      ['play_now','Play Now','Jump into a game'],
-      ['franchise','Franchise Mode','Run your dynasty'],
-      ['career','Career Mode','Live the player life'],
-      ['customization','Customization','Edit teams & rosters'],
-      ['legends','Gridiron Legends','Build your ultimate team'],
-      ['playoff','Playoff Mode','Win the championship'],
-      ['practice','Practice','Drills & playbook'],
-      ['settings','Settings','Audio · controls · video'],
+    const buttons: [string, string, string][] = [
+      ["play_now", "Play Now", "Jump into a game"],
+      ["franchise", "Franchise Mode", "Run your dynasty"],
+      ["career", "Career Mode", "Live the player life"],
+      ["customization", "Customization", "Edit teams & rosters"],
+      ["legends", "Gridiron Legends", "Build your ultimate team"],
+      ["playoff", "Playoff Mode", "Win the championship"],
+      ["practice", "Practice", "Drills & playbook"],
+      ["settings", "Settings", "Audio · controls · video"],
     ];
-    for (let i=0;i<8;i++) {
-      const col=i<4?0:1, row=i%4;
-      const bx=col===0?cx-380:cx+20, by=cy-140+row*72;
-      const id=buttons[i][0], hov=this.hoveredMenuBtn===id, primary=id==='play_now';
+    for (let i = 0; i < 8; i++) {
+      const col = i < 4 ? 0 : 1,
+        row = i % 4;
+      const bx = col === 0 ? cx - 380 : cx + 20,
+        by = cy - 140 + row * 72;
+      const id = buttons[i][0],
+        hov = this.hoveredMenuBtn === id,
+        primary = id === "play_now";
       // Glass button
-      ctx.fillStyle=hov?(primary?'rgba(255,229,0,0.18)':'rgba(60,100,180,0.32)'):'rgba(20,30,50,0.85)';
-      ctx.fillRect(bx,by,360,64);
-      ctx.strokeStyle=hov?(primary?'rgba(255,229,0,0.85)':'rgba(140,180,255,0.7)'):'rgba(255,255,255,0.14)';
-      ctx.lineWidth=hov?2:1; ctx.strokeRect(bx+0.5,by+0.5,359,63);
+      ctx.fillStyle = hov
+        ? primary
+          ? "rgba(255,229,0,0.18)"
+          : "rgba(60,100,180,0.32)"
+        : "rgba(20,30,50,0.85)";
+      ctx.fillRect(bx, by, 360, 64);
+      ctx.strokeStyle = hov
+        ? primary
+          ? "rgba(255,229,0,0.85)"
+          : "rgba(140,180,255,0.7)"
+        : "rgba(255,255,255,0.14)";
+      ctx.lineWidth = hov ? 2 : 1;
+      ctx.strokeRect(bx + 0.5, by + 0.5, 359, 63);
       // Accent stripe
-      ctx.fillStyle=primary?'#FFE500':(hov?'#6aa4ff':'#3a4a66');
-      ctx.fillRect(bx,by,4,64);
+      ctx.fillStyle = primary ? "#FFE500" : hov ? "#6aa4ff" : "#3a4a66";
+      ctx.fillRect(bx, by, 4, 64);
       // Label
-      ctx.fillStyle=primary?'#FFE500':(hov?'#ffffff':'#cce0ff');
-      ctx.font='bold 16px "Courier New",monospace'; ctx.textAlign='left';
-      ctx.fillText(buttons[i][1].toUpperCase(),bx+22,by+30);
-      ctx.fillStyle=hov?'#aabbd0':'#6a7a90';
-      ctx.font='10px "Courier New",monospace'; ctx.fillText(buttons[i][2],bx+22,by+50);
+      ctx.fillStyle = primary ? "#FFE500" : hov ? "#ffffff" : "#cce0ff";
+      ctx.font = 'bold 16px "Courier New",monospace';
+      ctx.textAlign = "left";
+      ctx.fillText(buttons[i][1].toUpperCase(), bx + 22, by + 30);
+      ctx.fillStyle = hov ? "#aabbd0" : "#6a7a90";
+      ctx.font = '10px "Courier New",monospace';
+      ctx.fillText(buttons[i][2], bx + 22, by + 50);
       if (primary) {
-        ctx.fillStyle='#FFE500'; ctx.font='bold 10px "Courier New",monospace'; ctx.textAlign='right';
-        ctx.fillText('▶',bx+346,by+38);
+        ctx.fillStyle = "#FFE500";
+        ctx.font = 'bold 10px "Courier New",monospace';
+        ctx.textAlign = "right";
+        ctx.fillText("▶", bx + 346, by + 38);
       }
     }
 
     // Sign out / footer
-    const soHov=this.hoveredMenuBtn==='signout';
-    ctx.fillStyle=soHov?'rgba(170,40,40,0.6)':'rgba(40,20,28,0.7)';
-    ctx.fillRect(cx+260,cy+200,130,28);
-    ctx.strokeStyle=soHov?'rgba(255,120,120,0.85)':'rgba(160,80,90,0.4)'; ctx.lineWidth=1;
-    ctx.strokeRect(cx+260.5,cy+200.5,129,27);
-    ctx.fillStyle=soHov?'#fff':'#cc8899'; ctx.font='bold 10px "Courier New",monospace'; ctx.textAlign='center';
-    ctx.fillText(s.guestMode?'← BACK TO LOGIN':'← SIGN OUT',cx+325,cy+218);
+    const soHov = this.hoveredMenuBtn === "signout";
+    ctx.fillStyle = soHov ? "rgba(170,40,40,0.6)" : "rgba(40,20,28,0.7)";
+    ctx.fillRect(cx + 260, cy + 200, 130, 28);
+    ctx.strokeStyle = soHov ? "rgba(255,120,120,0.85)" : "rgba(160,80,90,0.4)";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(cx + 260.5, cy + 200.5, 129, 27);
+    ctx.fillStyle = soHov ? "#fff" : "#cc8899";
+    ctx.font = 'bold 10px "Courier New",monospace';
+    ctx.textAlign = "center";
+    ctx.fillText(
+      s.guestMode ? "← BACK TO LOGIN" : "← SIGN OUT",
+      cx + 325,
+      cy + 218,
+    );
 
-    ctx.fillStyle='#445566'; ctx.font='9px "Courier New",monospace'; ctx.textAlign='left';
-    ctx.fillText('v3.0 · GRIDIRON BLITZ',x0+18,y0+H-12);
+    ctx.fillStyle = "#445566";
+    ctx.font = '9px "Courier New",monospace';
+    ctx.textAlign = "left";
+    ctx.fillText("v3.0 · GRIDIRON BLITZ", x0 + 18, y0 + H - 12);
   }
 
   // ─── PLAY NOW SUB ────────────────────────────────────
   private rPlayNowSub() {
-    const ctx=this.ctx, cx=CW/2, cy=CH/2;
-    ctx.fillStyle='rgba(0,0,0,0.55)'; ctx.fillRect(0,0,CW,CH);
-    const W=620,H=460, x0=cx-W/2, y0=cy-H/2;
-    ctx.fillStyle='rgba(12,20,36,0.96)'; ctx.fillRect(x0,y0,W,H);
-    ctx.strokeStyle='rgba(140,180,255,0.35)'; ctx.lineWidth=2; ctx.strokeRect(x0+0.5,y0+0.5,W-1,H-1);
-    ctx.fillStyle='#FFE500'; ctx.font='bold 18px "Courier New",monospace'; ctx.textAlign='center';
-    ctx.fillText('PLAY NOW',cx,y0+30);
-    ctx.fillStyle='#7a8aa0'; ctx.font='10px "Courier New",monospace';
-    ctx.fillText('CHOOSE A GAME MODE',cx,y0+48);
+    const ctx = this.ctx,
+      cx = CW / 2,
+      cy = CH / 2;
+    ctx.fillStyle = "rgba(0,0,0,0.55)";
+    ctx.fillRect(0, 0, CW, CH);
+    const W = 620,
+      H = 460,
+      x0 = cx - W / 2,
+      y0 = cy - H / 2;
+    ctx.fillStyle = "rgba(12,20,36,0.96)";
+    ctx.fillRect(x0, y0, W, H);
+    ctx.strokeStyle = "rgba(140,180,255,0.35)";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x0 + 0.5, y0 + 0.5, W - 1, H - 1);
+    ctx.fillStyle = "#FFE500";
+    ctx.font = 'bold 18px "Courier New",monospace';
+    ctx.textAlign = "center";
+    ctx.fillText("PLAY NOW", cx, y0 + 30);
+    ctx.fillStyle = "#7a8aa0";
+    ctx.font = '10px "Courier New",monospace';
+    ctx.fillText("CHOOSE A GAME MODE", cx, y0 + 48);
 
-    const opts:[string,string,string][]=[
-      ['exhibition','EXHIBITION','Standard play — quick game, your rules'],
-      ['live','PLAY NOW LIVE','This week\'s real-world matchups'],
-      ['eras','PLAY NOW ERAS','Classic matchups from football history'],
-      ['moments','CUSTOM GAME MOMENTS','Iconic historical scenarios you can play'],
+    const opts: [string, string, string][] = [
+      ["exhibition", "EXHIBITION", "Standard play — quick game, your rules"],
+      ["live", "PLAY NOW LIVE", "This week's real-world matchups"],
+      ["eras", "PLAY NOW ERAS", "Classic matchups from football history"],
+      [
+        "moments",
+        "CUSTOM GAME MOMENTS",
+        "Iconic historical scenarios you can play",
+      ],
     ];
-    for (let i=0;i<4;i++) {
-      const id=opts[i][0], hov=this.hoveredMenuBtn===id, by=cy-140+i*82;
-      ctx.fillStyle=hov?'rgba(60,100,180,0.4)':'rgba(20,30,50,0.85)';
-      ctx.fillRect(cx-280,by,560,72);
-      ctx.strokeStyle=hov?'rgba(140,180,255,0.85)':'rgba(255,255,255,0.12)'; ctx.lineWidth=hov?2:1;
-      ctx.strokeRect(cx-279.5,by+0.5,559,71);
-      ctx.fillStyle=hov?'#FFE500':'#3a4a66'; ctx.fillRect(cx-280,by,5,72);
-      ctx.fillStyle=hov?'#fff':'#cce0ff'; ctx.font='bold 16px "Courier New",monospace'; ctx.textAlign='left';
-      ctx.fillText(opts[i][1],cx-258,by+32);
-      ctx.fillStyle=hov?'#aabbd0':'#6a7a90'; ctx.font='11px "Courier New",monospace';
-      ctx.fillText(opts[i][2],cx-258,by+54);
-      ctx.fillStyle=hov?'#FFE500':'#445566'; ctx.font='bold 14px "Courier New",monospace'; ctx.textAlign='right';
-      ctx.fillText('▶',cx+268,by+42);
+    for (let i = 0; i < 4; i++) {
+      const id = opts[i][0],
+        hov = this.hoveredMenuBtn === id,
+        by = cy - 140 + i * 82;
+      ctx.fillStyle = hov ? "rgba(60,100,180,0.4)" : "rgba(20,30,50,0.85)";
+      ctx.fillRect(cx - 280, by, 560, 72);
+      ctx.strokeStyle = hov
+        ? "rgba(140,180,255,0.85)"
+        : "rgba(255,255,255,0.12)";
+      ctx.lineWidth = hov ? 2 : 1;
+      ctx.strokeRect(cx - 279.5, by + 0.5, 559, 71);
+      ctx.fillStyle = hov ? "#FFE500" : "#3a4a66";
+      ctx.fillRect(cx - 280, by, 5, 72);
+      ctx.fillStyle = hov ? "#fff" : "#cce0ff";
+      ctx.font = 'bold 16px "Courier New",monospace';
+      ctx.textAlign = "left";
+      ctx.fillText(opts[i][1], cx - 258, by + 32);
+      ctx.fillStyle = hov ? "#aabbd0" : "#6a7a90";
+      ctx.font = '11px "Courier New",monospace';
+      ctx.fillText(opts[i][2], cx - 258, by + 54);
+      ctx.fillStyle = hov ? "#FFE500" : "#445566";
+      ctx.font = 'bold 14px "Courier New",monospace';
+      ctx.textAlign = "right";
+      ctx.fillText("▶", cx + 268, by + 42);
     }
     // Back button
-    const bHov=this.hoveredMenuBtn==='back';
-    ctx.fillStyle=bHov?'rgba(80,100,140,0.6)':'rgba(28,38,56,0.7)';
-    ctx.fillRect(cx-80,cy+202,160,30);
-    ctx.strokeStyle=bHov?'rgba(180,200,240,0.7)':'rgba(120,140,170,0.35)'; ctx.lineWidth=1;
-    ctx.strokeRect(cx-79.5,cy+202.5,159,29);
-    ctx.fillStyle=bHov?'#fff':'#aabbd0'; ctx.font='bold 11px "Courier New",monospace'; ctx.textAlign='center';
-    ctx.fillText('← BACK',cx,cy+221);
+    const bHov = this.hoveredMenuBtn === "back";
+    ctx.fillStyle = bHov ? "rgba(80,100,140,0.6)" : "rgba(28,38,56,0.7)";
+    ctx.fillRect(cx - 80, cy + 202, 160, 30);
+    ctx.strokeStyle = bHov ? "rgba(180,200,240,0.7)" : "rgba(120,140,170,0.35)";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(cx - 79.5, cy + 202.5, 159, 29);
+    ctx.fillStyle = bHov ? "#fff" : "#aabbd0";
+    ctx.font = 'bold 11px "Courier New",monospace';
+    ctx.textAlign = "center";
+    ctx.fillText("← BACK", cx, cy + 221);
   }
 
   // ─── COMING SOON ─────────────────────────────────────
   private rComingSoon() {
-    const ctx=this.ctx, s=this.state, cx=CW/2, cy=CH/2;
-    ctx.fillStyle='rgba(0,0,0,0.7)'; ctx.fillRect(0,0,CW,CH);
-    const W=520,H=220, x0=cx-W/2, y0=cy-H/2;
-    ctx.fillStyle='rgba(15,22,38,0.97)'; ctx.fillRect(x0,y0,W,H);
-    ctx.strokeStyle='rgba(255,229,0,0.6)'; ctx.lineWidth=2; ctx.strokeRect(x0+0.5,y0+0.5,W-1,H-1);
-    ctx.fillStyle='#FFE500'; ctx.font='bold 22px "Courier New",monospace'; ctx.textAlign='center';
-    ctx.fillText(s.comingSoonText.toUpperCase(),cx,y0+48);
-    ctx.fillStyle='#cce0ff'; ctx.font='bold 14px "Courier New",monospace';
-    ctx.fillText('COMING SOON',cx,y0+88);
-    ctx.fillStyle='#7a8aa0'; ctx.font='11px "Courier New",monospace';
-    ctx.fillText('This game mode is in development.',cx,y0+118);
-    ctx.fillText('Check back in a future update!',cx,y0+138);
-    ctx.fillStyle='rgba(255,229,0,0.85)'; ctx.font='bold 11px "Courier New",monospace';
-    const blink=Math.sin(this.menuAnimT*4)*0.4+0.6; ctx.globalAlpha=blink;
-    ctx.fillText('[CLICK / SPACE / ESC] to return',cx,y0+H-22);
-    ctx.globalAlpha=1;
+    const ctx = this.ctx,
+      s = this.state,
+      cx = CW / 2,
+      cy = CH / 2;
+    ctx.fillStyle = "rgba(0,0,0,0.7)";
+    ctx.fillRect(0, 0, CW, CH);
+    const W = 520,
+      H = 220,
+      x0 = cx - W / 2,
+      y0 = cy - H / 2;
+    ctx.fillStyle = "rgba(15,22,38,0.97)";
+    ctx.fillRect(x0, y0, W, H);
+    ctx.strokeStyle = "rgba(255,229,0,0.6)";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x0 + 0.5, y0 + 0.5, W - 1, H - 1);
+    ctx.fillStyle = "#FFE500";
+    ctx.font = 'bold 22px "Courier New",monospace';
+    ctx.textAlign = "center";
+    ctx.fillText(s.comingSoonText.toUpperCase(), cx, y0 + 48);
+    ctx.fillStyle = "#cce0ff";
+    ctx.font = 'bold 14px "Courier New",monospace';
+    ctx.fillText("COMING SOON", cx, y0 + 88);
+    ctx.fillStyle = "#7a8aa0";
+    ctx.font = '11px "Courier New",monospace';
+    ctx.fillText("This game mode is in development.", cx, y0 + 118);
+    ctx.fillText("Check back in a future update!", cx, y0 + 138);
+    ctx.fillStyle = "rgba(255,229,0,0.85)";
+    ctx.font = 'bold 11px "Courier New",monospace';
+    const blink = Math.sin(this.menuAnimT * 4) * 0.4 + 0.6;
+    ctx.globalAlpha = blink;
+    ctx.fillText("[CLICK / SPACE / ESC] to return", cx, y0 + H - 22);
+    ctx.globalAlpha = 1;
   }
 
   // ─── MATCH PREP ──────────────────────────────────────
   private rMatchPrep() {
-    const ctx=this.ctx, s=this.state, cx=CW/2;
-    const grad=ctx.createLinearGradient(0,0,0,CH); grad.addColorStop(0,'#060b14'); grad.addColorStop(1,'#0c1628');
-    ctx.fillStyle=grad; ctx.fillRect(0,0,CW,CH);
-    ctx.fillStyle='#FFE500'; ctx.font='bold 24px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('MATCH PREP',cx,42);
-    ctx.fillStyle='#334'; ctx.font='10px "Courier New",monospace'; ctx.fillText('Configure your game settings before kickoff',cx,60);
+    const ctx = this.ctx,
+      s = this.state,
+      cx = CW / 2;
+    const grad = ctx.createLinearGradient(0, 0, 0, CH);
+    grad.addColorStop(0, "#060b14");
+    grad.addColorStop(1, "#0c1628");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, CW, CH);
+    ctx.fillStyle = "#FFE500";
+    ctx.font = 'bold 24px "Courier New",monospace';
+    ctx.textAlign = "center";
+    ctx.fillText("MATCH PREP", cx, 42);
+    ctx.fillStyle = "#334";
+    ctx.font = '10px "Courier New",monospace';
+    ctx.fillText("Configure your game settings before kickoff", cx, 60);
 
     // Team bar
-    ctx.fillStyle=s.homeTeam.primary; ctx.fillRect(cx-220,72,210,34);
-    ctx.fillStyle=s.homeTeam.textColor; ctx.font='bold 12px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText(s.homeTeam.name,cx-115,94);
-    ctx.fillStyle='#fff'; ctx.font='bold 14px "Courier New",monospace'; ctx.fillText('VS',cx,90);
-    ctx.fillStyle=s.awayTeam.primary; ctx.fillRect(cx+10,72,210,34);
-    ctx.fillStyle=s.awayTeam.textColor; ctx.font='bold 12px "Courier New",monospace'; ctx.fillText(s.awayTeam.name,cx+115,94);
+    ctx.fillStyle = s.homeTeam.primary;
+    ctx.fillRect(cx - 220, 72, 210, 34);
+    ctx.fillStyle = s.homeTeam.textColor;
+    ctx.font = 'bold 12px "Courier New",monospace';
+    ctx.textAlign = "center";
+    ctx.fillText(s.homeTeam.name, cx - 115, 94);
+    ctx.fillStyle = "#fff";
+    ctx.font = 'bold 14px "Courier New",monospace';
+    ctx.fillText("VS", cx, 90);
+    ctx.fillStyle = s.awayTeam.primary;
+    ctx.fillRect(cx + 10, 72, 210, 34);
+    ctx.fillStyle = s.awayTeam.textColor;
+    ctx.font = 'bold 12px "Courier New",monospace';
+    ctx.fillText(s.awayTeam.name, cx + 115, 94);
 
-    const drawRow=(label:string,opts:string[],sel:string,y:number)=>{
-      ctx.fillStyle='#aaa'; ctx.font='bold 11px "Courier New",monospace'; ctx.textAlign='left'; ctx.fillText(label,cx-230,y+18);
-      opts.forEach((opt,i)=>{ const bx=cx-120+i*134, active=sel===opt; ctx.fillStyle=active?'#FFE500':'#1a2035'; ctx.fillRect(bx,y,118,28); ctx.strokeStyle=active?'#FFE500':'#2a3040'; ctx.lineWidth=2; ctx.strokeRect(bx,y,118,28); ctx.fillStyle=active?'#000':'#778'; ctx.font=active?'bold 10px "Courier New",monospace':'10px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText(opt,bx+59,y+18); });
+    const drawRow = (label: string, opts: string[], sel: string, y: number) => {
+      ctx.fillStyle = "#aaa";
+      ctx.font = 'bold 11px "Courier New",monospace';
+      ctx.textAlign = "left";
+      ctx.fillText(label, cx - 230, y + 18);
+      opts.forEach((opt, i) => {
+        const bx = cx - 120 + i * 134,
+          active = sel === opt;
+        ctx.fillStyle = active ? "#FFE500" : "#1a2035";
+        ctx.fillRect(bx, y, 118, 28);
+        ctx.strokeStyle = active ? "#FFE500" : "#2a3040";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(bx, y, 118, 28);
+        ctx.fillStyle = active ? "#000" : "#778";
+        ctx.font = active
+          ? 'bold 10px "Courier New",monospace'
+          : '10px "Courier New",monospace';
+        ctx.textAlign = "center";
+        ctx.fillText(opt, bx + 59, y + 18);
+      });
     };
-    drawRow('WEATHER',['Clear','Rain','Snow','Thin Air'],s.settings.weather,195);
-    drawRow('TIME',['Day','Afternoon','Night'],s.settings.timeOfDay,245);
+    drawRow(
+      "WEATHER",
+      ["Clear", "Rain", "Snow", "Thin Air"],
+      s.settings.weather,
+      195,
+    );
+    drawRow("TIME", ["Day", "Afternoon", "Night"], s.settings.timeOfDay, 245);
 
     // Difficulty
-    ctx.fillStyle='#aaa'; ctx.font='bold 11px "Courier New",monospace'; ctx.textAlign='left'; ctx.fillText('DIFFICULTY',cx-230,313);
-    ['Rookie','Pro','All-Star','Champion','Hall of Fame'].forEach((d,i)=>{
-      const bx=cx-240+i*122, active=s.selectedDifficulty===i;
-      ctx.fillStyle=active?'#FFE500':'#1a2035'; ctx.fillRect(bx,295,108,28); ctx.strokeStyle=active?'#FFE500':'#2a3040'; ctx.lineWidth=2; ctx.strokeRect(bx,295,108,28);
-      ctx.fillStyle=active?'#000':'#778'; ctx.font=active?'bold 9px "Courier New",monospace':'9px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText(d,bx+54,313);
-    });
+    ctx.fillStyle = "#aaa";
+    ctx.font = 'bold 11px "Courier New",monospace';
+    ctx.textAlign = "left";
+    ctx.fillText("DIFFICULTY", cx - 230, 313);
+    ["Rookie", "Pro", "All-Star", "Champion", "Hall of Fame"].forEach(
+      (d, i) => {
+        const bx = cx - 240 + i * 122,
+          active = s.selectedDifficulty === i;
+        ctx.fillStyle = active ? "#FFE500" : "#1a2035";
+        ctx.fillRect(bx, 295, 108, 28);
+        ctx.strokeStyle = active ? "#FFE500" : "#2a3040";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(bx, 295, 108, 28);
+        ctx.fillStyle = active ? "#000" : "#778";
+        ctx.font = active
+          ? 'bold 9px "Courier New",monospace'
+          : '9px "Courier New",monospace';
+        ctx.textAlign = "center";
+        ctx.fillText(d, bx + 54, 313);
+      },
+    );
 
     // Control team
-    ctx.fillStyle='#aaa'; ctx.font='bold 11px "Courier New",monospace'; ctx.textAlign='left'; ctx.fillText('YOU CONTROL',cx-230,363);
-    ['home','away'].forEach((t,i)=>{ const bx=cx-120+i*134, active=s.controlledTeam===t, team=t==='home'?s.homeTeam:s.awayTeam; ctx.fillStyle=active?team.primary:'#1a2035'; ctx.fillRect(bx,345,118,28); ctx.strokeStyle=active?team.secondary:'#2a3040'; ctx.lineWidth=2; ctx.strokeRect(bx,345,118,28); ctx.fillStyle=active?(team.textColor||'#fff'):'#778'; ctx.font=active?'bold 10px "Courier New",monospace':'10px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText(t==='home'?`HOME (${team.name})`:`AWAY (${team.name})`,bx+59,363); });
+    ctx.fillStyle = "#aaa";
+    ctx.font = 'bold 11px "Courier New",monospace';
+    ctx.textAlign = "left";
+    ctx.fillText("YOU CONTROL", cx - 230, 363);
+    ["home", "away"].forEach((t, i) => {
+      const bx = cx - 120 + i * 134,
+        active = s.controlledTeam === t,
+        team = t === "home" ? s.homeTeam : s.awayTeam;
+      ctx.fillStyle = active ? team.primary : "#1a2035";
+      ctx.fillRect(bx, 345, 118, 28);
+      ctx.strokeStyle = active ? team.secondary : "#2a3040";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(bx, 345, 118, 28);
+      ctx.fillStyle = active ? team.textColor || "#fff" : "#778";
+      ctx.font = active
+        ? 'bold 10px "Courier New",monospace'
+        : '10px "Courier New",monospace';
+      ctx.textAlign = "center";
+      ctx.fillText(
+        t === "home" ? `HOME (${team.name})` : `AWAY (${team.name})`,
+        bx + 59,
+        363,
+      );
+    });
 
     // Jersey display (read-only summary; configure in Team Select)
-    ctx.fillStyle='#aaa'; ctx.font='bold 11px "Courier New",monospace'; ctx.textAlign='left'; ctx.fillText('JERSEYS',cx-230,413);
-    const hCol=applyJersey(s.homeTeam,s.homeJersey), aCol=applyJersey(s.awayTeam,s.awayJersey);
-    ctx.fillStyle=hCol.tc; ctx.fillRect(cx-120,395,118,28); ctx.fillStyle=hCol.ac; ctx.fillRect(cx-120,395,8,28);
-    ctx.fillStyle=hCol.txc; ctx.font='bold 10px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText(`HOME · ${s.homeJersey}`,cx-61,413);
-    ctx.fillStyle=aCol.tc; ctx.fillRect(cx+14,395,118,28); ctx.fillStyle=aCol.ac; ctx.fillRect(cx+14,395,8,28);
-    ctx.fillStyle=aCol.txc; ctx.fillText(`AWAY · ${s.awayJersey}`,cx+73,413);
+    ctx.fillStyle = "#aaa";
+    ctx.font = 'bold 11px "Courier New",monospace';
+    ctx.textAlign = "left";
+    ctx.fillText("JERSEYS", cx - 230, 413);
+    const hCol = applyJersey(s.homeTeam, s.homeJersey),
+      aCol = applyJersey(s.awayTeam, s.awayJersey);
+    ctx.fillStyle = hCol.tc;
+    ctx.fillRect(cx - 120, 395, 118, 28);
+    ctx.fillStyle = hCol.ac;
+    ctx.fillRect(cx - 120, 395, 8, 28);
+    ctx.fillStyle = hCol.txc;
+    ctx.font = 'bold 10px "Courier New",monospace';
+    ctx.textAlign = "center";
+    ctx.fillText(`HOME · ${s.homeJersey}`, cx - 61, 413);
+    ctx.fillStyle = aCol.tc;
+    ctx.fillRect(cx + 14, 395, 118, 28);
+    ctx.fillStyle = aCol.ac;
+    ctx.fillRect(cx + 14, 395, 8, 28);
+    ctx.fillStyle = aCol.txc;
+    ctx.fillText(`AWAY · ${s.awayJersey}`, cx + 73, 413);
 
     // QB style info
-    const qbStyles:PlayerStyle[]=['Cannon Arm','Scrambler','Tank'];
-    const qbStyle=qbStyles[s.selectedTeam1%3];
-    ctx.fillStyle='#00ddff'; ctx.font='9px "Courier New",monospace'; ctx.textAlign='center';
-    ctx.fillText(`Your QB: ${qbStyle} — ${qbStyle==='Cannon Arm'?'+25% throw speed':qbStyle==='Scrambler'?'+45% sprint boost':'30-55% tackle break'}`,cx,438);
+    const qbStyles: PlayerStyle[] = ["Cannon Arm", "Scrambler", "Tank"];
+    const qbStyle = qbStyles[s.selectedTeam1 % 3];
+    ctx.fillStyle = "#00ddff";
+    ctx.font = '9px "Courier New",monospace';
+    ctx.textAlign = "center";
+    ctx.fillText(
+      `Your QB: ${qbStyle} — ${qbStyle === "Cannon Arm" ? "+25% throw speed" : qbStyle === "Scrambler" ? "+45% sprint boost" : "30-55% tackle break"}`,
+      cx,
+      438,
+    );
 
     // Bottom buttons
-    ctx.fillStyle='#1a2535'; ctx.fillRect(cx-225,CH-58,88,38); ctx.strokeStyle='#334455'; ctx.lineWidth=2; ctx.strokeRect(cx-225,CH-58,88,38);
-    ctx.fillStyle='#889'; ctx.font='bold 9px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('⚙ SLIDERS',cx-181,CH-34);
-    ctx.fillStyle='#FFE500'; ctx.fillRect(cx-120,CH-58,240,38); ctx.strokeStyle='#cc9900'; ctx.lineWidth=2; ctx.strokeRect(cx-120,CH-58,240,38);
-    ctx.fillStyle='#000'; ctx.font='bold 14px "Courier New",monospace'; ctx.fillText('KICK IT OFF!  [SPACE]',cx,CH-34);
-    ctx.fillStyle='#1a2535'; ctx.fillRect(cx+130,CH-58,88,38); ctx.strokeStyle='#334455'; ctx.lineWidth=2; ctx.strokeRect(cx+130,CH-58,88,38);
-    ctx.fillStyle='#889'; ctx.font='bold 9px "Courier New",monospace'; ctx.fillText('👤 PLAYERS',cx+174,CH-34);
+    ctx.fillStyle = "#1a2535";
+    ctx.fillRect(cx - 225, CH - 58, 88, 38);
+    ctx.strokeStyle = "#334455";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(cx - 225, CH - 58, 88, 38);
+    ctx.fillStyle = "#889";
+    ctx.font = 'bold 9px "Courier New",monospace';
+    ctx.textAlign = "center";
+    ctx.fillText("⚙ SLIDERS", cx - 181, CH - 34);
+    ctx.fillStyle = "#FFE500";
+    ctx.fillRect(cx - 120, CH - 58, 240, 38);
+    ctx.strokeStyle = "#cc9900";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(cx - 120, CH - 58, 240, 38);
+    ctx.fillStyle = "#000";
+    ctx.font = 'bold 14px "Courier New",monospace';
+    ctx.fillText("KICK IT OFF!  [SPACE]", cx, CH - 34);
+    ctx.fillStyle = "#1a2535";
+    ctx.fillRect(cx + 130, CH - 58, 88, 38);
+    ctx.strokeStyle = "#334455";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(cx + 130, CH - 58, 88, 38);
+    ctx.fillStyle = "#889";
+    ctx.font = 'bold 9px "Courier New",monospace';
+    ctx.fillText("👤 PLAYERS", cx + 174, CH - 34);
     // Back button (top-left)
-    ctx.fillStyle='#1a2535'; ctx.fillRect(14,14,88,32); ctx.strokeStyle='#4488ee'; ctx.lineWidth=2; ctx.strokeRect(14,14,88,32);
-    ctx.fillStyle='#aac8ff'; ctx.font='bold 11px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('◀ BACK',58,34);
+    ctx.fillStyle = "#1a2535";
+    ctx.fillRect(14, 14, 88, 32);
+    ctx.strokeStyle = "#4488ee";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(14, 14, 88, 32);
+    ctx.fillStyle = "#aac8ff";
+    ctx.font = 'bold 11px "Courier New",monospace';
+    ctx.textAlign = "center";
+    ctx.fillText("◀ BACK", 58, 34);
   }
 
   // ─── SLIDERS SCREEN ──────────────────────────────────
   private rSliders() {
-    const ctx=this.ctx, s=this.state, cx=CW/2, cy=CH/2;
-    const grad=ctx.createLinearGradient(0,0,0,CH); grad.addColorStop(0,'#060b14'); grad.addColorStop(1,'#0c1628');
-    ctx.fillStyle=grad; ctx.fillRect(0,0,CW,CH);
-    ctx.fillStyle='#FFE500'; ctx.font='bold 24px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('⚙  GAMEPLAY SLIDERS',cx,50);
-    ctx.fillStyle='#445'; ctx.font='10px "Courier New",monospace'; ctx.fillText('Drag sliders left/right to adjust game feel',cx,70);
+    const ctx = this.ctx,
+      s = this.state,
+      cx = CW / 2,
+      cy = CH / 2;
+    const grad = ctx.createLinearGradient(0, 0, 0, CH);
+    grad.addColorStop(0, "#060b14");
+    grad.addColorStop(1, "#0c1628");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, CW, CH);
+    ctx.fillStyle = "#FFE500";
+    ctx.font = 'bold 24px "Courier New",monospace';
+    ctx.textAlign = "center";
+    ctx.fillText("⚙  GAMEPLAY SLIDERS", cx, 50);
+    ctx.fillStyle = "#445";
+    ctx.font = '10px "Courier New",monospace';
+    ctx.fillText("Drag sliders left/right to adjust game feel", cx, 70);
 
-    ctx.fillStyle='#0d1322'; ctx.fillRect(cx-240,85,480,380); ctx.strokeStyle='#2a3a5e'; ctx.lineWidth=2; ctx.strokeRect(cx-240,85,480,380);
+    ctx.fillStyle = "#0d1322";
+    ctx.fillRect(cx - 240, 85, 480, 380);
+    ctx.strokeStyle = "#2a3a5e";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(cx - 240, 85, 480, 380);
 
     for (const sl of this.SLIDERS) {
-      const by=cy+sl.y, bx0=cx-190, bx1=cx+190, bw=380;
-      const val=(s.sliders as unknown as Record<string,number>)[sl.key]??50;
-      ctx.fillStyle='#ccc'; ctx.font='bold 11px "Courier New",monospace'; ctx.textAlign='left'; ctx.fillText(sl.label,bx0,by+2);
-      ctx.fillStyle='#556'; ctx.font='9px "Courier New",monospace'; ctx.fillText(sl.desc,bx0,by+16);
+      const by = cy + sl.y,
+        bx0 = cx - 190,
+        bx1 = cx + 190,
+        bw = 380;
+      const val =
+        (s.sliders as unknown as Record<string, number>)[sl.key] ?? 50;
+      ctx.fillStyle = "#ccc";
+      ctx.font = 'bold 11px "Courier New",monospace';
+      ctx.textAlign = "left";
+      ctx.fillText(sl.label, bx0, by + 2);
+      ctx.fillStyle = "#556";
+      ctx.font = '9px "Courier New",monospace';
+      ctx.fillText(sl.desc, bx0, by + 16);
       // Track
-      ctx.fillStyle='#1a2535'; ctx.fillRect(bx0,by+20,bw,12); ctx.strokeStyle='#2a3a5e'; ctx.lineWidth=1; ctx.strokeRect(bx0,by+20,bw,12);
+      ctx.fillStyle = "#1a2535";
+      ctx.fillRect(bx0, by + 20, bw, 12);
+      ctx.strokeStyle = "#2a3a5e";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(bx0, by + 20, bw, 12);
       // Fill
-      const fillW=(val/100)*bw;
-      const fillColor=val<33?'#ee4444':val<66?'#eeaa22':'#44ee88';
-      ctx.fillStyle=fillColor; ctx.fillRect(bx0,by+20,fillW,12);
+      const fillW = (val / 100) * bw;
+      const fillColor = val < 33 ? "#ee4444" : val < 66 ? "#eeaa22" : "#44ee88";
+      ctx.fillStyle = fillColor;
+      ctx.fillRect(bx0, by + 20, fillW, 12);
       // Thumb
-      ctx.fillStyle='#fff'; ctx.fillRect(bx0+fillW-4,by+18,8,16);
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(bx0 + fillW - 4, by + 18, 8, 16);
       // Value
-      ctx.fillStyle='#ffe066'; ctx.font='bold 10px "Courier New",monospace'; ctx.textAlign='right'; ctx.fillText(String(val),bx1+20,by+30);
+      ctx.fillStyle = "#ffe066";
+      ctx.font = 'bold 10px "Courier New",monospace';
+      ctx.textAlign = "right";
+      ctx.fillText(String(val), bx1 + 20, by + 30);
       // Lo/Hi labels
-      ctx.fillStyle='#445'; ctx.font='8px "Courier New",monospace'; ctx.textAlign='left'; ctx.fillText('LOW',bx0,by+46); ctx.textAlign='right'; ctx.fillText('HIGH',bx1+20,by+46);
+      ctx.fillStyle = "#445";
+      ctx.font = '8px "Courier New",monospace';
+      ctx.textAlign = "left";
+      ctx.fillText("LOW", bx0, by + 46);
+      ctx.textAlign = "right";
+      ctx.fillText("HIGH", bx1 + 20, by + 46);
     }
 
     // Commentary toggle
-    const tBy=cy+140, active=s.sliders.commentaryEnabled;
-    ctx.fillStyle='#ccc'; ctx.font='bold 11px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('COMMENTARY',cx,tBy+2);
-    ctx.fillStyle=active?'#1a4a20':'#2a1a1a'; ctx.fillRect(cx-60,tBy+8,120,30); ctx.strokeStyle=active?'#44ff88':'#ff4444'; ctx.lineWidth=2; ctx.strokeRect(cx-60,tBy+8,120,30);
-    ctx.fillStyle=active?'#44ff88':'#ff6666'; ctx.font='bold 12px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText(active?'✓ ENABLED':'✗ DISABLED',cx,tBy+28);
+    const tBy = cy + 140,
+      active = s.sliders.commentaryEnabled;
+    ctx.fillStyle = "#ccc";
+    ctx.font = 'bold 11px "Courier New",monospace';
+    ctx.textAlign = "center";
+    ctx.fillText("COMMENTARY", cx, tBy + 2);
+    ctx.fillStyle = active ? "#1a4a20" : "#2a1a1a";
+    ctx.fillRect(cx - 60, tBy + 8, 120, 30);
+    ctx.strokeStyle = active ? "#44ff88" : "#ff4444";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(cx - 60, tBy + 8, 120, 30);
+    ctx.fillStyle = active ? "#44ff88" : "#ff6666";
+    ctx.font = 'bold 12px "Courier New",monospace';
+    ctx.textAlign = "center";
+    ctx.fillText(active ? "✓ ENABLED" : "✗ DISABLED", cx, tBy + 28);
 
     // Back button
-    ctx.fillStyle='#1a3060'; ctx.fillRect(cx-100,CH-58,200,38); ctx.strokeStyle='#4488ee'; ctx.lineWidth=2; ctx.strokeRect(cx-100,CH-58,200,38);
-    ctx.fillStyle='#fff'; ctx.font='bold 13px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('◀  BACK',cx,CH-34);
+    ctx.fillStyle = "#1a3060";
+    ctx.fillRect(cx - 100, CH - 58, 200, 38);
+    ctx.strokeStyle = "#4488ee";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(cx - 100, CH - 58, 200, 38);
+    ctx.fillStyle = "#fff";
+    ctx.font = 'bold 13px "Courier New",monospace';
+    ctx.textAlign = "center";
+    ctx.fillText("◀  BACK", cx, CH - 34);
   }
 
   // ─── PLAYER CUSTOMIZE ────────────────────────────────
   private rPlayerCustomize() {
-    const ctx=this.ctx, s=this.state, cx=CW/2, cy=CH/2;
-    const grad=ctx.createLinearGradient(0,0,0,CH); grad.addColorStop(0,'#060b14'); grad.addColorStop(1,'#0c1628');
-    ctx.fillStyle=grad; ctx.fillRect(0,0,CW,CH);
-    ctx.fillStyle='#FFE500'; ctx.font='bold 24px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('👤  PLAYER CUSTOMIZE',cx,50);
-    ctx.fillStyle='#445'; ctx.font='10px "Courier New",monospace'; ctx.fillText('Set player styles for your roster — affects gameplay physics',cx,70);
+    const ctx = this.ctx,
+      s = this.state,
+      cx = CW / 2,
+      cy = CH / 2;
+    const grad = ctx.createLinearGradient(0, 0, 0, CH);
+    grad.addColorStop(0, "#060b14");
+    grad.addColorStop(1, "#0c1628");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, CW, CH);
+    ctx.fillStyle = "#FFE500";
+    ctx.font = 'bold 24px "Courier New",monospace';
+    ctx.textAlign = "center";
+    ctx.fillText("👤  PLAYER CUSTOMIZE", cx, 50);
+    ctx.fillStyle = "#445";
+    ctx.font = '10px "Courier New",monospace';
+    ctx.fillText(
+      "Set player styles for your roster — affects gameplay physics",
+      cx,
+      70,
+    );
 
-    ctx.fillStyle='#0d1322'; ctx.fillRect(cx-280,80,560,370); ctx.strokeStyle='#2a3a5e'; ctx.lineWidth=2; ctx.strokeRect(cx-280,80,560,370);
+    ctx.fillStyle = "#0d1322";
+    ctx.fillRect(cx - 280, 80, 560, 370);
+    ctx.strokeStyle = "#2a3a5e";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(cx - 280, 80, 560, 370);
 
     // Column headers
-    const styles:PlayerStyle[]=['Cannon Arm','Scrambler','Tank'];
-    const styleDescs=['Pass +25% spd','Sprint +45%','Break tackle 30-55%'];
-    const styleColors=['#4488ee','#44ee88','#ee6644'];
-    ctx.fillStyle='#556'; ctx.font='bold 10px "Courier New",monospace'; ctx.textAlign='left'; ctx.fillText('POSITION',cx-260,108);
-    styles.forEach((style,j)=>{ ctx.fillStyle=styleColors[j]; ctx.font='bold 10px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText(style,cx-80+j*140,108); ctx.fillStyle='#556'; ctx.font='8px "Courier New",monospace'; ctx.fillText(styleDescs[j],cx-80+j*140,120); });
+    const styles: PlayerStyle[] = ["Cannon Arm", "Scrambler", "Tank"];
+    const styleDescs = ["Pass +25% spd", "Sprint +45%", "Break tackle 30-55%"];
+    const styleColors = ["#4488ee", "#44ee88", "#ee6644"];
+    ctx.fillStyle = "#556";
+    ctx.font = 'bold 10px "Courier New",monospace';
+    ctx.textAlign = "left";
+    ctx.fillText("POSITION", cx - 260, 108);
+    styles.forEach((style, j) => {
+      ctx.fillStyle = styleColors[j];
+      ctx.font = 'bold 10px "Courier New",monospace';
+      ctx.textAlign = "center";
+      ctx.fillText(style, cx - 80 + j * 140, 108);
+      ctx.fillStyle = "#556";
+      ctx.font = '8px "Courier New",monospace';
+      ctx.fillText(styleDescs[j], cx - 80 + j * 140, 120);
+    });
 
-    const customizable:PlayerRole[]=['QB','RB','WR','TE','LB','CB','S'];
-    const roleColors:Record<string,string>={QB:'#4488ee',RB:'#ee6644',WR:'#44ee88',TE:'#eeaa22',LB:'#ee4444',CB:'#aa44ee',S:'#44aaee'};
-    customizable.forEach((role,i)=>{
-      const ry=cy-100+i*60, qbStyles:PlayerStyle[]=['Cannon Arm','Scrambler','Tank'];
-      const defStyle=role==='QB'?qbStyles[s.selectedTeam1%3]:(DEF_STYLE_BY_ROLE[role]??'Tank');
-      const current=s.customPlayerStyles[role]??defStyle;
+    const customizable: PlayerRole[] = [
+      "QB",
+      "RB",
+      "WR",
+      "TE",
+      "LB",
+      "CB",
+      "S",
+    ];
+    const roleColors: Record<string, string> = {
+      QB: "#4488ee",
+      RB: "#ee6644",
+      WR: "#44ee88",
+      TE: "#eeaa22",
+      LB: "#ee4444",
+      CB: "#aa44ee",
+      S: "#44aaee",
+    };
+    customizable.forEach((role, i) => {
+      const ry = cy - 100 + i * 60,
+        qbStyles: PlayerStyle[] = ["Cannon Arm", "Scrambler", "Tank"];
+      const defStyle =
+        role === "QB"
+          ? qbStyles[s.selectedTeam1 % 3]
+          : (DEF_STYLE_BY_ROLE[role] ?? "Tank");
+      const current = s.customPlayerStyles[role] ?? defStyle;
       // Role label
-      ctx.fillStyle=roleColors[role]??'#ccc'; ctx.font='bold 12px "Courier New",monospace'; ctx.textAlign='left'; ctx.fillText(role,cx-260,ry+20);
-      ctx.fillStyle='#556'; ctx.font='8px "Courier New",monospace'; ctx.fillText(NAMES[role]?.[0]??'',cx-260,ry+34);
-      styles.forEach((style,j)=>{
-        const bx=cx-140+j*140, active=current===style;
-        ctx.fillStyle=active?styleColors[j]:'#141924'; ctx.fillRect(bx-55,ry+2,110,38);
-        ctx.strokeStyle=active?styleColors[j]:'#2a3040'; ctx.lineWidth=active?2:1; ctx.strokeRect(bx-55,ry+2,110,38);
-        ctx.fillStyle=active?'#000':(active?styleColors[j]:'#778'); ctx.font=active?'bold 10px "Courier New",monospace':'9px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText(style,bx,ry+25);
-        if (active) { ctx.fillStyle='#000'; ctx.font='7px "Courier New",monospace'; ctx.fillText(styleDescs[j],bx,ry+36); }
+      ctx.fillStyle = roleColors[role] ?? "#ccc";
+      ctx.font = 'bold 12px "Courier New",monospace';
+      ctx.textAlign = "left";
+      ctx.fillText(role, cx - 260, ry + 20);
+      ctx.fillStyle = "#556";
+      ctx.font = '8px "Courier New",monospace';
+      ctx.fillText(NAMES[role]?.[0] ?? "", cx - 260, ry + 34);
+      styles.forEach((style, j) => {
+        const bx = cx - 140 + j * 140,
+          active = current === style;
+        ctx.fillStyle = active ? styleColors[j] : "#141924";
+        ctx.fillRect(bx - 55, ry + 2, 110, 38);
+        ctx.strokeStyle = active ? styleColors[j] : "#2a3040";
+        ctx.lineWidth = active ? 2 : 1;
+        ctx.strokeRect(bx - 55, ry + 2, 110, 38);
+        ctx.fillStyle = active ? "#000" : active ? styleColors[j] : "#778";
+        ctx.font = active
+          ? 'bold 10px "Courier New",monospace'
+          : '9px "Courier New",monospace';
+        ctx.textAlign = "center";
+        ctx.fillText(style, bx, ry + 25);
+        if (active) {
+          ctx.fillStyle = "#000";
+          ctx.font = '7px "Courier New",monospace';
+          ctx.fillText(styleDescs[j], bx, ry + 36);
+        }
       });
     });
 
     // Back
-    ctx.fillStyle='#1a3060'; ctx.fillRect(cx-100,CH-58,200,38); ctx.strokeStyle='#4488ee'; ctx.lineWidth=2; ctx.strokeRect(cx-100,CH-58,200,38);
-    ctx.fillStyle='#fff'; ctx.font='bold 13px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('◀  BACK',cx,CH-34);
+    ctx.fillStyle = "#1a3060";
+    ctx.fillRect(cx - 100, CH - 58, 200, 38);
+    ctx.strokeStyle = "#4488ee";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(cx - 100, CH - 58, 200, 38);
+    ctx.fillStyle = "#fff";
+    ctx.font = 'bold 13px "Courier New",monospace';
+    ctx.textAlign = "center";
+    ctx.fillText("◀  BACK", cx, CH - 34);
   }
 
   // ─── COMMENTARY SCREEN ───────────────────────────────
   private rCommentary() {
-    const ctx=this.ctx, s=this.state;
-    const grad=ctx.createLinearGradient(0,0,0,CH); grad.addColorStop(0,'#050810'); grad.addColorStop(1,'#0a1520');
-    ctx.fillStyle=grad; ctx.fillRect(0,0,CW,CH);
+    const ctx = this.ctx,
+      s = this.state;
+    const grad = ctx.createLinearGradient(0, 0, 0, CH);
+    grad.addColorStop(0, "#050810");
+    grad.addColorStop(1, "#0a1520");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, CW, CH);
     // Network bar (ESPN-style)
-    ctx.fillStyle='#1a2840'; ctx.fillRect(0,0,CW,48);
-    ctx.fillStyle='#cc2200'; ctx.fillRect(0,0,6,48);
-    ctx.fillStyle='#FFE500'; ctx.font='bold 13px "Courier New",monospace'; ctx.textAlign='left'; ctx.fillText('GRIDIRON BLITZ LIVE',20,20);
-    ctx.fillStyle='#88aacc'; ctx.font='10px "Courier New",monospace'; ctx.fillText('NETWORK BROADCAST',20,38);
-    ctx.fillStyle='#2a4060'; ctx.beginPath(); ctx.arc(CW/2,140,50,0,Math.PI*2); ctx.fill();
-    ctx.fillStyle='#FFE500'; ctx.font='40px sans-serif'; ctx.textAlign='center'; ctx.fillText('🎙',CW/2,158);
-    const lines=['WELCOME TO GRIDIRON BLITZ!',`TODAY: ${s.homeTeam.name.toUpperCase()}  vs  ${s.awayTeam.name.toUpperCase()}`,`DIFFICULTY: ${s.difficulty}  ·  WEATHER: ${s.settings.weather}  ·  ${s.settings.timeOfDay}`,'COIN TOSS COMING UP...'];
-    for (let i=0;i<=s.commentaryStep&&i<lines.length;i++) {
-      const alpha=i<s.commentaryStep?0.5:Math.min(1,(s.phaseTimer%1.4)*3);
-      ctx.globalAlpha=alpha; ctx.fillStyle=i===0?'#FFE500':'#cce0ff';
-      ctx.font=i===0?'bold 22px "Courier New",monospace':'15px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText(lines[i],CW/2,230+i*50);
+    ctx.fillStyle = "#1a2840";
+    ctx.fillRect(0, 0, CW, 48);
+    ctx.fillStyle = "#cc2200";
+    ctx.fillRect(0, 0, 6, 48);
+    ctx.fillStyle = "#FFE500";
+    ctx.font = 'bold 13px "Courier New",monospace';
+    ctx.textAlign = "left";
+    ctx.fillText("GRIDIRON BLITZ LIVE", 20, 20);
+    ctx.fillStyle = "#88aacc";
+    ctx.font = '10px "Courier New",monospace';
+    ctx.fillText("NETWORK BROADCAST", 20, 38);
+    ctx.fillStyle = "#2a4060";
+    ctx.beginPath();
+    ctx.arc(CW / 2, 140, 50, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#FFE500";
+    ctx.font = "40px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("🎙", CW / 2, 158);
+    const lines = [
+      "WELCOME TO GRIDIRON BLITZ!",
+      `TODAY: ${s.homeTeam.name.toUpperCase()}  vs  ${s.awayTeam.name.toUpperCase()}`,
+      `DIFFICULTY: ${s.difficulty}  ·  WEATHER: ${s.settings.weather}  ·  ${s.settings.timeOfDay}`,
+      "COIN TOSS COMING UP...",
+    ];
+    for (let i = 0; i <= s.commentaryStep && i < lines.length; i++) {
+      const alpha =
+        i < s.commentaryStep ? 0.5 : Math.min(1, (s.phaseTimer % 1.4) * 3);
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = i === 0 ? "#FFE500" : "#cce0ff";
+      ctx.font =
+        i === 0
+          ? 'bold 22px "Courier New",monospace'
+          : '15px "Courier New",monospace';
+      ctx.textAlign = "center";
+      ctx.fillText(lines[i], CW / 2, 230 + i * 50);
     }
-    ctx.globalAlpha=1;
-    const h=s.homeTeam, a=s.awayTeam;
-    ctx.fillStyle=h.primary; ctx.fillRect(0,CH-60,CW/2,60); ctx.fillStyle=a.primary; ctx.fillRect(CW/2,CH-60,CW/2,60);
-    ctx.fillStyle=h.textColor; ctx.font='bold 14px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText(h.name,CW/4,CH-35); ctx.fillStyle=h.secondary; ctx.font='10px "Courier New",monospace'; ctx.fillText('HOME',CW/4,CH-18);
-    ctx.fillStyle=a.textColor; ctx.font='bold 14px "Courier New",monospace'; ctx.fillText(a.name,3*CW/4,CH-35); ctx.fillStyle=a.secondary; ctx.font='10px "Courier New",monospace'; ctx.fillText('AWAY',3*CW/4,CH-18);
-    ctx.fillStyle='rgba(255,255,255,0.35)'; ctx.font='10px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('[SPACE / CLICK to skip]',CW/2,CH-65);
+    ctx.globalAlpha = 1;
+    const h = s.homeTeam,
+      a = s.awayTeam;
+    ctx.fillStyle = h.primary;
+    ctx.fillRect(0, CH - 60, CW / 2, 60);
+    ctx.fillStyle = a.primary;
+    ctx.fillRect(CW / 2, CH - 60, CW / 2, 60);
+    ctx.fillStyle = h.textColor;
+    ctx.font = 'bold 14px "Courier New",monospace';
+    ctx.textAlign = "center";
+    ctx.fillText(h.name, CW / 4, CH - 35);
+    ctx.fillStyle = h.secondary;
+    ctx.font = '10px "Courier New",monospace';
+    ctx.fillText("HOME", CW / 4, CH - 18);
+    ctx.fillStyle = a.textColor;
+    ctx.font = 'bold 14px "Courier New",monospace';
+    ctx.fillText(a.name, (3 * CW) / 4, CH - 35);
+    ctx.fillStyle = a.secondary;
+    ctx.font = '10px "Courier New",monospace';
+    ctx.fillText("AWAY", (3 * CW) / 4, CH - 18);
+    ctx.fillStyle = "rgba(255,255,255,0.35)";
+    ctx.font = '10px "Courier New",monospace';
+    ctx.textAlign = "center";
+    ctx.fillText("[SPACE / CLICK to skip]", CW / 2, CH - 65);
   }
 
   // ─── COIN TOSS ───────────────────────────────────────
   private rCoinToss() {
-    const ctx=this.ctx, s=this.state;
-    const grad=ctx.createLinearGradient(0,0,0,CH); grad.addColorStop(0,'#080c14'); grad.addColorStop(1,'#101828');
-    ctx.fillStyle=grad; ctx.fillRect(0,0,CW,CH);
-    ctx.fillStyle='#FFE500'; ctx.font='bold 28px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('COIN TOSS',CW/2,60);
-    const t=s.phaseTimer, cx2=CW/2, cy2=200;
-    const ry=s.coinTossWinner?32:Math.abs(Math.sin(t*8))*32+4;
-    const coinColor=s.coinTossWinner?(s.coinTossWinner==='home'?s.homeTeam.primary:s.awayTeam.primary):'#c8a020';
-    ctx.fillStyle=coinColor; ctx.beginPath(); ctx.ellipse(cx2,cy2,48,ry,0,0,Math.PI*2); ctx.fill();
-    ctx.strokeStyle='#fff8'; ctx.lineWidth=3; ctx.beginPath(); ctx.ellipse(cx2,cy2,48,ry,0,0,Math.PI*2); ctx.stroke();
-    if (!s.coinTossWinner||ry>10) { ctx.fillStyle='#fff'; ctx.font='bold 18px "Courier New",monospace'; ctx.fillText('?',cx2,cy2+7); }
+    const ctx = this.ctx,
+      s = this.state;
+    const grad = ctx.createLinearGradient(0, 0, 0, CH);
+    grad.addColorStop(0, "#080c14");
+    grad.addColorStop(1, "#101828");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, CW, CH);
+    ctx.fillStyle = "#FFE500";
+    ctx.font = 'bold 28px "Courier New",monospace';
+    ctx.textAlign = "center";
+    ctx.fillText("COIN TOSS", CW / 2, 60);
+    const t = s.phaseTimer,
+      cx2 = CW / 2,
+      cy2 = 200;
+    const ry = s.coinTossWinner ? 32 : Math.abs(Math.sin(t * 8)) * 32 + 4;
+    const coinColor = s.coinTossWinner
+      ? s.coinTossWinner === "home"
+        ? s.homeTeam.primary
+        : s.awayTeam.primary
+      : "#c8a020";
+    ctx.fillStyle = coinColor;
+    ctx.beginPath();
+    ctx.ellipse(cx2, cy2, 48, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#fff8";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(cx2, cy2, 48, ry, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    if (!s.coinTossWinner || ry > 10) {
+      ctx.fillStyle = "#fff";
+      ctx.font = 'bold 18px "Courier New",monospace';
+      ctx.fillText("?", cx2, cy2 + 7);
+    }
     if (s.coinTossWinner) {
-      const winner=s.coinTossWinner==='home'?s.homeTeam:s.awayTeam;
-      const receiver=s.possession==='home'?s.homeTeam:s.awayTeam;
-      const kicker2=s.kickingTeam==='home'?s.homeTeam:s.awayTeam;
-      const a=Math.min(1,(t-1.2)*2); ctx.globalAlpha=a;
-      ctx.fillStyle=winner.secondary; ctx.font='bold 20px "Courier New",monospace'; ctx.fillText(`${winner.name.toUpperCase()} WINS THE TOSS!`,CW/2,295);
-      ctx.fillStyle='#cce0ff'; ctx.font='14px "Courier New",monospace'; ctx.fillText('They elect to RECEIVE',CW/2,328);
-      ctx.fillStyle='#aaa'; ctx.font='13px "Courier New",monospace'; ctx.fillText(`${receiver.name} receives · ${kicker2.name} kicks`,CW/2,355);
-      ctx.fillStyle='#00ddff'; ctx.font='bold 12px "Courier New",monospace';
-      const ctrl=s.controlledTeam==='home'?s.homeTeam:s.awayTeam;
-      ctx.fillText(`YOU CONTROL: ${ctrl.name.toUpperCase()}`,CW/2,390);
-      ctx.globalAlpha=0.5+Math.sin(t*4)*0.25; ctx.fillStyle='#FFE500'; ctx.font='11px "Courier New",monospace';
-      ctx.fillText('[SPACE / CLICK] to continue to KICKOFF',CW/2,440);
-      ctx.globalAlpha=1;
+      const winner = s.coinTossWinner === "home" ? s.homeTeam : s.awayTeam;
+      const receiver = s.possession === "home" ? s.homeTeam : s.awayTeam;
+      const kicker2 = s.kickingTeam === "home" ? s.homeTeam : s.awayTeam;
+      const a = Math.min(1, (t - 1.2) * 2);
+      ctx.globalAlpha = a;
+      ctx.fillStyle = winner.secondary;
+      ctx.font = 'bold 20px "Courier New",monospace';
+      ctx.fillText(`${winner.name.toUpperCase()} WINS THE TOSS!`, CW / 2, 295);
+      ctx.fillStyle = "#cce0ff";
+      ctx.font = '14px "Courier New",monospace';
+      ctx.fillText("They elect to RECEIVE", CW / 2, 328);
+      ctx.fillStyle = "#aaa";
+      ctx.font = '13px "Courier New",monospace';
+      ctx.fillText(
+        `${receiver.name} receives · ${kicker2.name} kicks`,
+        CW / 2,
+        355,
+      );
+      ctx.fillStyle = "#00ddff";
+      ctx.font = 'bold 12px "Courier New",monospace';
+      const ctrl = s.controlledTeam === "home" ? s.homeTeam : s.awayTeam;
+      ctx.fillText(`YOU CONTROL: ${ctrl.name.toUpperCase()}`, CW / 2, 390);
+      ctx.globalAlpha = 0.5 + Math.sin(t * 4) * 0.25;
+      ctx.fillStyle = "#FFE500";
+      ctx.font = '11px "Courier New",monospace';
+      ctx.fillText("[SPACE / CLICK] to continue to KICKOFF", CW / 2, 440);
+      ctx.globalAlpha = 1;
     }
   }
 
   // ─── KICK METER ──────────────────────────────────────
-  private doKickMeter(dt:number) {
-    const s=this.state;
-    s.phaseTimer+=dt;
-    if (s.kickMeterPhase===0) {
+  private doKickMeter(dt: number) {
+    const s = this.state;
+    s.phaseTimer += dt;
+    if (s.kickMeterPhase === 0) {
       // Phase 0: needle oscillates left-right (accuracy)
-      this.kickMeterNeedle+=this.kickMeterDir*220*dt;
-      if (this.kickMeterNeedle>=100) { this.kickMeterNeedle=100; this.kickMeterDir=-1; }
-      if (this.kickMeterNeedle<=0)   { this.kickMeterNeedle=0;   this.kickMeterDir=1; }
-    } else if (s.kickMeterPhase===1) {
+      this.kickMeterNeedle += this.kickMeterDir * 220 * dt;
+      if (this.kickMeterNeedle >= 100) {
+        this.kickMeterNeedle = 100;
+        this.kickMeterDir = -1;
+      }
+      if (this.kickMeterNeedle <= 0) {
+        this.kickMeterNeedle = 0;
+        this.kickMeterDir = 1;
+      }
+    } else if (s.kickMeterPhase === 1) {
       // Phase 1: power bar fills up
-      this.kickMeterFill=Math.min(100,this.kickMeterFill+120*dt);
-    } else if (s.kickMeterPhase===2) {
+      this.kickMeterFill = Math.min(100, this.kickMeterFill + 120 * dt);
+    } else if (s.kickMeterPhase === 2) {
       // Phase 2: resolved — wait then process
-      if (s.phaseTimer>0.8) {
-        if (s.kickMeterType==='punt') this.processPunt(s.kickMeterAccuracy,s.kickMeterPower);
-        else this.processFG(s.kickMeterAccuracy,s.kickMeterPower);
+      if (s.phaseTimer > 0.8) {
+        if (s.kickMeterType === "punt")
+          this.processPunt(s.kickMeterAccuracy, s.kickMeterPower);
+        else this.processFG(s.kickMeterAccuracy, s.kickMeterPower);
       }
     }
   }
 
   private handleKickMeterTap() {
-    const s=this.state;
-    if (s.kickMeterPhase===0) {
+    const s = this.state;
+    if (s.kickMeterPhase === 0) {
       // First tap: lock accuracy
-      s.kickMeterAccuracy=this.kickMeterNeedle;
-      s.kickMeterPhase=1; this.kickMeterFill=0;
-    } else if (s.kickMeterPhase===1) {
+      s.kickMeterAccuracy = this.kickMeterNeedle;
+      s.kickMeterPhase = 1;
+      this.kickMeterFill = 0;
+    } else if (s.kickMeterPhase === 1) {
       // Second tap: lock power
-      s.kickMeterPower=this.kickMeterFill;
-      s.kickMeterPhase=2; s.phaseTimer=0;
+      s.kickMeterPower = this.kickMeterFill;
+      s.kickMeterPhase = 2;
+      s.phaseTimer = 0;
     }
   }
 
-  private processPunt(accuracy:number, power:number) {
-    const s=this.state;
+  private processPunt(accuracy: number, power: number) {
+    const s = this.state;
     // Accuracy penalty: ±20 yd swing from center
-    const windEffect=s.settings.weather==='Snow'?rnd(-8,8):s.settings.weather==='Rain'?rnd(-5,5):0;
-    const accOffset=(accuracy-50)/50*20+windEffect; // -20..+20 yards off-center
-    const distance=Math.round(25+(power/100)*35+accOffset); // 25–60 yds
+    const windEffect =
+      s.settings.weather === "Snow"
+        ? rnd(-8, 8)
+        : s.settings.weather === "Rain"
+          ? rnd(-5, 5)
+          : 0;
+    const accOffset = ((accuracy - 50) / 50) * 20 + windEffect; // -20..+20 yards off-center
+    const distance = Math.round(25 + (power / 100) * 35 + accOffset); // 25–60 yds
     // Flip possession
-    const punterTeam=s.possession;
+    const punterTeam = s.possession;
     this.switchPossession();
-    s.fieldPosition=clamp(s.fieldPosition+distance,5,95);
-    s.down=1; s.distance=10; s.firstDownMarker=Math.min(100,s.fieldPosition+10);
-    const goodBad=Math.abs(accOffset)<5?'Perfect punt!':Math.abs(accOffset)<12?'Good punt.':'Shanked!';
-    s.resultText=`⬆ PUNT — ${distance} yds · ${goodBad}`;
-    s.phase='result'; s.phaseTimer=0; this.players=[];
-    this.showCommentary(`${punterTeam==='home'?s.homeTeam.name:s.awayTeam.name} punts ${distance} yards.`);
+    s.fieldPosition = clamp(s.fieldPosition + distance, 5, 95);
+    s.down = 1;
+    s.distance = 10;
+    s.firstDownMarker = Math.min(100, s.fieldPosition + 10);
+    const goodBad =
+      Math.abs(accOffset) < 5
+        ? "Perfect punt!"
+        : Math.abs(accOffset) < 12
+          ? "Good punt."
+          : "Shanked!";
+    s.resultText = `⬆ PUNT — ${distance} yds · ${goodBad}`;
+    s.phase = "result";
+    s.phaseTimer = 0;
+    this.players = [];
+    this.showCommentary(
+      `${punterTeam === "home" ? s.homeTeam.name : s.awayTeam.name} punts ${distance} yards.`,
+    );
   }
 
-  private processFG(accuracy:number, power:number) {
-    const s=this.state;
-    const isDenver=s.homeTeam.city==='Denver'||s.awayTeam.city==='Denver';
-    const isThinAir=s.settings.weather==='Thin Air';
-    const altBonus=(isDenver||isThinAir)?10:0; // +10% kick distance at Mile High
-    const ydLine=100-s.fieldPosition;
-    const fgDist=ydLine+17; // end zone + uprights
-    const maxRange=Math.round(57*(1+altBonus/100)); // base 57yd, +10% at altitude
-    const windEffect=s.settings.weather==='Snow'?rnd(-12,0):s.settings.weather==='Rain'?rnd(-6,0):isThinAir?rnd(0,4):0;
-    const centerScore=(accuracy-50)/50; // -1..+1
-    const powerOk=power>=(fgDist/maxRange)*80;
-    const isGood=powerOk&&Math.abs(centerScore)<0.65+windEffect/100;
+  private processFG(accuracy: number, power: number) {
+    const s = this.state;
+    const isDenver =
+      s.homeTeam.city === "Denver" || s.awayTeam.city === "Denver";
+    const isThinAir = s.settings.weather === "Thin Air";
+    const altBonus = isDenver || isThinAir ? 10 : 0; // +10% kick distance at Mile High
+    const ydLine = 100 - s.fieldPosition;
+    const fgDist = ydLine + 17; // end zone + uprights
+    const maxRange = Math.round(57 * (1 + altBonus / 100)); // base 57yd, +10% at altitude
+    const windEffect =
+      s.settings.weather === "Snow"
+        ? rnd(-12, 0)
+        : s.settings.weather === "Rain"
+          ? rnd(-6, 0)
+          : isThinAir
+            ? rnd(0, 4)
+            : 0;
+    const centerScore = (accuracy - 50) / 50; // -1..+1
+    const powerOk = power >= (fgDist / maxRange) * 80;
+    const isGood = powerOk && Math.abs(centerScore) < 0.65 + windEffect / 100;
     if (isGood) {
-      if (s.possession==='home') s.homeScore+=3; else s.awayScore+=3;
-      this.spawnParts(CW/2,CH/2,40,'#FFD700','confetti');
-      this.spawnParts(CW/2,CH/2,20,'#44ff88','star');
-      this.camera.shakeMag=8;
-      s.resultText=`✅ FIELD GOAL — ${fgDist} yds — GOOD! +3 pts`;
-      this.showCommentary('Field goal is GOOD!');
+      if (s.possession === "home") s.homeScore += 3;
+      else s.awayScore += 3;
+      this.spawnParts(CW / 2, CH / 2, 40, "#FFD700", "confetti");
+      this.spawnParts(CW / 2, CH / 2, 20, "#44ff88", "star");
+      this.camera.shakeMag = 8;
+      s.resultText = `✅ FIELD GOAL — ${fgDist} yds — GOOD! +3 pts`;
+      this.showCommentary("Field goal is GOOD!");
     } else {
-      s.resultText=`❌ FIELD GOAL — ${fgDist} yds — NO GOOD!  ${!powerOk?'Too short!':'Off target!'}`;
+      s.resultText = `❌ FIELD GOAL — ${fgDist} yds — NO GOOD!  ${!powerOk ? "Too short!" : "Off target!"}`;
       this.switchPossession();
-      this.showCommentary('Field goal attempt — no good!');
+      this.showCommentary("Field goal attempt — no good!");
     }
     this.switchPossession();
-    s.kickingTeam=s.possession==='home'?'away':'home';
-    s.fieldPosition=20; s.down=1; s.distance=10; s.firstDownMarker=30;
-    s.phase='kickoff'; s.phaseTimer=0; this.players=[];
+    s.kickingTeam = s.possession === "home" ? "away" : "home";
+    s.fieldPosition = 20;
+    s.down = 1;
+    s.distance = 10;
+    s.firstDownMarker = 30;
+    s.phase = "kickoff";
+    s.phaseTimer = 0;
+    this.players = [];
   }
 
   private doCPUPunt() {
-    const s=this.state;
-    const punterTeam=s.possession;
+    const s = this.state;
+    const punterTeam = s.possession;
     this.switchPossession();
-    const distance=rnd(30,50);
-    s.fieldPosition=clamp(s.fieldPosition+distance,5,95);
-    s.down=1; s.distance=10; s.firstDownMarker=Math.min(100,s.fieldPosition+10);
-    s.resultText=`⬆ CPU PUNTS — ${distance} yds`;
-    s.phase='result'; s.phaseTimer=0; this.players=[];
-    this.showCommentary(`${punterTeam==='home'?s.homeTeam.name:s.awayTeam.name} punts ${distance} yards.`);
+    const distance = rnd(30, 50);
+    s.fieldPosition = clamp(s.fieldPosition + distance, 5, 95);
+    s.down = 1;
+    s.distance = 10;
+    s.firstDownMarker = Math.min(100, s.fieldPosition + 10);
+    s.resultText = `⬆ CPU PUNTS — ${distance} yds`;
+    s.phase = "result";
+    s.phaseTimer = 0;
+    this.players = [];
+    this.showCommentary(
+      `${punterTeam === "home" ? s.homeTeam.name : s.awayTeam.name} punts ${distance} yards.`,
+    );
   }
 
   private doCPUFG() {
-    const s=this.state;
-    const isDenver=s.homeTeam.city==='Denver'||s.awayTeam.city==='Denver';
-    const isThinAir=s.settings.weather==='Thin Air';
-    const ydLine=100-s.fieldPosition;
-    const maxRange=(isDenver||isThinAir)?63:57;
-    const pctChance=1-(ydLine/maxRange)*0.6; // higher chance close in
-    const isGood=Math.random()<clamp(pctChance,0.2,0.95);
+    const s = this.state;
+    const isDenver =
+      s.homeTeam.city === "Denver" || s.awayTeam.city === "Denver";
+    const isThinAir = s.settings.weather === "Thin Air";
+    const ydLine = 100 - s.fieldPosition;
+    const maxRange = isDenver || isThinAir ? 63 : 57;
+    const pctChance = 1 - (ydLine / maxRange) * 0.6; // higher chance close in
+    const isGood = Math.random() < clamp(pctChance, 0.2, 0.95);
     if (isGood) {
-      if (s.possession==='home') s.homeScore+=3; else s.awayScore+=3;
-      s.resultText='✅ CPU FIELD GOAL — GOOD! +3 pts';
-      this.showCommentary('CPU field goal is GOOD!');
+      if (s.possession === "home") s.homeScore += 3;
+      else s.awayScore += 3;
+      s.resultText = "✅ CPU FIELD GOAL — GOOD! +3 pts";
+      this.showCommentary("CPU field goal is GOOD!");
     } else {
-      s.resultText='❌ CPU FIELD GOAL — NO GOOD!';
-      this.showCommentary('CPU field goal attempt — no good!');
+      s.resultText = "❌ CPU FIELD GOAL — NO GOOD!";
+      this.showCommentary("CPU field goal attempt — no good!");
     }
     this.switchPossession();
-    s.kickingTeam=s.possession==='home'?'away':'home';
-    s.fieldPosition=20; s.down=1; s.distance=10; s.firstDownMarker=30;
-    s.phase='kickoff'; s.phaseTimer=0; this.players=[];
+    s.kickingTeam = s.possession === "home" ? "away" : "home";
+    s.fieldPosition = 20;
+    s.down = 1;
+    s.distance = 10;
+    s.firstDownMarker = 30;
+    s.phase = "kickoff";
+    s.phaseTimer = 0;
+    this.players = [];
   }
 
   // Smart CPU play selection — uses Down, Distance, and Quarter
-  private selectCPUPlay(): typeof PLAYS[0] {
-    const s=this.state;
-    const behind=s.possession==='home'?(s.homeScore-s.awayScore):(s.awayScore-s.homeScore);
-    const isFourthQ=s.quarter>=4;
-    const isLateGame=isFourthQ&&s.timeRemaining<120;
-    const desperate=behind<=-7&&isLateGame;
-    const needsScore=behind<0&&isLateGame;
-    const protectingLead=behind>0&&isFourthQ; // run clock
-    const goalLine=s.fieldPosition>=85;
-    const shortYardage=s.distance<=2;
-    const passes=PLAYS.filter(p=>!p.isRun);
-    const runs=PLAYS.filter(p=>p.isRun);
+  private selectCPUPlay(): (typeof PLAYS)[0] {
+    const s = this.state;
+    const behind =
+      s.possession === "home"
+        ? s.homeScore - s.awayScore
+        : s.awayScore - s.homeScore;
+    const isFourthQ = s.quarter >= 4;
+    const isLateGame = isFourthQ && s.timeRemaining < 120;
+    const desperate = behind <= -7 && isLateGame;
+    const needsScore = behind < 0 && isLateGame;
+    const protectingLead = behind > 0 && isFourthQ; // run clock
+    const goalLine = s.fieldPosition >= 85;
+    const shortYardage = s.distance <= 2;
+    const passes = PLAYS.filter((p) => !p.isRun);
+    const runs = PLAYS.filter((p) => p.isRun);
 
-    if (goalLine&&shortYardage) {
-      const powerRuns=['hb_dive','counter','option'];
-      const pool=PLAYS.filter(p=>powerRuns.includes(p.id));
-      return pool[Math.floor(Math.random()*pool.length)]??runs[0];
+    if (goalLine && shortYardage) {
+      const powerRuns = ["hb_dive", "counter", "option"];
+      const pool = PLAYS.filter((p) => powerRuns.includes(p.id));
+      return pool[Math.floor(Math.random() * pool.length)] ?? runs[0];
     }
     // Q4 desperation: Hail Mary on 4th & long deep / late
-    if (desperate&&s.down===4&&(s.distance>=12||s.fieldPosition>60)) {
-      return PLAYS.find(p=>p.id==='hail_mary')??passes[0];
+    if (
+      desperate &&
+      s.down === 4 &&
+      (s.distance >= 12 || s.fieldPosition > 60)
+    ) {
+      return PLAYS.find((p) => p.id === "hail_mary") ?? passes[0];
     }
     // Q4 protecting lead: clock-killing runs
-    if (protectingLead&&s.down<=2) {
-      const clockRuns=PLAYS.filter(p=>['hb_dive','stretch','counter'].includes(p.id));
-      return clockRuns[Math.floor(Math.random()*clockRuns.length)]??runs[0];
+    if (protectingLead && s.down <= 2) {
+      const clockRuns = PLAYS.filter((p) =>
+        ["hb_dive", "stretch", "counter"].includes(p.id),
+      );
+      return clockRuns[Math.floor(Math.random() * clockRuns.length)] ?? runs[0];
     }
     // 3rd/4th & long → pass
-    if (s.down>=3&&s.distance>=7) {
-      return passes[Math.floor(Math.random()*passes.length)];
+    if (s.down >= 3 && s.distance >= 7) {
+      return passes[Math.floor(Math.random() * passes.length)];
     }
     // Need score with time pressure → pass-heavy
     if (needsScore) {
-      const pool=[...passes,...passes,...runs];
-      return pool[Math.floor(Math.random()*pool.length)];
+      const pool = [...passes, ...passes, ...runs];
+      return pool[Math.floor(Math.random() * pool.length)];
     }
     // Balanced (early downs / 1st & 2nd quarter)
-    const pool=[...runs,...runs,...passes];
-    return pool[Math.floor(Math.random()*pool.length)];
+    const pool = [...runs, ...runs, ...passes];
+    return pool[Math.floor(Math.random() * pool.length)];
   }
 
   // Switch user-controlled defender (Tab key) — picks defender CLOSEST TO BALL
   private switchDefender() {
-    const defs=this.players.filter(p=>!p.isOffense&&!p.isTackled);
-    if (defs.length===0) return;
-    const cur=defs.find(p=>p.isUserControlled);
-    if (cur) cur.isUserControlled=false;
+    const defs = this.players.filter((p) => !p.isOffense && !p.isTackled);
+    if (defs.length === 0) return;
+    const cur = defs.find((p) => p.isUserControlled);
+    if (cur) cur.isUserControlled = false;
     // Find defender closest to the ball
-    const bx=this.ball.x, by=this.ball.y;
-    let best=defs[0], bestD=Infinity;
+    const bx = this.ball.x,
+      by = this.ball.y;
+    let best = defs[0],
+      bestD = Infinity;
     for (const d of defs) {
-      if (d===cur) continue; // prefer NOT re-picking current
-      const dd=(d.x-bx)*(d.x-bx)+(d.y-by)*(d.y-by);
-      if (dd<bestD) { bestD=dd; best=d; }
+      if (d === cur) continue; // prefer NOT re-picking current
+      const dd = (d.x - bx) * (d.x - bx) + (d.y - by) * (d.y - by);
+      if (dd < bestD) {
+        bestD = dd;
+        best = d;
+      }
     }
-    best.isUserControlled=true;
-    this.spawnParts(best.x,best.y,5,'#00ddff','hit');
+    best.isUserControlled = true;
+    this.spawnParts(best.x, best.y, 5, "#00ddff", "hit");
   }
 
   // Penalty check: called at end of play
-  private checkPenalty(gainYds:number): string|null {
-    const s=this.state;
+  private checkPenalty(gainYds: number): string | null {
+    const s = this.state;
     // Holding: random low chance when OL was engaged and gain was big
-    if (this.hadEngagedBlock&&gainYds>=15&&Math.random()<0.06) {
+    if (this.hadEngagedBlock && gainYds >= 15 && Math.random() < 0.06) {
       // Holding on offense: 10 yd penalty
-      s.fieldPosition=clamp(s.fieldPosition-10,5,95);
-      s.distance+=10;
-      return 'HOLDING — Offense — 10 yds';
+      s.fieldPosition = clamp(s.fieldPosition - 10, 5, 95);
+      s.distance += 10;
+      return "HOLDING — Offense — 10 yds";
     }
     // Pass Interference: random chance when pass was batted/incomplete in certain range
-    if (!s.selectedPlay?.isRun&&gainYds<0&&Math.random()<0.05) {
+    if (!s.selectedPlay?.isRun && gainYds < 0 && Math.random() < 0.05) {
       // DPI: spot of foul / automatic first down
-      s.down=1; s.distance=10; s.firstDownMarker=Math.min(100,s.fieldPosition+10);
-      return 'PASS INTERFERENCE — Defense — Auto 1st Down';
+      s.down = 1;
+      s.distance = 10;
+      s.firstDownMarker = Math.min(100, s.fieldPosition + 10);
+      return "PASS INTERFERENCE — Defense — Auto 1st Down";
     }
     return null;
   }
 
   // ─── KICK METER RENDER ───────────────────────────────
   private rKickMeter() {
-    const ctx=this.ctx, s=this.state, cx=CW/2,cy=CH/2;
-    ctx.fillStyle='rgba(0,0,0,0.92)'; ctx.fillRect(0,0,CW,CH);
-    const isType=s.kickMeterType==='punt'?'PUNT':'FIELD GOAL';
-    const isDenver=s.homeTeam.city==='Denver'||s.awayTeam.city==='Denver';
-    const isThinAir=s.settings.weather==='Thin Air';
-    const altBoost=isDenver||isThinAir;
-    const dist=Math.round(100-s.fieldPosition)+17;
+    const ctx = this.ctx,
+      s = this.state,
+      cx = CW / 2,
+      cy = CH / 2;
+    ctx.fillStyle = "rgba(0,0,0,0.92)";
+    ctx.fillRect(0, 0, CW, CH);
+    const isType = s.kickMeterType === "punt" ? "PUNT" : "FIELD GOAL";
+    const isDenver =
+      s.homeTeam.city === "Denver" || s.awayTeam.city === "Denver";
+    const isThinAir = s.settings.weather === "Thin Air";
+    const altBoost = isDenver || isThinAir;
+    const dist = Math.round(100 - s.fieldPosition) + 17;
     // Wind shake offset: applied only on FG with weather (Snow/Rain/Thin Air)
-    const windActive=s.kickMeterType==='fg' && (s.settings.weather==='Snow'||s.settings.weather==='Rain'||isThinAir);
-    const shakeMag=s.settings.weather==='Snow'?5:s.settings.weather==='Rain'?3:isThinAir?2:0;
-    const shakeX=windActive?Math.sin(this.sidelineAnimT*14)*shakeMag+Math.cos(this.sidelineAnimT*9.3)*shakeMag*0.6:0;
-    const shakeY=windActive?Math.cos(this.sidelineAnimT*11)*shakeMag*0.5:0;
-    ctx.fillStyle='#FFE500'; ctx.font='bold 24px "Courier New",monospace'; ctx.textAlign='center';
-    const altLabel=isThinAir?' (THIN AIR +10%)':isDenver?' (MILE HIGH +10%)':'';
-    ctx.fillText(`${isType}${s.kickMeterType==='fg'?` — ${dist} yds`:''}${altBoost?altLabel:''}`,cx,cy-120);
+    const windActive =
+      s.kickMeterType === "fg" &&
+      (s.settings.weather === "Snow" ||
+        s.settings.weather === "Rain" ||
+        isThinAir);
+    const shakeMag =
+      s.settings.weather === "Snow"
+        ? 5
+        : s.settings.weather === "Rain"
+          ? 3
+          : isThinAir
+            ? 2
+            : 0;
+    const shakeX = windActive
+      ? Math.sin(this.sidelineAnimT * 14) * shakeMag +
+        Math.cos(this.sidelineAnimT * 9.3) * shakeMag * 0.6
+      : 0;
+    const shakeY = windActive
+      ? Math.cos(this.sidelineAnimT * 11) * shakeMag * 0.5
+      : 0;
+    ctx.fillStyle = "#FFE500";
+    ctx.font = 'bold 24px "Courier New",monospace';
+    ctx.textAlign = "center";
+    const altLabel = isThinAir
+      ? " (THIN AIR +10%)"
+      : isDenver
+        ? " (MILE HIGH +10%)"
+        : "";
+    ctx.fillText(
+      `${isType}${s.kickMeterType === "fg" ? ` — ${dist} yds` : ""}${altBoost ? altLabel : ""}`,
+      cx,
+      cy - 120,
+    );
     if (windActive) {
-      ctx.fillStyle='#88ccff'; ctx.font='10px "Courier New",monospace';
-      ctx.fillText(`💨 ${s.settings.weather==='Snow'?'BLIZZARD':s.settings.weather==='Rain'?'RAIN':'CROSSWIND'} — meter is shaking`,cx,cy-100);
+      ctx.fillStyle = "#88ccff";
+      ctx.font = '10px "Courier New",monospace';
+      ctx.fillText(
+        `💨 ${s.settings.weather === "Snow" ? "BLIZZARD" : s.settings.weather === "Rain" ? "RAIN" : "CROSSWIND"} — meter is shaking`,
+        cx,
+        cy - 100,
+      );
     }
 
-    const METERW=380, METERH=44;
-    const mx=cx-METERW/2+shakeX, my=cy-50+shakeY;
+    const METERW = 380,
+      METERH = 44;
+    const mx = cx - METERW / 2 + shakeX,
+      my = cy - 50 + shakeY;
     // Accuracy meter (phase 0)
-    ctx.fillStyle='#1a1a2a'; ctx.fillRect(mx,my,METERW,METERH);
-    ctx.strokeStyle='#334'; ctx.lineWidth=2; ctx.strokeRect(mx,my,METERW,METERH);
+    ctx.fillStyle = "#1a1a2a";
+    ctx.fillRect(mx, my, METERW, METERH);
+    ctx.strokeStyle = "#334";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(mx, my, METERW, METERH);
     // Green center zone
-    const cz=METERW*0.28;
-    ctx.fillStyle='rgba(0,200,80,0.22)'; ctx.fillRect(cx-cz/2,my,cz,METERH);
-    ctx.fillStyle='rgba(255,200,0,0.12)'; ctx.fillRect(cx-cz*1.1,my,cz*0.35,METERH); ctx.fillRect(cx+cz/2+cz*0.45,my,cz*0.35,METERH);
+    const cz = METERW * 0.28;
+    ctx.fillStyle = "rgba(0,200,80,0.22)";
+    ctx.fillRect(cx - cz / 2, my, cz, METERH);
+    ctx.fillStyle = "rgba(255,200,0,0.12)";
+    ctx.fillRect(cx - cz * 1.1, my, cz * 0.35, METERH);
+    ctx.fillRect(cx + cz / 2 + cz * 0.45, my, cz * 0.35, METERH);
     // Needle
-    const nx=mx+(this.kickMeterNeedle/100)*METERW;
-    ctx.fillStyle=s.kickMeterPhase>0?'rgba(255,255,255,0.3)':'#fff'; ctx.fillRect(nx-3,my-5,6,METERH+10);
-    if (s.kickMeterPhase>0) {
-      ctx.fillStyle='#44ff88'; ctx.beginPath(); ctx.arc(mx+(s.kickMeterAccuracy/100)*METERW,my+METERH/2,8,0,Math.PI*2); ctx.fill();
+    const nx = mx + (this.kickMeterNeedle / 100) * METERW;
+    ctx.fillStyle = s.kickMeterPhase > 0 ? "rgba(255,255,255,0.3)" : "#fff";
+    ctx.fillRect(nx - 3, my - 5, 6, METERH + 10);
+    if (s.kickMeterPhase > 0) {
+      ctx.fillStyle = "#44ff88";
+      ctx.beginPath();
+      ctx.arc(
+        mx + (s.kickMeterAccuracy / 100) * METERW,
+        my + METERH / 2,
+        8,
+        0,
+        Math.PI * 2,
+      );
+      ctx.fill();
     }
-    ctx.fillStyle='#aaa'; ctx.font='11px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('◀  ACCURACY  ▶',cx,my-12);
+    ctx.fillStyle = "#aaa";
+    ctx.font = '11px "Courier New",monospace';
+    ctx.textAlign = "center";
+    ctx.fillText("◀  ACCURACY  ▶", cx, my - 12);
 
     // Power meter (phase 1+)
-    if (s.kickMeterPhase>=1) {
-      const py=my+METERH+22;
-      ctx.fillStyle='#1a1a2a'; ctx.fillRect(mx,py,METERW,METERH);
-      ctx.strokeStyle='#334'; ctx.lineWidth=2; ctx.strokeRect(mx,py,METERW,METERH);
-      const pct=s.kickMeterPhase>=2?s.kickMeterPower:this.kickMeterFill;
-      const pcol=pct>85?'#ff4444':pct>60?'#ffcc00':'#44aa44';
-      ctx.fillStyle=pcol; ctx.fillRect(mx,py,(pct/100)*METERW,METERH);
-      ctx.fillStyle='#fff'; ctx.font='11px "Courier New",monospace'; ctx.fillText(`POWER: ${Math.round(pct)}%`,cx,py-12);
+    if (s.kickMeterPhase >= 1) {
+      const py = my + METERH + 22;
+      ctx.fillStyle = "#1a1a2a";
+      ctx.fillRect(mx, py, METERW, METERH);
+      ctx.strokeStyle = "#334";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(mx, py, METERW, METERH);
+      const pct = s.kickMeterPhase >= 2 ? s.kickMeterPower : this.kickMeterFill;
+      const pcol = pct > 85 ? "#ff4444" : pct > 60 ? "#ffcc00" : "#44aa44";
+      ctx.fillStyle = pcol;
+      ctx.fillRect(mx, py, (pct / 100) * METERW, METERH);
+      ctx.fillStyle = "#fff";
+      ctx.font = '11px "Courier New",monospace';
+      ctx.fillText(`POWER: ${Math.round(pct)}%`, cx, py - 12);
     }
 
     // Instructions
-    const instructions=s.kickMeterPhase===0?'[CLICK / SPACE] — Set Accuracy':
-                        s.kickMeterPhase===1?'[CLICK / SPACE] — Set Power':'Kicking...';
-    ctx.fillStyle=s.kickMeterPhase<2?'#FFE500':'#aaa'; ctx.font='bold 13px "Courier New",monospace';
-    ctx.fillText(instructions,cx,cy+90);
+    const instructions =
+      s.kickMeterPhase === 0
+        ? "[CLICK / SPACE] — Set Accuracy"
+        : s.kickMeterPhase === 1
+          ? "[CLICK / SPACE] — Set Power"
+          : "Kicking...";
+    ctx.fillStyle = s.kickMeterPhase < 2 ? "#FFE500" : "#aaa";
+    ctx.font = 'bold 13px "Courier New",monospace';
+    ctx.fillText(instructions, cx, cy + 90);
 
     // Yellow flag indicator if active
     if (s.penaltyFlag) {
-      ctx.fillStyle='#ffcc00'; ctx.font='bold 14px "Courier New",monospace';
-      ctx.fillText('🟡 PENALTY FLAG ON THE PLAY',cx,cy+115);
+      ctx.fillStyle = "#ffcc00";
+      ctx.font = 'bold 14px "Courier New",monospace';
+      ctx.fillText("🟡 PENALTY FLAG ON THE PLAY", cx, cy + 115);
     }
   }
 
   // ─── SIDELINE REACTIONS ──────────────────────────────
   private rSidelineReactions() {
-    const s=this.state;
-    if (s.sidelineReaction==='none'||s.sidelineTimer<=0) return;
-    const ctx=this.ctx;
-    const a=Math.min(1,s.sidelineTimer);
-    ctx.globalAlpha=a*0.85;
-    if (s.sidelineReaction==='celebrate') {
+    const s = this.state;
+    if (s.sidelineReaction === "none" || s.sidelineTimer <= 0) return;
+    const ctx = this.ctx;
+    const a = Math.min(1, s.sidelineTimer);
+    ctx.globalAlpha = a * 0.85;
+    if (s.sidelineReaction === "celebrate") {
       // Animated celebration along sideline
-      const posTeam=s.possession==='home'?s.homeTeam:s.awayTeam;
-      ctx.fillStyle=posTeam.primary;
-      const n=8, t=this.sidelineAnimT;
-      for (let i=0;i<n;i++) {
-        const bx=60+i*(CW-120)/(n-1);
-        const by=CH-28+Math.sin(t*6+i*0.9)*12;
-        ctx.beginPath(); ctx.arc(bx,by,7,0,Math.PI*2); ctx.fill();
-        ctx.fillStyle='#fff'; ctx.font='11px sans-serif'; ctx.textAlign='center'; ctx.fillText(['🙌','🎉','⬆','🔥','⭐','💪','🏈','🥳'][i],bx,by+4);
-        ctx.fillStyle=posTeam.primary;
+      const posTeam = s.possession === "home" ? s.homeTeam : s.awayTeam;
+      ctx.fillStyle = posTeam.primary;
+      const n = 8,
+        t = this.sidelineAnimT;
+      for (let i = 0; i < n; i++) {
+        const bx = 60 + (i * (CW - 120)) / (n - 1);
+        const by = CH - 28 + Math.sin(t * 6 + i * 0.9) * 12;
+        ctx.beginPath();
+        ctx.arc(bx, by, 7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#fff";
+        ctx.font = "11px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(
+          ["🙌", "🎉", "⬆", "🔥", "⭐", "💪", "🏈", "🥳"][i],
+          bx,
+          by + 4,
+        );
+        ctx.fillStyle = posTeam.primary;
       }
-      ctx.fillStyle='#FFE500'; ctx.font='bold 12px "Courier New",monospace'; ctx.textAlign='center';
-      ctx.fillText('SIDELINE ERUPTS!',CW/2,CH-45);
-    } else if (s.sidelineReaction==='groan') {
-      ctx.fillStyle='rgba(60,0,0,0.6)'; ctx.fillRect(0,CH-36,CW,36);
-      ctx.fillStyle='#ff8888'; ctx.font='bold 11px "Courier New",monospace'; ctx.textAlign='center';
-      ctx.fillText('😞 Sideline groans...',CW/2,CH-18);
+      ctx.fillStyle = "#FFE500";
+      ctx.font = 'bold 12px "Courier New",monospace';
+      ctx.textAlign = "center";
+      ctx.fillText("SIDELINE ERUPTS!", CW / 2, CH - 45);
+    } else if (s.sidelineReaction === "groan") {
+      ctx.fillStyle = "rgba(60,0,0,0.6)";
+      ctx.fillRect(0, CH - 36, CW, 36);
+      ctx.fillStyle = "#ff8888";
+      ctx.font = 'bold 11px "Courier New",monospace';
+      ctx.textAlign = "center";
+      ctx.fillText("😞 Sideline groans...", CW / 2, CH - 18);
     }
-    ctx.globalAlpha=1;
+    ctx.globalAlpha = 1;
   }
 
   // ─── KICKOFF ─────────────────────────────────────────
   private rKickoff() {
-    const ctx=this.ctx, s=this.state, t=s.phaseTimer;
-    ctx.fillStyle='rgba(0,0,0,0.82)'; ctx.fillRect(0,0,CW,CH);
-    const pulse=1+Math.sin(t*5)*0.03;
-    ctx.save(); ctx.translate(CW/2,160); ctx.scale(pulse,pulse);
-    ctx.fillStyle='#FFE500'; ctx.font='bold 60px "Courier New",monospace'; ctx.textAlign='center'; ctx.fillText('KICKOFF!',0,0); ctx.restore();
-    const ballT=Math.min(1,Math.max(0,(t-0.3)/1.8));
-    if (ballT>0) {
-      const bx=80+ballT*(CW-160), by=CH/2-Math.sin(ballT*Math.PI)*160;
-      ctx.save(); ctx.translate(bx,by); ctx.rotate(ballT*Math.PI*3);
-      ctx.fillStyle='#8B4513'; ctx.beginPath(); ctx.ellipse(0,0,12,7.5,0,0,Math.PI*2); ctx.fill();
-      ctx.strokeStyle='#fff'; ctx.lineWidth=1.5; ctx.beginPath(); ctx.moveTo(-4,-2); ctx.lineTo(4,-2); ctx.moveTo(-3,0.5); ctx.lineTo(3,0.5); ctx.moveTo(-4,2.5); ctx.lineTo(4,2.5); ctx.stroke(); ctx.restore();
-      for (let i=1;i<=5;i++) { const trail=Math.max(0,ballT-i*0.04); ctx.globalAlpha=0.1*(6-i); ctx.fillStyle='#ffcc44'; ctx.beginPath(); ctx.arc(80+trail*(CW-160),CH/2-Math.sin(trail*Math.PI)*160,5-i*0.7,0,Math.PI*2); ctx.fill(); }
-      ctx.globalAlpha=1;
+    const ctx = this.ctx,
+      s = this.state,
+      t = s.phaseTimer;
+    ctx.fillStyle = "rgba(0,0,0,0.82)";
+    ctx.fillRect(0, 0, CW, CH);
+    const pulse = 1 + Math.sin(t * 5) * 0.03;
+    ctx.save();
+    ctx.translate(CW / 2, 160);
+    ctx.scale(pulse, pulse);
+    ctx.fillStyle = "#FFE500";
+    ctx.font = 'bold 60px "Courier New",monospace';
+    ctx.textAlign = "center";
+    ctx.fillText("KICKOFF!", 0, 0);
+    ctx.restore();
+    const ballT = Math.min(1, Math.max(0, (t - 0.3) / 1.8));
+    if (ballT > 0) {
+      const bx = 80 + ballT * (CW - 160),
+        by = CH / 2 - Math.sin(ballT * Math.PI) * 160;
+      ctx.save();
+      ctx.translate(bx, by);
+      ctx.rotate(ballT * Math.PI * 3);
+      ctx.fillStyle = "#8B4513";
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 12, 7.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#fff";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(-4, -2);
+      ctx.lineTo(4, -2);
+      ctx.moveTo(-3, 0.5);
+      ctx.lineTo(3, 0.5);
+      ctx.moveTo(-4, 2.5);
+      ctx.lineTo(4, 2.5);
+      ctx.stroke();
+      ctx.restore();
+      for (let i = 1; i <= 5; i++) {
+        const trail = Math.max(0, ballT - i * 0.04);
+        ctx.globalAlpha = 0.1 * (6 - i);
+        ctx.fillStyle = "#ffcc44";
+        ctx.beginPath();
+        ctx.arc(
+          80 + trail * (CW - 160),
+          CH / 2 - Math.sin(trail * Math.PI) * 160,
+          5 - i * 0.7,
+          0,
+          Math.PI * 2,
+        );
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
     }
-    const kicker=s.kickingTeam==='home'?s.homeTeam:s.awayTeam;
-    const receiver2=s.possession==='home'?s.homeTeam:s.awayTeam;
-    ctx.fillStyle=kicker.secondary; ctx.font='14px "Courier New",monospace'; ctx.textAlign='left'; ctx.fillText(`⚡ ${kicker.name} KICKING`,60,CH-100);
-    ctx.fillStyle=receiver2.secondary; ctx.textAlign='right'; ctx.fillText(`${receiver2.name} RECEIVING ▶`,CW-60,CH-100);
-    ctx.fillStyle='#FFE500'; ctx.font='bold 14px "Courier New",monospace'; ctx.textAlign='center';
-    if (t>2.2) ctx.fillText('TOUCHBACK — Ball at the 20  [SPACE to continue]',CW/2,CH-60);
-    else ctx.fillText('Ball is in the air!',CW/2,CH-60);
-    ctx.fillStyle='#446'; ctx.font='11px "Courier New",monospace'; ctx.fillText(`Q${s.quarter}  ·  ${s.homeTeam.name} ${s.homeScore} — ${s.awayTeam.name} ${s.awayScore}`,CW/2,CH-14);
+    const kicker = s.kickingTeam === "home" ? s.homeTeam : s.awayTeam;
+    const receiver2 = s.possession === "home" ? s.homeTeam : s.awayTeam;
+    ctx.fillStyle = kicker.secondary;
+    ctx.font = '14px "Courier New",monospace';
+    ctx.textAlign = "left";
+    ctx.fillText(`⚡ ${kicker.name} KICKING`, 60, CH - 100);
+    ctx.fillStyle = receiver2.secondary;
+    ctx.textAlign = "right";
+    ctx.fillText(`${receiver2.name} RECEIVING ▶`, CW - 60, CH - 100);
+    ctx.fillStyle = "#FFE500";
+    ctx.font = 'bold 14px "Courier New",monospace';
+    ctx.textAlign = "center";
+    if (t > 2.2)
+      ctx.fillText(
+        "TOUCHBACK — Ball at the 20  [SPACE to continue]",
+        CW / 2,
+        CH - 60,
+      );
+    else ctx.fillText("Ball is in the air!", CW / 2, CH - 60);
+    ctx.fillStyle = "#446";
+    ctx.font = '11px "Courier New",monospace';
+    ctx.fillText(
+      `Q${s.quarter}  ·  ${s.homeTeam.name} ${s.homeScore} — ${s.awayTeam.name} ${s.awayScore}`,
+      CW / 2,
+      CH - 14,
+    );
   }
 }

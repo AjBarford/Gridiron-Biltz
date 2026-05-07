@@ -36,6 +36,8 @@ A 2D side-scrolling American Football game playable in the browser, featuring 32
 - Sprint: Shift key — Scramblers +45% speed, others +25%; drains stamina bar shown above player
 - Tank tackle break: 30% base + up to 25% momentum bonus (speed/maxSpeed ratio) = max 55% at full speed
 - Gap-based blocking: A/B/C gaps on OL; climbs to LBs (second level) after 2s. **Gap Locking**: pass plays = 2.5s window, run plays = 4.0s window (+1.5s)
+- **Smart Pass Protection**: on pass plays, LT covers top-side rushers, RT covers bottom-side rushers (re-assigned every frame). Interior OL each pick the closest unblocked DL/LB. TE provides edge protection. RB without a route chips the first unblocked blitzer. All blockers hold a pocket wall when no immediate threat is close.
+- Engagement physics: engaged defenders slowed 0.48× (was 0.55×); RB engages at 28px / approaches at 90px; OL approaches at 58px
 - 2026 Roster system: `nextRosterEntry(team,role)` pulls from `team.roster[role]` (number, name, optional style); falls back to default name pool. Rosters auto-apply player styles (e.g. J. Allen Cannon Arm, M. Parsons Tank, S. Darnold Cannon Arm)
 - AI defenders approach run plays from angled pursuit paths (not straight beeline) to give carrier running lanes
 - Defenders wait 1.5s before pursuing on run plays; CPU auto-snaps after 2s when user on defense
