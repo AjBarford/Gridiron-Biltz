@@ -349,6 +349,34 @@ export class GameEngine {
   // dodge the ball carrier, and throw a yellow flag when a penalty fires.
   private refs: { x: number; y: number; tx: number; ty: number; vx: number; vy: number; flagT: number; flagX: number; flagY: number; flagAng: number }[] = [];
 
+  // ─── INTRO PHASE STATE ──────────────────────────────────
+  // Players run out of tunnels at each end zone with smoke particles before coin toss.
+  private introT = 0;
+  private introSmoke: { x: number; y: number; vx: number; vy: number; life: number; size: number }[] = [];
+
+  // ─── REPLAY SYSTEM ──────────────────────────────────────
+  // Ring buffer of player+ball snapshots captured during gameplay.
+  // After a TD or sack we re-play the last few seconds at 0.7× speed
+  // with a red "● REPLAY" watermark. User can skip with Space / click.
+  private replayBuffer: Array<{
+    px: number[]; py: number[];
+    carrierIdx: number;        // index into players[] who held the ball, -1 if none
+    bx: number; by: number; bz: number;
+    ballInFlight: boolean;
+  }> = [];
+  private replayCaptureT = 0;
+  private static REPLAY_CAPTURE_DT = 0.06;     // 60ms per frame ≈ 16fps capture
+  private static REPLAY_BUFFER_MAX = 90;       // ≈ 5.4s of capture
+  private replayElapsed = 0;
+  private replayPostPhase: GamePhase = 'result';
+  private replayLabel: 'TOUCHDOWN' | 'SACK' = 'TOUCHDOWN';
+  // Saved player x/y so we can restore originals if replay is skipped early
+  private replaySavedPx: number[] = [];
+  private replaySavedPy: number[] = [];
+  // Camera-lock on TD scorer for first 3s of touchdown phase
+  private tdScorerX = FW / 2;
+  private tdScorerY = FH / 2;
+
   // Kick meter state (private engine, not persisted to GameState render reads)
   private kickMeterNeedle = 50;
   private kickMeterFill = 0;
@@ -430,7 +458,9 @@ export class GameEngine {
             "sliders",
             "player_customize",
             "commentary",
+            "intro",
             "coin_toss",
+            "replay",
             "game_over",
             "kick_meter",
           ].includes(this.state.phase)
@@ -564,7 +594,9 @@ export class GameEngine {
           "sliders",
           "player_customize",
           "commentary",
+          "intro",
           "coin_toss",
+          "replay",
           "kickoff",
           "game_over",
           "kick_meter",
@@ -637,7 +669,13 @@ export class GameEngine {
       this.checkPlayCallClick(x, y);
     }
     if (ph === "commentary") {
-      this.state.phase = "coin_toss";
+      // Click-skip from commentary should still route through the intro
+      // (matches the keyboard skip path in doCommentary)
+      this.state.phase = "intro";
+      this.state.phaseTimer = 0;
+      this.introT = 0;
+      this.introSmoke = [];
+      this.playCrowdRoar(1.0);
       this.state.phaseTimer = 0;
     }
     if (ph === "coin_toss" && this.state.coinTossWinner) {
@@ -1252,8 +1290,14 @@ export class GameEngine {
       case "commentary":
         this.doCommentary(dt);
         break;
+      case "intro":
+        this.doIntro(dt);
+        break;
       case "coin_toss":
         this.doCoinToss(dt);
+        break;
+      case "replay":
+        this.doReplay(dt);
         break;
       case "kickoff":
         this.doKickoff(dt);
@@ -1276,6 +1320,8 @@ export class GameEngine {
       case "tackle_anim":
         this.doTackleAnim(dt);
         break;
+      // 'replay' is handled above next to coin_toss to keep the broadcast
+      // group together
       case "result":
         this.doResult(dt);
         break;
@@ -1300,6 +1346,17 @@ export class GameEngine {
       ss.sidelineReaction = "none";
     this.sidelineAnimT += dt;
     this.doParticles(dt);
+    // Capture replay snapshots during live gameplay
+    {
+      const ph = this.state.phase;
+      if (ph === 'live' || ph === 'pass_mode' || ph === 'ball_in_air' || ph === 'tackle_anim') {
+        this.replayCaptureT += dt;
+        if (this.replayCaptureT >= GameEngine.REPLAY_CAPTURE_DT) {
+          this.replayCaptureT = 0;
+          this.captureReplaySnapshot();
+        }
+      }
+    }
     this.doCamera(dt);
     this.weatherTimer += dt;
     this.keysJP.clear();
@@ -1741,8 +1798,11 @@ export class GameEngine {
       this.keysJP.has(" ") ||
       this.keysJP.has("Enter")
     ) {
-      s.phase = "coin_toss";
+      s.phase = "intro";
       s.phaseTimer = 0;
+      this.introT = 0;
+      this.introSmoke = [];
+      this.playCrowdRoar(1.0);     // intro = peak crowd noise
     }
   }
 
@@ -2348,6 +2408,17 @@ export class GameEngine {
       }
     }
     s.resultText = txt;
+    // Sack / big TFL → run instant replay before the result screen
+    const isPassPlay = !s.selectedPlay?.isRun;
+    const isSack = isPassPlay && gainYds <= -1;
+    const isBigTFL = !isPassPlay && gainYds <= -3;
+    if ((isSack || isBigTFL) && !pen) {
+      s.phase = "result";        // post-replay phase
+      s.phaseTimer = 0;
+      this.camera.targetZoom = 1.0;
+      this.enterReplay("result", "SACK");
+      return;
+    }
     s.phase = "result";
     s.phaseTimer = 0;
     this.camera.targetZoom = 1.0;
@@ -2369,10 +2440,22 @@ export class GameEngine {
     else if (cname.includes("C. Skattebo"))  s.celebrationName = "Backflip Surf";
     else                                      s.celebrationName = "Generic";
     s.celebrationTimer = 3.0;
-    s.phase = "touchdown";
+    // Lock-camera target = scorer's position at the moment of the score.
+    if (carrier) {
+      this.tdScorerX = carrier.x;
+      this.tdScorerY = carrier.y;
+    } else {
+      this.tdScorerX = this.ball.x;
+      this.tdScorerY = this.ball.y;
+    }
+    // Pump the sideline + roar the crowd
+    s.sidelineReaction = "celebrate";
+    s.sidelineTimer = 3.0;
+    this.playCrowdRoar(1.2);
     s.tdAnimTimer = 0;
-    s.phaseTimer = 0;
     this.camera.targetZoom = 0.85;
+    // Run instant replay first, then transition to the touchdown celebration screen
+    this.enterReplay("touchdown", "TOUCHDOWN");
   }
   private switchPossession() {
     const s = this.state;
@@ -2402,6 +2485,16 @@ export class GameEngine {
     const s = this.state;
     s.phaseTimer += dt;
     s.tdAnimTimer += dt;
+    // Camera lock on the scorer for the first 3 seconds of the celebration,
+    // then ease back to centerfield for the kickoff transition.
+    if (s.phaseTimer < 3.0) {
+      const cam = this.camera;
+      const hz = CW / 2 / cam.zoom;
+      const tx = clamp(this.tdScorerX, hz + 30, FW - hz - 30);
+      cam.x = lerp(cam.x, tx, 6 * dt);
+      cam.y = lerp(cam.y, this.tdScorerY, 6 * dt);
+      cam.targetZoom = 0.95;
+    }
     if (Math.random() < 0.4) {
       const cols = [
         "#FFD700",
@@ -3007,6 +3100,7 @@ export class GameEngine {
         "sliders",
         "player_customize",
         "commentary",
+        "intro",
         "coin_toss",
         "kickoff",
         "pause",
@@ -3123,6 +3217,10 @@ export class GameEngine {
       this.rCoinToss();
       return;
     }
+    if (ph === "intro") {
+      this.rIntro();
+      return;
+    }
 
     ctx.save();
     ctx.translate(CW / 2 + this.camera.shakeX, CH / 2 + this.camera.shakeY);
@@ -3154,6 +3252,7 @@ export class GameEngine {
     else if (ph === "pass_mode") this.rPassMode();
     else if (ph === "result") this.rResult();
     else if (ph === "touchdown") this.rTouchdown();
+    if (ph === "replay") this.rReplayOverlay();
     else if (ph === "turnover") this.rTurnover();
     else if (ph === "game_over") this.rGameOver();
     else if (ph === "live" || ph === "ball_in_air") this.rLiveHint();
@@ -3233,6 +3332,28 @@ export class GameEngine {
       ctx.fillText(String(n), lx, 38);
       ctx.fillText(String(n), lx, FH - 26);
     });
+    // Directional chevrons next to the yard numbers — point toward each
+    // team's own end zone (offense always attacks RIGHT, so on the left half
+    // arrows point ←, on the right half arrows point →).
+    ctx.strokeStyle = "rgba(255,255,255,0.55)";
+    ctx.lineWidth = 2;
+    [10, 20, 30, 40, 40, 30, 20, 10].forEach((_n, i) => {
+      // skip the 50 — no arrow at midfield
+      const slot = i < 4 ? i + 1 : i + 2;       // 1..4 then 6..9
+      const lx = PF_X0 + slot * 100;
+      const dir = slot <= 4 ? -1 : 1;            // left half → left, right half → right
+      const off = 14;                            // gap from the number
+      const ax = lx + dir * off;
+      [38, FH - 26].forEach((ay) => {
+        ctx.beginPath();
+        ctx.moveTo(ax, ay - 5);
+        ctx.lineTo(ax + dir * 6, ay - 1);
+        ctx.lineTo(ax, ay + 3);
+        ctx.stroke();
+      });
+    });
+    // Denser crowd in the stand strips — colored fans waving towels
+    this.drawCrowd();
     ctx.strokeStyle = "#fff";
     ctx.lineWidth = 3;
     ctx.strokeRect(PF_X0, 22, PF_X1 - PF_X0, FH - 44);
@@ -5824,6 +5945,348 @@ export class GameEngine {
   }
 
   // ─── SIDELINE REACTIONS ──────────────────────────────
+  // ─── BROADCAST PRESENTATION HELPERS ─────────────────────
+  // Denser crowd along the upper & lower sidelines. Drawn in WORLD
+  // coordinates so it scales with the camera zoom. Each dot is a fan
+  // and a small "towel" line that waves on a sine.
+  private drawCrowd() {
+    const ctx = this.ctx;
+    const t = this.sidelineAnimT;
+    const fanCount = 60;
+    const palette = [
+      "#ffd24a", "#5cd8ff", "#ff7a7a", "#9affb0",
+      "#c79bff", "#ffb04a", "#ffffff", "#7fc8ff",
+    ];
+    for (let i = 0; i < fanCount; i++) {
+      const fx = 8 + (i / (fanCount - 1)) * (FW - 16);
+      const wave = Math.sin(t * 5 + i * 0.7) * 3;
+      const col = palette[i % palette.length];
+      // Top stand
+      ctx.fillStyle = col;
+      ctx.fillRect(fx - 1.5, 8 + wave, 3, 4);
+      ctx.strokeStyle = i % 2 === 0 ? "#fff" : "#ffe0a0";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(fx, 8 + wave);
+      ctx.lineTo(fx + Math.sin(t * 7 + i) * 4, 2 + wave);
+      ctx.stroke();
+      // Bottom stand
+      ctx.fillStyle = col;
+      ctx.fillRect(fx - 1.5, FH - 14 - wave, 3, 4);
+      ctx.beginPath();
+      ctx.moveTo(fx, FH - 10 - wave);
+      ctx.lineTo(fx + Math.sin(t * 7 + i + 1) * 4, FH - 4 - wave);
+      ctx.stroke();
+    }
+  }
+
+  // ─── INTRO PHASE ────────────────────────────────────────
+  private doIntro(dt: number) {
+    const s = this.state;
+    s.phaseTimer += dt;
+    this.introT += dt;
+    // Smoke particles billow out of each tunnel for the first ~2.5s
+    if (this.introT < 2.5 && Math.random() < 0.85) {
+      // Smoke is rendered in SCREEN space inside rIntro (after the field
+      // transform is restored), so spawn at the screen-space tunnel anchors:
+      // home tunnel at x=120, away tunnel at x=CW-120, both at y=CH/2.
+      [
+        { x: 120,      vx: rnd(20, 60) },
+        { x: CW - 120, vx: rnd(-60, -20) },
+      ].forEach((src) => {
+        this.introSmoke.push({
+          x: src.x + rnd(-15, 15),
+          y: CH / 2 + rnd(-30, 30),
+          vx: src.vx,
+          vy: rnd(-25, 5),
+          life: 1.0,
+          size: rnd(8, 18),
+        });
+      });
+    }
+    this.introSmoke = this.introSmoke.filter((p) => {
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vy -= 8 * dt;
+      p.life -= dt * 0.6;
+      p.size += 12 * dt;
+      return p.life > 0;
+    });
+    // Skip on ANY key or click
+    const skip =
+      this.keysJP.size > 0 ||
+      (this.mouse.down && !this._introMouseConsumed);
+    if (this.mouse.down && !this._introMouseConsumed)
+      this._introMouseConsumed = true;
+    if (!this.mouse.down) this._introMouseConsumed = false;
+    if (s.phaseTimer > 4.5 || skip) {
+      s.phase = "coin_toss";
+      s.phaseTimer = 0;
+      this.introSmoke = [];
+    }
+  }
+  private _introMouseConsumed = false;
+
+  private rIntro() {
+    const ctx = this.ctx,
+      s = this.state;
+    const t = this.introT;
+    // Background field render (no camera transform — keep it centered + zoomed-out)
+    ctx.save();
+    ctx.translate(CW / 2, CH / 2);
+    const sc = 0.78;
+    ctx.scale(sc, sc);
+    ctx.translate(-FW / 2, -FH / 2);
+    this.rField();
+    ctx.restore();
+    // Tunnel doors at the EZ edges
+    const drawTunnel = (sx: number, label: string, col: string) => {
+      ctx.fillStyle = "rgba(0,0,0,0.85)";
+      ctx.fillRect(sx - 36, CH / 2 - 60, 72, 120);
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 4;
+      ctx.strokeRect(sx - 36, CH / 2 - 60, 72, 120);
+      ctx.fillStyle = col;
+      ctx.font = 'bold 11px "Courier New",monospace';
+      ctx.textAlign = "center";
+      ctx.fillText(label, sx, CH / 2 + 80);
+    };
+    drawTunnel(120, s.homeTeam.abbr, s.homeTeam.primary);
+    drawTunnel(CW - 120, s.awayTeam.abbr, s.awayTeam.primary);
+
+    // Players running OUT of each tunnel toward midfield
+    const runT = clamp((t - 0.3) / 3.2, 0, 1);
+    const drawRunners = (startX: number, dir: 1 | -1, team: typeof s.homeTeam) => {
+      for (let i = 0; i < 11; i++) {
+        const stagger = i * 0.05;
+        const u = clamp(runT - stagger, 0, 1);
+        const px = startX + dir * u * (CW / 2 - 160 - i * 6);
+        const bob = Math.sin(t * 14 + i) * 3;
+        const py = CH / 2 + (i - 5) * 9 + bob;
+        ctx.fillStyle = team.primary;
+        ctx.beginPath();
+        ctx.arc(px, py, 7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = team.secondary;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        // Number on jersey
+        ctx.fillStyle = team.secondary;
+        ctx.font = "bold 8px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(String(i + 10), px, py + 3);
+      }
+    };
+    drawRunners(120, 1, s.homeTeam);
+    drawRunners(CW - 120, -1, s.awayTeam);
+
+    // Smoke particles
+    this.introSmoke.forEach((p) => {
+      ctx.fillStyle = `rgba(220,220,230,${Math.max(0, p.life * 0.55)})`;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    // Title card
+    const titleAlpha = clamp(1 - Math.abs(t - 1.5) / 1.0, 0, 1);
+    ctx.globalAlpha = titleAlpha;
+    ctx.fillStyle = "rgba(0,0,0,0.55)";
+    ctx.fillRect(0, 60, CW, 110);
+    ctx.fillStyle = "#FFE500";
+    ctx.font = 'bold 38px "Courier New",monospace';
+    ctx.textAlign = "center";
+    ctx.fillText("WELCOME TO THE GRIDIRON", CW / 2, 105);
+    ctx.fillStyle = "#fff";
+    ctx.font = 'bold 22px "Courier New",monospace';
+    ctx.fillText(
+      `${s.homeTeam.city.toUpperCase()} ${s.homeTeam.name.toUpperCase()}  vs  ${s.awayTeam.city.toUpperCase()} ${s.awayTeam.name.toUpperCase()}`,
+      CW / 2,
+      144,
+    );
+    ctx.globalAlpha = 1;
+
+    // Skip prompt (pulsing)
+    const sk = 0.6 + Math.sin(t * 6) * 0.3;
+    ctx.fillStyle = `rgba(255,255,255,${sk})`;
+    ctx.font = '14px "Courier New",monospace';
+    ctx.fillText("Press ANY KEY or CLICK to skip intro", CW / 2, CH - 28);
+  }
+
+  // ─── REPLAY SYSTEM ──────────────────────────────────────
+  private captureReplaySnapshot() {
+    const px: number[] = new Array(this.players.length);
+    const py: number[] = new Array(this.players.length);
+    let carrierIdx = -1;
+    for (let i = 0; i < this.players.length; i++) {
+      const p = this.players[i];
+      px[i] = p.x;
+      py[i] = p.y;
+      if (p.isCarrier) carrierIdx = i;
+    }
+    this.replayBuffer.push({
+      px,
+      py,
+      carrierIdx,
+      bx: this.ball.x,
+      by: this.ball.y,
+      bz: this.ball.z,
+      ballInFlight: this.ball.inFlight,
+    });
+    if (this.replayBuffer.length > GameEngine.REPLAY_BUFFER_MAX)
+      this.replayBuffer.shift();
+  }
+
+  private enterReplay(postPhase: GamePhase, label: 'TOUCHDOWN' | 'SACK') {
+    // Skip replay entirely if we never captured frames (very short play)
+    if (this.replayBuffer.length < 6) {
+      this.state.phase = postPhase;
+      this.state.phaseTimer = 0;
+      this.replayBuffer = [];
+      return;
+    }
+    this.replayPostPhase = postPhase;
+    this.replayLabel = label;
+    this.replayElapsed = 0;
+    // Save current player positions so we can restore them when replay ends
+    this.replaySavedPx = this.players.map((p) => p.x);
+    this.replaySavedPy = this.players.map((p) => p.y);
+    this.state.phase = "replay";
+    this.state.phaseTimer = 0;
+    this.camera.targetZoom = 0.9;
+  }
+
+  private exitReplay() {
+    // Restore live player positions so the post-replay phase renders correctly
+    for (let i = 0; i < this.players.length; i++) {
+      if (this.replaySavedPx[i] !== undefined) {
+        this.players[i].x = this.replaySavedPx[i];
+        this.players[i].y = this.replaySavedPy[i];
+      }
+    }
+    this.state.phase = this.replayPostPhase;
+    this.state.phaseTimer = 0;
+    this.replayBuffer = [];
+    this.replayElapsed = 0;
+  }
+
+  private doReplay(dt: number) {
+    const s = this.state;
+    s.phaseTimer += dt;
+    // Slow-mo: 0.7× playback speed
+    this.replayElapsed += dt * 0.7;
+    const idx = Math.floor(this.replayElapsed / GameEngine.REPLAY_CAPTURE_DT);
+    // Skip on Space, Enter, or click
+    const skip =
+      this.keysJP.has(" ") ||
+      this.keysJP.has("Enter") ||
+      (this.mouse.down && !this._replayMouseConsumed);
+    if (this.mouse.down && !this._replayMouseConsumed)
+      this._replayMouseConsumed = true;
+    if (!this.mouse.down) this._replayMouseConsumed = false;
+
+    if (skip || idx >= this.replayBuffer.length || s.phaseTimer > 5.5) {
+      this.exitReplay();
+      return;
+    }
+    // Apply snapshot positions to live players for rendering
+    const f = this.replayBuffer[idx];
+    for (let i = 0; i < this.players.length && i < f.px.length; i++) {
+      this.players[i].x = f.px[i];
+      this.players[i].y = f.py[i];
+      this.players[i].isCarrier = i === f.carrierIdx;
+    }
+    this.ball.x = f.bx;
+    this.ball.y = f.by;
+    this.ball.z = f.bz;
+    this.ball.inFlight = f.ballInFlight;
+    // Camera follows the carrier (or ball if in flight)
+    const cam = this.camera;
+    let tx = FW / 2;
+    if (f.carrierIdx >= 0 && this.players[f.carrierIdx])
+      tx = this.players[f.carrierIdx].x;
+    else if (f.ballInFlight) tx = f.bx;
+    const hz = CW / 2 / cam.zoom;
+    tx = clamp(tx, hz + 30, FW - hz - 30);
+    cam.x = lerp(cam.x, tx, 6 * dt);
+    cam.y = lerp(cam.y, FH / 2, 6 * dt);
+  }
+  private _replayMouseConsumed = false;
+
+  private rReplayOverlay() {
+    const ctx = this.ctx;
+    // Letterbox bars (broadcast feel)
+    ctx.fillStyle = "rgba(0,0,0,0.85)";
+    ctx.fillRect(0, 0, CW, 44);
+    ctx.fillRect(0, CH - 44, CW, 44);
+    // Pulsing red dot + REPLAY watermark in top-left
+    const pulse = 0.6 + Math.sin(this.state.phaseTimer * 6) * 0.4;
+    ctx.fillStyle = `rgba(255,40,40,${pulse})`;
+    ctx.beginPath();
+    ctx.arc(28, 22, 9, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#fff";
+    ctx.font = 'bold 22px "Courier New",monospace';
+    ctx.textAlign = "left";
+    ctx.fillText("REPLAY", 46, 30);
+    // Label (TOUCHDOWN / SACK) in top-right
+    ctx.fillStyle = "#FFE500";
+    ctx.font = 'bold 22px "Courier New",monospace';
+    ctx.textAlign = "right";
+    ctx.fillText(this.replayLabel, CW - 16, 30);
+    // 0.7x indicator
+    ctx.fillStyle = "rgba(255,255,255,0.7)";
+    ctx.font = 'bold 12px "Courier New",monospace';
+    ctx.textAlign = "left";
+    ctx.fillText("◄◄ 0.7×  SLOW-MO", 46, CH - 16);
+    // Skip prompt
+    ctx.fillStyle = "rgba(255,255,255,0.7)";
+    ctx.textAlign = "right";
+    ctx.fillText("SPACE / CLICK to skip", CW - 16, CH - 16);
+  }
+
+  // ─── AUDIO: CROWD ROAR ──────────────────────────────────
+  // Filtered noise burst — louder during intro and TD celebrations.
+  private playCrowdRoar(intensity = 1) {
+    try {
+      const Ctx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext })
+          .webkitAudioContext;
+      if (!Ctx) return;
+      if (!this.audioCtx) this.audioCtx = new Ctx();
+      const c = this.audioCtx;
+      if (c.state === "suspended") c.resume().catch(() => {});
+      const dur = 1.4 * intensity;
+      const sampleCount = Math.max(1, Math.floor(c.sampleRate * dur));
+      const buf = c.createBuffer(1, sampleCount, c.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < data.length; i++) {
+        // Pink-ish noise with a slow envelope
+        data[i] = (Math.random() * 2 - 1) * 0.5;
+      }
+      const src = c.createBufferSource();
+      src.buffer = buf;
+      const gain = c.createGain();
+      const filter = c.createBiquadFilter();
+      filter.type = "bandpass";
+      filter.frequency.value = 480;
+      filter.Q.value = 0.6;
+      // Master volume scales with the user's commentaryVolume slider as a proxy.
+      // The slider is a 0–100 percentage, so normalize and clamp the final
+      // gain to a safe ceiling to avoid clipping/distortion.
+      const rawVol = this.state.sliders?.commentaryVolume ?? 70;
+      const userVol = clamp(rawVol / 100, 0, 1);
+      const peak = clamp(0.06 * intensity * userVol, 0.0001, 0.12);
+      gain.gain.setValueAtTime(0.0001, c.currentTime);
+      gain.gain.exponentialRampToValueAtTime(peak, c.currentTime + 0.25);
+      gain.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + dur);
+      src.connect(filter).connect(gain).connect(c.destination);
+      src.start();
+      src.stop(c.currentTime + dur);
+    } catch {}
+  }
+
   private rSidelineReactions() {
     const s = this.state;
     if (s.sidelineReaction === "none" || s.sidelineTimer <= 0) return;

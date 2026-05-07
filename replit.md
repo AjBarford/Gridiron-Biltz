@@ -26,7 +26,7 @@ A 2D side-scrolling American Football game playable in the browser, featuring 32
 ## Architecture decisions
 
 - All game logic in a single `GameEngine` class with phase-based state machine
-- Phases: `landing → guest_warning (guest) | favorite_team → tutorial → main_menu → play_now_sub → team_select → match_prep → sliders/player_customize → commentary → coin_toss → kickoff → play_call → pre_snap → live → pass_mode → ball_in_air → tackle_anim → result → touchdown/turnover → kickoff → …` + `kick_meter`
+- Phases: `landing → guest_warning (guest) | favorite_team → tutorial → main_menu → play_now_sub → team_select → match_prep → sliders/player_customize → commentary → intro → coin_toss → kickoff → play_call → pre_snap → live → pass_mode → ball_in_air → tackle_anim → (replay if TD/sack) → result → touchdown/turnover → kickoff → …` + `kick_meter`
 - Canvas coordinate system: field 1200×480px, offense always attacks RIGHT
 - Camera smoothly follows ball carrier with lerp; zooms out (0.80×) on long passes; screen shake on tackles
 - Pass aiming via mouse: hold LMB → pass_mode with parabolic trajectory arc shown as dots
@@ -52,6 +52,13 @@ A 2D side-scrolling American Football game playable in the browser, featuring 32
   - **Zombieland** — 4th-down stop: 5-figure shuffling line, arms outstretched, fires for the *defense* on turnover-on-downs
 - **Per-team / per-player customization** (`playerEdits` map) keyed by `team.abbr → role → jersey#` → PlayerStyle (use `abbr` not `city` because NYG/NYJ share city; layered by role because jersey numbers can repeat across positions). Persisted to `localStorage` (`gridiron_player_edits_v2`). The Customize screen renders 7 position tabs + up to 5 actual roster rows for the user-controlled team (`getCustomizeTeam()`), with [Default | Cannon | Scrambler | Tank] buttons per player. Edits override role-level `customPlayerStyles` inside `mk()`. Back button uses `prevModalPhase` so roster data is never reset.
 - **Heat Check possession ordering**: `switchPossession()` only clears `heatCheckTeam` if it belonged to the team *losing* possession — preserves a heat-check earned by the defense on the same play (e.g. Zombieland 4th-down stop).
+- **Broadcast presentation**:
+  - **Field arrows** — yard-number chevrons in `rField` point toward each team's own end zone (left-half ←, right-half →), no chevron at the 50.
+  - **Crowd** — `drawCrowd()` renders 60 colored fans + waving towel lines along the upper/lower stand strips (world-space, scales with camera zoom).
+  - **Intro phase** (`'intro'`) — between commentary and coin_toss. `doIntro`/`rIntro` spawn smoke particles from both EZ tunnels (`introSmoke[]`), draw 11 sprinting players per side, and a "WELCOME TO THE GRIDIRON" title card. Skip on **any key or click** (`keysJP.size > 0` + edge-triggered `_introMouseConsumed`); auto-advances at 4.5s. Triggers `playCrowdRoar(1.0)` on entry.
+  - **TD camera lock** — `onTouchdown` records `tdScorerX/Y` from the carrier's position; `doTouchdown` locks the camera there for the first 3s before easing to centerfield. Also fires `sidelineReaction='celebrate'` (3s) + `playCrowdRoar(1.2)` on the same call.
+  - **Instant Replay** (`'replay'` phase) — Ring buffer (`replayBuffer`, max 90 frames @ 60ms ≈ 5.4s) captured every frame in `update()` during `live/pass_mode/ball_in_air/tackle_anim`. `enterReplay(postPhase, label)` saves current `players[].x/y` to `replaySavedPx/Py`, switches phase to `'replay'`. `doReplay` advances at `dt × 0.7` (slow-mo), maps to buffer index, applies snapshot positions + `isCarrier` to the live `players[]` array and ball. Skip on Space / Enter / click (edge-triggered via `_replayMouseConsumed`); auto-exits at end of buffer or 5.5s. `exitReplay` restores saved positions and transitions to `replayPostPhase`. `rReplayOverlay` draws letterbox bars + pulsing red ● REPLAY watermark + label (TOUCHDOWN/SACK) + "0.7× SLOW-MO" indicator. Triggered from `onTouchdown` (post=`touchdown`) and from `endPlay` on a sack (pass play, `gainYds ≤ -1`) or big TFL (run play, `gainYds ≤ -3`) — but NOT when a penalty fires. Skips entirely if `replayBuffer.length < 6`.
+  - **Crowd audio** — `playCrowdRoar(intensity)` builds a noise buffer through a bandpass filter on the shared `audioCtx`; volume scales with `sliders.commentaryVolume`. Fired at intro start and on touchdown.
 
 ## Product
 

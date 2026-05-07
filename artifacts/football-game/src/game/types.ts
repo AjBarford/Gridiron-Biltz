@@ -73,9 +73,9 @@ export type GamePhase =
   | 'landing' | 'guest_warning' | 'favorite_team' | 'tutorial'
   | 'main_menu' | 'play_now_sub' | 'coming_soon'
   | 'team_select' | 'match_prep' | 'sliders' | 'player_customize'
-  | 'commentary' | 'coin_toss' | 'kickoff'
+  | 'commentary' | 'intro' | 'coin_toss' | 'kickoff'
   | 'play_call' | 'pre_snap' | 'live' | 'pass_mode' | 'ball_in_air'
-  | 'tackle_anim' | 'result' | 'touchdown' | 'turnover' | 'pause' | 'game_over'
+  | 'tackle_anim' | 'replay' | 'result' | 'touchdown' | 'turnover' | 'pause' | 'game_over'
   | 'kick_meter';
 
 export type Difficulty = 'Rookie' | 'Pro' | 'All-Star' | 'Champion' | 'Hall of Fame';
