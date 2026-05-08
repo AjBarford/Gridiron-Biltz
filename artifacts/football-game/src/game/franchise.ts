@@ -82,6 +82,17 @@ export interface FreeAgent {
   signedTeamIdx?: number;
 }
 
+// ── Franchise role / era types (imported by GameEngine + saveSlots) ──────────
+export type FranchiseRole = 'owner' | 'gm' | 'coach' | 'march_to_october';
+export type WeeklyFocus =
+  | 'balanced'
+  | 'run_stop'        // +5 run-defense this week
+  | 'pass_rush'       // +5 DL pass-rush pressure
+  | 'red_zone'        // +5 red-zone TD conversion
+  | 'cover_2'         // +5 coverage / INT rate
+  | 'tempo'           // +5 offensive pace (faster plays)
+  | 'power_run';      // +5 run-offense YPC
+
 export interface FranchiseState {
   /** Format version — bump when shape changes so old saves are dropped. */
   v: 2;
@@ -108,6 +119,38 @@ export interface FranchiseState {
   draftClass?: DraftClass;
   /** Optional: user-edited custom prospects (override draftClass.prospects when set). */
   customDraftClass?: Prospect[];
+
+  // ── Era & Role (added v2.1 — optional so old saves migrate gracefully) ──
+  /** Era ID — defaults to 'modern'. */
+  eraId?: string;
+  /** User role — defaults to 'coach'. */
+  role?: FranchiseRole;
+  /** Weekly gameplan focus — bonus applied during the user's game this week. */
+  weeklyFocus?: WeeklyFocus;
+  /** Owner mode: budget in millions (starts at $200M). */
+  budget?: number;
+  /** Owner mode: stadium rating 1-100 (affects home field bonus in sim). */
+  stadiumRating?: number;
+  /** Coach mode: training boost applied to position group this week (abbr like 'WR'). */
+  trainingBoost?: string;
+  /** GM mode: pending trade offers from CPU teams. */
+  tradeOffers?: TradeOffer[];
+  /** Slot this save occupies (0-5) — used for save/load UI. */
+  slotNum?: number;
+  /** User-visible save label. */
+  displayName?: string;
+}
+
+export interface TradeOffer {
+  id: string;
+  fromTeamIdx: number;
+  /** Player(s) the CPU is offering (RatedPlayer-like summaries). */
+  offering: { name: string; pos: string; ovr: number }[];
+  /** Player(s) the CPU wants from the user. */
+  requesting: { name: string; pos: string; ovr: number }[];
+  /** Overall value delta from user's perspective (positive = good deal). */
+  valueDelta: number;
+  expires: number;   // week number after which the offer lapses
 }
 
 export interface TeamStanding {

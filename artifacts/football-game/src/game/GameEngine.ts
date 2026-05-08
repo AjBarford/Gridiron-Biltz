@@ -56,9 +56,13 @@ import {
   pickInRound,
   type Prospect,
   type FranchiseState,
+  type FranchiseRole,
+  type WeeklyFocus,
   type Matchup,
   type LeaderRow,
 } from "./franchise";
+import { ERAS, getEra, eraTeamLabel, type EraId } from "./eras";
+import { loadSlots, saveSlot, deleteSlot, getDeviceId, type SaveSlotInfo } from "./saveSlots";
 
 // ═══════════════════════════════════════════════════════
 //  CONSTANTS
@@ -558,6 +562,14 @@ export class GameEngine {
             "franchise_draft_lobby",
             "franchise_draft",
             "franchise_draft_class_edit",
+            "franchise_slot_select",
+            "franchise_new_era",
+            "franchise_new_role",
+            "franchise_new_team",
+            "franchise_owner",
+            "franchise_gm",
+            "franchise_coach",
+            "franchise_gameplan",
           ].includes(this.state.phase)
         )
           this.togglePause();
@@ -716,6 +728,14 @@ export class GameEngine {
           "franchise_draft_lobby",
           "franchise_draft",
           "franchise_draft_class_edit",
+          "franchise_slot_select",
+          "franchise_new_era",
+          "franchise_new_role",
+          "franchise_new_team",
+          "franchise_owner",
+          "franchise_gm",
+          "franchise_coach",
+          "franchise_gameplan",
         ].includes(ph)
       ) {
         this.togglePause();
@@ -827,6 +847,14 @@ export class GameEngine {
     if (ph === "franchise_draft_lobby") { this.checkDraftLobbyClick(x, y); return; }
     if (ph === "franchise_draft") { this.checkDraftClick(x, y); return; }
     if (ph === "franchise_draft_class_edit") { this.checkDraftEditClick(x, y); return; }
+    if (ph === "franchise_slot_select") { this.checkSlotSelectClick(x, y); return; }
+    if (ph === "franchise_new_era")     { this.checkNewEraClick(x, y); return; }
+    if (ph === "franchise_new_role")    { this.checkNewRoleClick(x, y); return; }
+    if (ph === "franchise_new_team")    { this.checkNewTeamClick(x, y); return; }
+    if (ph === "franchise_owner")       { this.checkOwnerClick(x, y); return; }
+    if (ph === "franchise_gm")          { this.checkGMClick(x, y); return; }
+    if (ph === "franchise_coach")       { this.checkCoachClick(x, y); return; }
+    if (ph === "franchise_gameplan")    { this.checkGameplanClick(x, y); return; }
     if (ph === "franchise_standings" || ph === "franchise_schedule" ||
         ph === "franchise_results"  || ph === "franchise_playoffs" ||
         ph === "franchise_champion"  || ph === "franchise_stats") {
@@ -1606,8 +1634,16 @@ export class GameEngine {
       case "franchise_draft_lobby":
       case "franchise_draft":
       case "franchise_draft_class_edit":
-        // Drive draft auto-pick + on-stage animation timer in draft phase
         if (this.state.phase === "franchise_draft") this.tickDraft(dt);
+        break;
+      case "franchise_slot_select":
+      case "franchise_new_era":
+      case "franchise_new_role":
+      case "franchise_new_team":
+      case "franchise_owner":
+      case "franchise_gm":
+      case "franchise_coach":
+      case "franchise_gameplan":
         break;
     }
     // Sideline animation timer
@@ -3804,6 +3840,14 @@ export class GameEngine {
         "franchise_draft_lobby",
         "franchise_draft",
         "franchise_draft_class_edit",
+        "franchise_slot_select",
+        "franchise_new_era",
+        "franchise_new_role",
+        "franchise_new_team",
+        "franchise_owner",
+        "franchise_gm",
+        "franchise_coach",
+        "franchise_gameplan",
       ].includes(ph)
     ) {
       cam.x = FW / 2;
@@ -3972,6 +4016,14 @@ export class GameEngine {
     else if (ph === "franchise_draft_lobby") this.rFranchiseDraftLobby();
     else if (ph === "franchise_draft") this.rFranchiseDraft();
     else if (ph === "franchise_draft_class_edit") this.rFranchiseDraftEdit();
+    else if (ph === "franchise_slot_select") this.rFranchiseSlotSelect();
+    else if (ph === "franchise_new_era")     this.rFranchiseNewEra();
+    else if (ph === "franchise_new_role")    this.rFranchiseNewRole();
+    else if (ph === "franchise_new_team")    this.rFranchiseNewTeam();
+    else if (ph === "franchise_owner")       this.rFranchiseOwner();
+    else if (ph === "franchise_gm")          this.rFranchiseGM();
+    else if (ph === "franchise_coach")       this.rFranchiseCoach();
+    else if (ph === "franchise_gameplan")    this.rFranchiseGameplan();
     else if (ph === "live" || ph === "ball_in_air") this.rLiveHint();
     else if (ph === "pause") this.rPause();
   }
@@ -8096,22 +8148,43 @@ export class GameEngine {
   // ═════════════════════════════════════════════════════════════════════════
 
   private enterFranchiseMode() {
-    const s = this.state;
-    let fr = loadFranchise();
-    if (!fr) {
-      const userIdx = s.guestMode ? 13 : s.favoriteTeamIdx;
-      fr = createFranchise(userIdx);
-      saveFranchise(fr);
-    }
-    // Lazy-init draft class for migrating saves (added after v:2 release).
+    this.state.phase = "franchise_slot_select";
+    this._slotData = null;
+    this._slotLoading = true;
+    const deviceId = getDeviceId();
+    loadSlots(deviceId).then(slots => {
+      this._slotData = slots;
+      this._slotLoading = false;
+    }).catch(() => {
+      this._slotData = Array.from({ length: 6 }, (_, i) => ({
+        slotNum: i, displayName: 'Empty', teamAbbr: '', eraId: 'modern' as EraId,
+        role: 'coach', season: 2026, week: 1, saveData: null,
+      }));
+      this._slotLoading = false;
+    });
+  }
+
+  private loadSlotIntoState(slot: SaveSlotInfo) {
+    let fr = slot.saveData;
+    if (!fr) return;
     if (!fr.draftClass) {
       fr.draftClass = generateDraftClass(fr.season + 1);
-      // Give a small starter pool of scout points = 5/wk × weeks already passed
       fr.draftClass.scoutPoints = Math.min(60, Math.max(0, (fr.week - 1)) * 5);
-      saveFranchise(fr);
     }
-    s.franchise = fr;
-    s.phase = "franchise_hub";
+    this.state.franchise = fr;
+    this.state.phase = "franchise_hub";
+  }
+
+  private async persistCurrentSlot() {
+    const fr = this.state.franchise;
+    if (!fr || fr.slotNum == null) return;
+    const deviceId = getDeviceId();
+    const t = TEAMS[fr.userTeamIdx];
+    await saveSlot(deviceId, fr.slotNum, fr,
+      t?.abbr ?? '??',
+      (fr.eraId ?? 'modern') as EraId,
+      fr.role ?? 'coach',
+      fr.displayName ?? `${t?.city ?? '??'} ${fr.season}`);
   }
 
   /** Layout: weeks 1-17 use schedule; weeks 18-21 use playoffs.
@@ -8182,7 +8255,6 @@ export class GameEngine {
     if (!fr) return;
     const m = this.getUserCurrentMatchup();
     if (!m) return;
-    // Sim everyone else first so the week is fully populated before kickoff
     this.simRestOfWeek();
     saveFranchise(fr);
     const s = this.state;
@@ -8192,6 +8264,13 @@ export class GameEngine {
     s.selectedTeam2 = m.awayIdx;
     s.controlledTeam = m.homeIdx === fr.userTeamIdx ? "home" : "away";
     s.franchiseActiveGame = true;
+    // Apply weekly focus boost to sliders
+    const focus: WeeklyFocus = (fr.weeklyFocus ?? 'balanced') as WeeklyFocus;
+    if (focus === 'power_run')  s.sliders.speedThreshold = Math.min(1.0, s.sliders.speedThreshold + 0.06);
+    if (focus === 'pass_rush')  s.sliders.aiPassRush = Math.min(1.4, s.sliders.aiPassRush + 0.12);
+    if (focus === 'run_stop')   s.sliders.aiPassRush = Math.min(1.4, s.sliders.aiPassRush + 0.08);
+    if (focus === 'tempo')      s.sliders.speedThreshold = Math.min(1.0, s.sliders.speedThreshold + 0.04);
+    if (focus === 'cover_2')    s.sliders.aiPassRush = Math.min(1.4, s.sliders.aiPassRush + 0.06);
     s.phase = "match_prep";
   }
 
@@ -8262,6 +8341,7 @@ export class GameEngine {
     saveFranchise(fr);
     s.franchiseActiveGame = false;
     s.phase = s.phase === "franchise_champion" ? "franchise_champion" : "franchise_hub";
+    void this.persistCurrentSlot();
   }
 
   // ── HUB CLICK HANDLER ──────────────────────────────────────────────────
@@ -8311,9 +8391,17 @@ export class GameEngine {
         : (onClock !== null && fr.draftClass.pickIdx > 0 ? '🎓  RESUME DRAFT' : '🎓  SCOUT PROSPECTS');
       out.push({ id: 'draft', label: lbl });
     }
+    // Role-specific shortcuts
+    const role = fr.role ?? 'coach';
+    if (role === 'owner') out.push({ id: 'owner', label: '🏟  OWNER OFFICE' });
+    if (role === 'gm') out.push({ id: 'gm', label: '📋  GM OPERATIONS' });
+    if (role === 'coach' || role === 'march_to_october') out.push({ id: 'coach', label: '📣  COACH CENTER' });
+    if (role !== 'march_to_october') {
+      out.push({ id: 'gameplan', label: `🎯  WEEKLY GAMEPLAN${fr.weeklyFocus && fr.weeklyFocus !== 'balanced' ? ' ✓' : ''}` });
+    }
     out.push({ id: 'results',   label: '📰  LAST RESULTS' });
     if (fr.week >= 18) out.push({ id: 'playoffs', label: '🏈  PLAYOFF BRACKET' });
-    out.push({ id: 'reset', label: '🗑  NEW FRANCHISE' });
+    out.push({ id: 'reset', label: '🗑  CHANGE FRANCHISE' });
     return out;
   }
 
@@ -8335,6 +8423,7 @@ export class GameEngine {
         this.advancePlayoffsIfReady();
       }
       saveFranchise(fr);
+      void this.persistCurrentSlot();
       this.state.phase = "franchise_results";
       return;
     }
@@ -8356,16 +8445,19 @@ export class GameEngine {
     if (id === 'results')   { this.state.phase = "franchise_results";   return; }
     if (id === 'playoffs')  { this.state.phase = "franchise_playoffs";  return; }
     if (id === 'reset') {
-      clearFranchise();
-      const userIdx = this.state.guestMode ? 13 : this.state.favoriteTeamIdx;
-      const fresh = createFranchise(userIdx);
-      // Eagerly init the rookie draft class so the SCOUT button shows up immediately.
-      fresh.draftClass = generateDraftClass(fresh.season + 1);
-      saveFranchise(fresh);
-      this.state.franchise = fresh;
-      this.state.franchiseSimResults = [];
+      // Go back to slot select so user can choose a slot to overwrite
+      this.state.phase = "franchise_slot_select";
+      this._slotData = null;
+      this._slotLoading = true;
+      const deviceId = getDeviceId();
+      loadSlots(deviceId).then(slots => { this._slotData = slots; this._slotLoading = false; })
+        .catch(() => { this._slotData = []; this._slotLoading = false; });
       return;
     }
+    if (id === 'owner')     { this.state.phase = "franchise_owner"; return; }
+    if (id === 'gm')        { this.state.phase = "franchise_gm"; return; }
+    if (id === 'coach')     { this.state.phase = "franchise_coach"; return; }
+    if (id === 'gameplan')  { this.state.phase = "franchise_gameplan"; return; }
   }
 
   /** Modal click handler: any click → back to hub. (Champion screen too.) */
@@ -8411,6 +8503,8 @@ export class GameEngine {
     ctx.fillStyle = "#fff";
     ctx.font = "bold 16px sans-serif";
     ctx.fillText(`${fr.season} Season  •  ${franchisePhaseLabel(fr.week)}`, 220, 36);
+    // Era + role context pill (top-right of header)
+    this.rFranchiseEraBanner();
     // QUIT
     ctx.fillStyle = "#3a1a1a";
     ctx.fillRect(CW - 100, 14, 84, 28);
@@ -8977,6 +9071,13 @@ export class GameEngine {
   //  ROOKIE DRAFT UI
   // ═══════════════════════════════════════════════════════════════════════
 
+  // ── Slot-select / new franchise flow state (transient) ─────────────────
+  private _slotData: SaveSlotInfo[] | null = null;
+  private _slotLoading = false;
+  private _pendingSlotNum = 0;
+  private _pendingEraId: EraId = 'modern';
+  private _pendingRole: FranchiseRole = 'coach';
+
   // Transient draft state (not persisted)
   private draftScroll = 0;
   private draftSelectedProspectId: string | null = null;
@@ -9522,6 +9623,653 @@ export class GameEngine {
         saveFranchise(fr); return;
       }
     }
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════
+  //  ADVANCED FRANCHISE — SLOT SELECT / ERA / ROLE / NEW TEAM  UI
+  // ═══════════════════════════════════════════════════════════════════════
+
+  private _drawFranchiseBg(title: string, subtitle = '') {
+    const c = this.ctx; const W = 1200; const H = 480;
+    const grd = c.createLinearGradient(0,0,0,H);
+    grd.addColorStop(0,'#05080f'); grd.addColorStop(1,'#0a1525');
+    c.fillStyle = grd; c.fillRect(0,0,W,H);
+    // grid lines
+    c.strokeStyle='rgba(255,255,255,0.04)'; c.lineWidth=1;
+    for(let x=0;x<W;x+=80){c.beginPath();c.moveTo(x,0);c.lineTo(x,H);c.stroke();}
+    for(let y=0;y<H;y+=60){c.beginPath();c.moveTo(0,y);c.lineTo(W,y);c.stroke();}
+    // header bar
+    c.fillStyle='rgba(255,255,255,0.06)'; c.fillRect(0,0,W,52);
+    c.font='bold 20px "Arial Black",sans-serif'; c.fillStyle='#e8d06a';
+    c.textAlign='center'; c.fillText(title, W/2, 34);
+    if (subtitle) {
+      c.font='13px Arial,sans-serif'; c.fillStyle='rgba(255,255,255,0.55)';
+      c.fillText(subtitle, W/2, 48);
+    }
+    // back button
+    c.font='bold 13px Arial,sans-serif'; c.textAlign='left';
+    c.fillStyle='rgba(255,255,255,0.18)'; c.beginPath();
+    c.roundRect(14,14,80,26,5); c.fill();
+    c.fillStyle='#fff'; c.fillText('← BACK', 24, 31);
+  }
+
+  private _backHit(mx:number,my:number){return mx>14&&mx<94&&my>14&&my<40;}
+
+  // ── SLOT SELECT ──────────────────────────────────────────────────────────
+
+  private rFranchiseSlotSelect() {
+    const c = this.ctx; const W=1200; const H=480;
+    this._drawFranchiseBg('FRANCHISE SAVES','Choose a save slot to load or start a new franchise');
+    const slots = this._slotData;
+    if (this._slotLoading || !slots) {
+      c.font='20px Arial,sans-serif'; c.fillStyle='rgba(255,255,255,0.6)';
+      c.textAlign='center'; c.fillText('Loading saves…', W/2, H/2); return;
+    }
+    const cols=3; const rows=2;
+    const cw=350; const ch=140; const gx=(W-cols*cw)/2/cols; const gy=20;
+    const ox=(W-cols*(cw+gx*2))/2+gx;
+    for(let i=0;i<6;i++){
+      const col=i%cols; const row=Math.floor(i/cols);
+      const sx=ox+col*(cw+gx*2); const sy=64+row*(ch+gy);
+      const slot=slots[i];
+      const empty=!slot?.saveData;
+      // card bg
+      c.fillStyle=empty?'rgba(255,255,255,0.05)':'rgba(30,60,100,0.55)';
+      c.strokeStyle=empty?'rgba(255,255,255,0.12)':'rgba(100,160,255,0.40)';
+      c.lineWidth=1.5; c.beginPath(); c.roundRect(sx,sy,cw,ch,8); c.fill(); c.stroke();
+      c.textAlign='left';
+      if(empty){
+        c.font='bold 14px Arial,sans-serif'; c.fillStyle='rgba(255,255,255,0.35)';
+        c.fillText(`SLOT ${i+1}  —  EMPTY`,sx+14,sy+28);
+        // + NEW button
+        c.fillStyle='rgba(100,200,120,0.18)'; c.beginPath(); c.roundRect(sx+cw-120,sy+ch-38,110,28,5); c.fill();
+        c.strokeStyle='rgba(100,200,120,0.5)'; c.lineWidth=1; c.stroke();
+        c.font='bold 12px Arial,sans-serif'; c.fillStyle='#7ef0a0'; c.textAlign='center';
+        c.fillText('+ NEW FRANCHISE',sx+cw-65,sy+ch-18);
+      } else {
+        const era=getEra((slot!.eraId??'modern') as EraId);
+        c.font='bold 15px "Arial Black",sans-serif'; c.fillStyle='#ffffff';
+        c.textAlign='left'; c.fillText(`SLOT ${i+1}  ·  ${slot!.teamAbbr}`,sx+14,sy+24);
+        c.font='13px Arial,sans-serif'; c.fillStyle='rgba(255,255,255,0.7)';
+        c.fillText(`${era.label}  ·  ${slot!.role?.toUpperCase()??'COACH'}`,sx+14,sy+44);
+        c.fillText(`Season ${slot!.season}  ·  Week ${slot!.week}`,sx+14,sy+62);
+        if(slot!.displayName && slot!.displayName!=='Empty'){
+          c.font='italic 12px Arial'; c.fillStyle='rgba(255,255,255,0.45)';
+          c.fillText(`"${slot!.displayName}"`,sx+14,sy+80);
+        }
+        // LOAD button
+        c.fillStyle='rgba(60,130,220,0.30)'; c.beginPath(); c.roundRect(sx+14,sy+ch-36,100,26,5); c.fill();
+        c.strokeStyle='rgba(100,160,255,0.5)'; c.lineWidth=1; c.stroke();
+        c.font='bold 12px Arial'; c.fillStyle='#7abcff'; c.textAlign='center';
+        c.fillText('▶ LOAD',sx+64,sy+ch-17);
+        // DELETE button
+        c.fillStyle='rgba(200,60,60,0.20)'; c.beginPath(); c.roundRect(sx+126,sy+ch-36,100,26,5); c.fill();
+        c.strokeStyle='rgba(200,80,80,0.4)'; c.lineWidth=1; c.stroke();
+        c.fillStyle='#f08080';
+        c.fillText('✕ DELETE',sx+176,sy+ch-17);
+      }
+    }
+    c.textAlign='left';
+  }
+
+  private checkSlotSelectClick(mx:number,my:number){
+    if(this._backHit(mx,my)){this.state.phase='main_menu';return;}
+    const slots=this._slotData; if(!slots)return;
+    const cols=3; const cw=350; const ch=140; const gx=20; const gy=20;
+    const ox=(1200-cols*(cw+gx*2))/2+gx;
+    for(let i=0;i<6;i++){
+      const col=i%cols; const row=Math.floor(i/cols);
+      const sx=ox+col*(cw+gx*2); const sy=64+row*(ch+gy);
+      if(mx<sx||mx>sx+cw||my<sy||my>sy+ch)continue;
+      const slot=slots[i];
+      const empty=!slot?.saveData;
+      if(empty){
+        // + NEW FRANCHISE button hit
+        if(mx>sx+cw-120&&my>sy+ch-38){
+          this._pendingSlotNum=i; this.state.phase='franchise_new_era'; return;
+        }
+      } else {
+        // LOAD button
+        if(mx>sx+14&&mx<sx+114&&my>sy+ch-36&&my<sy+ch-10){
+          this.loadSlotIntoState(slot!); return;
+        }
+        // DELETE button
+        if(mx>sx+126&&mx<sx+226&&my>sy+ch-36&&my<sy+ch-10){
+          void deleteSlot(getDeviceId(),i);
+          this._slotData=[...slots]; this._slotData[i]={slotNum:i,displayName:'Empty',teamAbbr:'',eraId:'modern',role:'coach',season:2026,week:1,saveData:null};
+          return;
+        }
+        // click anywhere else on card = LOAD
+        this.loadSlotIntoState(slot!); return;
+      }
+    }
+  }
+
+  // ── ERA PICKER ───────────────────────────────────────────────────────────
+
+  private rFranchiseNewEra() {
+    const c=this.ctx; const W=1200;
+    this._drawFranchiseBg('SELECT AN ERA','Each era brings different rules, team names, and gameplay modifiers');
+    const cols=3; const cw=360; const ch=130; const gx=16; const gy=16;
+    const ox=(W-cols*(cw+gx*2))/2+gx;
+    ERAS.forEach((era,i)=>{
+      const col=i%cols; const row=Math.floor(i/cols);
+      const sx=ox+col*(cw+gx*2); const sy=64+row*(ch+gy);
+      const sel=era.id===this._pendingEraId;
+      c.fillStyle=sel?era.color+'cc':'rgba(255,255,255,0.06)';
+      c.strokeStyle=sel?era.color:'rgba(255,255,255,0.15)';
+      c.lineWidth=sel?2.5:1; c.beginPath(); c.roundRect(sx,sy,cw,ch,8); c.fill(); c.stroke();
+      c.textAlign='left';
+      c.font='bold 20px "Arial Black",sans-serif'; c.fillStyle='#ffffff';
+      c.fillText(era.label,sx+14,sy+30);
+      c.font='12px Arial'; c.fillStyle='rgba(255,255,255,0.65)';
+      c.fillText(era.years,sx+14,sy+48);
+      // wrap description
+      const words=era.description.split(' '); let line=''; let ly=sy+68;
+      c.font='12px Arial'; c.fillStyle='rgba(255,255,255,0.80)';
+      for(const w of words){
+        const test=line?line+' '+w:w;
+        if(c.measureText(test).width>cw-28){c.fillText(line,sx+14,ly);line=w;ly+=16;}
+        else line=test;
+      }
+      if(line)c.fillText(line,sx+14,ly);
+      if(sel){c.font='bold 11px Arial';c.fillStyle='#fff';c.textAlign='right';c.fillText('✓ SELECTED',sx+cw-10,sy+20);}
+    });
+    // CONTINUE button
+    const bx=W/2-100; const by=440;
+    c.fillStyle='rgba(100,200,120,0.25)'; c.beginPath(); c.roundRect(bx,by,200,30,6); c.fill();
+    c.strokeStyle='rgba(100,200,120,0.6)'; c.lineWidth=1.5; c.stroke();
+    c.font='bold 14px "Arial Black"'; c.fillStyle='#7ef0a0'; c.textAlign='center';
+    c.fillText('CONTINUE →',W/2,by+20);
+    c.textAlign='left';
+  }
+
+  private checkNewEraClick(mx:number,my:number){
+    if(this._backHit(mx,my)){this.state.phase='franchise_slot_select';return;}
+    // Continue button
+    if(mx>500&&mx<700&&my>440&&my<470){this.state.phase='franchise_new_role';return;}
+    const cols=3; const cw=360; const ch=130; const gx=16; const gy=16;
+    const ox=(1200-cols*(cw+gx*2))/2+gx;
+    ERAS.forEach((era,i)=>{
+      const col=i%cols; const row=Math.floor(i/cols);
+      const sx=ox+col*(cw+gx*2); const sy=64+row*(ch+gy);
+      if(mx>sx&&mx<sx+cw&&my>sy&&my<sy+ch){ this._pendingEraId=era.id; }
+    });
+  }
+
+  // ── ROLE PICKER ──────────────────────────────────────────────────────────
+
+  private rFranchiseNewRole() {
+    const c=this.ctx; const W=1200;
+    this._drawFranchiseBg('SELECT YOUR ROLE','How do you want to run your franchise?');
+    const roles: {id:FranchiseRole;label:string;icon:string;desc:string;color:string}[]=[
+      {id:'owner',label:'OWNER',icon:'🏟',desc:'Control the full organization. Manage finances, stadium upgrades, and ownership decisions that shape the entire franchise.',color:'#8B6914'},
+      {id:'gm',label:'GENERAL MANAGER',icon:'📋',desc:'Build the roster through trades, scouting, and free agency. Focus on talent acquisition and roster construction.',color:'#2a5a9a'},
+      {id:'coach',label:'HEAD COACH',icon:'📣',desc:'The classic experience. Call plays, set the gameplan, manage training camp, and lead your team to the championship.',color:'#1a6b3a'},
+      {id:'march_to_october',label:'MARCH TO OCTOBER',icon:'⚡',desc:'Streamlined mode. Sim the full season and jump straight to your biggest games. Perfect for quick championship runs.',color:'#6b1a5a'},
+    ];
+    const cw=530; const ch=150; const gx=20; const gy=14;
+    const ox=(W-2*(cw+gx))/2;
+    roles.forEach((r,i)=>{
+      const col=i%2; const row=Math.floor(i/2);
+      const sx=ox+col*(cw+gx*2); const sy=72+row*(ch+gy);
+      const sel=r.id===this._pendingRole;
+      c.fillStyle=sel?r.color+'bb':'rgba(255,255,255,0.05)';
+      c.strokeStyle=sel?r.color:'rgba(255,255,255,0.15)';
+      c.lineWidth=sel?2.5:1; c.beginPath(); c.roundRect(sx,sy,cw,ch,8); c.fill(); c.stroke();
+      c.textAlign='left';
+      c.font='28px Arial'; c.fillStyle='#fff';
+      c.fillText(r.icon,sx+16,sy+46);
+      c.font='bold 17px "Arial Black",sans-serif'; c.fillStyle='#ffffff';
+      c.fillText(r.label,sx+56,sy+32);
+      const words=r.desc.split(' '); let line=''; let ly=sy+56;
+      c.font='12px Arial'; c.fillStyle='rgba(255,255,255,0.80)';
+      for(const w of words){
+        const test=line?line+' '+w:w;
+        if(c.measureText(test).width>cw-72){c.fillText(line,sx+56,ly);line=w;ly+=16;}
+        else line=test;
+      }
+      if(line)c.fillText(line,sx+56,ly);
+      if(sel){c.font='bold 11px Arial';c.fillStyle='#fff';c.textAlign='right';c.fillText('✓',sx+cw-10,sy+20);}
+    });
+    // CONTINUE
+    const by=442;
+    c.fillStyle='rgba(100,200,120,0.25)'; c.beginPath(); c.roundRect(W/2-100,by,200,30,6); c.fill();
+    c.strokeStyle='rgba(100,200,120,0.6)'; c.lineWidth=1.5; c.stroke();
+    c.font='bold 14px "Arial Black"'; c.fillStyle='#7ef0a0'; c.textAlign='center';
+    c.fillText('CONTINUE →',W/2,by+20); c.textAlign='left';
+  }
+
+  private checkNewRoleClick(mx:number,my:number){
+    if(this._backHit(mx,my)){this.state.phase='franchise_new_era';return;}
+    if(mx>500&&mx<700&&my>442&&my<472){this.state.phase='franchise_new_team';return;}
+    const roles:FranchiseRole[]=['owner','gm','coach','march_to_october'];
+    const cw=530; const gx=20; const ch=150; const gy=14;
+    const ox=(1200-2*(cw+gx))/2;
+    roles.forEach((r,i)=>{
+      const col=i%2; const row=Math.floor(i/2);
+      const sx=ox+col*(cw+gx*2); const sy=72+row*(ch+gy);
+      if(mx>sx&&mx<sx+cw&&my>sy&&my<sy+ch) this._pendingRole=r;
+    });
+  }
+
+  // ── TEAM PICKER (new franchise) ──────────────────────────────────────────
+
+  private rFranchiseNewTeam() {
+    const c=this.ctx; const W=1200; const H=480;
+    this._drawFranchiseBg('SELECT YOUR TEAM','Choose the franchise you want to build');
+    const cols=8; const rows=4; const cw=130; const ch=74;
+    const ox=(W-cols*cw)/2; const oy=62;
+    for(let i=0;i<Math.min(32,TEAMS.length);i++){
+      const t=TEAMS[i]!;
+      const era=getEra(this._pendingEraId);
+      const ov=era.teamOverrides[t.abbr];
+      const dispCity=ov?.city??t.city; const dispName=ov?.name??t.name;
+      const col=i%cols; const row=Math.floor(i/cols);
+      const sx=ox+col*cw; const sy=oy+row*ch;
+      c.fillStyle=t.primary+'cc';
+      c.strokeStyle='rgba(255,255,255,0.18)'; c.lineWidth=1;
+      c.beginPath(); c.roundRect(sx+2,sy+2,cw-4,ch-4,5); c.fill(); c.stroke();
+      c.font='bold 14px "Arial Black",sans-serif'; c.fillStyle=t.textColor??'#fff';
+      c.textAlign='center'; c.fillText(t.abbr,sx+cw/2,sy+28);
+      c.font='10px Arial'; c.fillStyle='rgba(255,255,255,0.75)';
+      c.fillText(dispCity,sx+cw/2,sy+44); c.fillText(dispName,sx+cw/2,sy+57);
+    }
+    c.textAlign='left';
+  }
+
+  private checkNewTeamClick(mx:number,my:number){
+    if(this._backHit(mx,my)){this.state.phase='franchise_new_role';return;}
+    const cols=8; const cw=130; const ch=74;
+    const ox=(1200-cols*cw)/2; const oy=62;
+    for(let i=0;i<Math.min(32,TEAMS.length);i++){
+      const col=i%cols; const row=Math.floor(i/cols);
+      const sx=ox+col*cw; const sy=oy+row*ch;
+      if(mx>sx+2&&mx<sx+cw-2&&my>sy+2&&my<sy+ch-2){
+        // Create new franchise
+        const fr=createFranchise(i);
+        fr.eraId=this._pendingEraId;
+        fr.role=this._pendingRole;
+        fr.slotNum=this._pendingSlotNum;
+        fr.weeklyFocus='balanced';
+        if(fr.role==='owner'){ fr.budget=200; fr.stadiumRating=50; }
+        // Eagerly init draft class
+        fr.draftClass=generateDraftClass(fr.season+1);
+        fr.draftClass.scoutPoints=0;
+        const t=TEAMS[i]!; const era=getEra(this._pendingEraId);
+        const ov=era.teamOverrides[t.abbr];
+        fr.displayName=`${ov?.city??t.city} ${fr.season}`;
+        saveFranchise(fr);
+        this.state.franchise=fr;
+        void this.persistCurrentSlot();
+        this.state.phase='franchise_hub';
+        return;
+      }
+    }
+  }
+
+  // ── OWNER OFFICE ─────────────────────────────────────────────────────────
+
+  private rFranchiseOwner() {
+    const c=this.ctx; const W=1200; const H=480; const fr=this.state.franchise;
+    if(!fr)return;
+    const era=getEra((fr.eraId??'modern') as EraId);
+    this._drawFranchiseBg(`OWNER OFFICE  ·  ${TEAMS[fr.userTeamIdx]?.abbr}`,`${era.label} Era`);
+    // Left panel: Finance
+    const lx=40; const ly=66; const lw=500; const lh=380;
+    c.fillStyle='rgba(255,255,255,0.04)'; c.strokeStyle='rgba(255,255,255,0.12)';
+    c.lineWidth=1; c.beginPath(); c.roundRect(lx,ly,lw,lh,8); c.fill(); c.stroke();
+    c.font='bold 15px "Arial Black"'; c.fillStyle='#e8d06a'; c.textAlign='left';
+    c.fillText('💰 FINANCES',lx+16,ly+26);
+    const budget=fr.budget??200;
+    c.font='13px Arial'; c.fillStyle='rgba(255,255,255,0.8)';
+    c.fillText(`Available Budget:  $${budget}M`,lx+16,ly+55);
+    c.fillText(`Salary Cap Remaining:  $${Math.max(0,248-Math.round(budget*0.6))}M`,lx+16,ly+75);
+    // Bar
+    c.fillStyle='rgba(255,255,255,0.1)'; c.beginPath(); c.roundRect(lx+16,ly+90,lw-32,18,4); c.fill();
+    c.fillStyle='#e8d06a'; c.beginPath(); c.roundRect(lx+16,ly+90,Math.max(8,(budget/300)*(lw-32)),18,4); c.fill();
+    c.font='11px Arial'; c.fillStyle='rgba(255,255,255,0.5)';
+    c.fillText(`$${budget}M / $300M`,lx+16,ly+122);
+    // Revenue actions
+    const acts=[
+      {label:'🎟 Increase Ticket Prices (+$15M, -5 fan rating)', cost:-15, id:'tickets'},
+      {label:'📺 Sign TV Deal (+$30M, 1-time)', cost:-30, id:'tvdeal'},
+      {label:'🏋 Player Bonuses (-$20M, +3 all ratings next season)', cost:20, id:'bonuses'},
+    ];
+    acts.forEach((a,idx)=>{
+      const ay=ly+148+idx*52;
+      c.fillStyle='rgba(255,255,255,0.07)'; c.beginPath(); c.roundRect(lx+16,ay,lw-32,40,5); c.fill();
+      c.strokeStyle='rgba(255,255,255,0.12)'; c.stroke();
+      c.font='12px Arial'; c.fillStyle='rgba(255,255,255,0.85)'; c.fillText(a.label,lx+28,ay+16);
+      c.fillStyle='rgba(100,200,120,0.22)'; c.beginPath(); c.roundRect(lx+lw-96,ay+8,74,24,4); c.fill();
+      c.font='bold 11px Arial'; c.fillStyle='#7ef0a0'; c.textAlign='right';
+      c.fillText('EXECUTE',lx+lw-28,ay+25); c.textAlign='left';
+    });
+    // Right panel: Stadium
+    const rx=lx+lw+24; const ry=ly; const rw=W-rx-40;
+    c.fillStyle='rgba(255,255,255,0.04)'; c.strokeStyle='rgba(255,255,255,0.12)';
+    c.lineWidth=1; c.beginPath(); c.roundRect(rx,ry,rw,lh,8); c.fill(); c.stroke();
+    c.font='bold 15px "Arial Black"'; c.fillStyle='#e8d06a'; c.textAlign='left';
+    c.fillText('🏟 STADIUM',rx+16,ry+26);
+    const sRating=fr.stadiumRating??50;
+    c.font='13px Arial'; c.fillStyle='rgba(255,255,255,0.8)';
+    c.fillText(`Stadium Rating: ${sRating}/100`,rx+16,ry+55);
+    c.fillStyle='rgba(255,255,255,0.1)'; c.beginPath(); c.roundRect(rx+16,ry+66,rw-32,14,4); c.fill();
+    const sColor=sRating>=80?'#7ef0a0':sRating>=50?'#e8d06a':'#f08080';
+    c.fillStyle=sColor; c.beginPath(); c.roundRect(rx+16,ry+66,(sRating/100)*(rw-32),14,4); c.fill();
+    const homeMod=(sRating/100)*4+1; // +1 to +5 home advantage pts
+    c.font='11px Arial'; c.fillStyle='rgba(255,255,255,0.5)';
+    c.fillText(`Home Advantage: +${homeMod.toFixed(1)} sim pts`,rx+16,ry+96);
+    // Upgrade tiers
+    const tiers=[
+      {label:'New End-Zone Displays',cost:30,boost:10,id:'displays'},
+      {label:'Luxury Field Turf',cost:20,boost:5,id:'turf'},
+      {label:'Expanded Seating (+$25M/yr)',cost:50,boost:15,id:'seats'},
+    ];
+    tiers.forEach((t,idx)=>{
+      const ay=ry+112+idx*58;
+      c.fillStyle='rgba(255,255,255,0.06)'; c.beginPath(); c.roundRect(rx+16,ay,rw-32,46,5); c.fill();
+      c.strokeStyle='rgba(255,255,255,0.10)'; c.stroke();
+      c.font='12px Arial'; c.fillStyle='rgba(255,255,255,0.85)'; c.fillText(t.label,rx+28,ay+16);
+      c.font='11px Arial'; c.fillStyle='rgba(255,255,255,0.5)';
+      c.fillText(`Cost: $${t.cost}M  ·  +${t.boost} Stadium Rating`,rx+28,ay+32);
+      const canAfford=budget>=t.cost;
+      c.fillStyle=canAfford?'rgba(100,200,120,0.22)':'rgba(120,120,120,0.15)';
+      c.beginPath(); c.roundRect(rx+rw-96,ay+10,74,26,4); c.fill();
+      c.font='bold 11px Arial'; c.fillStyle=canAfford?'#7ef0a0':'#888'; c.textAlign='right';
+      c.fillText(canAfford?'UPGRADE':'NEED $',rx+rw-22,ay+28); c.textAlign='left';
+    });
+    // Back to hub
+    c.fillStyle='rgba(255,255,255,0.10)'; c.beginPath(); c.roundRect(lx,440,100,28,5); c.fill();
+    c.font='bold 12px Arial'; c.fillStyle='#fff'; c.textAlign='center'; c.fillText('← HUB',lx+50,458);
+    c.textAlign='left';
+  }
+
+  private checkOwnerClick(mx:number,my:number){
+    if(this._backHit(mx,my)||( mx>40&&mx<140&&my>440&&my<468)){this.state.phase='franchise_hub';return;}
+    const fr=this.state.franchise; if(!fr)return;
+    const budget=fr.budget??200; const lx=40; const ly=66; const lw=500;
+    // Finance actions
+    const acts=[{cost:-15,id:'tickets'},{cost:-30,id:'tvdeal'},{cost:20,id:'bonuses'}];
+    acts.forEach((a,idx)=>{
+      const ay=ly+148+idx*52;
+      if(mx>lx+lw-96&&mx<lx+lw-22&&my>ay+8&&my<ay+32){
+        if(a.id==='tvdeal'||a.id==='tickets') fr.budget=(fr.budget??200)+Math.abs(a.cost);
+        else fr.budget=Math.max(0,(fr.budget??200)-a.cost);
+        saveFranchise(fr); void this.persistCurrentSlot();
+      }
+    });
+    // Stadium upgrades
+    const rx=lx+lw+24; const rw=1200-rx-40;
+    const tiers=[{cost:30,boost:10},{cost:20,boost:5},{cost:50,boost:15}];
+    tiers.forEach((t,idx)=>{
+      const ay=ly+112+idx*58;
+      if(mx>rx+rw-96&&mx<rx+rw-22&&my>ay+10&&my<ay+36){
+        if((fr.budget??200)>=t.cost){
+          fr.budget=(fr.budget??200)-t.cost;
+          fr.stadiumRating=Math.min(100,(fr.stadiumRating??50)+t.boost);
+          saveFranchise(fr); void this.persistCurrentSlot();
+        }
+      }
+    });
+  }
+
+  // ── GM OPERATIONS ────────────────────────────────────────────────────────
+
+  private rFranchiseGM() {
+    const c=this.ctx; const W=1200; const fr=this.state.franchise;
+    if(!fr)return;
+    const t=TEAMS[fr.userTeamIdx]!;
+    this._drawFranchiseBg(`GM OPERATIONS  ·  ${t.abbr}`,`Season ${fr.season}  ·  Week ${fr.week}`);
+    // Left: Roster rating overview
+    const lx=40; const ly=66; const lw=500;
+    c.fillStyle='rgba(255,255,255,0.04)'; c.strokeStyle='rgba(255,255,255,0.12)';
+    c.lineWidth=1; c.beginPath(); c.roundRect(lx,ly,lw,380,8); c.fill(); c.stroke();
+    c.font='bold 15px "Arial Black"'; c.fillStyle='#e8d06a'; c.textAlign='left';
+    c.fillText('📊 ROSTER OVERVIEW',lx+16,ly+26);
+    const posList:Array<[string,string]>=[['QB','Quarterback'],['RB','Running Back'],['WR','Wide Receiver'],
+      ['TE','Tight End'],['LT','Left Tackle'],['MLB','Linebacker'],['CB','Cornerback'],['S','Safety']];
+    posList.forEach(([pos,label],idx)=>{
+      const ry2=ly+52+idx*36;
+      // Get top OVR at position from roster db
+      const rdb=ROSTER_DB_2026[t.abbr];
+      const best=rdb?.players.filter(p=>p.pos===pos||p.pos.startsWith(pos)).sort((a,b)=>b.ovr-a.ovr)[0];
+      const ovr=best?.ovr??70;
+      const barW=Math.round(((ovr-60)/40)*200);
+      c.font='12px Arial'; c.fillStyle='rgba(255,255,255,0.75)'; c.fillText(label,lx+16,ry2+13);
+      c.fillStyle='rgba(255,255,255,0.1)'; c.beginPath(); c.roundRect(lx+180,ry2,200,14,3); c.fill();
+      const col=ovr>=85?'#7ef0a0':ovr>=75?'#e8d06a':'#f08080';
+      c.fillStyle=col; c.beginPath(); c.roundRect(lx+180,ry2,barW,14,3); c.fill();
+      c.font='bold 11px Arial'; c.fillStyle=col; c.textAlign='right';
+      c.fillText(`${ovr}`,lx+395,ry2+12); c.textAlign='left';
+    });
+    // Right: Trade offers
+    const rx=lx+lw+24; const rw=1200-rx-40;
+    c.fillStyle='rgba(255,255,255,0.04)'; c.strokeStyle='rgba(255,255,255,0.12)';
+    c.lineWidth=1; c.beginPath(); c.roundRect(rx,ly,rw,380,8); c.fill(); c.stroke();
+    c.font='bold 15px "Arial Black"'; c.fillStyle='#e8d06a'; c.textAlign='left';
+    c.fillText('📨 TRADE OFFERS',rx+16,ly+26);
+    const trades=fr.tradeOffers?.filter(o=>o.expires>=fr.week)??[];
+    if(trades.length===0){
+      c.font='13px Arial'; c.fillStyle='rgba(255,255,255,0.4)';
+      c.fillText('No active trade offers.',rx+16,ly+60);
+      c.fillText('CPU teams will propose deals as the season progresses.',rx+16,ly+78);
+    } else {
+      trades.slice(0,4).forEach((trade,idx)=>{
+        const ty2=ly+50+idx*76;
+        const fromT=TEAMS[trade.fromTeamIdx];
+        c.fillStyle='rgba(255,255,255,0.06)'; c.beginPath(); c.roundRect(rx+12,ty2,rw-24,66,5); c.fill();
+        c.strokeStyle='rgba(255,255,255,0.12)'; c.stroke();
+        c.font='bold 12px Arial'; c.fillStyle='#fff';
+        c.fillText(`From: ${fromT?.abbr}  ·  Expires Wk ${trade.expires}`,rx+22,ty2+16);
+        c.font='11px Arial'; c.fillStyle='rgba(100,220,120,0.9)';
+        c.fillText(`THEY OFFER: ${trade.offering.map(p=>`${p.name} (${p.pos} ${p.ovr})`).join(', ')}`,rx+22,ty2+32);
+        c.fillStyle='rgba(220,100,100,0.9)';
+        c.fillText(`THEY WANT: ${trade.requesting.map(p=>`${p.name} (${p.pos} ${p.ovr})`).join(', ')}`,rx+22,ty2+47);
+        const good=trade.valueDelta>=0;
+        c.fillStyle=good?'rgba(100,200,120,0.22)':'rgba(200,100,100,0.22)';
+        c.beginPath(); c.roundRect(rx+rw-108,ty2+8,46,22,4); c.fill();
+        c.font='bold 10px Arial'; c.fillStyle=good?'#7ef0a0':'#f08080'; c.textAlign='right';
+        c.fillText('ACCEPT',rx+rw-66,ty2+23); c.textAlign='left';
+        c.fillStyle='rgba(180,180,180,0.15)'; c.beginPath(); c.roundRect(rx+rw-58,ty2+8,46,22,4); c.fill();
+        c.font='bold 10px Arial'; c.fillStyle='#bbb'; c.textAlign='right';
+        c.fillText('DECLINE',rx+rw-16,ty2+23); c.textAlign='left';
+      });
+    }
+    // back
+    c.fillStyle='rgba(255,255,255,0.10)'; c.beginPath(); c.roundRect(40,442,100,28,5); c.fill();
+    c.font='bold 12px Arial'; c.fillStyle='#fff'; c.textAlign='center'; c.fillText('← HUB',90,460);
+    c.textAlign='left';
+  }
+
+  private checkGMClick(mx:number,my:number){
+    if(this._backHit(mx,my)||(mx>40&&mx<140&&my>442&&my<470)){this.state.phase='franchise_hub';return;}
+    const fr=this.state.franchise; if(!fr)return;
+    const lw=500; const lx=40; const ly=66; const rx=lx+lw+24; const rw=1200-rx-40;
+    const trades=fr.tradeOffers?.filter(o=>o.expires>=fr.week)??[];
+    trades.slice(0,4).forEach((trade,idx)=>{
+      const ty2=ly+50+idx*76;
+      // ACCEPT
+      if(mx>rx+rw-108&&mx<rx+rw-66&&my>ty2+8&&my<ty2+30){
+        fr.tradeOffers=fr.tradeOffers?.filter(t=>t.id!==trade.id);
+        saveFranchise(fr); void this.persistCurrentSlot();
+      }
+      // DECLINE
+      if(mx>rx+rw-58&&mx<rx+rw-16&&my>ty2+8&&my<ty2+30){
+        fr.tradeOffers=fr.tradeOffers?.filter(t=>t.id!==trade.id);
+        saveFranchise(fr);
+      }
+    });
+  }
+
+  // ── COACH CENTER ─────────────────────────────────────────────────────────
+
+  private rFranchiseCoach() {
+    const c=this.ctx; const W=1200; const fr=this.state.franchise;
+    if(!fr)return;
+    const t=TEAMS[fr.userTeamIdx]!;
+    this._drawFranchiseBg(`COACH CENTER  ·  ${t.abbr}`,`Season ${fr.season}  ·  Week ${fr.week}`);
+    const lx=40; const ly=66; const lw=520;
+    c.fillStyle='rgba(255,255,255,0.04)'; c.strokeStyle='rgba(255,255,255,0.12)';
+    c.lineWidth=1; c.beginPath(); c.roundRect(lx,ly,lw,380,8); c.fill(); c.stroke();
+    c.font='bold 15px "Arial Black"'; c.fillStyle='#e8d06a'; c.textAlign='left';
+    c.fillText('🏋 TRAINING CAMP',lx+16,ly+26);
+    c.font='12px Arial'; c.fillStyle='rgba(255,255,255,0.6)';
+    c.fillText('Focus this week\'s practice on one position group.',lx+16,ly+48);
+    c.fillText('+3 OVR applied to that group for 1 week.',lx+16,ly+64);
+    const groups=[
+      {label:'QB  —  Quarterbacks',id:'QB',icon:'🎯'},
+      {label:'RB  —  Running Backs',id:'RB',icon:'💨'},
+      {label:'WR  —  Wide Receivers',id:'WR',icon:'🏃'},
+      {label:'OL  —  Offensive Line',id:'OL',icon:'🛡'},
+      {label:'DL  —  Defensive Line',id:'DL',icon:'💪'},
+      {label:'LB  —  Linebackers',id:'LB',icon:'⚡'},
+      {label:'DB  —  Defensive Backs',id:'DB',icon:'🔒'},
+    ];
+    groups.forEach((g,idx)=>{
+      const gy2=ly+82+idx*40;
+      const sel=fr.trainingBoost===g.id;
+      c.fillStyle=sel?'rgba(100,200,120,0.22)':'rgba(255,255,255,0.06)';
+      c.strokeStyle=sel?'rgba(100,200,120,0.6)':'rgba(255,255,255,0.12)';
+      c.lineWidth=sel?1.5:1; c.beginPath(); c.roundRect(lx+16,gy2,lw-32,32,5); c.fill(); c.stroke();
+      c.font='13px Arial'; c.fillStyle='#fff'; c.fillText(`${g.icon}  ${g.label}`,lx+28,gy2+20);
+      if(sel){c.font='bold 11px Arial';c.fillStyle='#7ef0a0';c.textAlign='right';
+        c.fillText('✓ SELECTED',lx+lw-20,gy2+20);c.textAlign='left';}
+    });
+    // Right: coaching staff panel
+    const rx=lx+lw+24; const rw=1200-rx-40;
+    c.fillStyle='rgba(255,255,255,0.04)'; c.strokeStyle='rgba(255,255,255,0.12)';
+    c.lineWidth=1; c.beginPath(); c.roundRect(rx,ly,rw,380,8); c.fill(); c.stroke();
+    c.font='bold 15px "Arial Black"'; c.fillStyle='#e8d06a'; c.textAlign='left';
+    c.fillText('👔 COACHING STAFF',rx+16,ly+26);
+    const rdb=ROSTER_DB_2026[t.abbr];
+    const staff=rdb?.coaching;
+    if(staff){
+      const fields:[string,string][]=[
+        ['Head Coach',staff.hc],['Offense',staff.off],['Defense',staff.def],
+        ['4th Down Aggr.',`${staff.fourthDownAggression}/100`],
+        ['Tempo',staff.tempo],
+      ];
+      if(staff.ocName) fields.push(['OC',staff.ocName]);
+      if(staff.dcName) fields.push(['DC',staff.dcName]);
+      fields.forEach(([k,v],idx)=>{
+        const fy=ly+52+idx*36;
+        c.font='11px Arial'; c.fillStyle='rgba(255,255,255,0.5)'; c.fillText(k,rx+16,fy);
+        c.font='bold 12px Arial'; c.fillStyle='rgba(255,255,255,0.9)'; c.fillText(v,rx+130,fy);
+      });
+    }
+    // Gameplan shortcut
+    c.fillStyle='rgba(100,160,255,0.20)'; c.beginPath(); c.roundRect(rx+16,ly+310,rw-32,46,6); c.fill();
+    c.strokeStyle='rgba(100,160,255,0.5)'; c.lineWidth=1.5; c.stroke();
+    c.font='bold 14px Arial'; c.fillStyle='#7abcff'; c.textAlign='center';
+    c.fillText('🎯  SET WEEKLY GAMEPLAN',rx+rw/2,ly+340); c.textAlign='left';
+    // back
+    c.fillStyle='rgba(255,255,255,0.10)'; c.beginPath(); c.roundRect(40,442,100,28,5); c.fill();
+    c.font='bold 12px Arial'; c.fillStyle='#fff'; c.textAlign='center'; c.fillText('← HUB',90,460);
+    c.textAlign='left';
+  }
+
+  private checkCoachClick(mx:number,my:number){
+    if(this._backHit(mx,my)||(mx>40&&mx<140&&my>442&&my<470)){this.state.phase='franchise_hub';return;}
+    const fr=this.state.franchise; if(!fr)return;
+    const lx=40; const ly=66; const lw=520;
+    const groups=['QB','RB','WR','OL','DL','LB','DB'];
+    groups.forEach((id,idx)=>{
+      const gy2=ly+82+idx*40;
+      if(mx>lx+16&&mx<lx+lw-16&&my>gy2&&my<gy2+32){
+        fr.trainingBoost=(fr.trainingBoost===id)?undefined:id;
+        saveFranchise(fr);
+      }
+    });
+    // Gameplan shortcut
+    const rx=lx+lw+24; const rw=1200-rx-40;
+    if(mx>rx+16&&mx<rx+rw-16&&my>ly+310&&my<ly+356){
+      this.state.phase='franchise_gameplan'; return;
+    }
+  }
+
+  // ── WEEKLY GAMEPLAN ──────────────────────────────────────────────────────
+
+  private rFranchiseGameplan() {
+    const c=this.ctx; const W=1200; const fr=this.state.franchise;
+    if(!fr)return;
+    this._drawFranchiseBg('WEEKLY GAMEPLAN','Choose your team\'s focus this week — applied when you play your game');
+    const options: {id:WeeklyFocus;label:string;icon:string;effect:string;desc:string}[]=[
+      {id:'balanced',label:'BALANCED',icon:'⚖',effect:'No modifier',desc:'Standard game plan. No specific focus — your base team attributes apply.'},
+      {id:'power_run',label:'POWER RUN',icon:'🏃',effect:'+6% Speed Threshold',desc:'Extra emphasis on run blocking and burst. Your ball carriers get more field to work with this week.'},
+      {id:'pass_rush',label:'PASS RUSH',icon:'💨',effect:'+12% AI Pass Rush',desc:'Heavy DL blitz packages. Your front four will have elevated pressure on the opponent QB.'},
+      {id:'run_stop',label:'RUN STOP',icon:'🛡',effect:'+8% AI Run Defense',desc:'Stack the box and key on ball carriers. Stops the run but may leave gaps in pass coverage.'},
+      {id:'cover_2',label:'COVER 2',icon:'🔒',effect:'+6% Coverage / INT',desc:'Zone discipline focus. Defenders read and react faster, generating more turnover opportunities.'},
+      {id:'tempo',label:'TEMPO',icon:'⚡',effect:'+4% Pace / Spread',desc:'No-huddle hurry-up schemes. Faster play clock resets and quicker athlete movement keep defenses off-balance.'},
+    ];
+    const cols=3; const cw=350; const ch=124; const gx=16; const gy=14;
+    const ox=(W-cols*(cw+gx*2))/2+gx;
+    const cur=fr.weeklyFocus??'balanced';
+    options.forEach((opt,i)=>{
+      const col=i%cols; const row=Math.floor(i/cols);
+      const sx=ox+col*(cw+gx*2); const sy=66+row*(ch+gy);
+      const sel=opt.id===cur;
+      c.fillStyle=sel?'rgba(100,200,120,0.22)':'rgba(255,255,255,0.05)';
+      c.strokeStyle=sel?'rgba(100,200,120,0.7)':'rgba(255,255,255,0.15)';
+      c.lineWidth=sel?2:1; c.beginPath(); c.roundRect(sx,sy,cw,ch,8); c.fill(); c.stroke();
+      c.textAlign='left';
+      c.font='24px Arial'; c.fillStyle='#fff'; c.fillText(opt.icon,sx+14,sy+38);
+      c.font='bold 14px "Arial Black"'; c.fillStyle='#fff'; c.fillText(opt.label,sx+50,sy+26);
+      c.font='bold 11px Arial'; c.fillStyle=sel?'#7ef0a0':'rgba(200,220,255,0.7)';
+      c.fillText(opt.effect,sx+50,sy+42);
+      const words=opt.desc.split(' '); let line=''; let ly=sy+64;
+      c.font='11px Arial'; c.fillStyle='rgba(255,255,255,0.70)';
+      for(const w of words){
+        const test=line?line+' '+w:w;
+        if(c.measureText(test).width>cw-24){c.fillText(line,sx+14,ly);line=w;ly+=15;}else line=test;
+      }
+      if(line)c.fillText(line,sx+14,ly);
+      if(sel){c.font='bold 10px Arial';c.fillStyle='#7ef0a0';c.textAlign='right';
+        c.fillText('✓ ACTIVE',sx+cw-8,sy+18);c.textAlign='left';}
+    });
+    // SAVE GAMEPLAN
+    const bx=W/2-110; const by=440;
+    c.fillStyle='rgba(100,200,120,0.25)'; c.beginPath(); c.roundRect(bx,by,220,30,6); c.fill();
+    c.strokeStyle='rgba(100,200,120,0.6)'; c.lineWidth=1.5; c.stroke();
+    c.font='bold 14px "Arial Black"'; c.fillStyle='#7ef0a0'; c.textAlign='center';
+    c.fillText('✓ SAVE GAMEPLAN',W/2,by+20); c.textAlign='left';
+  }
+
+  private checkGameplanClick(mx:number,my:number){
+    if(this._backHit(mx,my)){this.state.phase='franchise_hub';return;}
+    const fr=this.state.franchise; if(!fr)return;
+    // Save button
+    if(mx>490&&mx<710&&my>440&&my<470){
+      saveFranchise(fr); void this.persistCurrentSlot();
+      this.state.phase='franchise_hub'; return;
+    }
+    const focuses:WeeklyFocus[]=['balanced','power_run','pass_rush','run_stop','cover_2','tempo'];
+    const cols=3; const cw=350; const ch=124; const gx=16; const gy=14;
+    const ox=(1200-cols*(cw+gx*2))/2+gx;
+    focuses.forEach((id,i)=>{
+      const col=i%cols; const row=Math.floor(i/cols);
+      const sx=ox+col*(cw+gx*2); const sy=66+row*(ch+gy);
+      if(mx>sx&&mx<sx+cw&&my>sy&&my<sy+ch){ fr.weeklyFocus=id; }
+    });
+  }
+
+  // ── HUB ERA/ROLE BANNER (drawn on top of existing hub) ──────────────────
+
+  /** Draws the era + role context banner into the hub header area. */
+  private rFranchiseEraBanner() {
+    const c=this.ctx; const fr=this.state.franchise; if(!fr)return;
+    const era=getEra((fr.eraId??'modern') as EraId);
+    const roleLabel:Record<string,string>={
+      owner:'🏟 OWNER',gm:'📋 GM',coach:'📣 COACH',march_to_october:'⚡ MARCH TO OCTOBER',
+    };
+    const rl=roleLabel[fr.role??'coach']??'📣 COACH';
+    const pill=`${era.shortLabel} ERA  ·  ${rl}`;
+    c.font='bold 11px Arial';
+    const pw=c.measureText(pill).width+24;
+    c.fillStyle=era.color+'88'; c.beginPath(); c.roundRect(1200-pw-14,4,pw,22,5); c.fill();
+    c.strokeStyle=era.color; c.lineWidth=1; c.stroke();
+    c.fillStyle='#fff'; c.textAlign='right';
+    c.fillText(pill,1200-14-6,18); c.textAlign='left';
   }
 }
 

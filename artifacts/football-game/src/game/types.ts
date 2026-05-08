@@ -105,7 +105,12 @@ export type GamePhase =
   | 'franchise_hub' | 'franchise_standings' | 'franchise_schedule'
   | 'franchise_results' | 'franchise_playoffs' | 'franchise_champion'
   | 'franchise_stats' | 'franchise_freeagency'
-  | 'franchise_draft_lobby' | 'franchise_draft' | 'franchise_draft_class_edit';
+  | 'franchise_draft_lobby' | 'franchise_draft' | 'franchise_draft_class_edit'
+  // Advanced Franchise & Eras
+  | 'franchise_slot_select'
+  | 'franchise_new_era' | 'franchise_new_role' | 'franchise_new_team'
+  | 'franchise_owner' | 'franchise_gm' | 'franchise_coach'
+  | 'franchise_gameplan';
 
 // ── Per-player stat line tracked across the whole game ──
 export interface PlayerStatLine {
