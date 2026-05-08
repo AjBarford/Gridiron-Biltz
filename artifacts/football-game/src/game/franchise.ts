@@ -15,7 +15,7 @@ import { ROSTER_DB_2026, type RatedPlayer, type Position, type Archetype, type C
 
 // ── Last season's Super Bowl champion (alt-universe 2025 result) ────────────
 // Used by Franchise Hub "Defending champ" card before any history is built.
-export const PRIOR_CHAMPION_2025_ABBR = 'PHI';
+export const PRIOR_CHAMPION_2025_ABBR = 'SEA'; // Seattle Seahawks won Super Bowl LX, February 2026
 
 // ── Division / conference layout ────────────────────────────────────────────
 export const DIVISION_NAMES = [

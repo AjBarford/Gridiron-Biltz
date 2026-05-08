@@ -113,7 +113,9 @@ export type GamePhase =
   | 'franchise_gameplan'
   // New roster / staff screens
   | 'franchise_roster' | 'franchise_boxscores' | 'franchise_depthchart'
-  | 'franchise_coaching_carousel';
+  | 'franchise_coaching_carousel'
+  // Practice Mode
+  | 'practice_setup' | 'practice';
 
 // ── Per-player stat line tracked across the whole game ──
 export interface PlayerStatLine {
@@ -137,6 +139,7 @@ export interface GameSliders {
   aiPassRush: number;
   speedThreshold: number;
   commentaryVolume: number;
+  hotSeatMode: boolean;
   commentaryEnabled: boolean;
 }
 
@@ -213,6 +216,8 @@ export interface GameState {
   // Celebrations triggered after big plays — drives the on-screen animation
   celebrationName: '' | 'Rakai Dance' | 'Backflip Surf' | 'Zombieland' | 'Generic';
   celebrationTimer: number;
+  practiceMode: boolean;
+  practiceDrill: 'scrimmage' | '2min' | 'redzone' | 'special_teams';
   // Play clock — counts down between snaps; 0 → delay of game penalty
   playClock: number;
   delayOfGameFlag: boolean;

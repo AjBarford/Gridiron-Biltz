@@ -84,6 +84,37 @@ Single-season sim. State in `FranchiseState` → `localStorage` (`gridiron_franc
 - **Rookie Draft**: 7 rounds, 224 picks. Scout prospects (5 pts/week, cap 120). CPU picks using 0.7×trueOvr + 0.3×scoutedOvr.
 - **Phases**: `franchise_hub | franchise_standings | franchise_schedule | franchise_results | franchise_playoffs | franchise_champion | franchise_draft_lobby | franchise_draft | franchise_draft_class_edit | franchise_slot_select | franchise_new_era | franchise_new_role | franchise_new_team | franchise_owner | franchise_gm | franchise_coach | franchise_gameplan`
 
+## Practice Mode
+
+Accessible from Main Menu → Practice. Phases: `practice_setup` → `match_prep` → game.
+- Pick your team (left/right arrows) and drill type: Full Scrimmage | 2-Min Drill | Red Zone | Special Teams
+- `s.practiceMode = true` flag set on game start; game_over returns to `practice_setup`
+- Back button from `match_prep` returns to `practice_setup` (not `team_select`)
+- Never affects Franchise season records
+
+## Hot Seat Mode (Settings)
+
+`s.sliders.hotSeatMode: boolean` — toggle in Settings menu (red pill toggle, left column, y=280).
+When ON: franchise coach is at risk of being fired if team record falls below .350.
+
+## Legacy & Awards (Franchise Stats)
+
+Expanded `rFranchiseStats()` with a bottom awards strip (y≈466):
+- **Coach of the Year** — team with best win% from `computeStandings()`
+- **Rookie of the Year** — top rusher or receiver from `leadersByCategory()`
+- **Legacy Score Lead** — passing yards leader with legacy score formula
+- **Franchise History** — last 3 seasons from `fr.history[]` with champion and user record
+
+## Eras Timeline (Fixed)
+
+All 6 era descriptions updated with historically accurate Super Bowl champions and key events:
+- 70s: Steelers' Steel Curtain 4 SBs, Miami's 17-0 perfect season
+- 80s: 49ers 4 SBs (Montana/Walsh), Bears' 46 Defense, LT
+- 90s: Cowboys 3 SBs, Elway's rings, free agency begins, expansion teams
+- 00s: Patriots dynasty, Manning Colts, Giants' 18-0 upset
+- 10s: Seahawks Beast Mode, Broncos SB 50, Mahomes emerges
+- Modern: Mahomes 3 SBs, Brady Bucs, SEA defending champs (Feb 2026)
+
 ## Broadcast / Presentation
 
 - **Phase chain**: `commentary → broadcast_intro (4 scenes) → intro → coin_toss → kickoff`

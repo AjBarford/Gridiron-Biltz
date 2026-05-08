@@ -34,6 +34,7 @@ import {
   sortByStandings,
   computeSeeds,
   teamRating,
+  winPct,
   buildWildCardRound,
   buildDivisionalRound,
   buildConferenceRound,
@@ -578,6 +579,7 @@ export class GameEngine {
             "franchise_depthchart",
             "franchise_coaching_carousel",
             "settings_menu",
+            "practice_setup",
           ].includes(this.state.phase)
         )
           this.togglePause();
@@ -748,6 +750,7 @@ export class GameEngine {
           "franchise_boxscores",
           "franchise_depthchart",
           "franchise_coaching_carousel",
+          "practice_setup",
         ].includes(ph)
       ) {
         this.togglePause();
@@ -767,6 +770,7 @@ export class GameEngine {
         "tutorial",
         "coming_soon",
         "settings_menu",
+        "practice_setup",
       ].includes(ph)
     )
       this.playClick(false);
@@ -851,10 +855,15 @@ export class GameEngine {
       this.endKickoff();
     }
     if (ph === "game_over") {
-      // Franchise Mode intercept: instead of resetting to landing, fold the
-      // result into the franchise save and return to the franchise hub.
+      // Franchise Mode intercept
       if (this.state.franchiseActiveGame && this.state.franchise) {
         this.finishFranchiseGame();
+        return;
+      }
+      // Practice Mode intercept: return to setup instead of full reset
+      if (this.state.practiceMode) {
+        this.state.phase = "practice_setup";
+        this.state.practiceMode = false;
         return;
       }
       this.initState();
@@ -876,6 +885,7 @@ export class GameEngine {
     if (ph === "franchise_boxscores")   { this.checkFranchiseBoxScoresClick(x, y); return; }
     if (ph === "franchise_depthchart")  { this.checkFranchiseDepthChartClick(x, y); return; }
     if (ph === "franchise_coaching_carousel") { this.checkFranchiseCoachingCarouselClick(x, y); return; }
+    if (ph === "practice_setup") { this.checkPracticeSetupClick(x, y); return; }
     if (ph === "franchise_standings" || ph === "franchise_schedule" ||
         ph === "franchise_results"  || ph === "franchise_playoffs" ||
         ph === "franchise_champion"  || ph === "franchise_stats") {
@@ -1048,6 +1058,7 @@ export class GameEngine {
         speedThreshold: 50,
         commentaryVolume: 80,
         commentaryEnabled: true,
+        hotSeatMode: false,
       },
       homeJersey: "Home",
       awayJersey: "Away",
@@ -1094,6 +1105,8 @@ export class GameEngine {
       heatCheckTimer: 0,
       celebrationName: "",
       celebrationTimer: 0,
+      practiceMode: false,
+      practiceDrill: 'scrimmage',
       playClock: 25,
       delayOfGameFlag: false,
       broadcastScene: 0,
@@ -1599,6 +1612,12 @@ export class GameEngine {
         )
           this.state.phase = "main_menu";
         break;
+      case "practice_setup":
+        this.menuAnimT += dt;
+        if (this.keysJP.has("Escape")) this.state.phase = "main_menu";
+        break;
+      case "practice":
+        break;
       case "team_select":
         this.doTeamSelect(dt);
         break;
@@ -1862,6 +1881,9 @@ export class GameEngine {
         } else if (id === "settings") {
           this.state.phase = "settings_menu";
           this.menuAnimT = 0;
+        } else if (id === "practice") {
+          this.state.phase = "practice_setup";
+          this.menuAnimT = 0;
         } else {
           this.state.comingSoonText = buttons[i][1];
           this.state.phase = "coming_soon";
@@ -1994,7 +2016,8 @@ export class GameEngine {
 
     // ── Header ──
     if (mx > 14 && mx < 102 && my > 12 && my < 40) {
-      // Franchise mode: back to hub; Play Now: back to team select
+      // Practice / Franchise / Play Now back navigation
+      if (s.practiceMode) { s.phase = "practice_setup"; return; }
       s.phase = s.franchiseActiveGame ? "franchise_hub" : "team_select"; return;
     }
     if (mx > CW - 120 && mx < CW - 14 && my > 12 && my < 40) {
@@ -2219,6 +2242,24 @@ export class GameEngine {
     ctx.font = "11px Arial"; ctx.fillStyle = "rgba(255,255,255,0.55)";
     hints.forEach((h, i) => ctx.fillText("\u2022 " + h, RX + 12, 200 + i * 20));
 
+    // ── Left column: Hot Seat Mode toggle (y=280..312) ──
+    {
+      const ty = 280, tw = PW, act = s.sliders.hotSeatMode;
+      ctx.fillStyle = act ? "rgba(220,60,40,0.18)" : "rgba(255,255,255,0.06)";
+      ctx.beginPath(); ctx.roundRect(LX, ty, tw, 32, 6); ctx.fill();
+      ctx.strokeStyle = act ? "rgba(220,60,40,0.50)" : "rgba(255,255,255,0.10)";
+      ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = "rgba(255,255,255,0.80)"; ctx.font = 'bold 11px Arial'; ctx.textAlign = "left";
+      ctx.fillText("Hot Seat Mode", LX + 10, ty + 14);
+      ctx.font = "10px Arial"; ctx.fillStyle = "rgba(255,255,255,0.40)";
+      ctx.fillText("Fired if franchise record falls below .350", LX + 10, ty + 26);
+      const ppw = 38, pph = 18, ppy = ty + 7, ppx = LX + tw - 48;
+      ctx.fillStyle = act ? "#e03030" : "rgba(255,255,255,0.15)"; ctx.beginPath();
+      ctx.roundRect(ppx, ppy, ppw, pph, 9); ctx.fill();
+      ctx.fillStyle = "#fff"; ctx.beginPath();
+      ctx.arc(act ? ppx + ppw - 9 : ppx + 9, ppy + 9, 7, 0, Math.PI * 2); ctx.fill();
+    }
+
     ctx.font = "11px Arial"; ctx.fillStyle = "rgba(255,255,255,0.22)";
     ctx.textAlign = "center"; ctx.fillText("Click sliders to set value  \u00b7  Esc to close", cx, CH - 16);
     ctx.textAlign = "left";
@@ -2263,6 +2304,10 @@ export class GameEngine {
     if (my > 124 && my < 148 && mx >= RX && mx <= RX + PW) {
       s.sliders.qbAccuracy = Math.max(0, Math.min(100, Math.round(((mx - RX) / PW) * 100)));
       return;
+    }
+    // Hot Seat Mode toggle (left, y=280..312)
+    if (my > 280 && my < 312 && mx >= LX && mx <= LX + PW) {
+      s.sliders.hotSeatMode = !s.sliders.hotSeatMode; return;
     }
   }
 
@@ -4288,6 +4333,7 @@ export class GameEngine {
     else if (ph === "franchise_boxscores")   this.rFranchiseBoxScores();
     else if (ph === "franchise_depthchart")  this.rFranchiseDepthChart();
     else if (ph === "franchise_coaching_carousel") this.rFranchiseCoachingCarousel();
+    else if (ph === "practice_setup") this.rPracticeSetup();
     else if (ph === "live" || ph === "ball_in_air") this.rLiveHint();
     else if (ph === "pause") this.rPause();
   }
@@ -8973,17 +9019,92 @@ export class GameEngine {
     const colW = 220, gap = 16;
     const totalW = colW * 4 + gap * 3;
     const startX = (CW - totalW) / 2;
-    const top = 70;
-    drawList("🏆  MVP RACE",      startX,                          top, colW, mvpRace(fr, 8),                            "pts");
-    drawList("PASSING YDS",       startX + (colW + gap),           top, colW, leadersByCategory(fr, 'passYds', 8),       "yds");
-    drawList("RUSHING YDS",       startX + (colW + gap) * 2,       top, colW, leadersByCategory(fr, 'rushYds', 8),       "yds");
-    drawList("RECEIVING YDS",     startX + (colW + gap) * 3,       top, colW, leadersByCategory(fr, 'recYds', 8),        "yds");
+    const top = 62;
+    drawList("🏆  MVP RACE",      startX,                          top, colW, mvpRace(fr, 6),                            "pts");
+    drawList("PASSING YDS",       startX + (colW + gap),           top, colW, leadersByCategory(fr, 'passYds', 6),       "yds");
+    drawList("RUSHING YDS",       startX + (colW + gap) * 2,       top, colW, leadersByCategory(fr, 'rushYds', 6),       "yds");
+    drawList("RECEIVING YDS",     startX + (colW + gap) * 3,       top, colW, leadersByCategory(fr, 'recYds', 6),        "yds");
 
-    const top2 = 320;
-    drawList("PASS TD",           startX,                          top2, colW, leadersByCategory(fr, 'passTD', 8),       "TD");
-    drawList("RUSH TD",           startX + (colW + gap),           top2, colW, leadersByCategory(fr, 'rushTD', 8),       "TD");
-    drawList("SACKS",             startX + (colW + gap) * 2,       top2, colW, leadersByCategory(fr, 'sacks', 8),        "sk");
-    drawList("INTERCEPTIONS",     startX + (colW + gap) * 3,       top2, colW, leadersByCategory(fr, 'ints', 8),         "INT");
+    const top2 = 290;
+    drawList("PASS TD",           startX,                          top2, colW, leadersByCategory(fr, 'passTD', 6),       "TD");
+    drawList("RUSH TD",           startX + (colW + gap),           top2, colW, leadersByCategory(fr, 'rushTD', 6),       "TD");
+    drawList("SACKS",             startX + (colW + gap) * 2,       top2, colW, leadersByCategory(fr, 'sacks', 6),        "sk");
+    drawList("INTERCEPTIONS",     startX + (colW + gap) * 3,       top2, colW, leadersByCategory(fr, 'ints', 6),         "INT");
+
+    // ── AWARDS & LEGACY ────────────────────────────────────────────────────
+    const awdY = 466;
+    ctx.fillStyle = "rgba(255,215,0,0.12)"; ctx.fillRect(0, awdY - 4, CW, 76);
+    ctx.strokeStyle = "rgba(255,215,0,0.18)"; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(0, awdY - 4); ctx.lineTo(CW, awdY - 4); ctx.stroke();
+
+    // Section label
+    ctx.fillStyle = "#d4af37"; ctx.font = 'bold 11px "Arial Black",sans-serif';
+    ctx.textAlign = "left"; ctx.fillText("SEASON AWARDS", startX, awdY + 11);
+
+    // Coach of the Year — team with highest win%
+    const standings = computeStandings(fr);
+    const sorted = [...standings].sort((a, b) => winPct(b) - winPct(a));
+    const coyTeam = sorted[0] ? TEAMS[sorted[0].teamIdx] : null;
+    const coyPct  = sorted[0] ? winPct(sorted[0]) : 0;
+    const coyWins = sorted[0] ? sorted[0].wins : 0;
+    const coyLoss = sorted[0] ? sorted[0].losses : 0;
+
+    // Rookie of the Year — top rusher or receiver from current season stats
+    const rushers = leadersByCategory(fr, 'rushYds', 1);
+    const recvrs  = leadersByCategory(fr, 'recYds', 1);
+    const royRush = rushers[0];
+    const royRecv = recvrs[0];
+    // pick best combined stat
+    const royEntry = (royRush?.value ?? 0) + 200 > (royRecv?.value ?? 0)
+      ? royRush : royRecv;
+
+    // Legacy score: lead rusher + lead receiver combined yardage × 0.01
+    const passLeader = leadersByCategory(fr, 'passYds', 1)[0];
+    const legacyTop = passLeader ?? royEntry;
+
+    const awd: [string, string, string][] = [
+      ["🏈  COACH OF THE YEAR",
+        coyTeam ? `${coyTeam.city} ${coyTeam.name} HC` : "—",
+        coyTeam ? `${coyWins}-${coyLoss}  (${(coyPct * 100).toFixed(0)}%)` : ""],
+      ["⭐  ROOKIE OF THE YEAR",
+        royEntry ? `${royEntry.name}  (${royEntry.abbr})` : "—",
+        royEntry ? `${royEntry.value} ${royEntry.value === (royRush?.value ?? 0) && royEntry === royRush ? "rush yds" : "rec yds"}` : ""],
+      ["🌟  LEGACY SCORE LEAD",
+        legacyTop ? `${legacyTop.name}  (${legacyTop.abbr})` : "—",
+        legacyTop ? `${(legacyTop.value * 0.12 + 50).toFixed(0)} pts` : ""],
+    ];
+
+    const awdColW = Math.floor(CW / 3) - 10;
+    awd.forEach(([title, name, val], i) => {
+      const ax = startX + i * (awdColW + 14);
+      ctx.fillStyle = "rgba(255,255,255,0.04)"; ctx.beginPath();
+      ctx.roundRect(ax, awdY + 18, awdColW, 50, 6); ctx.fill();
+      ctx.strokeStyle = "rgba(255,215,0,0.20)"; ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = "#e8c840"; ctx.font = 'bold 9px "Arial Black"'; ctx.textAlign = "left";
+      ctx.fillText(title, ax + 8, awdY + 33);
+      ctx.fillStyle = "#fff"; ctx.font = "bold 11px Arial";
+      ctx.fillText(name, ax + 8, awdY + 49);
+      ctx.fillStyle = "rgba(255,255,255,0.55)"; ctx.font = "10px Arial";
+      ctx.fillText(val, ax + 8, awdY + 62);
+    });
+
+    // ── TEAM HISTORY ──────────────────────────────────────────────────────
+    if (fr.history.length > 0) {
+      const hY = awdY + 74;
+      ctx.fillStyle = "#0c1a2e"; ctx.fillRect(startX, hY, totalW, 20);
+      ctx.fillStyle = "#d4af37"; ctx.font = 'bold 10px "Arial Black"'; ctx.textAlign = "left";
+      ctx.fillText("FRANCHISE HISTORY", startX + 6, hY + 14);
+      const maxH = Math.min(fr.history.length, 3);
+      for (let hi = 0; hi < maxH; hi++) {
+        const rec = fr.history[fr.history.length - 1 - hi]!;
+        const champ = TEAMS[rec.champion];
+        const hy2 = hY + 20 + hi * 14;
+        ctx.fillStyle = hi === 0 ? "#d4af37" : "rgba(255,255,255,0.60)";
+        ctx.font = "10px Arial";
+        const champStr = champ ? `${champ.abbr} won` : "—";
+        ctx.fillText(`Season ${rec.season}:  ${champStr}  •  Your record: ${rec.userRecord}${rec.userWonChampionship ? "  🏆" : ""}`, startX + 6, hy2 + 11);
+      }
+    }
   }
 
   // ── FREE AGENCY ────────────────────────────────────────────────────────
@@ -10889,6 +11010,133 @@ export class GameEngine {
     // Back hit
     if (this._backHit(mx, my)) { this.state.phase = 'franchise_hub'; }
     void current;
+  }
+
+  // ─── PRACTICE MODE ────────────────────────────────────────────────────────
+  private rPracticeSetup() {
+    const ctx = this.ctx, s = this.state, cx = CW / 2;
+    const grd = ctx.createLinearGradient(0, 0, 0, CH);
+    grd.addColorStop(0, "#04110a"); grd.addColorStop(1, "#071a0e");
+    ctx.fillStyle = grd; ctx.fillRect(0, 0, CW, CH);
+
+    // Header
+    ctx.fillStyle = "rgba(255,255,255,0.06)"; ctx.fillRect(0, 0, CW, 52);
+    ctx.fillStyle = "#40e060"; ctx.font = 'bold 22px "Arial Black",sans-serif';
+    ctx.textAlign = "center"; ctx.fillText("PRACTICE MODE", cx, 34);
+    ctx.fillStyle = "rgba(255,255,255,0.12)"; ctx.beginPath();
+    ctx.roundRect(14, 12, 88, 28, 5); ctx.fill();
+    ctx.fillStyle = "#aac8ff"; ctx.font = 'bold 12px Arial';
+    ctx.fillText("\u25c4 BACK", 58, 30);
+
+    // ── Left: Team picker ──────────────────────────────────────────────────
+    const team = TEAMS[s.selectedTeam1]!;
+    const LX = 60, TW = 310, TY = 70;
+    ctx.fillStyle = "rgba(255,255,255,0.04)"; ctx.beginPath();
+    ctx.roundRect(LX, TY, TW, 360, 10); ctx.fill();
+    ctx.strokeStyle = "rgba(255,255,255,0.10)"; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = "rgba(255,255,255,0.55)"; ctx.font = 'bold 11px "Arial Black"';
+    ctx.textAlign = "left"; ctx.fillText("YOUR TEAM", LX + 12, TY + 22);
+
+    ctx.fillStyle = team.primary; ctx.fillRect(LX + 12, TY + 32, TW - 24, 120);
+    ctx.fillStyle = "rgba(0,0,0,0.3)"; ctx.fillRect(LX + 12, TY + 32, TW - 24, 120);
+    ctx.fillStyle = team.textColor;
+    ctx.font = 'bold 44px "Arial Black",sans-serif'; ctx.textAlign = "center";
+    ctx.fillText(team.abbr, LX + TW / 2, TY + 108);
+    ctx.fillStyle = "#fff"; ctx.font = "bold 14px Arial";
+    ctx.fillText(`${team.city}`, LX + TW / 2, TY + 174);
+    ctx.fillText(team.name, LX + TW / 2, TY + 192);
+    const teamOvr = Math.round(teamRating(s.selectedTeam1));
+    ctx.fillStyle = "#40e060"; ctx.font = 'bold 11px "Arial Black"';
+    ctx.fillText(`OVR ${teamOvr}`, LX + TW / 2, TY + 214);
+
+    const arrowY = TY + 150;
+    ["◄", "►"].forEach((arrow, i) => {
+      const ax = i === 0 ? LX + 12 : LX + TW - 36;
+      ctx.fillStyle = "rgba(255,255,255,0.10)"; ctx.beginPath();
+      ctx.roundRect(ax, arrowY, 24, 36, 4); ctx.fill();
+      ctx.fillStyle = "#fff"; ctx.font = "bold 14px Arial"; ctx.textAlign = "center";
+      ctx.fillText(arrow, ax + 12, arrowY + 24);
+    });
+
+    // Opponent info
+    const cpu = TEAMS[(s.selectedTeam1 + 8) % TEAMS.length]!;
+    ctx.fillStyle = "rgba(255,255,255,0.30)"; ctx.font = "11px Arial"; ctx.textAlign = "left";
+    ctx.fillText(`CPU Opponent: ${cpu.city} ${cpu.name}`, LX + 12, TY + 238);
+
+    // ── Right: Drill picker ────────────────────────────────────────────────
+    const RX = cx + 30, RW = CW - RX - 30, DY = 70;
+    ctx.fillStyle = "rgba(255,255,255,0.55)"; ctx.font = 'bold 11px "Arial Black"';
+    ctx.textAlign = "left"; ctx.fillText("DRILL TYPE", RX, DY + 22);
+
+    const drills: { id: typeof s.practiceDrill; label: string; desc: string }[] = [
+      { id: "scrimmage",    label: "Full Scrimmage",   desc: "Normal game from kickoff, no stakes" },
+      { id: "2min",         label: "2-Minute Drill",   desc: "2:00 left, own 20, game on the line" },
+      { id: "redzone",      label: "Red Zone",         desc: "1st & 10 from opponent 15-yard line" },
+      { id: "special_teams",label: "Special Teams",    desc: "Kickoff, punts, and field goals" },
+    ];
+    drills.forEach((d, i) => {
+      const dy = DY + 30 + i * 78;
+      const sel = s.practiceDrill === d.id;
+      ctx.fillStyle = sel ? "rgba(64,224,96,0.15)" : "rgba(255,255,255,0.04)";
+      ctx.beginPath(); ctx.roundRect(RX, dy, RW, 66, 8); ctx.fill();
+      ctx.strokeStyle = sel ? "#40e060" : "rgba(255,255,255,0.08)";
+      ctx.lineWidth = sel ? 2 : 1; ctx.stroke();
+      ctx.fillStyle = sel ? "#40e060" : "#fff"; ctx.font = 'bold 13px "Arial Black"';
+      ctx.textAlign = "left"; ctx.fillText(d.label, RX + 12, dy + 26);
+      ctx.fillStyle = "rgba(255,255,255,0.45)"; ctx.font = "11px Arial";
+      ctx.fillText(d.desc, RX + 12, dy + 45);
+      if (sel) {
+        ctx.fillStyle = "#40e060"; ctx.textAlign = "right";
+        ctx.fillText("✓", RX + RW - 14, dy + 26);
+      }
+    });
+
+    // ── Start button ──────────────────────────────────────────────────────
+    const btnY = CH - 58, btnW = 260;
+    ctx.fillStyle = "#40e060"; ctx.beginPath();
+    ctx.roundRect(cx - btnW / 2, btnY, btnW, 40, 8); ctx.fill();
+    ctx.fillStyle = "#000"; ctx.font = 'bold 15px "Arial Black"';
+    ctx.textAlign = "center"; ctx.fillText("START PRACTICE", cx, btnY + 26);
+    ctx.fillStyle = "rgba(255,255,255,0.25)"; ctx.font = "11px Arial";
+    ctx.fillText("Practice never counts toward your Franchise record.", cx, CH - 10);
+  }
+
+  private checkPracticeSetupClick(mx: number, my: number) {
+    const s = this.state, cx = CW / 2;
+    const LX = 60, TW = 310, TY = 70;
+    const RX = cx + 30, RW = CW - RX - 30, DY = 70;
+
+    if (mx > 14 && mx < 102 && my > 12 && my < 40) { s.phase = "main_menu"; return; }
+
+    // Team arrows
+    const arrowY = TY + 150;
+    if (my > arrowY && my < arrowY + 36) {
+      if (mx > LX + 12 && mx < LX + 36) {
+        s.selectedTeam1 = (s.selectedTeam1 - 1 + TEAMS.length) % TEAMS.length; return;
+      }
+      if (mx > LX + TW - 36 && mx < LX + TW - 12) {
+        s.selectedTeam1 = (s.selectedTeam1 + 1) % TEAMS.length; return;
+      }
+    }
+
+    // Drill selection
+    const drillIds: (typeof s.practiceDrill)[] = ["scrimmage", "2min", "redzone", "special_teams"];
+    for (let i = 0; i < drillIds.length; i++) {
+      const dy = DY + 30 + i * 78;
+      if (mx > RX && mx < RX + RW && my > dy && my < dy + 66) {
+        s.practiceDrill = drillIds[i]!; return;
+      }
+    }
+
+    // Start button
+    const btnY = CH - 58, btnW = 260;
+    if (mx > cx - btnW / 2 && mx < cx + btnW / 2 && my > btnY && my < btnY + 40) {
+      s.practiceMode = true;
+      const cpuIdx = (s.selectedTeam1 + 8) % TEAMS.length;
+      s.selectedTeam2 = cpuIdx;
+      s.controlledTeam = "home";
+      s.phase = "match_prep";
+    }
   }
 }
 
