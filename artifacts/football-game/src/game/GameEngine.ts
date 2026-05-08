@@ -8627,13 +8627,12 @@ export class GameEngine {
     // Champion screen short-circuit (handled by champion modal click)
     if (this.state.phase === "franchise_champion") return;
 
-    // Action button column on the right side. Buttons are 240px wide,
-    // 38px tall, stacked from y=170.
-    const bx = cx + 60;
-    const bw = 240, bh = 36, gap = 10;
+    // Action button column — must match rFranchiseHub geometry exactly
+    const bx = cx + 10;
+    const bw = CW - cx - 30, bh = 28, gap = 5;
     const labels = this.getHubButtons();
     for (let i = 0; i < labels.length; i++) {
-      const by = 170 + i * (bh + gap);
+      const by = 68 + i * (bh + gap);
       if (mx > bx && mx < bx + bw && my > by && my < by + bh) {
         this.handleHubAction(labels[i]!.id);
         return;
@@ -8842,20 +8841,17 @@ export class GameEngine {
       ctx.fillText("Sim through the rest of the postseason.", 32, 244);
     }
 
-    // ── Action buttons (right column) ──
+    // ── Action buttons (right column, compact to fit all 12) ──
     const buttons = this.getHubButtons();
-    const bx = cx + 60, bw = 240, bh = 36, gap = 10;
+    const bx = cx + 10, bw = CW - cx - 30, bh = 28, gap = 5;
     for (let i = 0; i < buttons.length; i++) {
-      const by = 170 + i * (bh + gap);
+      const by = 68 + i * (bh + gap);
       ctx.fillStyle = "#1f3658";
-      ctx.fillRect(bx, by, bw, bh);
-      ctx.strokeStyle = "#d4af37";
-      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, 4); ctx.fill();
+      ctx.strokeStyle = "#d4af37"; ctx.lineWidth = 1;
       ctx.strokeRect(bx + 0.5, by + 0.5, bw - 1, bh - 1);
-      ctx.fillStyle = "#fff";
-      ctx.font = "bold 13px sans-serif";
-      ctx.textAlign = "left";
-      ctx.fillText(buttons[i]!.label, bx + 14, by + 23);
+      ctx.fillStyle = "#fff"; ctx.font = "bold 12px sans-serif"; ctx.textAlign = "left";
+      ctx.fillText(buttons[i]!.label, bx + 12, by + 18);
     }
 
     // ── Defending champion card (left, under matchup) ──
@@ -8863,52 +8859,31 @@ export class GameEngine {
     const champTeam = TEAMS.find(t => t.abbr === champAbbr);
     if (champTeam) {
       const cy0 = 290;
-      ctx.fillStyle = "#1a1410";
-      ctx.fillRect(20, cy0, 380, 60);
-      ctx.fillStyle = champTeam.primary;
-      ctx.fillRect(20, cy0, 8, 60);
-      ctx.fillStyle = "#d4af37";
-      ctx.font = "bold 11px sans-serif";
-      ctx.textAlign = "left";
-      ctx.fillText(`👑  DEFENDING SUPER BOWL CHAMPION (${fr.season - 1})`, 38, cy0 + 20);
-      ctx.fillStyle = "#fff";
-      ctx.font = "bold 17px sans-serif";
-      ctx.fillText(`${champTeam.city} ${champTeam.name}`, 38, cy0 + 44);
+      ctx.fillStyle = "#1a1410"; ctx.fillRect(20, cy0, 380, 55);
+      ctx.fillStyle = champTeam.primary; ctx.fillRect(20, cy0, 6, 55);
+      ctx.fillStyle = "#d4af37"; ctx.font = "bold 10px sans-serif"; ctx.textAlign = "left";
+      ctx.fillText(`👑  DEFENDING CHAMPION (${fr.season - 1})`, 36, cy0 + 18);
+      ctx.fillStyle = "#fff"; ctx.font = "bold 16px sans-serif";
+      ctx.fillText(`${champTeam.city} ${champTeam.name}`, 36, cy0 + 40);
     }
 
-    // ── MVP race mini panel (right side, above buttons isn't space, so fit at bottom-right) ──
-    const mvp = mvpRace(fr, 3);
-    if (mvp.length > 0) {
-      const mx0 = cx + 60, my0 = 405, mw = 240, mh = 95;
-      ctx.fillStyle = "#0d1a2c";
-      ctx.fillRect(mx0, my0, mw, mh);
-      ctx.strokeStyle = "#d4af37";
-      ctx.lineWidth = 1;
-      ctx.strokeRect(mx0 + 0.5, my0 + 0.5, mw - 1, mh - 1);
-      ctx.fillStyle = "#d4af37";
-      ctx.font = "bold 11px sans-serif";
-      ctx.textAlign = "left";
-      ctx.fillText("🏆  MVP RACE", mx0 + 10, my0 + 18);
-      ctx.font = "11px sans-serif";
-      ctx.fillStyle = "#fff";
-      for (let i = 0; i < mvp.length; i++) {
-        const r = mvp[i]!;
-        ctx.fillText(`${i + 1}. ${r.name} (${r.abbr}) — ${r.value}`, mx0 + 10, my0 + 38 + i * 16);
-      }
-    }
-
-    // ── Recent feed (bottom strip) ──
-    ctx.fillStyle = "#0d1a2c";
-    ctx.fillRect(20, CH - 120, CW - 40, 100);
-    ctx.fillStyle = "#d4af37";
-    ctx.font = "bold 12px sans-serif";
-    ctx.textAlign = "left";
-    ctx.fillText("RECENT", 32, CH - 100);
-    ctx.fillStyle = "#fff";
-    ctx.font = "12px sans-serif";
-    const items = fr.feed.slice(0, 5);
-    for (let i = 0; i < items.length; i++) {
-      ctx.fillText(`• ${items[i]}`, 32, CH - 80 + i * 16);
+    // ── Recent news ticker (slim bottom strip — max 2 items) ──
+    const items = fr.feed.slice(0, 2);
+    const tickY = CH - 38;
+    ctx.fillStyle = "#0d1a2c"; ctx.fillRect(20, tickY, CW - 40, 30);
+    ctx.fillStyle = "rgba(212,175,55,0.80)"; ctx.font = "bold 10px sans-serif"; ctx.textAlign = "left";
+    ctx.fillText("NEWS:", 32, tickY + 19);
+    ctx.fillStyle = "rgba(255,255,255,0.85)"; ctx.font = "11px sans-serif";
+    if (items.length > 0) {
+      const combined = items.join("  \u2022  ");
+      // Truncate to fit width
+      let txt = combined;
+      while (txt.length > 2 && ctx.measureText(txt).width > CW - 120) txt = txt.slice(0, -1);
+      if (txt !== combined) txt += "…";
+      ctx.fillText(txt, 80, tickY + 19);
+    } else {
+      ctx.fillStyle = "rgba(255,255,255,0.35)"; ctx.font = "11px italic sans-serif";
+      ctx.fillText("No news yet.", 80, tickY + 19);
     }
   }
 
