@@ -1059,11 +1059,24 @@ export class GameEngine {
         s.cpuAdjustWarning = true;
         s.cpuAdjustTimer = 4.0;
       } else if (!s.selectedDefPlay) {
-        // Lightly situational random pick
+        // Coach-style biased pool. Defense team is the one NOT in possession.
+        const defTeam = s.possession === "home" ? s.awayTeam : s.homeTeam;
+        const dCoach = ROSTER_DB_2026[defTeam.abbr]?.coaching;
         const longYds = s.distance >= 8;
-        const pool = longYds
-          ? DEF_PLAYS.filter((d) => d.id === "cover_3" || d.id === "quarter" || d.id === "nickel_blitz")
-          : DEF_PLAYS.filter((d) => d.id !== "goal_line");
+        let pool: typeof DEF_PLAYS;
+        if (longYds) {
+          pool = DEF_PLAYS.filter((d) => d.id === "cover_3" || d.id === "quarter" || d.id === "nickel_blitz");
+        } else if (dCoach?.def === "Blitz Heavy") {
+          pool = DEF_PLAYS.filter((d) => d.id === "zone_blitz" || d.id === "nickel_blitz" || d.id === "engage_8");
+        } else if (dCoach?.def === "Zone Coverage") {
+          pool = DEF_PLAYS.filter((d) => d.id === "cover_3" || d.id === "quarter" || d.id === "zone_blitz");
+        } else if (dCoach?.def === "Man Coverage") {
+          pool = DEF_PLAYS.filter((d) => d.id === "man_coverage" || d.id === "nickel_blitz");
+        } else {
+          // Hybrid / unknown → mix everything sensible
+          pool = DEF_PLAYS.filter((d) => d.id !== "goal_line");
+        }
+        if (!pool.length) pool = DEF_PLAYS.filter((d) => d.id !== "goal_line");
         s.selectedDefPlay = pool[Math.floor(Math.random() * pool.length)] ?? DEF_PLAYS[0];
       }
     }
@@ -2067,17 +2080,43 @@ export class GameEngine {
         if (s.selectedPlay) this.setupPlay();
       }
     } else {
-      // 4th down — CPU decides to punt/FG or go for it
+      // 4th down — CPU decides to punt/FG or go for it (coach-aware)
       if (s.down === 4 && !s.selectedPlay) {
         const isDenver =
           s.homeTeam.city === "Denver" || s.awayTeam.city === "Denver";
         const fgRange = isDenver ? 50 : 57;
-        if (s.fieldPosition >= fgRange && Math.random() < 0.55) {
-          this.doCPUFG();
-          return;
-        } else if (s.fieldPosition < 55) {
-          this.doCPUPunt();
-          return;
+        const offTeam = s.possession === "home" ? s.homeTeam : s.awayTeam;
+        const oCoach = ROSTER_DB_2026[offTeam.abbr]?.coaching;
+        const aggr = oCoach?.fourthDownAggression ?? 70; // 0-100, default league-avg
+        // Score / clock context — desperate teams go for it more, leading teams kick
+        const ourScore = s.possession === "home" ? s.homeScore : s.awayScore;
+        const oppScore = s.possession === "home" ? s.awayScore : s.homeScore;
+        const diff = ourScore - oppScore;
+        const lateGame = s.quarter >= 4;
+        // Base go-for-it chance from aggression, modified by distance + situation
+        let goChance = aggr / 100;            // 0.66 NEP/CAP → 0.90 NYG → 0.96 DET
+        if (s.distance >= 5) goChance *= 0.45; // long yardage hurts
+        if (s.distance <= 2) goChance *= 1.30; // short yardage easy call
+        if (lateGame && diff <= -7) goChance = Math.max(goChance, 0.85); // desperate
+        if (lateGame && diff >= 7) goChance *= 0.40;                     // closing out
+        goChance = clamp(goChance, 0.05, 0.97);
+        // Single roll. If we don't "go", deterministically pick FG vs punt:
+        //   - FG if in FG range
+        //   - else punt if not in opponent territory deep enough (< own 45 = fieldPos < 55)
+        //   - else (fieldPos 55..fgRange-1, "no-man's land") go for it anyway —
+        //     too far to FG, too close to punt usefully.
+        const inFGRange = s.fieldPosition >= fgRange;
+        const tooDeepToPunt = s.fieldPosition >= 55;
+        const goRoll = Math.random();
+        if (goRoll > goChance) {
+          if (inFGRange) {
+            this.doCPUFG();
+            return;
+          } else if (!tooDeepToPunt) {
+            this.doCPUPunt();
+            return;
+          }
+          // no-man's land → fall through and go for it
         }
         // else go for it — fall through to play selection
       }
@@ -6324,7 +6363,7 @@ export class GameEngine {
     this.players = [];
   }
 
-  // Smart CPU play selection — uses Down, Distance, and Quarter
+  // Smart CPU play selection — uses Down, Distance, Quarter, and OC style
   private selectCPUPlay(): (typeof PLAYS)[0] {
     const s = this.state;
     const behind =
@@ -6341,8 +6380,17 @@ export class GameEngine {
     const passes = PLAYS.filter((p) => !p.isRun);
     const runs = PLAYS.filter((p) => p.isRun);
 
+    // OC style for the team in possession (drives pass/run mix + depth)
+    const offTeam = s.possession === "home" ? s.homeTeam : s.awayTeam;
+    const oCoach = ROSTER_DB_2026[offTeam.abbr]?.coaching;
+    const ocStyle = oCoach?.off ?? "Balanced";
+    const deepPasses = passes.filter((p) => p.category === "deep_pass");
+    const shortPasses = passes.filter((p) => p.category === "short_pass");
+    const insideRuns = runs.filter((p) => p.category === "run_inside");
+    const outsideRuns = runs.filter((p) => p.category === "run_outside");
+
     if (goalLine && shortYardage) {
-      const powerRuns = ["hb_dive", "counter", "option"];
+      const powerRuns = ["hb_dive", "counter", "option", "power"];
       const pool = PLAYS.filter((p) => powerRuns.includes(p.id));
       return pool[Math.floor(Math.random() * pool.length)] ?? runs[0];
     }
@@ -6354,24 +6402,55 @@ export class GameEngine {
     ) {
       return PLAYS.find((p) => p.id === "hail_mary") ?? passes[0];
     }
-    // Q4 protecting lead: clock-killing runs
+    // Q4 protecting lead: clock-killing runs (Run Heavy coaches lean even harder)
     if (protectingLead && s.down <= 2) {
       const clockRuns = PLAYS.filter((p) =>
-        ["hb_dive", "stretch", "counter"].includes(p.id),
+        ["hb_dive", "stretch", "counter", "power", "inside_zone"].includes(p.id),
       );
       return clockRuns[Math.floor(Math.random() * clockRuns.length)] ?? runs[0];
     }
-    // 3rd/4th & long → pass
+    // 3rd/4th & long → pass (style still biases short vs deep)
     if (s.down >= 3 && s.distance >= 7) {
-      return passes[Math.floor(Math.random() * passes.length)];
+      const longPool =
+        ocStyle === "Vertical Attack" && deepPasses.length
+          ? [...deepPasses, ...deepPasses, ...passes]
+          : ocStyle === "West Coast" && shortPasses.length
+            ? [...shortPasses, ...shortPasses, ...passes]
+            : passes;
+      return longPool[Math.floor(Math.random() * longPool.length)];
     }
     // Need score with time pressure → pass-heavy
     if (needsScore) {
       const pool = [...passes, ...passes, ...runs];
       return pool[Math.floor(Math.random() * pool.length)];
     }
-    // Balanced (early downs / 1st & 2nd quarter)
-    const pool = [...runs, ...runs, ...passes];
+    // ── Balanced early-down call, weighted by OC style ──
+    // Build a pool by repeating buckets per style. Higher repeat = higher pick odds.
+    let pool: typeof PLAYS = [];
+    switch (ocStyle) {
+      case "Air Raid":
+        pool = [...shortPasses, ...shortPasses, ...shortPasses, ...deepPasses, ...deepPasses, ...passes, ...runs];
+        break;
+      case "Vertical Attack":
+        pool = [...deepPasses, ...deepPasses, ...deepPasses, ...shortPasses, ...passes, ...runs, ...runs];
+        break;
+      case "West Coast":
+        pool = [...shortPasses, ...shortPasses, ...shortPasses, ...runs, ...runs, ...passes];
+        break;
+      case "Run Heavy":
+        pool = [...insideRuns, ...insideRuns, ...insideRuns, ...outsideRuns, ...outsideRuns, ...runs, ...passes];
+        break;
+      case "RPO-focused": {
+        const rpo = PLAYS.filter((p) => p.id === "rpo");
+        pool = [...rpo, ...rpo, ...shortPasses, ...runs, ...runs, ...passes];
+        break;
+      }
+      case "Balanced":
+      default:
+        pool = [...runs, ...runs, ...passes, ...passes];
+        break;
+    }
+    if (!pool.length) pool = [...runs, ...passes];
     return pool[Math.floor(Math.random() * pool.length)];
   }
 

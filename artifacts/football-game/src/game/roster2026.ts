@@ -82,9 +82,10 @@ export interface RatedPlayer {
   tend?: Tendency[];
 }
 
-export type OffensiveStyle = 'Air Raid' | 'West Coast' | 'Balanced' | 'Run Heavy' | 'Vertical Attack';
+export type OffensiveStyle = 'Air Raid' | 'West Coast' | 'Balanced' | 'Run Heavy' | 'Vertical Attack' | 'RPO-focused';
 export type DefensiveStyle = 'Blitz Heavy' | 'Zone Coverage' | 'Man Coverage' | 'Hybrid';
 export type Tempo          = 'Fast' | 'Average' | 'Slow';
+export type HeadCoachType  = 'Offensive-minded' | 'Defensive-minded' | 'Balanced' | 'Aggressive' | 'Conservative';
 
 export interface CoachingStaff {
   hc: string;
@@ -94,6 +95,52 @@ export interface CoachingStaff {
   fourthDownAggression: number;
   tempo: Tempo;
   notes?: string;
+  // ─── Expanded staff (all optional — existing 32 entries don't need a rewrite,
+  //     and consumers fall back to derivations from the legacy fields above) ───
+  /** Head coach archetype */
+  hcType?: HeadCoachType;
+  /** 0-99 overall aggressiveness rating */
+  hcAggressiveness?: number;
+  clockMgmt?: number;          // 0-99
+  riskTolerance?: number;      // 0-99
+  playerDevelopment?: number;  // 0-99
+  gameAdjustment?: number;     // 0-99
+  // Coordinators
+  ocName?: string;
+  ocAggressiveness?: number;   // 0-99
+  dcName?: string;
+  dcAggressiveness?: number;   // 0-99
+}
+
+// ─── Custom 2026 canon coaching overrides ───
+// User-mandated assignments for the alternate-universe season. Applied at
+// module-eval time below so any consumer reading from ROSTER_DB_2026 sees
+// the canonical staff.
+export const COACHING_CANON_2026: Record<string, Partial<CoachingStaff>> = {
+  // Giants: John Harbaugh (defensive-minded, aggressive on 4th down)
+  NYG: {
+    hc: 'John Harbaugh', hcType: 'Defensive-minded',
+    hcAggressiveness: 86, fourthDownAggression: 90,
+    clockMgmt: 92, riskTolerance: 80, playerDevelopment: 88, gameAdjustment: 92,
+  },
+  // Titans: Robert Saleh HC (defensive-minded, conservative) + Brian Daboll OC (Air Raid)
+  TEN: {
+    hc: 'Robert Saleh', hcType: 'Defensive-minded',
+    hcAggressiveness: 70, fourthDownAggression: 66,
+    clockMgmt: 80, riskTolerance: 62, playerDevelopment: 84, gameAdjustment: 80,
+    def: 'Hybrid', dcName: 'Robert Saleh', dcAggressiveness: 78,
+    ocName: 'Brian Daboll', off: 'Air Raid', ocAggressiveness: 88,
+    notes: 'Saleh-led hybrid front, Daboll Air Raid passing concepts',
+  },
+};
+
+// Apply canon overrides at module load. Safe: ROSTER_DB_2026 is a const ref,
+// but its property values are mutable plain objects.
+function _applyCoachingCanon(): void {
+  for (const [abbr, override] of Object.entries(COACHING_CANON_2026)) {
+    const team = ROSTER_DB_2026[abbr];
+    if (team) team.coaching = { ...team.coaching, ...override };
+  }
 }
 
 export interface TeamRoster2026 {
@@ -1145,3 +1192,7 @@ export function getStarter(abbr: string, pos: Position, injuredKeys: Set<string>
   return getDepthChart(abbr, pos).find(p => !injuredKeys.has(`${abbr}|${pos}|${p.num}`));
 }
 
+
+// Invoke canon overrides now that ROSTER_DB_2026 is fully initialized.
+// Note: ALL_ROSTERS_2026 holds the same object refs, so its entries see the patch too.
+_applyCoachingCanon();
