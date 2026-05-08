@@ -11,7 +11,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { TEAMS } from './teams';
-import { ROSTER_DB_2026, type RatedPlayer, type Position, type Archetype } from './roster2026';
+import { ROSTER_DB_2026, type RatedPlayer, type Position, type Archetype, type CoachingStaff } from './roster2026';
 
 // ── Last season's Super Bowl champion (alt-universe 2025 result) ────────────
 // Used by Franchise Hub "Defending champ" card before any history is built.
@@ -139,6 +139,10 @@ export interface FranchiseState {
   slotNum?: number;
   /** User-visible save label. */
   displayName?: string;
+  /** True once the user has visited the coaching carousel before the draft. */
+  coachingCarouselDone?: boolean;
+  /** Per-save coaching overrides — applied on top of ROSTER_DB_2026 defaults. */
+  userCoaching?: Partial<CoachingStaff>;
 }
 
 export interface TradeOffer {

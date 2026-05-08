@@ -110,7 +110,10 @@ export type GamePhase =
   | 'franchise_slot_select'
   | 'franchise_new_era' | 'franchise_new_role' | 'franchise_new_team'
   | 'franchise_owner' | 'franchise_gm' | 'franchise_coach'
-  | 'franchise_gameplan';
+  | 'franchise_gameplan'
+  // New roster / staff screens
+  | 'franchise_roster' | 'franchise_boxscores' | 'franchise_depthchart'
+  | 'franchise_coaching_carousel';
 
 // ── Per-player stat line tracked across the whole game ──
 export interface PlayerStatLine {
