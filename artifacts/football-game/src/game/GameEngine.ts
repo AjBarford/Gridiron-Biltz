@@ -1976,7 +1976,10 @@ export class GameEngine {
     const jerseyOrder: JerseyType[] = ["Home","Away","Alt","Throwback","Rivalry","Rush"];
 
     // ── Header ──
-    if (mx > 14 && mx < 102 && my > 12 && my < 40) { s.phase = "team_select"; return; }
+    if (mx > 14 && mx < 102 && my > 12 && my < 40) {
+      // Franchise mode: back to hub; Play Now: back to team select
+      s.phase = s.franchiseActiveGame ? "franchise_hub" : "team_select"; return;
+    }
     if (mx > CW - 120 && mx < CW - 14 && my > 12 && my < 40) {
       this.prevModalPhase = "match_prep"; s.phase = "settings_menu"; return;
     }
@@ -1992,34 +1995,34 @@ export class GameEngine {
       this.prevModalPhase = "match_prep"; s.phase = "player_customize"; return;
     }
 
-    // ── Away team arrows (left panel, centered at x=170) ──
-    if (mx > 140 && mx < 200 && my > HDR + 4 && my < HDR + 36) {
-      // UP arrow: previous team
-      const idx = TEAMS.findIndex(t => t.abbr === s.awayTeam.abbr);
-      s.awayTeam = TEAMS[(idx - 1 + TEAMS.length) % TEAMS.length];
-      if (s.awayTeam.abbr === "DEN") s.settings.weather = "Thin Air";
-      this._mpFadeL = 0; this._mpFadeLTimer = 0.25; return;
-    }
-    if (mx > 140 && mx < 200 && my > CH - FTR - 38 && my < CH - FTR - 6) {
-      // DOWN arrow: next team
-      const idx = TEAMS.findIndex(t => t.abbr === s.awayTeam.abbr);
-      s.awayTeam = TEAMS[(idx + 1) % TEAMS.length];
-      if (s.awayTeam.abbr === "DEN") s.settings.weather = "Thin Air";
-      this._mpFadeL = 0; this._mpFadeLTimer = 0.25; return;
-    }
-
-    // ── Home team arrows (right panel, centered at x=790) ──
-    if (mx > RP_X + 148 && mx < RP_X + 192 && my > HDR + 4 && my < HDR + 36) {
-      const idx = TEAMS.findIndex(t => t.abbr === s.homeTeam.abbr);
-      s.homeTeam = TEAMS[(idx - 1 + TEAMS.length) % TEAMS.length];
-      if (s.homeTeam.abbr === "DEN") s.settings.weather = "Thin Air";
-      this._mpFadeR = 0; this._mpFadeRTimer = 0.25; return;
-    }
-    if (mx > RP_X + 148 && mx < RP_X + 192 && my > CH - FTR - 38 && my < CH - FTR - 6) {
-      const idx = TEAMS.findIndex(t => t.abbr === s.homeTeam.abbr);
-      s.homeTeam = TEAMS[(idx + 1) % TEAMS.length];
-      if (s.homeTeam.abbr === "DEN") s.settings.weather = "Thin Air";
-      this._mpFadeR = 0; this._mpFadeRTimer = 0.25; return;
+    // ── Team cycle arrows (Play Now only — disabled in franchise) ──
+    if (!s.franchiseActiveGame) {
+      // Away arrows (left panel, centered at x=170)
+      if (mx > 140 && mx < 200 && my > HDR + 4 && my < HDR + 36) {
+        const idx = TEAMS.findIndex(t => t.abbr === s.awayTeam.abbr);
+        s.awayTeam = TEAMS[(idx - 1 + TEAMS.length) % TEAMS.length];
+        if (s.awayTeam.abbr === "DEN") s.settings.weather = "Thin Air";
+        this._mpFadeL = 0; this._mpFadeLTimer = 0.25; return;
+      }
+      if (mx > 140 && mx < 200 && my > CH - FTR - 38 && my < CH - FTR - 6) {
+        const idx = TEAMS.findIndex(t => t.abbr === s.awayTeam.abbr);
+        s.awayTeam = TEAMS[(idx + 1) % TEAMS.length];
+        if (s.awayTeam.abbr === "DEN") s.settings.weather = "Thin Air";
+        this._mpFadeL = 0; this._mpFadeLTimer = 0.25; return;
+      }
+      // Home arrows (right panel, centered at x=790)
+      if (mx > RP_X + 148 && mx < RP_X + 192 && my > HDR + 4 && my < HDR + 36) {
+        const idx = TEAMS.findIndex(t => t.abbr === s.homeTeam.abbr);
+        s.homeTeam = TEAMS[(idx - 1 + TEAMS.length) % TEAMS.length];
+        if (s.homeTeam.abbr === "DEN") s.settings.weather = "Thin Air";
+        this._mpFadeR = 0; this._mpFadeRTimer = 0.25; return;
+      }
+      if (mx > RP_X + 148 && mx < RP_X + 192 && my > CH - FTR - 38 && my < CH - FTR - 6) {
+        const idx = TEAMS.findIndex(t => t.abbr === s.homeTeam.abbr);
+        s.homeTeam = TEAMS[(idx + 1) % TEAMS.length];
+        if (s.homeTeam.abbr === "DEN") s.settings.weather = "Thin Air";
+        this._mpFadeR = 0; this._mpFadeRTimer = 0.25; return;
+      }
     }
 
     // ── Center settings (only handle clicks in center column) ──
@@ -6079,14 +6082,16 @@ export class GameEngine {
       ctx.fillStyle = "rgba(255,255,255,0.72)"; ctx.font = "11px Arial";
       ctx.fillText(`\u25b6 ${pl}`, 14, HDR + 296 + i * 22);
     });
-    // Cycle arrows
-    ctx.fillStyle = "rgba(255,255,255,0.15)"; ctx.beginPath();
-    ctx.roundRect(LP_W / 2 - 22, HDR + 4, 44, 30, 15); ctx.fill();
-    ctx.fillStyle = "#FFE500"; ctx.font = 'bold 15px Arial'; ctx.textAlign = "center";
-    ctx.fillText("\u25b2", LP_W / 2, HDR + 23);
-    ctx.fillStyle = "rgba(255,255,255,0.15)"; ctx.beginPath();
-    ctx.roundRect(LP_W / 2 - 22, CH - FTR - 36, 44, 30, 15); ctx.fill();
-    ctx.fillStyle = "#FFE500"; ctx.fillText("\u25bc", LP_W / 2, CH - FTR - 13);
+    // Cycle arrows (Play Now only — hidden in franchise mode)
+    if (!s.franchiseActiveGame) {
+      ctx.fillStyle = "rgba(255,255,255,0.15)"; ctx.beginPath();
+      ctx.roundRect(LP_W / 2 - 22, HDR + 4, 44, 30, 15); ctx.fill();
+      ctx.fillStyle = "#FFE500"; ctx.font = 'bold 15px Arial'; ctx.textAlign = "center";
+      ctx.fillText("\u25b2", LP_W / 2, HDR + 23);
+      ctx.fillStyle = "rgba(255,255,255,0.15)"; ctx.beginPath();
+      ctx.roundRect(LP_W / 2 - 22, CH - FTR - 36, 44, 30, 15); ctx.fill();
+      ctx.fillStyle = "#FFE500"; ctx.fillText("\u25bc", LP_W / 2, CH - FTR - 13);
+    }
     ctx.globalAlpha = 1;
 
     // ── Home team panel (right, fade-in when team cycles) ──
@@ -6128,14 +6133,16 @@ export class GameEngine {
     // Stadium name
     ctx.fillStyle = "rgba(255,220,100,0.80)"; ctx.font = 'bold 11px Arial';
     ctx.fillText("\ud83c\udfd9\ufe0f " + this.getStadiumName(HT), CW - 14, HDR + 368);
-    // Cycle arrows
-    ctx.fillStyle = "rgba(255,255,255,0.15)"; ctx.beginPath();
-    ctx.roundRect(RP_X + 148, HDR + 4, 44, 30, 15); ctx.fill();
-    ctx.fillStyle = "#FFE500"; ctx.font = 'bold 15px Arial'; ctx.textAlign = "center";
-    ctx.fillText("\u25b2", RP_X + 170, HDR + 23);
-    ctx.fillStyle = "rgba(255,255,255,0.15)"; ctx.beginPath();
-    ctx.roundRect(RP_X + 148, CH - FTR - 36, 44, 30, 15); ctx.fill();
-    ctx.fillStyle = "#FFE500"; ctx.fillText("\u25bc", RP_X + 170, CH - FTR - 13);
+    // Cycle arrows (Play Now only — hidden in franchise mode)
+    if (!s.franchiseActiveGame) {
+      ctx.fillStyle = "rgba(255,255,255,0.15)"; ctx.beginPath();
+      ctx.roundRect(RP_X + 148, HDR + 4, 44, 30, 15); ctx.fill();
+      ctx.fillStyle = "#FFE500"; ctx.font = 'bold 15px Arial'; ctx.textAlign = "center";
+      ctx.fillText("\u25b2", RP_X + 170, HDR + 23);
+      ctx.fillStyle = "rgba(255,255,255,0.15)"; ctx.beginPath();
+      ctx.roundRect(RP_X + 148, CH - FTR - 36, 44, 30, 15); ctx.fill();
+      ctx.fillStyle = "#FFE500"; ctx.fillText("\u25bc", RP_X + 170, CH - FTR - 13);
+    }
     ctx.globalAlpha = 1;
 
     // ── Center settings column ──
