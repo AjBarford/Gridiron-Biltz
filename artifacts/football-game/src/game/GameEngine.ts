@@ -410,6 +410,9 @@ export class GameEngine {
   private prevModalPhase: GamePhase = "match_prep";
   private hoveredMenuBtn: string | null = null;
   private menuAnimT = 0;
+  // Matchup screen fade — when a team cycles, the panel fades from 0→1 over 0.25 s
+  private _mpFadeL = 1; private _mpFadeLTimer = 0;
+  private _mpFadeR = 1; private _mpFadeRTimer = 0;
   private audioCtx: AudioContext | null = null;
 
   private boundKD!: (e: KeyboardEvent) => void;
@@ -570,6 +573,7 @@ export class GameEngine {
             "franchise_gm",
             "franchise_coach",
             "franchise_gameplan",
+            "settings_menu",
           ].includes(this.state.phase)
         )
           this.togglePause();
@@ -754,6 +758,7 @@ export class GameEngine {
         "favorite_team",
         "tutorial",
         "coming_soon",
+        "settings_menu",
       ].includes(ph)
     )
       this.playClick(false);
@@ -787,6 +792,10 @@ export class GameEngine {
     }
     if (ph === "coming_soon") {
       this.state.phase = "main_menu";
+      return;
+    }
+    if (ph === "settings_menu") {
+      this.checkSettingsMenuClick(x, y);
       return;
     }
     if (ph === "team_select") {
@@ -1834,6 +1843,9 @@ export class GameEngine {
         } else if (id === "franchise") {
           this.enterFranchiseMode();
           this.menuAnimT = 0;
+        } else if (id === "settings") {
+          this.state.phase = "settings_menu";
+          this.menuAnimT = 0;
         } else {
           this.state.comingSoonText = buttons[i][1];
           this.state.phase = "coming_soon";
@@ -1942,53 +1954,295 @@ export class GameEngine {
   }
 
   // ─── PHASE: MATCH PREP ───────────────────────────────
-  private doMatchPrep(_dt: number) {
+  private doMatchPrep(dt: number) {
+    // Animate team-panel fades (0→1 over 0.25 s when a team is cycled)
+    if (this._mpFadeLTimer > 0) {
+      this._mpFadeLTimer = Math.max(0, this._mpFadeLTimer - dt);
+      this._mpFadeL = 1 - this._mpFadeLTimer / 0.25;
+    }
+    if (this._mpFadeRTimer > 0) {
+      this._mpFadeRTimer = Math.max(0, this._mpFadeRTimer - dt);
+      this._mpFadeR = 1 - this._mpFadeRTimer / 0.25;
+    }
     if (this.keysJP.has("Enter") || this.keysJP.has(" ")) this.startGame();
     if (this.keysJP.has("Escape")) this.state.phase = "team_select";
   }
   private checkMatchPrepClick(mx: number, my: number) {
-    const s = this.state, cx = CW / 2;
-    const LX = 56, RX = cx + 28, COL_W = cx - 84;
-    // BACK
-    if (mx > 14 && mx < 102 && my > 14 && my < 46) { s.phase = "team_select"; return; }
-    // KICK IT OFF (CONTINUE)
-    if (mx > cx - 120 && mx < cx + 120 && my > CH - 58 && my < CH - 18) { this.startGame(); return; }
-    // SLIDERS
-    if (mx > cx - 225 && mx < cx - 130 && my > CH - 58 && my < CH - 18) {
+    const s = this.state;
+    const LP_W = 340, RP_X = CW - 340;
+    const C_X = LP_W, C_W = RP_X - C_X;
+    const HDR = 52, FTR = 52;
+    const settY = HDR + 94;  // 146 — matches rMatchPrep layout
+    const jerseyOrder: JerseyType[] = ["Home","Away","Alt","Throwback","Rivalry","Rush"];
+
+    // ── Header ──
+    if (mx > 14 && mx < 102 && my > 12 && my < 40) { s.phase = "team_select"; return; }
+    if (mx > CW - 120 && mx < CW - 14 && my > 12 && my < 40) {
+      this.prevModalPhase = "match_prep"; s.phase = "settings_menu"; return;
+    }
+
+    // ── Footer ──
+    if (mx > CW / 2 - 155 && mx < CW / 2 + 155 && my > CH - FTR + 6 && my < CH - 6) {
+      this.startGame(); return;
+    }
+    if (mx > 14 && mx < 124 && my > CH - FTR + 8 && my < CH - 8) {
       this.prevModalPhase = "match_prep"; s.phase = "sliders"; return;
     }
-    // CUSTOMIZE PLAYERS
-    if (mx > cx + 130 && mx < cx + 225 && my > CH - 58 && my < CH - 18) {
+    if (mx > CW - 124 && mx < CW - 14 && my > CH - FTR + 8 && my < CH - 8) {
       this.prevModalPhase = "match_prep"; s.phase = "player_customize"; return;
     }
-    // WEATHER (left col, y=132-162)
-    if (my > 132 && my < 162 && mx >= LX && mx < LX + COL_W) {
-      const optW = Math.floor((COL_W - 18) / 4);
-      const opts: typeof s.settings.weather[] = ["Clear","Rain","Snow","Thin Air"];
-      for (let i = 0; i < 4; i++) {
-        if (mx < LX + i * (optW + 6) + optW) { s.settings.weather = opts[i]; break; }
+
+    // ── Away team arrows (left panel, centered at x=170) ──
+    if (mx > 140 && mx < 200 && my > HDR + 4 && my < HDR + 36) {
+      // UP arrow: previous team
+      const idx = TEAMS.findIndex(t => t.abbr === s.awayTeam.abbr);
+      s.awayTeam = TEAMS[(idx - 1 + TEAMS.length) % TEAMS.length];
+      if (s.awayTeam.abbr === "DEN") s.settings.weather = "Thin Air";
+      this._mpFadeL = 0; this._mpFadeLTimer = 0.25; return;
+    }
+    if (mx > 140 && mx < 200 && my > CH - FTR - 38 && my < CH - FTR - 6) {
+      // DOWN arrow: next team
+      const idx = TEAMS.findIndex(t => t.abbr === s.awayTeam.abbr);
+      s.awayTeam = TEAMS[(idx + 1) % TEAMS.length];
+      if (s.awayTeam.abbr === "DEN") s.settings.weather = "Thin Air";
+      this._mpFadeL = 0; this._mpFadeLTimer = 0.25; return;
+    }
+
+    // ── Home team arrows (right panel, centered at x=790) ──
+    if (mx > RP_X + 148 && mx < RP_X + 192 && my > HDR + 4 && my < HDR + 36) {
+      const idx = TEAMS.findIndex(t => t.abbr === s.homeTeam.abbr);
+      s.homeTeam = TEAMS[(idx - 1 + TEAMS.length) % TEAMS.length];
+      if (s.homeTeam.abbr === "DEN") s.settings.weather = "Thin Air";
+      this._mpFadeR = 0; this._mpFadeRTimer = 0.25; return;
+    }
+    if (mx > RP_X + 148 && mx < RP_X + 192 && my > CH - FTR - 38 && my < CH - FTR - 6) {
+      const idx = TEAMS.findIndex(t => t.abbr === s.homeTeam.abbr);
+      s.homeTeam = TEAMS[(idx + 1) % TEAMS.length];
+      if (s.homeTeam.abbr === "DEN") s.settings.weather = "Thin Air";
+      this._mpFadeR = 0; this._mpFadeRTimer = 0.25; return;
+    }
+
+    // ── Center settings (only handle clicks in center column) ──
+    if (mx < C_X || mx > RP_X) return;
+    const x0 = C_X + 8;
+    const bwW = Math.floor((C_W - 16 - 3 * 4) / 4);   // weather btn width
+    const bwT = Math.floor((C_W - 16 - 2 * 4) / 3);   // time btn width
+    const bwD = Math.floor((C_W - 16 - 4 * 4) / 5);   // difficulty btn width
+
+    // WEATHER (buttons at settY+8 .. settY+34)
+    if (my > settY + 8 && my < settY + 34) {
+      const opts = ["Clear","Rain","Snow","Thin Air"] as const;
+      for (let i = 0; i < opts.length; i++) {
+        if (mx < x0 + i * (bwW + 4) + bwW) { s.settings.weather = opts[i]; break; }
       }
+      return;
     }
-    // TIME (left col, y=190-220)
-    if (my > 190 && my < 220 && mx >= LX && mx < LX + COL_W) {
-      const optW = Math.floor((COL_W - 12) / 3);
-      const opts: typeof s.settings.timeOfDay[] = ["Day","Afternoon","Night"];
-      for (let i = 0; i < 3; i++) {
-        if (mx < LX + i * (optW + 6) + optW) { s.settings.timeOfDay = opts[i]; break; }
+    // TIME (settY+46+8 .. settY+46+34)
+    if (my > settY + 54 && my < settY + 80) {
+      const opts = ["Day","Afternoon","Night"] as const;
+      for (let i = 0; i < opts.length; i++) {
+        if (mx < x0 + i * (bwT + 4) + bwT) { s.settings.timeOfDay = opts[i]; break; }
       }
+      return;
     }
-    // YOU CONTROL (left col, y=250-284)
-    if (my > 250 && my < 284 && mx >= LX && mx < LX + COL_W) {
-      const optW = Math.floor((COL_W - 6) / 2);
-      if (mx < LX + optW) s.controlledTeam = "home";
-      else s.controlledTeam = "away";
-    }
-    // DIFFICULTY (right col, y=132-162)
-    if (my > 132 && my < 162 && mx >= RX && mx < RX + COL_W) {
-      const diffW = Math.floor((COL_W - 16) / 5);
+    // DIFFICULTY (settY+92+8 .. settY+92+34)
+    if (my > settY + 100 && my < settY + 126) {
       for (let i = 0; i < 5; i++) {
-        if (mx < RX + i * (diffW + 4) + diffW) { s.selectedDifficulty = i; break; }
+        if (mx < x0 + i * (bwD + 4) + bwD) { s.selectedDifficulty = i; break; }
       }
+      return;
+    }
+    // YOU CONTROL (settY+138+8 .. settY+138+38)
+    if (my > settY + 146 && my < settY + 180) {
+      const cBtnW = Math.floor((C_W - 20) / 2);
+      if (mx < C_X + 8 + cBtnW) s.controlledTeam = "home"; else s.controlledTeam = "away";
+      return;
+    }
+    // JERSEY AWAY (settY+188+8 .. settY+188+30)
+    if (my > settY + 196 && my < settY + 218) {
+      const cur = jerseyOrder.indexOf(s.awayJersey);
+      if (mx < C_X + 24) s.awayJersey = jerseyOrder[(cur - 1 + jerseyOrder.length) % jerseyOrder.length];
+      else s.awayJersey = jerseyOrder[(cur + 1) % jerseyOrder.length];
+      return;
+    }
+    // JERSEY HOME (settY+188+8+26 = settY+222)
+    if (my > settY + 222 && my < settY + 244) {
+      const cur = jerseyOrder.indexOf(s.homeJersey);
+      if (mx < C_X + 24) s.homeJersey = jerseyOrder[(cur - 1 + jerseyOrder.length) % jerseyOrder.length];
+      else s.homeJersey = jerseyOrder[(cur + 1) % jerseyOrder.length];
+      return;
+    }
+  }
+
+  // ─── SETTINGS MENU ───────────────────────────────────
+  private rSettingsMenu() {
+    const ctx = this.ctx, s = this.state, cx = CW / 2;
+    const grd = ctx.createLinearGradient(0, 0, 0, CH);
+    grd.addColorStop(0, "#060b14"); grd.addColorStop(1, "#0a1525");
+    ctx.fillStyle = grd; ctx.fillRect(0, 0, CW, CH);
+    // Header
+    ctx.fillStyle = "rgba(255,255,255,0.06)"; ctx.fillRect(0, 0, CW, 52);
+    ctx.fillStyle = "#FFE500"; ctx.font = 'bold 22px "Arial Black",sans-serif';
+    ctx.textAlign = "center"; ctx.fillText("SETTINGS", cx, 34);
+    ctx.fillStyle = "rgba(255,255,255,0.14)"; ctx.beginPath();
+    ctx.roundRect(14, 12, 88, 28, 5); ctx.fill();
+    ctx.fillStyle = "#aac8ff"; ctx.font = 'bold 12px Arial'; ctx.fillText("\u25c4 BACK", 58, 30);
+
+    const LX = 60, PW = cx - 80, RX = cx + 20;
+
+    // ── Left column: Audio & Gameplay ──
+    ctx.fillStyle = "#e8d06a"; ctx.font = 'bold 11px "Arial Black"';
+    ctx.textAlign = "left"; ctx.fillText("AUDIO", LX, 72);
+
+    // Commentary Volume slider (track y=96..106)
+    ctx.fillStyle = "rgba(255,255,255,0.50)"; ctx.font = "11px Arial";
+    ctx.fillText("Commentary Volume", LX, 92);
+    const vol = s.sliders.commentaryVolume / 100;
+    ctx.fillStyle = "rgba(255,255,255,0.08)"; ctx.beginPath();
+    ctx.roundRect(LX, 96, PW, 10, 5); ctx.fill();
+    ctx.fillStyle = "#FFE500"; ctx.beginPath();
+    ctx.roundRect(LX, 96, PW * vol, 10, 5); ctx.fill();
+    ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(LX + PW * vol, 101, 7, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,0.40)"; ctx.font = "10px Arial";
+    ctx.textAlign = "right"; ctx.fillText(`${Math.round(s.sliders.commentaryVolume)}%`, LX + PW, 92);
+    ctx.textAlign = "left";
+
+    // Commentary Enabled toggle (y=120..152)
+    {
+      const ty = 120, tw = PW, act = s.sliders.commentaryEnabled;
+      ctx.fillStyle = act ? "rgba(60,200,100,0.18)" : "rgba(255,255,255,0.06)";
+      ctx.beginPath(); ctx.roundRect(LX, ty, tw, 32, 6); ctx.fill();
+      ctx.strokeStyle = act ? "rgba(60,200,100,0.45)" : "rgba(255,255,255,0.10)";
+      ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = "rgba(255,255,255,0.80)"; ctx.font = 'bold 11px Arial'; ctx.textAlign = "left";
+      ctx.fillText("Commentary Enabled", LX + 10, ty + 20);
+      const ppw = 38, pph = 18, ppy = ty + 7, ppx = LX + tw - 48;
+      ctx.fillStyle = act ? "#40c870" : "rgba(255,255,255,0.15)"; ctx.beginPath();
+      ctx.roundRect(ppx, ppy, ppw, pph, 9); ctx.fill();
+      ctx.fillStyle = "#fff"; ctx.beginPath();
+      ctx.arc(act ? ppx + ppw - 9 : ppx + 9, ppy + 9, 7, 0, Math.PI * 2); ctx.fill();
+    }
+
+    ctx.fillStyle = "#e8d06a"; ctx.font = 'bold 11px "Arial Black"'; ctx.textAlign = "left";
+    ctx.fillText("GAMEPLAY", LX, 172);
+
+    // Default Difficulty (buttons y=196..222)
+    ctx.fillStyle = "rgba(255,255,255,0.50)"; ctx.font = "11px Arial";
+    ctx.fillText("Default Difficulty", LX, 192);
+    const diffs = ["Rookie","Pro","All-Star","Champion","Hall of Fame"];
+    const dbw = Math.floor((PW - 4 * 4) / 5);
+    diffs.forEach((d, i) => {
+      const bx = LX + i * (dbw + 4), act = s.selectedDifficulty === i;
+      ctx.fillStyle = act ? "#FFE500" : "rgba(255,255,255,0.07)"; ctx.beginPath();
+      ctx.roundRect(bx, 196, dbw, 26, 4); ctx.fill();
+      ctx.strokeStyle = act ? "#FFE500" : "rgba(255,255,255,0.10)"; ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = act ? "#000" : "rgba(255,255,255,0.55)";
+      ctx.font = act ? 'bold 9px Arial' : '9px Arial'; ctx.textAlign = "center";
+      ctx.fillText(d, bx + dbw / 2, 213);
+    });
+    ctx.textAlign = "left";
+
+    // Game Speed slider (track y=248..258)
+    ctx.fillStyle = "rgba(255,255,255,0.50)"; ctx.font = "11px Arial";
+    ctx.fillText("Game Speed", LX, 244);
+    const spd = s.sliders.speedThreshold / 100;
+    ctx.fillStyle = "rgba(255,255,255,0.08)"; ctx.beginPath();
+    ctx.roundRect(LX, 248, PW, 10, 5); ctx.fill();
+    ctx.fillStyle = "#7abcff"; ctx.beginPath();
+    ctx.roundRect(LX, 248, PW * spd, 10, 5); ctx.fill();
+    ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(LX + PW * spd, 253, 7, 0, Math.PI * 2); ctx.fill();
+    const spdLbl = spd < 0.35 ? "Slow" : spd < 0.65 ? "Normal" : spd < 0.85 ? "Fast" : "Blazing";
+    ctx.fillStyle = "rgba(255,255,255,0.40)"; ctx.font = "10px Arial";
+    ctx.textAlign = "right"; ctx.fillText(spdLbl, LX + PW, 244); ctx.textAlign = "left";
+
+    // ── Right column: Advanced sliders + Controls reference ──
+    ctx.fillStyle = "#e8d06a"; ctx.font = 'bold 11px "Arial Black"';
+    ctx.fillText("ADVANCED SLIDERS", RX, 72);
+
+    // AI Pass Rush slider (track y=96..106)
+    ctx.fillStyle = "rgba(255,255,255,0.50)"; ctx.font = "11px Arial";
+    ctx.fillText("AI Pass Rush Intensity", RX, 92);
+    const aipr = s.sliders.aiPassRush / 100;
+    ctx.fillStyle = "rgba(255,255,255,0.08)"; ctx.beginPath();
+    ctx.roundRect(RX, 96, PW, 10, 5); ctx.fill();
+    ctx.fillStyle = "#f08060"; ctx.beginPath();
+    ctx.roundRect(RX, 96, PW * aipr, 10, 5); ctx.fill();
+    ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(RX + PW * aipr, 101, 7, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,0.40)"; ctx.font = "10px Arial";
+    ctx.textAlign = "right"; ctx.fillText(`${Math.round(s.sliders.aiPassRush)}%`, RX + PW, 92); ctx.textAlign = "left";
+
+    // QB Accuracy slider (track y=132..142)
+    ctx.fillStyle = "rgba(255,255,255,0.50)"; ctx.font = "11px Arial";
+    ctx.fillText("QB Accuracy", RX, 128);
+    const qba = s.sliders.qbAccuracy / 100;
+    ctx.fillStyle = "rgba(255,255,255,0.08)"; ctx.beginPath();
+    ctx.roundRect(RX, 132, PW, 10, 5); ctx.fill();
+    ctx.fillStyle = "#80d0ff"; ctx.beginPath();
+    ctx.roundRect(RX, 132, PW * qba, 10, 5); ctx.fill();
+    ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(RX + PW * qba, 137, 7, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,0.40)"; ctx.font = "10px Arial";
+    ctx.textAlign = "right"; ctx.fillText(`${Math.round(s.sliders.qbAccuracy)}%`, RX + PW, 128); ctx.textAlign = "left";
+
+    // Controls reference box (y=172..302)
+    ctx.fillStyle = "#e8d06a"; ctx.font = 'bold 11px "Arial Black"';
+    ctx.fillText("CONTROLS REFERENCE", RX, 172);
+    ctx.fillStyle = "rgba(255,255,255,0.05)"; ctx.beginPath();
+    ctx.roundRect(RX, 180, PW, 130, 8); ctx.fill();
+    ctx.strokeStyle = "rgba(255,255,255,0.08)"; ctx.lineWidth = 1; ctx.stroke();
+    const hints = [
+      "B key \u2014 Box Score overlay during game",
+      "Tab \u2014 Switch controlled player",
+      "Shift \u2014 Sprint mode",
+      "Esc \u2014 Pause game",
+      "Mouse LMB \u2014 Pass aiming arc",
+    ];
+    ctx.font = "11px Arial"; ctx.fillStyle = "rgba(255,255,255,0.55)";
+    hints.forEach((h, i) => ctx.fillText("\u2022 " + h, RX + 12, 200 + i * 20));
+
+    ctx.font = "11px Arial"; ctx.fillStyle = "rgba(255,255,255,0.22)";
+    ctx.textAlign = "center"; ctx.fillText("Click sliders to set value  \u00b7  Esc to close", cx, CH - 16);
+    ctx.textAlign = "left";
+  }
+
+  private checkSettingsMenuClick(mx: number, my: number) {
+    const s = this.state;
+    const LX = 60, PW = CW / 2 - 80, RX = CW / 2 + 20;
+
+    // BACK button
+    if (mx > 14 && mx < 102 && my > 12 && my < 40) {
+      s.phase = this.prevModalPhase === "match_prep" ? "match_prep" : "main_menu"; return;
+    }
+    // Commentary Volume (track y=96..106)
+    if (my > 88 && my < 114 && mx >= LX && mx <= LX + PW) {
+      s.sliders.commentaryVolume = Math.max(0, Math.min(100, Math.round(((mx - LX) / PW) * 100)));
+      return;
+    }
+    // Commentary Enabled toggle (y=120..152)
+    if (my > 120 && my < 152 && mx >= LX && mx <= LX + PW) {
+      s.sliders.commentaryEnabled = !s.sliders.commentaryEnabled; return;
+    }
+    // Difficulty (buttons y=196..222)
+    if (my > 196 && my < 222 && mx >= LX && mx < LX + PW) {
+      const dbw = Math.floor((PW - 4 * 4) / 5);
+      for (let i = 0; i < 5; i++) {
+        if (mx < LX + i * (dbw + 4) + dbw) { s.selectedDifficulty = i; break; }
+      }
+      return;
+    }
+    // Game Speed (track y=248..258)
+    if (my > 240 && my < 264 && mx >= LX && mx <= LX + PW) {
+      s.sliders.speedThreshold = Math.max(0, Math.min(100, Math.round(((mx - LX) / PW) * 100)));
+      return;
+    }
+    // AI Pass Rush (right, track y=96..106)
+    if (my > 88 && my < 114 && mx >= RX && mx <= RX + PW) {
+      s.sliders.aiPassRush = Math.max(0, Math.min(100, Math.round(((mx - RX) / PW) * 100)));
+      return;
+    }
+    // QB Accuracy (right, track y=132..142)
+    if (my > 124 && my < 148 && mx >= RX && mx <= RX + PW) {
+      s.sliders.qbAccuracy = Math.max(0, Math.min(100, Math.round(((mx - RX) / PW) * 100)));
+      return;
     }
   }
 
@@ -3922,6 +4176,10 @@ export class GameEngine {
       this.rMatchPrep();
       return;
     }
+    if (ph === "settings_menu") {
+      this.rSettingsMenu();
+      return;
+    }
     if (ph === "sliders") {
       this.rSliders();
       return;
@@ -5738,184 +5996,251 @@ export class GameEngine {
   }
 
   // ─── MATCH PREP ──────────────────────────────────────
+  // ─── CONSOLE MATCHUP SCREEN ─────────────────────────
+
+  /** 3 play names based on team's offensive + defensive coaching schemes */
+  private _getTeamFeaturedPlays(abbr: string): string[] {
+    const c = ROSTER_DB_2026[abbr]?.coaching;
+    const offMap: Record<string, string[]> = {
+      'Air Raid':       ['Spread 4-Wide', 'Quick Slant Mesh', 'All-Curl Route'],
+      'West Coast':     ['West Coast Stretch', 'PA Rollout Pass', 'Shallow Cross'],
+      'Vertical Attack':['Deep Post Route', 'Go Route Combo', 'Play Action Bomb'],
+      'Run Heavy':      ['Power I Formation', 'Inside Zone Run', 'Outside Counter'],
+      'RPO-focused':    ['Zone Read RPO', 'RPO Bubble Screen', 'Read Option Keeper'],
+      'Balanced':       ['PA Counter', 'Split Zone Run', 'Four Verticals'],
+    };
+    const defMap: Record<string, string> = {
+      'Blitz Heavy':   'Zone Blitz Package', 'Zone Coverage': 'Cover 3 Shell',
+      'Man Coverage':  'Press Man Coverage', 'Hybrid':        'Hybrid Zone-Man',
+    };
+    const off = offMap[c?.off ?? ''] ?? offMap['Balanced'];
+    return [off[0], off[1], defMap[c?.def ?? ''] ?? 'Cover 3 Shell'];
+  }
+
+  /** Average OVR of top-22 rated players on the team */
+  private _teamOvr(abbr: string): number {
+    const players = ROSTER_DB_2026[abbr]?.players ?? [];
+    if (!players.length) return 76;
+    const top = [...players].sort((a, b) => b.ovr - a.ovr).slice(0, 22);
+    return Math.round(top.reduce((sum, p) => sum + p.ovr, 0) / top.length);
+  }
+
   private rMatchPrep() {
     const ctx = this.ctx, s = this.state, cx = CW / 2;
-    const grad = ctx.createLinearGradient(0, 0, 0, CH);
-    grad.addColorStop(0, "#060b14"); grad.addColorStop(1, "#0c1628");
-    ctx.fillStyle = grad; ctx.fillRect(0, 0, CW, CH);
+    const LP_W = 340, RP_X = CW - 340;           // left (away) / right (home) panel bounds
+    const C_X = LP_W, C_W = RP_X - C_X;          // center settings col: x=340 w=280
+    const HDR = 52, FTR = 52;
+    const AT = s.awayTeam, HT = s.homeTeam;
+    const settY = HDR + 94;                       // y=146: where center settings begin
 
-    // ── Header bar ──
-    ctx.fillStyle = "rgba(255,255,255,0.06)"; ctx.fillRect(0, 0, CW, 56);
-    ctx.fillStyle = "#FFE500"; ctx.font = 'bold 22px "Arial Black",sans-serif';
-    ctx.textAlign = "center"; ctx.fillText("MATCH PREP", cx, 36);
+    // ── Base background ──
+    ctx.fillStyle = "#040810"; ctx.fillRect(0, 0, CW, CH);
 
-    // Team matchup strip
-    const HT = s.homeTeam, AT = s.awayTeam;
-    const stripY = 64, stripH = 44;
-    ctx.fillStyle = HT.primary; ctx.fillRect(0, stripY, cx - 30, stripH);
-    ctx.fillStyle = AT.primary; ctx.fillRect(cx + 30, stripY, cx - 30, stripH);
+    // ── Away team panel (left, fade-in when team cycles) ──
+    ctx.globalAlpha = this._mpFadeL;
+    const aGrd = ctx.createLinearGradient(0, 0, LP_W, 0);
+    aGrd.addColorStop(0, AT.primary + "dd"); aGrd.addColorStop(1, AT.primary + "18");
+    ctx.fillStyle = aGrd; ctx.fillRect(0, 0, LP_W, CH);
+    // Watermark abbr behind content
+    ctx.font = '155px "Arial Black",sans-serif'; ctx.fillStyle = "rgba(0,0,0,0.13)";
+    ctx.textAlign = "center"; ctx.fillText(AT.abbr, LP_W / 2, 320);
+    // Big team abbreviation
+    ctx.fillStyle = AT.textColor ?? "#fff";
+    ctx.font = '70px "Arial Black",sans-serif'; ctx.fillText(AT.abbr, LP_W / 2, HDR + 120);
+    // City & name
+    ctx.font = "15px Arial"; ctx.fillStyle = "rgba(255,255,255,0.70)";
+    ctx.fillText(AT.city, LP_W / 2, HDR + 144);
+    ctx.font = 'bold 21px Arial'; ctx.fillStyle = AT.textColor ?? "#fff";
+    ctx.fillText(AT.name, LP_W / 2, HDR + 170);
+    // OVR pill
+    const aOvr = this._teamOvr(AT.abbr);
+    ctx.fillStyle = "rgba(0,0,0,0.45)"; ctx.beginPath();
+    ctx.roundRect(LP_W / 2 - 44, HDR + 180, 88, 26, 13); ctx.fill();
+    ctx.fillStyle = "#FFE500"; ctx.font = 'bold 13px Arial';
+    ctx.fillText(`OVR ${aOvr}`, LP_W / 2, HDR + 197);
+    // Coaching tag
+    const aC = ROSTER_DB_2026[AT.abbr]?.coaching;
+    if (aC) {
+      ctx.fillStyle = "rgba(255,255,255,0.38)"; ctx.font = "10px Arial";
+      ctx.fillText(`${aC.off} · ${aC.def}`, LP_W / 2, HDR + 218);
+    }
+    // Jersey swatch
+    const aJcol = applyJersey(AT, s.awayJersey);
+    ctx.fillStyle = aJcol.tc; ctx.beginPath();
+    ctx.roundRect(LP_W / 2 - 40, HDR + 228, 80, 18, 4); ctx.fill();
+    ctx.fillStyle = aJcol.ac; ctx.beginPath();
+    ctx.roundRect(LP_W / 2 - 40, HDR + 228, 10, 18, 4); ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,0.30)"; ctx.font = "9px Arial";
+    ctx.fillText(s.awayJersey, LP_W / 2, HDR + 258);
+    // Featured plays
+    ctx.fillStyle = "rgba(255,255,255,0.35)"; ctx.font = 'bold 9px Arial'; ctx.textAlign = "left";
+    ctx.fillText("FEATURED PLAYS", 14, HDR + 278);
+    this._getTeamFeaturedPlays(AT.abbr).forEach((pl, i) => {
+      ctx.fillStyle = "rgba(255,255,255,0.72)"; ctx.font = "11px Arial";
+      ctx.fillText(`\u25b6 ${pl}`, 14, HDR + 296 + i * 22);
+    });
+    // Cycle arrows
+    ctx.fillStyle = "rgba(255,255,255,0.15)"; ctx.beginPath();
+    ctx.roundRect(LP_W / 2 - 22, HDR + 4, 44, 30, 15); ctx.fill();
+    ctx.fillStyle = "#FFE500"; ctx.font = 'bold 15px Arial'; ctx.textAlign = "center";
+    ctx.fillText("\u25b2", LP_W / 2, HDR + 23);
+    ctx.fillStyle = "rgba(255,255,255,0.15)"; ctx.beginPath();
+    ctx.roundRect(LP_W / 2 - 22, CH - FTR - 36, 44, 30, 15); ctx.fill();
+    ctx.fillStyle = "#FFE500"; ctx.fillText("\u25bc", LP_W / 2, CH - FTR - 13);
+    ctx.globalAlpha = 1;
+
+    // ── Home team panel (right, fade-in when team cycles) ──
+    ctx.globalAlpha = this._mpFadeR;
+    const hGrd = ctx.createLinearGradient(CW, 0, RP_X, 0);
+    hGrd.addColorStop(0, HT.primary + "dd"); hGrd.addColorStop(1, HT.primary + "18");
+    ctx.fillStyle = hGrd; ctx.fillRect(RP_X, 0, 340, CH);
+    ctx.font = '155px "Arial Black",sans-serif'; ctx.fillStyle = "rgba(0,0,0,0.13)";
+    ctx.textAlign = "center"; ctx.fillText(HT.abbr, RP_X + 170, 320);
     ctx.fillStyle = HT.textColor ?? "#fff";
-    ctx.font = 'bold 14px "Arial Black",sans-serif'; ctx.textAlign = "right";
-    ctx.fillText(HT.name, cx - 38, stripY + 27);
-    ctx.fillStyle = AT.textColor ?? "#fff"; ctx.textAlign = "left";
-    ctx.fillText(AT.name, cx + 38, stripY + 27);
-    ctx.fillStyle = "#fff"; ctx.font = 'bold 16px "Arial Black",sans-serif';
-    ctx.textAlign = "center"; ctx.fillText("VS", cx, stripY + 30);
+    ctx.font = '70px "Arial Black",sans-serif'; ctx.fillText(HT.abbr, RP_X + 170, HDR + 120);
+    ctx.font = "15px Arial"; ctx.fillStyle = "rgba(255,255,255,0.70)";
+    ctx.fillText(HT.city, RP_X + 170, HDR + 144);
+    ctx.font = 'bold 21px Arial'; ctx.fillStyle = HT.textColor ?? "#fff";
+    ctx.fillText(HT.name, RP_X + 170, HDR + 170);
+    const hOvr = this._teamOvr(HT.abbr);
+    ctx.fillStyle = "rgba(0,0,0,0.45)"; ctx.beginPath();
+    ctx.roundRect(RP_X + 126, HDR + 180, 88, 26, 13); ctx.fill();
+    ctx.fillStyle = "#FFE500"; ctx.font = 'bold 13px Arial';
+    ctx.fillText(`OVR ${hOvr}`, RP_X + 170, HDR + 197);
+    const hC = ROSTER_DB_2026[HT.abbr]?.coaching;
+    if (hC) {
+      ctx.fillStyle = "rgba(255,255,255,0.38)"; ctx.font = "10px Arial";
+      ctx.fillText(`${hC.off} \u00b7 ${hC.def}`, RP_X + 170, HDR + 218);
+    }
+    const hJcol = applyJersey(HT, s.homeJersey);
+    ctx.fillStyle = hJcol.tc; ctx.beginPath();
+    ctx.roundRect(RP_X + 130, HDR + 228, 80, 18, 4); ctx.fill();
+    ctx.fillStyle = hJcol.ac; ctx.beginPath();
+    ctx.roundRect(RP_X + 130, HDR + 228, 10, 18, 4); ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,0.30)"; ctx.font = "9px Arial";
+    ctx.fillText(s.homeJersey, RP_X + 170, HDR + 258);
+    ctx.fillStyle = "rgba(255,255,255,0.35)"; ctx.font = 'bold 9px Arial'; ctx.textAlign = "right";
+    ctx.fillText("FEATURED PLAYS", CW - 14, HDR + 278);
+    this._getTeamFeaturedPlays(HT.abbr).forEach((pl, i) => {
+      ctx.fillStyle = "rgba(255,255,255,0.72)"; ctx.font = "11px Arial";
+      ctx.fillText(`${pl} \u25c0`, CW - 14, HDR + 296 + i * 22);
+    });
+    // Stadium name
+    ctx.fillStyle = "rgba(255,220,100,0.80)"; ctx.font = 'bold 11px Arial';
+    ctx.fillText("\ud83c\udfd9\ufe0f " + this.getStadiumName(HT), CW - 14, HDR + 368);
+    // Cycle arrows
+    ctx.fillStyle = "rgba(255,255,255,0.15)"; ctx.beginPath();
+    ctx.roundRect(RP_X + 148, HDR + 4, 44, 30, 15); ctx.fill();
+    ctx.fillStyle = "#FFE500"; ctx.font = 'bold 15px Arial'; ctx.textAlign = "center";
+    ctx.fillText("\u25b2", RP_X + 170, HDR + 23);
+    ctx.fillStyle = "rgba(255,255,255,0.15)"; ctx.beginPath();
+    ctx.roundRect(RP_X + 148, CH - FTR - 36, 44, 30, 15); ctx.fill();
+    ctx.fillStyle = "#FFE500"; ctx.fillText("\u25bc", RP_X + 170, CH - FTR - 13);
+    ctx.globalAlpha = 1;
 
-    // ── Two-column settings layout ──
-    const LX = 56, RX = cx + 28;
-    const COL_W = cx - 84;
-    const labelY = (y: number) => { ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.font = 'bold 10px Arial'; ctx.textAlign = "left"; };
+    // ── Center settings column ──
+    ctx.fillStyle = "rgba(255,255,255,0.04)"; ctx.fillRect(C_X, 0, C_W, CH);
+    ctx.fillStyle = "rgba(255,255,255,0.06)";
+    ctx.fillRect(C_X, 0, 1, CH); ctx.fillRect(RP_X - 1, 0, 1, CH);
 
-    const drawOptionRow = (opts: string[], sel: string, y: number, x0: number, bw: number, bh = 30) => {
+    // VS badge
+    ctx.fillStyle = "rgba(255,255,255,0.05)"; ctx.beginPath();
+    ctx.roundRect(C_X + 6, HDR + 4, C_W - 12, 78, 8); ctx.fill();
+    ctx.strokeStyle = "rgba(255,255,255,0.08)"; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = "#FFE500"; ctx.font = 'bold 52px "Arial Black",sans-serif';
+    ctx.textAlign = "center"; ctx.fillText("VS", C_X + C_W / 2, HDR + 60);
+
+    // Helper: draw a labeled row of option buttons
+    const btnRow = (opts: string[], sel: string, label: string, y0: number) => {
+      const x0 = C_X + 8, w0 = C_W - 16;
+      ctx.fillStyle = "rgba(255,255,255,0.40)"; ctx.font = 'bold 9px Arial'; ctx.textAlign = "left";
+      ctx.fillText(label, x0, y0);
+      const bh = 26, bw = Math.floor((w0 - (opts.length - 1) * 4) / opts.length);
       opts.forEach((opt, i) => {
-        const bx = x0 + i * (bw + 6), active = sel === opt;
-        ctx.fillStyle = active ? "#FFE500" : "rgba(255,255,255,0.08)";
-        ctx.beginPath(); ctx.roundRect(bx, y, bw, bh, 4); ctx.fill();
-        ctx.strokeStyle = active ? "#FFE500" : "rgba(255,255,255,0.15)";
-        ctx.lineWidth = 1.5; ctx.stroke();
-        ctx.fillStyle = active ? "#000" : "rgba(255,255,255,0.65)";
-        ctx.font = active ? 'bold 10px Arial' : '10px Arial'; ctx.textAlign = "center";
-        ctx.fillText(opt, bx + bw / 2, y + bh / 2 + 4);
+        const bx = x0 + i * (bw + 4), act = sel === opt;
+        ctx.fillStyle = act ? "#FFE500" : "rgba(255,255,255,0.06)";
+        ctx.beginPath(); ctx.roundRect(bx, y0 + 8, bw, bh, 4); ctx.fill();
+        ctx.strokeStyle = act ? "#FFE500" : "rgba(255,255,255,0.10)"; ctx.lineWidth = 1; ctx.stroke();
+        ctx.fillStyle = act ? "#000" : "rgba(255,255,255,0.55)";
+        ctx.font = act ? 'bold 9px Arial' : '9px Arial'; ctx.textAlign = "center";
+        ctx.fillText(opt, bx + bw / 2, y0 + 8 + bh / 2 + 3.5);
       });
     };
 
-    // Left col: WEATHER, TIME, YOU CONTROL
-    const weatherOptW = Math.floor((COL_W - 18) / 4);
-    labelY(0); ctx.fillText("WEATHER", LX, 128); ctx.textAlign = "left";
-    drawOptionRow(["Clear","Rain","Snow","Thin Air"], s.settings.weather, 132, LX, weatherOptW);
-    ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.font = 'bold 10px Arial';
-    ctx.textAlign = "left"; ctx.fillText("TIME OF DAY", LX, 186);
-    const timeOptW = Math.floor((COL_W - 12) / 3);
-    drawOptionRow(["Day","Afternoon","Night"], s.settings.timeOfDay, 190, LX, timeOptW);
-    ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.font = 'bold 10px Arial';
-    ctx.textAlign = "left"; ctx.fillText("YOU CONTROL", LX, 246);
-    const ctrlOptW = Math.floor((COL_W - 6) / 2);
+    // Settings rows (settY = 146)
+    btnRow(["Clear","Rain","Snow","Thin Air"], s.settings.weather, "WEATHER", settY);
+    btnRow(["Day","Afternoon","Night"], s.settings.timeOfDay, "TIME OF DAY", settY + 46);
+    const diffs = ["Rookie","Pro","All-Star","Champion","Hall of Fame"];
+    btnRow(diffs, diffs[s.selectedDifficulty], "DIFFICULTY", settY + 92);
+
+    // You control (settY+138)
+    const ctrlY = settY + 138;
+    ctx.fillStyle = "rgba(255,255,255,0.40)"; ctx.font = 'bold 9px Arial'; ctx.textAlign = "left";
+    ctx.fillText("YOU CONTROL", C_X + 8, ctrlY);
+    const cBtnW = Math.floor((C_W - 20) / 2);
     (["home","away"] as const).forEach((t, i) => {
-      const bx = LX + i * (ctrlOptW + 6), active = s.controlledTeam === t;
-      const team = t === "home" ? HT : AT;
-      ctx.fillStyle = active ? team.primary : "rgba(255,255,255,0.08)";
-      ctx.beginPath(); ctx.roundRect(bx, 250, ctrlOptW, 34, 4); ctx.fill();
-      ctx.strokeStyle = active ? team.secondary : "rgba(255,255,255,0.15)";
-      ctx.lineWidth = 1.5; ctx.stroke();
-      ctx.fillStyle = active ? team.textColor ?? "#fff" : "rgba(255,255,255,0.6)";
-      ctx.font = active ? 'bold 11px Arial' : '11px Arial'; ctx.textAlign = "center";
-      ctx.fillText(t === "home" ? `🏠 HOME (${team.abbr})` : `✈ AWAY (${team.abbr})`, bx + ctrlOptW / 2, 272);
+      const bx = C_X + 8 + i * (cBtnW + 4), act = s.controlledTeam === t;
+      const tm = t === "home" ? HT : AT;
+      ctx.fillStyle = act ? tm.primary : "rgba(255,255,255,0.06)"; ctx.beginPath();
+      ctx.roundRect(bx, ctrlY + 8, cBtnW, 30, 5); ctx.fill();
+      ctx.strokeStyle = act ? tm.secondary : "rgba(255,255,255,0.10)";
+      ctx.lineWidth = act ? 1.5 : 1; ctx.stroke();
+      ctx.fillStyle = act ? tm.textColor ?? "#fff" : "rgba(255,255,255,0.55)";
+      ctx.font = act ? 'bold 10px Arial' : '10px Arial'; ctx.textAlign = "center";
+      ctx.fillText(t === "home" ? `HOME (${tm.abbr})` : `AWAY (${tm.abbr})`, bx + cBtnW / 2, ctrlY + 27);
     });
 
-    // Jerseys preview (left col, lower)
-    ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.font = 'bold 10px Arial';
-    ctx.textAlign = "left"; ctx.fillText("JERSEYS  (change in Team Select)", LX, 308);
-    const hCol = applyJersey(HT, s.homeJersey), aCol = applyJersey(AT, s.awayJersey);
-    const jw = COL_W / 2 - 8;
-    const jerseyRows: [ReturnType<typeof applyJersey>, string, number][] = [
-      [hCol, `HOME · ${s.homeJersey}`, LX],
-      [aCol, `AWAY · ${s.awayJersey}`, LX + COL_W / 2 + 4],
-    ];
-    for (const [col2, lbl, jx] of jerseyRows) {
-      ctx.fillStyle = col2.tc; ctx.beginPath(); ctx.roundRect(jx, 312, jw, 24, 4); ctx.fill();
-      ctx.fillStyle = col2.ac; ctx.beginPath(); ctx.roundRect(jx, 312, 10, 24, 4); ctx.fill();
-      ctx.fillStyle = col2.txc ?? "#fff"; ctx.font = 'bold 10px Arial'; ctx.textAlign = "center";
-      ctx.fillText(lbl, jx + jw / 2, 328);
-    }
-
-    // Right col: DIFFICULTY
-    ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.font = 'bold 10px Arial';
-    ctx.textAlign = "left"; ctx.fillText("DIFFICULTY", RX, 128);
-    const diffLabels = ["Rookie","Pro","All-Star","Champion","Hall of Fame"];
-    const diffW = Math.floor((COL_W - 16) / 5);
-    diffLabels.forEach((d, i) => {
-      const bx = RX + i * (diffW + 4), active = s.selectedDifficulty === i;
-      ctx.fillStyle = active ? "#FFE500" : "rgba(255,255,255,0.08)";
-      ctx.beginPath(); ctx.roundRect(bx, 132, diffW, 30, 4); ctx.fill();
-      ctx.strokeStyle = active ? "#FFE500" : "rgba(255,255,255,0.15)";
-      ctx.lineWidth = 1.5; ctx.stroke();
-      ctx.fillStyle = active ? "#000" : "rgba(255,255,255,0.65)";
-      ctx.font = active ? 'bold 9px Arial' : '9px Arial'; ctx.textAlign = "center";
-      ctx.fillText(d, bx + diffW / 2, 151);
+    // Jerseys (settY+188)
+    const jLabelY = settY + 188;
+    ctx.fillStyle = "rgba(255,255,255,0.40)"; ctx.font = 'bold 9px Arial'; ctx.textAlign = "left";
+    ctx.fillText("JERSEYS  \u25c0\u25b6 to cycle", C_X + 8, jLabelY);
+    const jw = C_W - 16;
+    ([{tm: AT, jt: s.awayJersey, lbl:"AWAY", dy:0},{tm: HT, jt: s.homeJersey, lbl:"HOME", dy:26}] as
+     {tm:typeof AT, jt:JerseyType, lbl:string, dy:number}[]).forEach(({tm,jt,lbl,dy}) => {
+      const jy = jLabelY + 8 + dy;
+      const jcol = applyJersey(tm, jt);
+      ctx.fillStyle = jcol.tc; ctx.beginPath();
+      ctx.roundRect(C_X + 8, jy, jw, 22, 4); ctx.fill();
+      ctx.fillStyle = jcol.ac; ctx.beginPath();
+      ctx.roundRect(C_X + 8, jy, 10, 22, 4); ctx.fill();
+      ctx.fillStyle = jcol.txc ?? "#fff"; ctx.font = 'bold 9px Arial'; ctx.textAlign = "center";
+      ctx.fillText(`${lbl} \u00b7 ${jt}`, C_X + 8 + jw / 2, jy + 15);
+      ctx.fillStyle = "rgba(255,255,255,0.55)"; ctx.font = "bold 13px Arial";
+      ctx.fillText("\u25c4", C_X + 15, jy + 15);
+      ctx.fillText("\u25ba", C_X + 4 + jw, jy + 15);
     });
 
-    // Stadium card (right col)
-    ctx.fillStyle = "rgba(255,255,255,0.06)"; ctx.beginPath();
-    ctx.roundRect(RX, 178, COL_W, 160, 8); ctx.fill();
-    ctx.strokeStyle = "rgba(255,255,255,0.10)"; ctx.lineWidth = 1; ctx.stroke();
-    const HTeam = HT;
-    ctx.fillStyle = HTeam.primary; ctx.fillRect(RX, 178, COL_W, 6);
-    ctx.font = 'bold 13px "Arial Black"'; ctx.fillStyle = "#e8d06a"; ctx.textAlign = "left";
-    ctx.fillText(`🏟  ${HTeam.city} Stadium`, RX + 12, 208);
-    ctx.font = '11px Arial'; ctx.fillStyle = "rgba(255,255,255,0.65)";
-    const wtxt = s.settings.weather === "Thin Air" ? "High altitude — kick +10%" : `Conditions: ${s.settings.weather}`;
-    ctx.fillText(wtxt, RX + 12, 228);
-    ctx.fillText(`Time: ${s.settings.timeOfDay}`, RX + 12, 246);
-    ctx.fillText(`Difficulty: ${diffLabels[s.selectedDifficulty]}`, RX + 12, 264);
-    ctx.fillText(`You control: ${s.controlledTeam === "home" ? HTeam.name : AT.name}`, RX + 12, 282);
+    // ── Header (always full opacity — drawn last) ──
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = "rgba(0,0,0,0.72)"; ctx.fillRect(0, 0, CW, HDR);
+    ctx.fillStyle = "rgba(255,255,255,0.06)"; ctx.fillRect(0, HDR - 1, CW, 1);
+    ctx.fillStyle = "rgba(255,255,255,0.14)"; ctx.beginPath();
+    ctx.roundRect(14, 12, 88, 28, 5); ctx.fill();
+    ctx.fillStyle = "#aac8ff"; ctx.font = 'bold 12px Arial'; ctx.textAlign = "center";
+    ctx.fillText("\u25c4 BACK", 58, 30);
+    ctx.fillStyle = "#FFE500"; ctx.font = 'bold 22px "Arial Black",sans-serif';
+    ctx.fillText("MATCHUP", cx, 34);
+    ctx.fillStyle = "rgba(255,255,255,0.14)"; ctx.beginPath();
+    ctx.roundRect(CW - 120, 12, 106, 28, 5); ctx.fill();
+    ctx.fillStyle = "#aac8ff"; ctx.font = 'bold 11px Arial';
+    ctx.fillText("\u2699 SETTINGS", CW - 67, 30);
 
-    // Sliders shortcut hint
-    ctx.fillStyle = "rgba(255,255,255,0.06)"; ctx.beginPath();
-    ctx.roundRect(RX, 352, COL_W, 52, 6); ctx.fill();
-    ctx.font = 'bold 11px Arial'; ctx.fillStyle = "#7abcff"; ctx.textAlign = "center";
-    ctx.fillText("Advanced sliders available in-game", RX + COL_W / 2, 374);
-    ctx.font = '10px Arial'; ctx.fillStyle = "rgba(255,255,255,0.4)";
-    ctx.fillText("Pause → Settings during gameplay", RX + COL_W / 2, 392);
-
-    // Jersey note (now invisible rows follow for old checkMatchPrepClick compat)
-    const hCol2 = applyJersey(s.homeTeam, s.homeJersey),
-      aCol2 = applyJersey(s.awayTeam, s.awayJersey);
-    ctx.fillStyle = hCol2.tc;
-    ctx.fillRect(cx - 120, 395, 118, 28);
-    ctx.fillStyle = hCol2.ac;
-    ctx.fillRect(cx - 120, 395, 8, 28);
-    ctx.fillStyle = aCol.txc;
-    ctx.fillText(`AWAY · ${s.awayJersey}`, cx + 73, 413);
-
-    // QB style info
-    const qbStyles: PlayerStyle[] = ["Cannon Arm", "Scrambler", "Tank"];
-    const qbStyle = qbStyles[s.selectedTeam1 % 3];
-    ctx.fillStyle = "#00ddff";
-    ctx.font = '9px "Courier New",monospace';
-    ctx.textAlign = "center";
-    ctx.fillText(
-      `Your QB: ${qbStyle} — ${qbStyle === "Cannon Arm" ? "+25% throw speed" : qbStyle === "Scrambler" ? "+45% sprint boost" : "30-55% tackle break"}`,
-      cx,
-      438,
-    );
-
-    // Bottom buttons
-    ctx.fillStyle = "#1a2535";
-    ctx.fillRect(cx - 225, CH - 58, 88, 38);
-    ctx.strokeStyle = "#334455";
-    ctx.lineWidth = 2;
-    ctx.strokeRect(cx - 225, CH - 58, 88, 38);
-    ctx.fillStyle = "#889";
-    ctx.font = 'bold 9px "Courier New",monospace';
-    ctx.textAlign = "center";
-    ctx.fillText("⚙ SLIDERS", cx - 181, CH - 34);
-    ctx.fillStyle = "#FFE500";
-    ctx.fillRect(cx - 120, CH - 58, 240, 38);
-    ctx.strokeStyle = "#cc9900";
-    ctx.lineWidth = 2;
-    ctx.strokeRect(cx - 120, CH - 58, 240, 38);
-    ctx.fillStyle = "#000";
-    ctx.font = 'bold 14px "Courier New",monospace';
-    ctx.fillText("KICK IT OFF!  [SPACE]", cx, CH - 34);
-    ctx.fillStyle = "#1a2535";
-    ctx.fillRect(cx + 130, CH - 58, 88, 38);
-    ctx.strokeStyle = "#334455";
-    ctx.lineWidth = 2;
-    ctx.strokeRect(cx + 130, CH - 58, 88, 38);
-    ctx.fillStyle = "#889";
-    ctx.font = 'bold 9px "Courier New",monospace';
-    ctx.fillText("👤 PLAYERS", cx + 174, CH - 34);
-    // Back button (top-left)
-    ctx.fillStyle = "#1a2535";
-    ctx.fillRect(14, 14, 88, 32);
-    ctx.strokeStyle = "#4488ee";
-    ctx.lineWidth = 2;
-    ctx.strokeRect(14, 14, 88, 32);
-    ctx.fillStyle = "#aac8ff";
-    ctx.font = 'bold 11px "Courier New",monospace';
-    ctx.textAlign = "center";
-    ctx.fillText("◀ BACK", 58, 34);
+    // ── Footer ──
+    ctx.fillStyle = "rgba(0,0,0,0.72)"; ctx.fillRect(0, CH - FTR, CW, FTR);
+    ctx.fillStyle = "rgba(255,255,255,0.06)"; ctx.fillRect(0, CH - FTR, CW, 1);
+    ctx.fillStyle = "rgba(255,255,255,0.10)"; ctx.beginPath();
+    ctx.roundRect(14, CH - FTR + 8, 110, 36, 6); ctx.fill();
+    ctx.fillStyle = "#7abcff"; ctx.font = 'bold 11px Arial'; ctx.textAlign = "center";
+    ctx.fillText("\u2699 SLIDERS", 69, CH - FTR + 30);
+    ctx.fillStyle = "#FFE500"; ctx.beginPath();
+    ctx.roundRect(cx - 155, CH - FTR + 6, 310, 40, 8); ctx.fill();
+    ctx.fillStyle = "#000"; ctx.font = 'bold 16px "Arial Black",sans-serif';
+    ctx.fillText("KICK IT OFF!  [SPACE]", cx, CH - FTR + 30);
+    ctx.fillStyle = "rgba(255,255,255,0.10)"; ctx.beginPath();
+    ctx.roundRect(CW - 124, CH - FTR + 8, 110, 36, 6); ctx.fill();
+    ctx.fillStyle = "#7abcff"; ctx.font = 'bold 11px Arial';
+    ctx.fillText("\ud83d\udc64 PLAYERS", CW - 69, CH - FTR + 30);
+    ctx.textAlign = "left";
   }
 
   // ─── SLIDERS SCREEN ──────────────────────────────────

@@ -95,7 +95,7 @@ export interface DefPlay { id: DefPlayId; name: string; description: string; }
 
 export type GamePhase =
   | 'landing' | 'guest_warning' | 'favorite_team' | 'tutorial'
-  | 'main_menu' | 'play_now_sub' | 'coming_soon'
+  | 'main_menu' | 'play_now_sub' | 'coming_soon' | 'settings_menu'
   | 'team_select' | 'match_prep' | 'sliders' | 'player_customize'
   | 'commentary' | 'broadcast_intro' | 'intro' | 'coin_toss' | 'kickoff'
   | 'play_call' | 'pre_snap' | 'live' | 'pass_mode' | 'ball_in_air'

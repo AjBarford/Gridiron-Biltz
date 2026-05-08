@@ -1,0 +1,29 @@
+### 1. FILE MAINTENANCE (replit.md)
+Trim 'replit.md' by archiving old Primetime Broadcast logs. Summarize Roster/Architecture sections into high-level bullet points to save tokens while keeping the 2026 Roster context (Jaxson Dart at Giants, etc.).
+
+### 2. CONSOLE-QUALITY MATCHUP SCREEN (UI/UX)
+- Rebuild the Matchup screen as a full-screen layout. AWAY team (helmet/logo) on left, HOME team on right.
+- Center Element: Large NFL Shield or 'VS' icon.
+- Background: Blurred high-res stadium image that dynamically changes based on the selected HOME team.
+- Arrows: Add clickable 'Up' and 'Down' arrows above and below each logo. Logic: Cycles the 32-team array with a 300ms fade-in transition.
+- Team Intel: Below names/OVRs, display 'FEATURED PLAYS' (3 specific plays from that team's data) and the official Stadium Name.
+- Navigation: Add a large 'BACK' button in the bottom-left.
+
+### 3. FRANCHISE HUB & OWNER SYSTEMS
+- News Ticker: Implement a 'League News' ticker in the bottom-left. Keep it compact (max 20% height) to prevent blocking.
+- Team Management: Add menus for 'View Roster Stats', 'Box Scores', and 'Depth Chart'. 
+- Coaching Carousel: Enable hiring/firing of staff. Logic: This window must trigger specifically BEFORE the NFL Combine and Draft phases.
+- Owner Suite: If role is 'Owner', unlock:
+    - Finances: Set prices (tickets/food), view profit margins, and manage marketing promos.
+    - Infrastructure: Upgrade Fan Experience, Rebuild, or Relocate stadium.
+    - Interaction: Dialog-based 'Talk' system with players, staff, and other owners.
+    - Exit Strategy: Option to 'Sell Team'.
+
+### 4. LEGACY & AWARDS
+- Expand 'League Awards': Add Coach of the Year and Rookie of the Year.
+- History Books: Implement 'Legacy Scores' for players and a 'Team History' log that tracks Franchise wins/Championships over the Eras.
+
+### 5. SYSTEM STABILITY
+- Fix Settings: Ensure the 'Settings' menu in the Main Menu is functional (Volume, Difficulty, Visual Toggles).
+- Code Standards: Write concise, modular code with comments explaining the 'Why' behind logic.
+- Documentation: Add a 'READ_ME_LOGIC.md' explaining how the State Manager handles the transition between Eras and the Simulation Engine.
