@@ -5,16 +5,16 @@ import MobileControls, { isMobileDevice } from '../components/MobileControls';
 export const CANVAS_W = 960;
 export const CANVAS_H = 540;
 
-// Detect touch capability once — used only for wiring canvas touch forwarding.
-// Controls are always shown (toggle via pause/sliders); IS_TOUCH just gates
-// whether the canvas also forwards touch events to the engine.
 const IS_TOUCH = isMobileDevice();
 
 export default function Game() {
   const canvasRef  = useRef<HTMLCanvasElement>(null);
   const engineRef  = useRef<GameEngine | null>(null);
-  // engineReady triggers a re-render so MobileControls receives a non-null engine
   const [engineReady, setEngineReady] = useState(false);
+
+  // Swipe tracking (for team gallery + franchise screens)
+  const swipeStartX = useRef(0);
+  const swipeStartY = useRef(0);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -24,7 +24,7 @@ export default function Game() {
 
     const engine = new GameEngine(canvas, ctx);
     engineRef.current = engine;
-    setEngineReady(true);   // ← triggers re-render, MobileControls now gets engine
+    setEngineReady(true);
 
     let animId: number;
     let lastTime = 0;
@@ -39,79 +39,77 @@ export default function Game() {
     return () => { cancelAnimationFrame(animId); engine.destroy(); };
   }, []);
 
-  // ── Desktop mouse handlers (unchanged) ──────────────────────────────────
-  function handleCanvasMouseMove(e: React.MouseEvent<HTMLCanvasElement>) {
-    const rect   = canvasRef.current!.getBoundingClientRect();
-    const scaleX = CANVAS_W / rect.width;
-    const scaleY = CANVAS_H / rect.height;
-    engineRef.current?.onMouseMove(
-      (e.clientX - rect.left) * scaleX,
-      (e.clientY - rect.top)  * scaleY,
-    );
-  }
-
-  function handleCanvasMouseDown(e: React.MouseEvent<HTMLCanvasElement>) {
-    const rect   = canvasRef.current!.getBoundingClientRect();
-    const scaleX = CANVAS_W / rect.width;
-    const scaleY = CANVAS_H / rect.height;
-    engineRef.current?.onMouseDown(
-      (e.clientX - rect.left) * scaleX,
-      (e.clientY - rect.top)  * scaleY,
-      e.button,
-    );
-  }
-
-  function handleCanvasMouseUp(e: React.MouseEvent<HTMLCanvasElement>) {
-    const rect   = canvasRef.current!.getBoundingClientRect();
-    const scaleX = CANVAS_W / rect.width;
-    const scaleY = CANVAS_H / rect.height;
-    engineRef.current?.onMouseUp(
-      (e.clientX - rect.left) * scaleX,
-      (e.clientY - rect.top)  * scaleY,
-      e.button,
-    );
-  }
-
-  // ── Mobile: translate canvas touches → engine mouse events ──────────────
-  // Handles menu navigation, slider dragging, kick-meter taps, etc.
-  // MobileControls overlay intercepts joystick/button touches before they
-  // reach the canvas, so there's no double-firing on those elements.
-  function canvasCoordsFromTouch(touch: React.Touch) {
-    const rect   = canvasRef.current!.getBoundingClientRect();
-    const scaleX = CANVAS_W / rect.width;
-    const scaleY = CANVAS_H / rect.height;
+  // ── Coordinate helpers ──────────────────────────────────────────────────
+  function canvasCoords(clientX: number, clientY: number) {
+    const rect = canvasRef.current!.getBoundingClientRect();
     return {
-      cx: (touch.clientX - rect.left) * scaleX,
-      cy: (touch.clientY - rect.top)  * scaleY,
+      cx: (clientX - rect.left) * (CANVAS_W / rect.width),
+      cy: (clientY - rect.top)  * (CANVAS_H / rect.height),
     };
+  }
+
+  // ── Desktop mouse ───────────────────────────────────────────────────────
+  function handleCanvasMouseMove(e: React.MouseEvent<HTMLCanvasElement>) {
+    const { cx, cy } = canvasCoords(e.clientX, e.clientY);
+    engineRef.current?.onMouseMove(cx, cy);
+  }
+  function handleCanvasMouseDown(e: React.MouseEvent<HTMLCanvasElement>) {
+    const { cx, cy } = canvasCoords(e.clientX, e.clientY);
+    engineRef.current?.onMouseDown(cx, cy, e.button);
+  }
+  function handleCanvasMouseUp(e: React.MouseEvent<HTMLCanvasElement>) {
+    const { cx, cy } = canvasCoords(e.clientX, e.clientY);
+    engineRef.current?.onMouseUp(cx, cy, e.button);
+  }
+
+  // ── Touch — with horizontal swipe detection ─────────────────────────────
+  function coordsFromTouch(t: React.Touch) {
+    return canvasCoords(t.clientX, t.clientY);
   }
 
   function handleTouchStart(e: React.TouchEvent<HTMLCanvasElement>) {
     e.preventDefault();
-    const engine = engineRef.current;
-    if (!engine) return;
+    const engine = engineRef.current; if (!engine) return;
     const t = e.changedTouches[0];
-    const { cx, cy } = canvasCoordsFromTouch(t);
-    // Try tap-to-switch first; fall back to normal click (menus, kick meter…)
+    swipeStartX.current = t.clientX;
+    swipeStartY.current = t.clientY;
+    const { cx, cy } = coordsFromTouch(t);
     if (!engine.tryTapPlayer(cx, cy)) engine.onMouseDown(cx, cy, 0);
     engine.onMouseMove(cx, cy);
   }
 
   function handleTouchMove(e: React.TouchEvent<HTMLCanvasElement>) {
     e.preventDefault();
-    const engine = engineRef.current;
-    if (!engine) return;
-    const { cx, cy } = canvasCoordsFromTouch(e.changedTouches[0]);
+    const engine = engineRef.current; if (!engine) return;
+    const { cx, cy } = coordsFromTouch(e.changedTouches[0]);
     engine.onMouseMove(cx, cy);
   }
 
   function handleTouchEnd(e: React.TouchEvent<HTMLCanvasElement>) {
     e.preventDefault();
-    const engine = engineRef.current;
-    if (!engine) return;
-    const { cx, cy } = canvasCoordsFromTouch(e.changedTouches[0]);
+    const engine = engineRef.current; if (!engine) return;
+    const t = e.changedTouches[0];
+    const dx = t.clientX - swipeStartX.current;
+    const dy = t.clientY - swipeStartY.current;
+    // Horizontal swipe threshold: 40px, must be more horizontal than vertical
+    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+      engine.onSwipeHorizontal(dx);
+      return; // swipe consumed — don't also fire a click
+    }
+    const { cx, cy } = coordsFromTouch(t);
     engine.onMouseUp(cx, cy, 0);
   }
+
+  // ── Canvas CSS — fills 95% of viewport, maintains 16:9 ratio ───────────
+  const canvasStyle: React.CSSProperties = {
+    // min() picks the smaller of the two so the canvas fits both dimensions
+    width: 'min(95vw, calc(95vh * 960 / 540))',
+    height: 'min(95vh, calc(95vw * 540 / 960))',
+    display: 'block',
+    cursor: 'crosshair',
+    // crisp rendering for pixel art / canvas
+    imageRendering: 'pixelated',
+  };
 
   return (
     <div
@@ -127,25 +125,16 @@ export default function Game() {
         ref={canvasRef}
         width={CANVAS_W}
         height={CANVAS_H}
-        style={{ maxWidth: '100%', maxHeight: '100%', cursor: 'crosshair' }}
-        // Desktop handlers
+        style={canvasStyle}
         onMouseMove={handleCanvasMouseMove}
         onMouseDown={handleCanvasMouseDown}
         onMouseUp={handleCanvasMouseUp}
         onContextMenu={(e) => e.preventDefault()}
-        // Touch forwarding — only wired on touch devices to avoid ghost clicks
         onTouchStart={IS_TOUCH ? handleTouchStart : undefined}
         onTouchMove={IS_TOUCH ? handleTouchMove   : undefined}
         onTouchEnd={IS_TOUCH ? handleTouchEnd    : undefined}
       />
 
-      {/*
-        MobileControls is always mounted (desktop + mobile).
-        The engine's showControls flag controls visibility.
-        Toggle it via Pause menu → "CONTROLS: ON/OFF"
-        or via the Sliders/Settings screen → "ON-SCREEN CONTROLS".
-        engineReady ensures the engine ref is non-null when the overlay mounts.
-      */}
       {engineReady && (
         <MobileControls
           engine={engineRef.current}
