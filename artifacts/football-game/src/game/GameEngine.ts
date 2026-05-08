@@ -20,6 +20,7 @@ import {
   ROSTER_DB_2026,
   type RatedPlayer,
   type Position,
+  type Archetype,
 } from "./roster2026";
 import {
   createFranchise,
@@ -44,6 +45,16 @@ import {
   leadersByCategory,
   signFreeAgent,
   creditGameStats,
+  generateDraftClass,
+  computeDraftOrder,
+  scoutProspect,
+  awardWeeklyScoutPoints,
+  cpuPickProspect,
+  makePick,
+  teamOnClock,
+  currentRound,
+  pickInRound,
+  type Prospect,
   type FranchiseState,
   type Matchup,
   type LeaderRow,
@@ -544,6 +555,9 @@ export class GameEngine {
             "franchise_champion",
             "franchise_stats",
             "franchise_freeagency",
+            "franchise_draft_lobby",
+            "franchise_draft",
+            "franchise_draft_class_edit",
           ].includes(this.state.phase)
         )
           this.togglePause();
@@ -699,6 +713,9 @@ export class GameEngine {
           "franchise_champion",
           "franchise_stats",
           "franchise_freeagency",
+          "franchise_draft_lobby",
+          "franchise_draft",
+          "franchise_draft_class_edit",
         ].includes(ph)
       ) {
         this.togglePause();
@@ -807,6 +824,9 @@ export class GameEngine {
     }
     if (ph === "franchise_hub") { this.checkFranchiseHubClick(x, y); return; }
     if (ph === "franchise_freeagency") { this.checkFreeAgencyClick(x, y); return; }
+    if (ph === "franchise_draft_lobby") { this.checkDraftLobbyClick(x, y); return; }
+    if (ph === "franchise_draft") { this.checkDraftClick(x, y); return; }
+    if (ph === "franchise_draft_class_edit") { this.checkDraftEditClick(x, y); return; }
     if (ph === "franchise_standings" || ph === "franchise_schedule" ||
         ph === "franchise_results"  || ph === "franchise_playoffs" ||
         ph === "franchise_champion"  || ph === "franchise_stats") {
@@ -1583,6 +1603,11 @@ export class GameEngine {
       case "franchise_champion":
       case "franchise_stats":
       case "franchise_freeagency":
+      case "franchise_draft_lobby":
+      case "franchise_draft":
+      case "franchise_draft_class_edit":
+        // Drive draft auto-pick + on-stage animation timer in draft phase
+        if (this.state.phase === "franchise_draft") this.tickDraft(dt);
         break;
     }
     // Sideline animation timer
@@ -3776,6 +3801,9 @@ export class GameEngine {
         "franchise_champion",
         "franchise_stats",
         "franchise_freeagency",
+        "franchise_draft_lobby",
+        "franchise_draft",
+        "franchise_draft_class_edit",
       ].includes(ph)
     ) {
       cam.x = FW / 2;
@@ -3941,6 +3969,9 @@ export class GameEngine {
     else if (ph === "franchise_champion") this.rFranchiseChampion();
     else if (ph === "franchise_stats") this.rFranchiseStats();
     else if (ph === "franchise_freeagency") this.rFranchiseFreeAgency();
+    else if (ph === "franchise_draft_lobby") this.rFranchiseDraftLobby();
+    else if (ph === "franchise_draft") this.rFranchiseDraft();
+    else if (ph === "franchise_draft_class_edit") this.rFranchiseDraftEdit();
     else if (ph === "live" || ph === "ball_in_air") this.rLiveHint();
     else if (ph === "pause") this.rPause();
   }
@@ -8068,9 +8099,15 @@ export class GameEngine {
     const s = this.state;
     let fr = loadFranchise();
     if (!fr) {
-      // Use favorite team for logged-in users; otherwise team 13 default
       const userIdx = s.guestMode ? 13 : s.favoriteTeamIdx;
       fr = createFranchise(userIdx);
+      saveFranchise(fr);
+    }
+    // Lazy-init draft class for migrating saves (added after v:2 release).
+    if (!fr.draftClass) {
+      fr.draftClass = generateDraftClass(fr.season + 1);
+      // Give a small starter pool of scout points = 5/wk × weeks already passed
+      fr.draftClass.scoutPoints = Math.min(60, Math.max(0, (fr.week - 1)) * 5);
       saveFranchise(fr);
     }
     s.franchise = fr;
@@ -8213,13 +8250,13 @@ export class GameEngine {
     // Advance week
     if (fr.week < 17) {
       fr.week += 1;
+      awardWeeklyScoutPoints(fr, 5);
     } else if (fr.week === 17) {
-      // Regular season ended — build wild-card bracket
       fr.playoffs = buildWildCardRound(fr);
       fr.week = 18;
+      awardWeeklyScoutPoints(fr, 5);
       franchisePushFeed(fr, `Regular season complete — Playoffs begin.`);
     } else {
-      // Playoff round may need to advance
       this.advancePlayoffsIfReady();
     }
     saveFranchise(fr);
@@ -8267,6 +8304,13 @@ export class GameEngine {
     out.push({ id: 'schedule',  label: '🗓  SCHEDULE' });
     out.push({ id: 'stats',     label: '🏆  STATS  /  MVP RACE' });
     out.push({ id: 'freeagency',label: '✍  FREE AGENCY' });
+    if (fr.draftClass && !fr.draftClass.completed) {
+      const onClock = teamOnClock(fr.draftClass);
+      const lbl = fr.champion !== null
+        ? '🎓  ENTER ROOKIE DRAFT'
+        : (onClock !== null && fr.draftClass.pickIdx > 0 ? '🎓  RESUME DRAFT' : '🎓  SCOUT PROSPECTS');
+      out.push({ id: 'draft', label: lbl });
+    }
     out.push({ id: 'results',   label: '📰  LAST RESULTS' });
     if (fr.week >= 18) out.push({ id: 'playoffs', label: '🏈  PLAYOFF BRACKET' });
     out.push({ id: 'reset', label: '🗑  NEW FRANCHISE' });
@@ -8281,10 +8325,11 @@ export class GameEngine {
       const played = this.simEntireWeek();
       this.state.franchiseSimResults = played;
       // Advance week
-      if (fr.week < 17) fr.week += 1;
+      if (fr.week < 17) { fr.week += 1; awardWeeklyScoutPoints(fr, 5); }
       else if (fr.week === 17) {
         fr.playoffs = buildWildCardRound(fr);
         fr.week = 18;
+        awardWeeklyScoutPoints(fr, 5);
         franchisePushFeed(fr, `Regular season complete — Playoffs begin.`);
       } else {
         this.advancePlayoffsIfReady();
@@ -8297,12 +8342,25 @@ export class GameEngine {
     if (id === 'schedule')  { this.state.phase = "franchise_schedule";  return; }
     if (id === 'stats')     { this.state.phase = "franchise_stats";     return; }
     if (id === 'freeagency'){ this.state.phase = "franchise_freeagency";return; }
+    if (id === 'draft') {
+      // If post-SB and no order yet, build it now
+      if (fr.draftClass && fr.champion !== null && fr.draftClass.draftOrder.length === 0) {
+        fr.draftClass.draftOrder = computeDraftOrder(fr);
+        saveFranchise(fr);
+      }
+      // Pre-SB → lobby (scouting only). Post-SB with order built → live draft hub
+      this.state.phase = (fr.champion !== null && fr.draftClass && fr.draftClass.draftOrder.length > 0)
+        ? "franchise_draft" : "franchise_draft_lobby";
+      return;
+    }
     if (id === 'results')   { this.state.phase = "franchise_results";   return; }
     if (id === 'playoffs')  { this.state.phase = "franchise_playoffs";  return; }
     if (id === 'reset') {
       clearFranchise();
       const userIdx = this.state.guestMode ? 13 : this.state.favoriteTeamIdx;
       const fresh = createFranchise(userIdx);
+      // Eagerly init the rookie draft class so the SCOUT button shows up immediately.
+      fresh.draftClass = generateDraftClass(fresh.season + 1);
       saveFranchise(fresh);
       this.state.franchise = fresh;
       this.state.franchiseSimResults = [];
@@ -8312,8 +8370,18 @@ export class GameEngine {
 
   /** Modal click handler: any click → back to hub. (Champion screen too.) */
   private checkFranchiseModalClick(_mx: number, _my: number) {
+    const fr = this.state.franchise;
     if (this.state.phase === "franchise_champion") {
-      // From champion screen, click → main menu (season is over)
+      // After SB → enter the rookie draft if there's still one to run.
+      if (fr && fr.draftClass && !fr.draftClass.completed) {
+        // Compute draft order now that we have final standings + playoff results
+        if (fr.draftClass.draftOrder.length === 0) {
+          fr.draftClass.draftOrder = computeDraftOrder(fr);
+          saveFranchise(fr);
+        }
+        this.state.phase = "franchise_draft_lobby";
+        return;
+      }
       this.state.phase = "main_menu";
       return;
     }
@@ -8904,4 +8972,556 @@ export class GameEngine {
     ctx.font = "12px sans-serif";
     ctx.fillText("Click to return to main menu", CW / 2, CH - 18);
   }
+
+  // ═══════════════════════════════════════════════════════════════════════
+  //  ROOKIE DRAFT UI
+  // ═══════════════════════════════════════════════════════════════════════
+
+  // Transient draft state (not persisted)
+  private draftScroll = 0;
+  private draftSelectedProspectId: string | null = null;
+  /** Counts down after each pick for the "ON STAGE" animation. */
+  private draftStageTimer = 0;
+  /** Last pick info for the on-stage celebration overlay. */
+  private draftLastPick: { prospect: Prospect; teamIdx: number } | null = null;
+  /** Auto-advance throttle for CPU picks (seconds between picks). */
+  private draftCpuTimer = 0;
+  private draftEditCursor = 0;
+
+  /** Per-frame: drives CPU auto-picks and on-stage animation timing. */
+  private tickDraft(dt: number) {
+    const fr = this.state.franchise;
+    if (!fr || !fr.draftClass) return;
+    const dc = fr.draftClass;
+    if (this.draftStageTimer > 0) this.draftStageTimer = Math.max(0, this.draftStageTimer - dt);
+    if (dc.completed) return;
+    if (this.draftStageTimer > 0) return;        // wait for animation to finish
+    const onClock = teamOnClock(dc);
+    if (onClock === null) return;
+    if (onClock === fr.userTeamIdx) return;       // user picks manually
+    this.draftCpuTimer += dt;
+    // CPU picks every ~0.9s once stage clears
+    if (this.draftCpuTimer >= 0.9) {
+      this.draftCpuTimer = 0;
+      const p = cpuPickProspect(onClock, dc, fr);
+      if (p) {
+        makePick(fr, dc, p, onClock);
+        this.draftLastPick = { prospect: p, teamIdx: onClock };
+        this.draftStageTimer = 1.4;
+        if (dc.completed) {
+          franchisePushFeed(fr, `🎓 The ${dc.year} rookie draft is in the books.`);
+          saveFranchise(fr);
+        }
+      }
+    }
+  }
+
+  // ── DRAFT LOBBY (pre-SB scouting + custom-class entry) ─────────────────
+  private rFranchiseDraftLobby() {
+    const ctx = this.ctx;
+    const fr = this.state.franchise;
+    if (!fr || !fr.draftClass) return;
+    const dc = fr.draftClass;
+    ctx.fillStyle = "#0a1628";
+    ctx.fillRect(0, 0, CW, CH);
+    // Header
+    ctx.fillStyle = "#1a2e4a";
+    ctx.fillRect(0, 0, CW, 56);
+    ctx.fillStyle = "#d4af37";
+    ctx.font = "bold 22px sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillText(`${dc.year} ROOKIE DRAFT  •  SCOUTING`, 18, 36);
+    ctx.fillStyle = "#fff";
+    ctx.font = "bold 14px sans-serif";
+    ctx.fillText(`Scout points: ${dc.scoutPoints}`, 460, 36);
+    // Back
+    ctx.fillStyle = "#3a1a1a"; ctx.fillRect(CW - 100, 14, 84, 28);
+    ctx.fillStyle = "#ff8a8a"; ctx.font = "bold 13px sans-serif"; ctx.textAlign = "center";
+    ctx.fillText("◀ BACK", CW - 58, 33);
+    // Edit class button
+    ctx.fillStyle = "#332244"; ctx.fillRect(CW - 240, 14, 130, 28);
+    ctx.strokeStyle = "#cc99ff"; ctx.lineWidth = 1;
+    ctx.strokeRect(CW - 239.5, 14.5, 129, 27);
+    ctx.fillStyle = "#cc99ff"; ctx.font = "bold 11px sans-serif"; ctx.textAlign = "center";
+    ctx.fillText("✎ EDIT CUSTOM CLASS", CW - 175, 33);
+
+    // Big board column headers
+    const headerY = 78;
+    ctx.fillStyle = "#d4af37";
+    ctx.font = "bold 11px sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillText("RNK",      30,  headerY);
+    ctx.fillText("PROSPECT", 75,  headerY);
+    ctx.fillText("POS",      280, headerY);
+    ctx.fillText("AGE",      320, headerY);
+    ctx.fillText("OVR (est)",355, headerY);
+    ctx.fillText("ARCH",     430, headerY);
+    ctx.fillText("COLLEGE",  540, headerY);
+    ctx.fillText("SCOUT %",  680, headerY);
+    ctx.fillText("ACTION",   770, headerY);
+    ctx.fillStyle = "#1f3658";
+    ctx.fillRect(20, headerY + 5, CW - 40, 1);
+
+    // List (sorted by scoutedOvr desc, undrafted only)
+    const list = dc.prospects
+      .filter(p => p.pickedBy === undefined)
+      .sort((a, b) => b.scoutedOvr - a.scoutedOvr);
+    const rowH = 24, visible = 16;
+    const start = Math.max(0, Math.min(this.draftScroll, Math.max(0, list.length - visible)));
+    this.draftScroll = start;
+    const end = Math.min(list.length, start + visible);
+    for (let i = start; i < end; i++) {
+      const p = list[i]!;
+      const y = headerY + 14 + (i - start) * rowH;
+      // Selected row bg
+      const isSel = this.draftSelectedProspectId === p.id;
+      if (isSel) { ctx.fillStyle = "rgba(212,175,55,0.18)"; ctx.fillRect(20, y, CW - 40, rowH); }
+      else if ((i - start) % 2 === 0) { ctx.fillStyle = "rgba(255,255,255,0.03)"; ctx.fillRect(20, y, CW - 40, rowH); }
+      ctx.fillStyle = "#fff";
+      ctx.font = "11px sans-serif";
+      ctx.textAlign = "left";
+      ctx.fillText(`${i + 1}`, 30, y + 16);
+      ctx.font = "bold 12px sans-serif";
+      ctx.fillText(p.name, 75, y + 16);
+      ctx.font = "11px sans-serif";
+      ctx.fillText(p.pos, 280, y + 16);
+      ctx.fillText(String(p.age), 320, y + 16);
+      // OVR colored by tier
+      ctx.fillStyle = p.scoutedOvr >= 88 ? "#ffd700" : p.scoutedOvr >= 82 ? "#7af68a" : p.scoutedOvr >= 75 ? "#fff" : "#bbb";
+      ctx.font = "bold 12px sans-serif";
+      // Show range when scoutGrade low (e.g. "78±8"); narrows as we scout
+      const wobble = Math.max(0, Math.round(8 - p.scoutGrade / 12.5));
+      const ovrTxt = wobble > 0 ? `${p.scoutedOvr}±${wobble}` : `${p.scoutedOvr}`;
+      ctx.fillText(ovrTxt, 355, y + 16);
+      ctx.fillStyle = "#fff";
+      ctx.font = "10px sans-serif";
+      ctx.fillText(p.arch, 430, y + 16);
+      ctx.fillText(p.college, 540, y + 16);
+      // Scout grade bar
+      ctx.fillStyle = "#1f3658"; ctx.fillRect(680, y + 6, 70, 12);
+      ctx.fillStyle = p.scoutGrade >= 75 ? "#7af68a" : p.scoutGrade >= 35 ? "#d4af37" : "#888";
+      ctx.fillRect(680, y + 6, 70 * (p.scoutGrade / 100), 12);
+      ctx.fillStyle = "#fff";
+      ctx.font = "bold 10px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(`${Math.round(p.scoutGrade)}%`, 715, y + 16);
+      // SCOUT button
+      const bx = 770, by = y + 3, bw = 80, bh = 18;
+      const canScout = dc.scoutPoints >= 5 && p.scoutGrade < 100;
+      ctx.fillStyle = canScout ? "#1f5838" : "#222";
+      ctx.fillRect(bx, by, bw, bh);
+      if (canScout) { ctx.strokeStyle = "#7af68a"; ctx.lineWidth = 1; ctx.strokeRect(bx + 0.5, by + 0.5, bw - 1, bh - 1); }
+      ctx.fillStyle = canScout ? "#fff" : "#666";
+      ctx.font = "bold 10px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(p.scoutGrade >= 100 ? "MAXED" : "SCOUT (-5)", bx + bw / 2, by + 13);
+    }
+
+    // Scroll buttons
+    if (list.length > visible) {
+      ctx.fillStyle = "#1f3658"; ctx.fillRect(CW - 60, headerY + 14, 30, 24); ctx.fillRect(CW - 60, CH - 60, 30, 24);
+      ctx.fillStyle = "#fff"; ctx.font = "bold 12px sans-serif"; ctx.textAlign = "center";
+      ctx.fillText("▲", CW - 45, headerY + 30);
+      ctx.fillText("▼", CW - 45, CH - 44);
+    }
+
+    // Footer hint
+    ctx.fillStyle = "rgba(255,255,255,0.6)";
+    ctx.font = "11px sans-serif";
+    ctx.textAlign = "center";
+    if (fr.champion === null) {
+      ctx.fillText("Scout prospects during the season — earn 5 points per week. Draft starts after the Super Bowl.", CW / 2, CH - 14);
+    } else {
+      // Big START DRAFT button
+      const bx = CW / 2 - 110, by = CH - 56, bw = 220, bh = 42;
+      ctx.fillStyle = "#1f5838"; ctx.fillRect(bx, by, bw, bh);
+      ctx.strokeStyle = "#7af68a"; ctx.lineWidth = 2; ctx.strokeRect(bx + 1, by + 1, bw - 2, bh - 2);
+      ctx.fillStyle = "#fff"; ctx.font = "bold 16px sans-serif"; ctx.textAlign = "center";
+      ctx.fillText("▶  START DRAFT", CW / 2, by + 27);
+    }
+  }
+
+  private checkDraftLobbyClick(mx: number, my: number) {
+    const fr = this.state.franchise;
+    if (!fr || !fr.draftClass) { this.state.phase = "franchise_hub"; return; }
+    const dc = fr.draftClass;
+    // Back
+    if (mx > CW - 100 && mx < CW - 16 && my > 14 && my < 42) { this.state.phase = "franchise_hub"; return; }
+    // Edit class
+    if (mx > CW - 240 && mx < CW - 110 && my > 14 && my < 42) { this.state.phase = "franchise_draft_class_edit"; return; }
+    // Start draft (post-SB)
+    if (fr.champion !== null) {
+      const bx = CW / 2 - 110, by = CH - 56, bw = 220, bh = 42;
+      if (mx > bx && mx < bx + bw && my > by && my < by + bh) {
+        if (dc.draftOrder.length === 0) dc.draftOrder = computeDraftOrder(fr);
+        this.state.phase = "franchise_draft";
+        saveFranchise(fr);
+        return;
+      }
+    }
+    const list = dc.prospects.filter(p => p.pickedBy === undefined).sort((a, b) => b.scoutedOvr - a.scoutedOvr);
+    const visible = 16, headerY = 78, rowH = 24;
+    // Scroll
+    if (list.length > visible) {
+      if (mx > CW - 60 && mx < CW - 30) {
+        if (my > headerY + 14 && my < headerY + 38) { this.draftScroll = Math.max(0, this.draftScroll - 5); return; }
+        if (my > CH - 60 && my < CH - 36)            { this.draftScroll = Math.min(list.length - visible, this.draftScroll + 5); return; }
+      }
+    }
+    // Row click → SCOUT
+    const start = this.draftScroll;
+    const end = Math.min(list.length, start + visible);
+    for (let i = start; i < end; i++) {
+      const y = headerY + 14 + (i - start) * rowH;
+      if (my > y && my < y + rowH) {
+        this.draftSelectedProspectId = list[i]!.id;
+        const bx = 770, by = y + 3, bw = 80, bh = 18;
+        if (mx > bx && mx < bx + bw && my > by && my < by + bh) {
+          if (scoutProspect(dc, list[i]!.id, 5)) saveFranchise(fr);
+        }
+        return;
+      }
+    }
+  }
+
+  // ── DRAFT (live board with on-stage celebration) ───────────────────────
+  private rFranchiseDraft() {
+    const ctx = this.ctx;
+    const fr = this.state.franchise;
+    if (!fr || !fr.draftClass) return;
+    const dc = fr.draftClass;
+    ctx.fillStyle = "#06101e";
+    ctx.fillRect(0, 0, CW, CH);
+
+    // Header bar w/ pick clock
+    ctx.fillStyle = "#1a2e4a";
+    ctx.fillRect(0, 0, CW, 70);
+    ctx.fillStyle = "#d4af37";
+    ctx.font = "bold 22px sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillText(`${dc.year} NFL DRAFT`, 18, 32);
+    ctx.fillStyle = "#fff";
+    ctx.font = "bold 14px sans-serif";
+    ctx.fillText(`ROUND ${currentRound(dc)}  •  PICK ${pickInRound(dc)}  /  OVERALL #${dc.pickIdx + 1} of 224`, 18, 56);
+
+    // On the clock
+    const onClock = teamOnClock(dc);
+    if (onClock !== null && !dc.completed) {
+      const t = TEAMS[onClock]!;
+      const isUser = onClock === fr.userTeamIdx;
+      ctx.fillStyle = t.primary;
+      ctx.fillRect(CW - 360, 8, 344, 54);
+      ctx.fillStyle = t.secondary;
+      ctx.fillRect(CW - 360, 8, 6, 54);
+      ctx.fillStyle = "#fff";
+      ctx.font = "11px sans-serif";
+      ctx.textAlign = "left";
+      ctx.fillText("ON THE CLOCK", CW - 348, 24);
+      ctx.font = "bold 18px sans-serif";
+      ctx.fillText(`${t.city} ${t.name}`, CW - 348, 46);
+      if (isUser) {
+        ctx.fillStyle = "#ffd700"; ctx.font = "bold 11px sans-serif"; ctx.textAlign = "right";
+        ctx.fillText("⏰ YOU'RE UP", CW - 24, 58);
+      }
+    }
+
+    // Quit button (top-right corner small)
+    ctx.fillStyle = "#3a1a1a"; ctx.fillRect(CW - 70, 78, 56, 22);
+    ctx.fillStyle = "#ff8a8a"; ctx.font = "bold 10px sans-serif"; ctx.textAlign = "center";
+    ctx.fillText("EXIT", CW - 42, 93);
+
+    // ── Available board (left 2/3) ──
+    const list = dc.prospects.filter(p => p.pickedBy === undefined).sort((a, b) => b.scoutedOvr - a.scoutedOvr);
+    const rowH = 22, visible = 16;
+    const start = Math.max(0, Math.min(this.draftScroll, Math.max(0, list.length - visible)));
+    this.draftScroll = start;
+    const end = Math.min(list.length, start + visible);
+    const boardX = 12, boardY = 110, boardW = 580;
+    ctx.fillStyle = "#0d1a2c"; ctx.fillRect(boardX, boardY - 24, boardW, 22);
+    ctx.fillStyle = "#d4af37"; ctx.font = "bold 11px sans-serif"; ctx.textAlign = "left";
+    ctx.fillText("BIG BOARD  (best available)", boardX + 8, boardY - 8);
+    for (let i = start; i < end; i++) {
+      const p = list[i]!;
+      const y = boardY + (i - start) * rowH;
+      if ((i - start) % 2 === 0) { ctx.fillStyle = "rgba(255,255,255,0.04)"; ctx.fillRect(boardX, y, boardW, rowH); }
+      ctx.fillStyle = "#fff"; ctx.font = "10px sans-serif"; ctx.textAlign = "left";
+      ctx.fillText(`${i + 1}`, boardX + 8, y + 15);
+      ctx.font = "bold 12px sans-serif";
+      ctx.fillText(p.name, boardX + 35, y + 15);
+      ctx.font = "10px sans-serif";
+      ctx.fillText(p.pos, boardX + 200, y + 15);
+      ctx.fillStyle = p.scoutedOvr >= 88 ? "#ffd700" : p.scoutedOvr >= 82 ? "#7af68a" : "#fff";
+      ctx.font = "bold 11px sans-serif";
+      ctx.fillText(String(p.scoutedOvr), boardX + 240, y + 15);
+      ctx.fillStyle = "#bbb"; ctx.font = "10px sans-serif";
+      ctx.fillText(p.arch, boardX + 280, y + 15);
+      ctx.fillText(p.college, boardX + 380, y + 15);
+      // Draft button — only if user is on the clock
+      if (onClock === fr.userTeamIdx && this.draftStageTimer === 0 && !dc.completed) {
+        const bx = boardX + boardW - 80, by = y + 2, bw = 70, bh = 18;
+        ctx.fillStyle = "#1f5838"; ctx.fillRect(bx, by, bw, bh);
+        ctx.strokeStyle = "#7af68a"; ctx.lineWidth = 1; ctx.strokeRect(bx + 0.5, by + 0.5, bw - 1, bh - 1);
+        ctx.fillStyle = "#fff"; ctx.font = "bold 10px sans-serif"; ctx.textAlign = "center";
+        ctx.fillText("DRAFT", bx + bw / 2, by + 13);
+      }
+    }
+    // Scroll
+    if (list.length > visible) {
+      ctx.fillStyle = "#1f3658"; ctx.fillRect(boardX + boardW - 22, boardY, 18, 22); ctx.fillRect(boardX + boardW - 22, boardY + (visible - 1) * rowH, 18, 22);
+      ctx.fillStyle = "#fff"; ctx.font = "bold 11px sans-serif"; ctx.textAlign = "center";
+      ctx.fillText("▲", boardX + boardW - 13, boardY + 15);
+      ctx.fillText("▼", boardX + boardW - 13, boardY + (visible - 1) * rowH + 15);
+    }
+
+    // ── Recent picks panel (right 1/3) ──
+    const rx = 605, ry = boardY - 24, rw = CW - rx - 12;
+    ctx.fillStyle = "#0d1a2c"; ctx.fillRect(rx, ry, rw, 22);
+    ctx.fillStyle = "#d4af37"; ctx.font = "bold 11px sans-serif"; ctx.textAlign = "left";
+    ctx.fillText("RECENT PICKS", rx + 8, ry + 14);
+    const made = dc.prospects.filter(p => p.pickedBy !== undefined).sort((a, b) => (b.pickNum ?? 0) - (a.pickNum ?? 0));
+    const rrows = 14;
+    for (let i = 0; i < Math.min(rrows, made.length); i++) {
+      const p = made[i]!;
+      const y = ry + 26 + i * 22;
+      const tm = TEAMS[p.pickedBy!]!;
+      ctx.fillStyle = tm.primary; ctx.fillRect(rx, y, 4, 20);
+      ctx.fillStyle = "#fff"; ctx.font = "10px sans-serif"; ctx.textAlign = "left";
+      ctx.fillText(`#${p.pickNum}  ${tm.abbr}`, rx + 10, y + 13);
+      ctx.font = "bold 11px sans-serif";
+      ctx.fillText(p.name, rx + 90, y + 13);
+      ctx.font = "10px sans-serif"; ctx.fillStyle = "#bbb";
+      ctx.fillText(p.pos, rx + rw - 30, y + 13);
+    }
+
+    // Completion banner
+    if (dc.completed) {
+      ctx.fillStyle = "rgba(0,0,0,0.7)"; ctx.fillRect(0, 0, CW, CH);
+      ctx.fillStyle = "#ffd700"; ctx.font = "bold 32px sans-serif"; ctx.textAlign = "center";
+      ctx.fillText("DRAFT COMPLETE", CW / 2, CH / 2 - 20);
+      ctx.fillStyle = "#fff"; ctx.font = "16px sans-serif";
+      ctx.fillText("Click EXIT to return to the hub.", CW / 2, CH / 2 + 16);
+    }
+
+    // ── On-stage celebration overlay ──
+    if (this.draftStageTimer > 0 && this.draftLastPick) {
+      const lp = this.draftLastPick;
+      const t = TEAMS[lp.teamIdx]!;
+      // Full-screen translucent overlay
+      ctx.fillStyle = "rgba(6,16,30,0.78)"; ctx.fillRect(0, 0, CW, CH);
+      // Stage backdrop with team color gradient
+      const sx = CW / 2 - 320, sy = CH / 2 - 110, sw = 640, sh = 220;
+      const grd = ctx.createLinearGradient(sx, sy, sx, sy + sh);
+      grd.addColorStop(0, t.primary);
+      grd.addColorStop(1, "#0a0a0a");
+      ctx.fillStyle = grd; ctx.fillRect(sx, sy, sw, sh);
+      ctx.strokeStyle = "#ffd700"; ctx.lineWidth = 3;
+      ctx.strokeRect(sx + 1.5, sy + 1.5, sw - 3, sh - 3);
+      // Spotlight pulse
+      const pulse = 0.5 + 0.5 * Math.sin((1.4 - this.draftStageTimer) * 8);
+      ctx.fillStyle = `rgba(255,255,180,${0.10 + 0.10 * pulse})`;
+      ctx.beginPath();
+      ctx.ellipse(CW / 2, sy + sh, sw * 0.55, sh * 0.6, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Walking-in figure (animates left → podium center across the 1.4s)
+      const tIn = Math.max(0, Math.min(1, 1 - this.draftStageTimer / 1.4));
+      const figX = sx + 60 + tIn * (sw / 2 - 60);
+      const figY = sy + sh - 60;
+      // Body
+      ctx.fillStyle = t.primary; ctx.fillRect(figX - 12, figY, 24, 36);
+      ctx.strokeStyle = t.secondary; ctx.lineWidth = 2; ctx.strokeRect(figX - 12, figY, 24, 36);
+      // Head
+      ctx.fillStyle = "#f5d0a9"; ctx.beginPath(); ctx.arc(figX, figY - 8, 9, 0, Math.PI * 2); ctx.fill();
+      // Jersey number
+      ctx.fillStyle = "#fff"; ctx.font = "bold 11px sans-serif"; ctx.textAlign = "center";
+      ctx.fillText(String(lp.prospect.pickNum ?? '?'), figX, figY + 22);
+
+      // Headline text
+      ctx.fillStyle = "#ffd700"; ctx.font = "bold 13px sans-serif"; ctx.textAlign = "center";
+      ctx.fillText(`WITH THE #${lp.prospect.pickNum} PICK OF THE ${dc.year} DRAFT`, CW / 2, sy + 28);
+      ctx.fillStyle = "#fff"; ctx.font = "bold 16px sans-serif";
+      ctx.fillText(`THE ${t.city.toUpperCase()} ${t.name.toUpperCase()} SELECT...`, CW / 2, sy + 52);
+      ctx.font = "bold 30px sans-serif"; ctx.fillStyle = "#fff";
+      ctx.fillText(lp.prospect.name.toUpperCase(), CW / 2, sy + 96);
+      ctx.font = "bold 14px sans-serif"; ctx.fillStyle = "#ffd700";
+      ctx.fillText(`${lp.prospect.pos}  •  ${lp.prospect.college}  •  OVR ${lp.prospect.trueOvr}`, CW / 2, sy + 120);
+      // Reaction text rotates by tier
+      const reactions = lp.prospect.trueOvr >= 88
+        ? ['ROOM ERUPTS! BIG-BOARD STEAL!', 'THE CROWD GOES WILD!', 'A FRANCHISE CORNERSTONE!']
+        : lp.prospect.trueOvr >= 80
+        ? ['SOLID SELECTION!', 'GOOD VALUE HERE!', 'FRONT OFFICE LOVES IT!']
+        : ['INTRIGUING UPSIDE PICK', 'A DEVELOPMENTAL PROSPECT', 'COULD PAY OFF DOWN THE ROAD'];
+      const reactIdx = Math.abs((lp.prospect.pickNum ?? 0)) % reactions.length;
+      ctx.fillStyle = "#fff"; ctx.font = "italic 13px sans-serif";
+      ctx.fillText(reactions[reactIdx]!, CW / 2, sy + sh - 14);
+    }
+  }
+
+  private checkDraftClick(mx: number, my: number) {
+    const fr = this.state.franchise;
+    if (!fr || !fr.draftClass) { this.state.phase = "franchise_hub"; return; }
+    const dc = fr.draftClass;
+    // Exit
+    if (mx > CW - 70 && mx < CW - 14 && my > 78 && my < 100) { this.state.phase = "franchise_hub"; saveFranchise(fr); return; }
+    // Block input during animation
+    if (this.draftStageTimer > 0) return;
+    if (dc.completed) return;
+    const onClock = teamOnClock(dc);
+    if (onClock === null) return;
+    const list = dc.prospects.filter(p => p.pickedBy === undefined).sort((a, b) => b.scoutedOvr - a.scoutedOvr);
+    const visible = 16, rowH = 22, boardX = 12, boardY = 110, boardW = 580;
+    // Scroll buttons
+    if (list.length > visible && mx > boardX + boardW - 22 && mx < boardX + boardW - 4) {
+      if (my > boardY && my < boardY + 22) { this.draftScroll = Math.max(0, this.draftScroll - 5); return; }
+      if (my > boardY + (visible - 1) * rowH && my < boardY + visible * rowH) { this.draftScroll = Math.min(list.length - visible, this.draftScroll + 5); return; }
+    }
+    // DRAFT button (only when user is on clock)
+    if (onClock !== fr.userTeamIdx) return;
+    const start = this.draftScroll;
+    const end = Math.min(list.length, start + visible);
+    for (let i = start; i < end; i++) {
+      const y = boardY + (i - start) * rowH;
+      const bx = boardX + boardW - 80, by = y + 2, bw = 70, bh = 18;
+      if (mx > bx && mx < bx + bw && my > by && my < by + bh) {
+        const p = list[i]!;
+        makePick(fr, dc, p, fr.userTeamIdx);
+        this.draftLastPick = { prospect: p, teamIdx: fr.userTeamIdx };
+        this.draftStageTimer = 1.6;
+        franchisePushFeed(fr, `Drafted ${p.pos} ${p.name} (${p.college}) — pick #${p.pickNum}`);
+        if (dc.completed) franchisePushFeed(fr, `🎓 The ${dc.year} rookie draft is in the books.`);
+        saveFranchise(fr);
+        return;
+      }
+    }
+  }
+
+  // ── DRAFT CLASS EDITOR (custom prospect tweaks) ────────────────────────
+  private rFranchiseDraftEdit() {
+    const ctx = this.ctx;
+    const fr = this.state.franchise;
+    if (!fr || !fr.draftClass) return;
+    const dc = fr.draftClass;
+    ctx.fillStyle = "#0a1628"; ctx.fillRect(0, 0, CW, CH);
+    ctx.fillStyle = "#1a2e4a"; ctx.fillRect(0, 0, CW, 56);
+    ctx.fillStyle = "#cc99ff"; ctx.font = "bold 20px sans-serif"; ctx.textAlign = "left";
+    ctx.fillText("CUSTOM DRAFT CLASS EDITOR", 18, 36);
+    ctx.fillStyle = "#fff"; ctx.font = "11px sans-serif";
+    ctx.fillText("Edit name, position, or true OVR. Saved automatically.", 360, 36);
+    // Back
+    ctx.fillStyle = "#3a1a1a"; ctx.fillRect(CW - 100, 14, 84, 28);
+    ctx.fillStyle = "#ff8a8a"; ctx.font = "bold 13px sans-serif"; ctx.textAlign = "center";
+    ctx.fillText("◀ BACK", CW - 58, 33);
+
+    // Headers
+    ctx.fillStyle = "#d4af37"; ctx.font = "bold 11px sans-serif"; ctx.textAlign = "left";
+    ctx.fillText("RNK",   30,  78);
+    ctx.fillText("NAME",  75,  78);
+    ctx.fillText("POS",   320, 78);
+    ctx.fillText("OVR",   430, 78);
+    ctx.fillText("ARCH",  560, 78);
+
+    // Show first 16 by trueOvr desc, only undrafted
+    const list = dc.prospects.filter(p => p.pickedBy === undefined).sort((a, b) => b.trueOvr - a.trueOvr);
+    const rowH = 26, visible = 16;
+    this.draftEditCursor = Math.max(0, Math.min(this.draftEditCursor, Math.max(0, list.length - visible)));
+    const start = this.draftEditCursor;
+    const end = Math.min(list.length, start + visible);
+    for (let i = start; i < end; i++) {
+      const p = list[i]!;
+      const y = 88 + (i - start) * rowH;
+      if ((i - start) % 2 === 0) { ctx.fillStyle = "rgba(255,255,255,0.03)"; ctx.fillRect(20, y, CW - 40, rowH); }
+      ctx.fillStyle = "#fff"; ctx.font = "11px sans-serif"; ctx.textAlign = "left";
+      ctx.fillText(`${i + 1}`, 30, y + 17);
+      ctx.font = "bold 12px sans-serif";
+      ctx.fillText(p.name, 75, y + 17);
+      // POS cycle button
+      ctx.fillStyle = "#1f3658"; ctx.fillRect(310, y + 4, 80, 18);
+      ctx.fillStyle = "#fff"; ctx.font = "bold 11px sans-serif"; ctx.textAlign = "center";
+      ctx.fillText(`◀ ${p.pos} ▶`, 350, y + 17);
+      // OVR -/+ buttons
+      ctx.fillStyle = "#3a1a1a"; ctx.fillRect(420, y + 4, 18, 18);
+      ctx.fillStyle = "#fff"; ctx.fillText("−", 429, y + 17);
+      ctx.fillStyle = p.trueOvr >= 88 ? "#ffd700" : p.trueOvr >= 80 ? "#7af68a" : "#fff";
+      ctx.font = "bold 14px sans-serif";
+      ctx.fillText(String(p.trueOvr), 460, y + 18);
+      ctx.fillStyle = "#1a3a1a"; ctx.fillRect(485, y + 4, 18, 18);
+      ctx.fillStyle = "#fff"; ctx.font = "bold 11px sans-serif"; ctx.fillText("+", 494, y + 17);
+      // Arch (display only — randomize button)
+      ctx.fillStyle = "#332244"; ctx.fillRect(545, y + 4, 110, 18);
+      ctx.strokeStyle = "#cc99ff"; ctx.lineWidth = 1; ctx.strokeRect(545.5, y + 4.5, 109, 17);
+      ctx.fillStyle = "#cc99ff"; ctx.font = "bold 10px sans-serif"; ctx.textAlign = "center";
+      ctx.fillText(`↻ ${p.arch}`, 600, y + 16);
+      // Regenerate name button
+      ctx.fillStyle = "#222"; ctx.fillRect(700, y + 4, 80, 18);
+      ctx.fillStyle = "#aaa"; ctx.font = "bold 10px sans-serif"; ctx.textAlign = "center";
+      ctx.fillText("🎲 NAME", 740, y + 16);
+    }
+
+    // Scroll
+    if (list.length > visible) {
+      ctx.fillStyle = "#1f3658"; ctx.fillRect(CW - 60, 88, 30, 24); ctx.fillRect(CW - 60, CH - 60, 30, 24);
+      ctx.fillStyle = "#fff"; ctx.font = "bold 12px sans-serif"; ctx.textAlign = "center";
+      ctx.fillText("▲", CW - 45, 104);
+      ctx.fillText("▼", CW - 45, CH - 44);
+    }
+
+    // Footer
+    ctx.fillStyle = "rgba(255,255,255,0.6)"; ctx.font = "11px sans-serif"; ctx.textAlign = "center";
+    ctx.fillText("Cycle pos with arrows • adjust OVR with −/+ • randomize arch / name with the right buttons", CW / 2, CH - 14);
+  }
+
+  private checkDraftEditClick(mx: number, my: number) {
+    const fr = this.state.franchise;
+    if (!fr || !fr.draftClass) { this.state.phase = "franchise_hub"; return; }
+    const dc = fr.draftClass;
+    if (mx > CW - 100 && mx < CW - 16 && my > 14 && my < 42) { this.state.phase = "franchise_draft_lobby"; saveFranchise(fr); return; }
+    const list = dc.prospects.filter(p => p.pickedBy === undefined).sort((a, b) => b.trueOvr - a.trueOvr);
+    const visible = 16, rowH = 26;
+    if (list.length > visible && mx > CW - 60 && mx < CW - 30) {
+      if (my > 88 && my < 112)         { this.draftEditCursor = Math.max(0, this.draftEditCursor - 5); return; }
+      if (my > CH - 60 && my < CH - 36){ this.draftEditCursor = Math.min(list.length - visible, this.draftEditCursor + 5); return; }
+    }
+    const POS_CYCLE: Position[] = ['QB','RB','WR','TE','LT','LG','C','RG','RT','LE','DT','RE','MLB','OLB','CB','FS','SS','K','P'];
+    const start = this.draftEditCursor;
+    const end = Math.min(list.length, start + visible);
+    for (let i = start; i < end; i++) {
+      const p = list[i]!;
+      const y = 88 + (i - start) * rowH;
+      // POS cycle (left half = back, right half = forward)
+      if (mx > 310 && mx < 390 && my > y + 4 && my < y + 22) {
+        const idx = POS_CYCLE.indexOf(p.pos);
+        const dir = mx < 350 ? -1 : +1;
+        const next = POS_CYCLE[(idx + dir + POS_CYCLE.length) % POS_CYCLE.length]!;
+        p.pos = next;
+        saveFranchise(fr); return;
+      }
+      // OVR -
+      if (mx > 420 && mx < 438 && my > y + 4 && my < y + 22) {
+        p.trueOvr = Math.max(50, p.trueOvr - 1);
+        p.scoutedOvr = p.trueOvr;
+        saveFranchise(fr); return;
+      }
+      // OVR +
+      if (mx > 485 && mx < 503 && my > y + 4 && my < y + 22) {
+        p.trueOvr = Math.min(99, p.trueOvr + 1);
+        p.scoutedOvr = p.trueOvr;
+        saveFranchise(fr); return;
+      }
+      // Randomize arch
+      if (mx > 545 && mx < 655 && my > y + 4 && my < y + 22) {
+        const archs: Archetype[] = ['Scrambler','Field General','Gunslinger','Mobile Passer','Power','Elusive','Receiving',
+          'Deep Threat','Route Technician','Possession','Vertical','Blocking','Pass Protector','Run Blocker','Athletic',
+          'Pass Rusher','Run Stopper','Ball Hawk','Hybrid','Power Leg','Accuracy','Directional'];
+        p.arch = archs[Math.floor(Math.random() * archs.length)]!;
+        saveFranchise(fr); return;
+      }
+      // Regenerate name (cycle pool)
+      if (mx > 700 && mx < 780 && my > y + 4 && my < y + 22) {
+        const FIRSTS = ['Tyrese','Marcus','Devin','Jalen','Cam','Drake','Trey','Khalil','Brock','Jaxon','Quinn'];
+        const LASTS = ['Carter','Williams','Robinson','Henderson','Worthy','Bowers','Penix','Harrison','Daniels'];
+        p.name = `${FIRSTS[Math.floor(Math.random() * FIRSTS.length)]} ${LASTS[Math.floor(Math.random() * LASTS.length)]}`;
+        saveFranchise(fr); return;
+      }
+    }
+  }
 }
+

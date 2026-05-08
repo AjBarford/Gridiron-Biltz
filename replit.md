@@ -67,6 +67,26 @@ Three CPU decision points now read `ROSTER_DB_2026[abbr]?.coaching` directly:
 - **CPU 4th-down decision** (`doPlayCall`, ~line 2087): replaces the old fixed `Math.random() < 0.55` PUNT/FG branch. `goChance = aggr/100` then modified — `*0.45` if `distance ≥ 5`, `*1.30` if `distance ≤ 2`, raised to ≥0.85 if late+desperate (Q4 & down ≥7), `*0.40` if late+closing-out (Q4 & up ≥7), clamped `[0.05, 0.97]`. Roll happens twice (once for FG, once for punt) so a high-aggression coach genuinely goes for it.
 - **CPU offensive picker** (`selectCPUPlay`, ~line 6358): early-down balanced pool now branches on `oCoach.off` — Air Raid favors short+deep passes, Vertical Attack favors deep, West Coast favors short+runs, Run Heavy favors inside+outside runs, RPO-focused favors the `rpo` play + short passes, Balanced is the legacy 2:1 run/pass mix. The 3rd-and-long pass branch also biases short vs deep by style. Goal-line / Hail Mary / clock-killing branches unchanged.
 
+## Rookie Draft (Franchise)
+
+Full 7-round (224-pick) rookie draft. Module: `franchise.ts` (~370 lines appended after `phaseLabel`). New phases in `GameEngine.ts`: `franchise_draft_lobby | franchise_draft | franchise_draft_class_edit` (added to all 6 blacklist sites + render router + click router + update switch).
+
+- **`Prospect`** — id, name, pos, age, college, hometown, arch, `trueOvr` (hidden), `scoutedOvr` (public estimate), `scoutGrade` (0-100), `trueRatings`, `pickedBy?`, `pickNum?`.
+- **`DraftClass`** — `year`, 224 `prospects[]`, `draftOrder[]` (length 224), `pickIdx`, `scoutPoints`, `completed`. Optional on `FranchiseState` (`fr.draftClass?`); save format stays `v: 2`. Lazy-init in `enterFranchiseMode` for old saves; eagerly init in hub `reset` so SCOUT button shows immediately.
+- **`generateDraftClass(year)`** — 224 prospects via weighted positional distribution (POS_WEIGHTS). `rollTrueOvr(idx)` tiers: pick<6 → 89-95, <24 → 83-90, <60 → 78-85, <110 → 72-80, <170 → 66-74, else 58-68. `rollTrueRatings(pos, ovr)` jitters per-position relevant attrs. Sorted by trueOvr desc.
+- **`computeDraftOrder(fr)`** — non-playoff teams worst→best from sorted standings, then WC losers, DIV losers, CC losers, SB loser, SB winner last. Repeated 7x = 224 entries. Built when entering draft post-SB (in `checkFranchiseModalClick` champion path + hub `draft` action).
+- **Scouting** — User earns 5 scout points per week (in `finishFranchiseGame` and `simEntireWeek` after week advance, capped at 120). `scoutProspect(dc, id, 5)` → +25 grade, `scoutedOvr` linearly interpolates toward `trueOvr` (`t = grade/100`). UI shows `78±8` style wobble that narrows as grade rises.
+- **`cpuPickProspect(teamIdx, dc, fr)`** — CPU sees `0.3*scouted + 0.7*true` (better info than user). Picks from top-12 by CPU view, scored = `cpuView + needScore*0.55 + rand*4`. `teamNeedScore` = `95 - max OVR at pos` (counting roster + signings).
+- **`makePick(fr, dc, prospect, teamIdx)`** — sets pickedBy/pickNum, generates unique jersey (random retry → deterministic 1..99 fallback), pushes a `RatedPlayer` (with `prospect.trueRatings`) into `fr.signings[abbr]` so they immediately count for `teamRating()` and future seasons. Bumps `pickIdx`; sets `completed` at 224.
+- **Draft trigger** — Champion screen click in `checkFranchiseModalClick` routes to `franchise_draft_lobby` if `draftClass && !completed` (instead of main_menu). Hub button `draft` shows "🎓 ENTER ROOKIE DRAFT" post-SB / "🎓 SCOUT PROSPECTS" pre-SB / "🎓 RESUME DRAFT" mid-draft.
+- **`tickDraft(dt)`** in update loop — counts down `draftStageTimer` (1.4s after each pick = on-stage celebration). Once stage clears, if CPU is on the clock, throttles auto-picks to one per 0.9s.
+- **UI**:
+  - **Lobby** (`rFranchiseDraftLobby`): top-50 board sorted by scoutedOvr, per-row SCOUT (-5) button + scout grade bar. EDIT CUSTOM CLASS button (top-right) → editor. START DRAFT button (bottom-center, only post-SB).
+  - **Live draft** (`rFranchiseDraft`): header with current pick / round / on-the-clock team chip (gold "⏰ YOU'RE UP" if user). Left = best-available board with DRAFT button per row (only when user on clock + stage timer 0). Right = recent picks panel (last 14). On-stage overlay = team-color stage gradient + walking-in stick figure with jersey #, "WITH THE #N PICK..." headline, prospect name/pos/college/OVR, tiered reaction text (>=88 elite, >=80 solid, else upside).
+  - **Editor** (`rFranchiseDraftEdit`): list of undrafted prospects sorted by trueOvr. Per-row: ◀POS▶ cycle, OVR −/+, ↻ARCH randomize, 🎲NAME randomize. All edits saved on click.
+- **Transient state** (private fields, NOT persisted): `draftScroll`, `draftSelectedProspectId`, `draftStageTimer`, `draftLastPick`, `draftCpuTimer`, `draftEditCursor`.
+- **Gotcha**: `Position` and `Archetype` types must be imported from `roster2026` (existing import block at top of GameEngine.ts has both — don't duplicate).
+
 ## Franchise Mode
 
 Single-season league simulation playable from the **Franchise Mode** main-menu button. Saved to `localStorage` (`gridiron_franchise_v1`).

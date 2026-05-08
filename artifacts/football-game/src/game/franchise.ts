@@ -11,7 +11,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { TEAMS } from './teams';
-import { ROSTER_DB_2026, type RatedPlayer } from './roster2026';
+import { ROSTER_DB_2026, type RatedPlayer, type Position, type Archetype } from './roster2026';
 
 // ── Last season's Super Bowl champion (alt-universe 2025 result) ────────────
 // Used by Franchise Hub "Defending champ" card before any history is built.
@@ -104,6 +104,10 @@ export interface FranchiseState {
   signings: Record<string, RatedPlayer[]>;
   /** Defending champion abbr (carried into next season). */
   defendingChampAbbr: string;
+  /** Optional: rookie draft class (lazy-generated after Super Bowl). */
+  draftClass?: DraftClass;
+  /** Optional: user-edited custom prospects (override draftClass.prospects when set). */
+  customDraftClass?: Prospect[];
 }
 
 export interface TeamStanding {
@@ -824,4 +828,360 @@ export function phaseLabel(week: number): string {
   if (week === 20) return 'Conference Championship';
   if (week === 21) return 'Super Bowl';
   return 'Offseason';
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//   ROOKIE DRAFT MODULE
+// ═══════════════════════════════════════════════════════════════════════════
+
+export interface Prospect {
+  id: string;
+  name: string;
+  pos: Position;
+  age: number;            // 20-23
+  college: string;
+  hometown: string;
+  arch: Archetype;
+  /** Hidden true overall — only fully revealed at scoutGrade=100. */
+  trueOvr: number;
+  /** Public estimate that converges toward trueOvr as scoutGrade rises. */
+  scoutedOvr: number;
+  /** 0..100 — how much the user knows about this prospect. CPU teams have
+   *  their own scoutGrade per prospect (not modelled, treated as 60 baseline). */
+  scoutGrade: number;
+  /** True hidden ratings (revealed proportionally with scoutGrade). */
+  trueRatings: {
+    spd?: number; str?: number; agi?: number; awr?: number;
+    tha?: number; thp?: number; cat?: number; rte?: number;
+    tak?: number; psr?: number; cov?: number;
+  };
+  /** Set after the prospect is drafted. */
+  pickedBy?: number;       // teamIdx
+  pickNum?: number;        // 1-based overall pick
+}
+
+export interface DraftClass {
+  year: number;            // draft year, e.g. 2027 for the 2026 season's draft
+  prospects: Prospect[];
+  /** Length 224 (32×7). Each entry = teamIdx of who picks at that overall position. */
+  draftOrder: number[];
+  /** 0-based overall pick index (0..223). */
+  pickIdx: number;
+  /** User's remaining scout points (earned weekly during the season). */
+  scoutPoints: number;
+  completed: boolean;
+}
+
+const COLLEGES = [
+  'Alabama', 'Georgia', 'Ohio State', 'Michigan', 'Texas', 'Oregon', 'LSU',
+  'Penn State', 'Notre Dame', 'USC', 'Florida', 'Clemson', 'Tennessee',
+  'Oklahoma', 'Miami', 'Auburn', 'Wisconsin', 'Iowa', 'Washington', 'Utah',
+  'Texas A&M', 'Florida State', 'Stanford', 'TCU', 'North Carolina',
+  'Pittsburgh', 'Mississippi', 'Kentucky', 'Indiana', 'Boise State',
+  'Colorado', 'Arizona', 'Cincinnati', 'NC State', 'Kansas State',
+];
+
+const HOMETOWNS = [
+  'Houston, TX', 'Atlanta, GA', 'Miami, FL', 'Los Angeles, CA',
+  'Chicago, IL', 'Detroit, MI', 'Philadelphia, PA', 'Dallas, TX',
+  'Phoenix, AZ', 'Charlotte, NC', 'Tampa, FL', 'Jacksonville, FL',
+  'Cleveland, OH', 'Cincinnati, OH', 'Pittsburgh, PA', 'St. Louis, MO',
+  'Memphis, TN', 'Nashville, TN', 'Seattle, WA', 'Denver, CO',
+  'New Orleans, LA', 'Baltimore, MD', 'Buffalo, NY', 'Newark, NJ',
+];
+
+const PROSPECT_FIRSTS = [
+  'Tyrese', 'Marcus', 'Devin', 'Jalen', 'Cam', 'Drake', 'Trey', 'Khalil',
+  'Brock', 'Jaxon', 'Quinn', 'Reggie', 'Malachi', 'Rashawn', 'Bryce',
+  'Tariq', 'Amarius', 'Ladd', 'Kayvon', 'Will', 'Travon', 'Emeka',
+  'Damar', 'Xavier', 'Jameson', 'Zion', 'Caleb', 'Bo', 'Drew', 'Anthony',
+  'Marvin', 'Rome', 'Olu', 'JJ', 'Joe', 'Garrett', 'Spencer', 'Tre',
+];
+
+const PROSPECT_LASTS = [
+  'Carter', 'Williams', 'Robinson', 'Henderson', 'Worthy', 'Bowers',
+  'Penix', 'Harrison', 'Daniels', 'McCarthy', 'Maye', 'Mitchell',
+  'Latham', 'Alt', 'Fashanu', 'Sanders', 'Verse', 'Newton', 'Wiggins',
+  'Arnold', 'Kelly', 'Robinson', 'Powers', 'McConkey', 'Pearsall',
+  'Coleman', 'Franklin', 'Burton', 'Wilson', 'Murphy', 'Trice', 'Latu',
+  'Booker', 'Mims', 'Thomas', 'Estime', 'Allen', 'Tracy',
+];
+
+/** Position weights for a realistic 224-prospect class (rough NFL distribution). */
+const POS_WEIGHTS: Array<{ pos: Position; w: number }> = [
+  { pos: 'QB', w: 14 },  { pos: 'RB', w: 18 },
+  { pos: 'WR', w: 30 },  { pos: 'TE', w: 12 },
+  { pos: 'LT', w: 10 },  { pos: 'LG', w: 10 }, { pos: 'C', w: 8 },
+  { pos: 'RG', w: 10 },  { pos: 'RT', w: 10 },
+  { pos: 'LE', w: 12 },  { pos: 'DT', w: 18 }, { pos: 'RE', w: 12 },
+  { pos: 'MLB', w: 14 }, { pos: 'OLB', w: 18 },
+  { pos: 'CB', w: 22 },  { pos: 'FS', w: 8 },  { pos: 'SS', w: 8 },
+  { pos: 'K', w: 4 },    { pos: 'P', w: 4 },
+];
+
+function pickPos(): Position {
+  const total = POS_WEIGHTS.reduce((a, b) => a + b.w, 0);
+  let r = Math.random() * total;
+  for (const e of POS_WEIGHTS) { r -= e.w; if (r <= 0) return e.pos; }
+  return 'WR';
+}
+
+const ARCH_BY_POS: Record<string, Archetype[]> = {
+  QB: ['Scrambler', 'Field General', 'Gunslinger', 'Mobile Passer'],
+  RB: ['Power', 'Elusive', 'Receiving'],
+  WR: ['Deep Threat', 'Route Technician', 'Possession'],
+  TE: ['Vertical', 'Blocking', 'Receiving'],
+  LT: ['Pass Protector', 'Run Blocker', 'Athletic'],
+  LG: ['Pass Protector', 'Run Blocker', 'Athletic'],
+  C:  ['Pass Protector', 'Run Blocker', 'Athletic'],
+  RG: ['Pass Protector', 'Run Blocker', 'Athletic'],
+  RT: ['Pass Protector', 'Run Blocker', 'Athletic'],
+  LE: ['Pass Rusher', 'Run Stopper', 'Hybrid'],
+  DT: ['Run Stopper', 'Pass Rusher', 'Hybrid'],
+  RE: ['Pass Rusher', 'Run Stopper', 'Hybrid'],
+  MLB:['Run Stopper', 'Hybrid', 'Ball Hawk'],
+  OLB:['Pass Rusher', 'Hybrid', 'Run Stopper'],
+  CB: ['Ball Hawk', 'Hybrid', 'Run Stopper'],
+  FS: ['Ball Hawk', 'Hybrid'],
+  SS: ['Run Stopper', 'Ball Hawk', 'Hybrid'],
+  K:  ['Power Leg', 'Accuracy', 'Directional'],
+  P:  ['Power Leg', 'Directional', 'Accuracy'],
+};
+
+/** Distribution of true OVR across the 224-pick class:
+ *  ~6 elite (90-95), ~18 high (85-89), ~36 solid (80-84),
+ *  ~60 starter (74-79), ~70 dev (66-73), rest (60-65). */
+function rollTrueOvr(overallPickIdx: number): number {
+  // First 32 trend much higher; later picks trail off.
+  if (overallPickIdx < 6)   return ri(89, 95);
+  if (overallPickIdx < 24)  return ri(83, 90);
+  if (overallPickIdx < 60)  return ri(78, 85);
+  if (overallPickIdx < 110) return ri(72, 80);
+  if (overallPickIdx < 170) return ri(66, 74);
+  return ri(58, 68);
+}
+
+function rollTrueRatings(pos: Position, ovr: number) {
+  const base = ovr;
+  const j = (delta: number) => clampN(base + ri(-8, 8) + delta, 35, 99);
+  const r: Prospect['trueRatings'] = {};
+  if (pos === 'QB') {
+    r.thp = j(2); r.tha = j(1); r.awr = j(-2); r.spd = j(-12); r.agi = j(-6);
+  } else if (pos === 'RB') {
+    r.spd = j(4); r.agi = j(3); r.str = j(-2); r.cat = j(-8); r.awr = j(-6);
+  } else if (pos === 'WR') {
+    r.spd = j(5); r.cat = j(2); r.rte = j(0); r.agi = j(2); r.str = j(-12);
+  } else if (pos === 'TE') {
+    r.cat = j(0); r.str = j(-2); r.spd = j(-6); r.rte = j(-2);
+  } else if (['LT','LG','C','RG','RT'].includes(pos)) {
+    r.str = j(6); r.awr = j(-2); r.spd = j(-22); r.agi = j(-10);
+  } else if (['LE','DT','RE'].includes(pos)) {
+    r.str = j(5); r.psr = j(2); r.spd = j(-8); r.tak = j(2);
+  } else if (['MLB','OLB'].includes(pos)) {
+    r.tak = j(3); r.awr = j(0); r.spd = j(-2); r.cov = j(-4); r.str = j(-2);
+  } else if (pos === 'CB') {
+    r.spd = j(5); r.cov = j(3); r.tak = j(-6); r.agi = j(2);
+  } else if (['FS','SS'].includes(pos)) {
+    r.spd = j(2); r.cov = j(0); r.tak = j(0); r.awr = j(0);
+  } else {
+    r.awr = j(2); r.str = j(0);
+  }
+  return r;
+}
+
+let _prospectCounter = 0;
+function makeProspect(overallIdx: number): Prospect {
+  const pos = pickPos();
+  const trueOvr = rollTrueOvr(overallIdx);
+  const archs = ARCH_BY_POS[pos] ?? ['Hybrid'];
+  const arch = archs[ri(0, archs.length - 1)]!;
+  const first = PROSPECT_FIRSTS[ri(0, PROSPECT_FIRSTS.length - 1)]!;
+  const last  = PROSPECT_LASTS[ri(0, PROSPECT_LASTS.length - 1)]!;
+  // Initial public estimate: noisy +/- 8 wobble around true. Scouting tightens.
+  const noise = ri(-8, 8);
+  const scoutedOvr = clampN(trueOvr + noise, 50, 99);
+  _prospectCounter++;
+  return {
+    id: `p${_prospectCounter}_${Date.now() % 100000}`,
+    name: `${first} ${last}`,
+    pos,
+    age: ri(20, 23),
+    college: COLLEGES[ri(0, COLLEGES.length - 1)]!,
+    hometown: HOMETOWNS[ri(0, HOMETOWNS.length - 1)]!,
+    arch,
+    trueOvr,
+    scoutedOvr,
+    scoutGrade: 0,
+    trueRatings: rollTrueRatings(pos, trueOvr),
+  };
+}
+
+/** Build the 224-pick draft order: non-playoff teams worst→best (1-18),
+ *  then losers of each playoff round (WC=19-30, DIV=31-38, CC=39-40, SB=41-42),
+ *  then the SB winner picks last (32). For rounds 2-7, repeat the same
+ *  round-1 order. */
+export function computeDraftOrder(fr: FranchiseState): number[] {
+  const standings = computeStandings(fr);
+  const sorted = sortByStandings(standings.slice());
+  // Playoff finishes for tie-breaker:
+  const seedsAFC = computeSeeds(fr, 0);
+  const seedsNFC = computeSeeds(fr, 1);
+  const playoffSet = new Set<number>([
+    ...seedsAFC.map(s => s.teamIdx),
+    ...seedsNFC.map(s => s.teamIdx),
+  ]);
+  // Non-playoff teams: worst record first (reverse standings).
+  const nonPlayoff = sorted.filter(s => !playoffSet.has(s.teamIdx)).reverse().map(s => s.teamIdx);
+  // Playoff teams: order by exit round (earlier exit = earlier pick).
+  // Use playoff matchups to determine who lost where.
+  const lostInWC: number[] = [], lostInDIV: number[] = [], lostInCC: number[] = [];
+  let lostInSB: number | null = null;
+  let wonSB: number | null = fr.champion;
+  for (const m of fr.playoffs) {
+    if (!m.played || m.homeScore === null || m.awayScore === null) continue;
+    const loser = m.homeScore < m.awayScore ? m.homeIdx : m.awayIdx;
+    if (m.week === 18) lostInWC.push(loser);
+    else if (m.week === 19) lostInDIV.push(loser);
+    else if (m.week === 20) lostInCC.push(loser);
+    else if (m.week === 21) lostInSB = loser;
+  }
+  // Sort each tier worst→best by record (reuse standings order).
+  const sortedIdxOf = (idx: number) => sorted.findIndex(s => s.teamIdx === idx);
+  const sortByRecAsc = (arr: number[]) => arr.slice().sort((a, b) => sortedIdxOf(b) - sortedIdxOf(a));
+  const round1: number[] = [
+    ...nonPlayoff,
+    ...sortByRecAsc(lostInWC),
+    ...sortByRecAsc(lostInDIV),
+    ...sortByRecAsc(lostInCC),
+    ...(lostInSB !== null ? [lostInSB] : []),
+    ...(wonSB !== null ? [wonSB] : []),
+  ];
+  // Pad in case some teams missing (shouldn't happen but defensive)
+  for (let i = 0; i < TEAMS.length; i++) {
+    if (!round1.includes(i)) round1.unshift(i);
+  }
+  // Repeat round 1 order for 7 rounds = 224 picks
+  const out: number[] = [];
+  for (let r = 0; r < 7; r++) out.push(...round1);
+  return out;
+}
+
+/** Generate a fresh 224-prospect class for the given draft year. */
+export function generateDraftClass(year: number): DraftClass {
+  const prospects: Prospect[] = [];
+  for (let i = 0; i < 224; i++) prospects.push(makeProspect(i));
+  // Sort by true OVR descending so the natural order roughly matches "consensus board"
+  prospects.sort((a, b) => b.trueOvr - a.trueOvr);
+  return {
+    year,
+    prospects,
+    draftOrder: [],         // populated when entering draft (needs final standings)
+    pickIdx: 0,
+    scoutPoints: 0,
+    completed: false,
+  };
+}
+
+/** Spend N scout points to raise scoutGrade on a prospect.
+ *  Raises grade by ~5 per point, max 100. Tightens scoutedOvr toward trueOvr. */
+export function scoutProspect(dc: DraftClass, prospectId: string, points: number): boolean {
+  if (points <= 0 || dc.scoutPoints < points) return false;
+  const p = dc.prospects.find(x => x.id === prospectId);
+  if (!p || p.pickedBy !== undefined) return false;
+  const newGrade = Math.min(100, p.scoutGrade + points * 5);
+  p.scoutGrade = newGrade;
+  // scoutedOvr converges: at grade 0 we keep the noisy value; at grade 100 we know exact.
+  const t = newGrade / 100;
+  p.scoutedOvr = Math.round(p.scoutedOvr * (1 - t) + p.trueOvr * t);
+  dc.scoutPoints -= points;
+  return true;
+}
+
+/** Award scouting points to the user (called weekly in regular season). */
+export function awardWeeklyScoutPoints(fr: FranchiseState, points = 5): void {
+  if (!fr.draftClass) return;
+  fr.draftClass.scoutPoints = Math.min(120, fr.draftClass.scoutPoints + points);
+}
+
+/** Heuristic: a team's positional need score (higher = bigger hole). */
+function teamNeedScore(teamIdx: number, pos: Position, fr: FranchiseState): number {
+  const abbr = TEAMS[teamIdx]!.abbr;
+  const roster = ROSTER_DB_2026[abbr];
+  if (!roster) return 5;
+  // Best player at this position currently on roster
+  const same = roster.players.filter(p => p.pos === pos);
+  // Add this season's signings/draftees too
+  const extras = (fr.signings[abbr] ?? []).filter(p => p.pos === pos);
+  const all = same.concat(extras);
+  if (all.length === 0) return 35;        // gaping hole
+  const top = Math.max(...all.map(p => p.ovr));
+  // Lower top = bigger need
+  return clampN(95 - top, 0, 40);
+}
+
+/** CPU pick logic: best available scaled by team need. Uses scoutedOvr-equivalent
+ *  (CPU treated as ~70 grade so they have decent but imperfect info). */
+export function cpuPickProspect(teamIdx: number, dc: DraftClass, fr: FranchiseState): Prospect | null {
+  const available = dc.prospects.filter(p => p.pickedBy === undefined);
+  if (available.length === 0) return null;
+  // CPU "knows" 70% of the gap between scoutedOvr and trueOvr
+  const cpuView = (p: Prospect) => Math.round(p.scoutedOvr * 0.3 + p.trueOvr * 0.7);
+  // Best 12 by CPU view
+  const top = available.slice().sort((a, b) => cpuView(b) - cpuView(a)).slice(0, 12);
+  let best: Prospect | null = null;
+  let bestScore = -1;
+  for (const p of top) {
+    const score = cpuView(p) + teamNeedScore(teamIdx, p.pos, fr) * 0.55 + Math.random() * 4;
+    if (score > bestScore) { bestScore = score; best = p; }
+  }
+  return best;
+}
+
+/** Assign a pick to a team. Mutates the prospect + adds them to the team's
+ *  roster signings so they show up in future ratings. */
+export function makePick(fr: FranchiseState, dc: DraftClass, prospect: Prospect, teamIdx: number): void {
+  const overall = dc.pickIdx + 1;
+  prospect.pickedBy = teamIdx;
+  prospect.pickNum = overall;
+  // Add to team signings (uses RatedPlayer shape from the prospect's true ratings)
+  const abbr = TEAMS[teamIdx]!.abbr;
+  if (!fr.signings[abbr]) fr.signings[abbr] = [];
+  // Generate a unique jersey number not already on roster
+  const used = new Set<number>([
+    ...(ROSTER_DB_2026[abbr]?.players.map(p => p.num) ?? []),
+    ...fr.signings[abbr].map(p => p.num),
+  ]);
+  let num = ri(20, 95);
+  for (let tries = 0; tries < 50 && used.has(num); tries++) num = ri(1, 99);
+  // Deterministic fallback: walk 1..99 to guarantee uniqueness if random missed.
+  if (used.has(num)) {
+    for (let n = 1; n <= 99; n++) { if (!used.has(n)) { num = n; break; } }
+  }
+  const rated: RatedPlayer = {
+    num,
+    name: prospect.name,
+    pos: prospect.pos,
+    ovr: prospect.trueOvr,
+    arch: prospect.arch,
+    ...prospect.trueRatings,
+  };
+  fr.signings[abbr].push(rated);
+  dc.pickIdx += 1;
+  if (dc.pickIdx >= dc.draftOrder.length) dc.completed = true;
+}
+
+/** Returns the team currently on the clock, or null when draft is over. */
+export function teamOnClock(dc: DraftClass): number | null {
+  if (dc.completed || dc.pickIdx >= dc.draftOrder.length) return null;
+  return dc.draftOrder[dc.pickIdx] ?? null;
+}
+
+/** Round number (1-7) for the current pick. */
+export function currentRound(dc: DraftClass): number {
+  return Math.floor(dc.pickIdx / 32) + 1;
+}
+
+/** Pick number within the current round (1-32). */
+export function pickInRound(dc: DraftClass): number {
+  return (dc.pickIdx % 32) + 1;
 }
