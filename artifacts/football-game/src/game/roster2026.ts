@@ -132,6 +132,95 @@ export const COACHING_CANON_2026: Record<string, Partial<CoachingStaff>> = {
     ocName: 'Brian Daboll', off: 'Air Raid', ocAggressiveness: 88,
     notes: 'Saleh-led hybrid front, Daboll Air Raid passing concepts',
   },
+  // ── 2026 Coaching Carousel ──
+  DET: {
+    hc: 'Dan Campbell', hcType: 'Aggressive',
+    hcAggressiveness: 99, fourthDownAggression: 96,
+    clockMgmt: 86, riskTolerance: 96, playerDevelopment: 92, gameAdjustment: 90,
+    notes: 'Bite kneecaps. Ultra-aggressive 4th-down identity.',
+  },
+  PHI: {
+    hc: 'Nick Sirianni', hcType: 'Offensive-minded',
+    hcAggressiveness: 88, fourthDownAggression: 92,
+    clockMgmt: 82, riskTolerance: 86, playerDevelopment: 84, gameAdjustment: 86,
+    off: 'RPO-focused', tempo: 'Fast',
+    notes: 'Tush-push enforcer, RPO + run-heavy with Hurts as runner',
+  },
+  NEP: {
+    hc: 'Mike Vrabel', hcType: 'Defensive-minded',
+    hcAggressiveness: 82, fourthDownAggression: 76,
+    clockMgmt: 88, riskTolerance: 72, playerDevelopment: 86, gameAdjustment: 88,
+    def: 'Hybrid', dcAggressiveness: 84,
+    notes: 'Physical, situational football — disciplined fronts',
+  },
+  LAR: {
+    hc: 'Sean McVay', hcType: 'Offensive-minded',
+    hcAggressiveness: 90, fourthDownAggression: 82,
+    clockMgmt: 92, riskTolerance: 80, playerDevelopment: 88, gameAdjustment: 96,
+    off: 'West Coast', tempo: 'Fast', ocAggressiveness: 90,
+    notes: 'Wide-zone, play-action concepts off 11 personnel',
+  },
+  SF4: {
+    hc: 'Kyle Shanahan', hcType: 'Offensive-minded',
+    hcAggressiveness: 86, fourthDownAggression: 80,
+    clockMgmt: 88, riskTolerance: 78, playerDevelopment: 90, gameAdjustment: 96,
+    off: 'West Coast', tempo: 'Average', ocAggressiveness: 88,
+    notes: 'Outside-zone identity, scheming receivers open',
+  },
+  SEA: {
+    hc: 'Mike Macdonald', hcType: 'Defensive-minded',
+    hcAggressiveness: 80, fourthDownAggression: 74,
+    clockMgmt: 84, riskTolerance: 72, playerDevelopment: 86, gameAdjustment: 90,
+    def: 'Hybrid', dcAggressiveness: 88,
+    notes: 'Multiple-look defense, late-down coverage disguises',
+  },
+  DAL: {
+    hc: 'Brian Schottenheimer', hcType: 'Offensive-minded',
+    hcAggressiveness: 78, fourthDownAggression: 74,
+    clockMgmt: 80, riskTolerance: 70, playerDevelopment: 78, gameAdjustment: 80,
+    off: 'Balanced', tempo: 'Average', ocAggressiveness: 80,
+    notes: 'Pass-first balanced attack with downhill run game',
+  },
+  // Bills: alt-universe — Joe Brady promoted to HC
+  BUF: {
+    hc: 'Joe Brady', hcType: 'Offensive-minded',
+    hcAggressiveness: 90, fourthDownAggression: 84,
+    clockMgmt: 80, riskTolerance: 86, playerDevelopment: 84, gameAdjustment: 86,
+    off: 'Vertical Attack', tempo: 'Fast', ocAggressiveness: 90,
+    notes: 'Allen-led RPO + designed QB runs in red zone',
+  },
+  // Raiders: Klint Kubiak elevated to HC
+  LVR: {
+    hc: 'Klint Kubiak', hcType: 'Offensive-minded',
+    hcAggressiveness: 82, fourthDownAggression: 78,
+    clockMgmt: 82, riskTolerance: 76, playerDevelopment: 82, gameAdjustment: 84,
+    off: 'West Coast', tempo: 'Average', ocAggressiveness: 82,
+    notes: 'Shanahan-tree wide-zone, play-action layering',
+  },
+  // Steelers: alt-universe — Mike McCarthy takes over
+  PIT: {
+    hc: 'Mike McCarthy', hcType: 'Offensive-minded',
+    hcAggressiveness: 76, fourthDownAggression: 72,
+    clockMgmt: 88, riskTolerance: 70, playerDevelopment: 84, gameAdjustment: 84,
+    off: 'Balanced', tempo: 'Average', ocAggressiveness: 80,
+    notes: 'Pro-style West Coast offense, two-back personnel groupings',
+  },
+  // Browns: Todd Monken elevated to HC
+  CLE: {
+    hc: 'Todd Monken', hcType: 'Offensive-minded',
+    hcAggressiveness: 86, fourthDownAggression: 82,
+    clockMgmt: 80, riskTolerance: 80, playerDevelopment: 84, gameAdjustment: 84,
+    off: 'Air Raid', tempo: 'Fast', ocAggressiveness: 90,
+    notes: 'Spread sets, vertical concepts off motion',
+  },
+  // Chiefs: Andy Reid (canonical)
+  KCC: {
+    hc: 'Andy Reid', hcType: 'Offensive-minded',
+    hcAggressiveness: 92, fourthDownAggression: 86,
+    clockMgmt: 78, riskTolerance: 86, playerDevelopment: 92, gameAdjustment: 98,
+    off: 'West Coast', tempo: 'Fast', ocAggressiveness: 92,
+    notes: 'Mahomes-led West Coast/spread hybrid, late-game wizardry',
+  },
 };
 
 // Apply canon overrides at module load. Safe: ROSTER_DB_2026 is a const ref,

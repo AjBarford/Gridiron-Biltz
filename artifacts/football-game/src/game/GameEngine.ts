@@ -40,8 +40,13 @@ import {
   phaseLabel as franchisePhaseLabel,
   userRecord as franchiseUserRecord,
   pushFeed as franchisePushFeed,
+  mvpRace,
+  leadersByCategory,
+  signFreeAgent,
+  creditGameStats,
   type FranchiseState,
   type Matchup,
+  type LeaderRow,
 } from "./franchise";
 
 // ═══════════════════════════════════════════════════════
@@ -537,6 +542,8 @@ export class GameEngine {
             "franchise_results",
             "franchise_playoffs",
             "franchise_champion",
+            "franchise_stats",
+            "franchise_freeagency",
           ].includes(this.state.phase)
         )
           this.togglePause();
@@ -690,6 +697,8 @@ export class GameEngine {
           "franchise_results",
           "franchise_playoffs",
           "franchise_champion",
+          "franchise_stats",
+          "franchise_freeagency",
         ].includes(ph)
       ) {
         this.togglePause();
@@ -797,9 +806,10 @@ export class GameEngine {
       this.initState();
     }
     if (ph === "franchise_hub") { this.checkFranchiseHubClick(x, y); return; }
+    if (ph === "franchise_freeagency") { this.checkFreeAgencyClick(x, y); return; }
     if (ph === "franchise_standings" || ph === "franchise_schedule" ||
         ph === "franchise_results"  || ph === "franchise_playoffs" ||
-        ph === "franchise_champion") {
+        ph === "franchise_champion"  || ph === "franchise_stats") {
       this.checkFranchiseModalClick(x, y);
       return;
     }
@@ -1571,6 +1581,8 @@ export class GameEngine {
       case "franchise_results":
       case "franchise_playoffs":
       case "franchise_champion":
+      case "franchise_stats":
+      case "franchise_freeagency":
         break;
     }
     // Sideline animation timer
@@ -3762,6 +3774,8 @@ export class GameEngine {
         "franchise_results",
         "franchise_playoffs",
         "franchise_champion",
+        "franchise_stats",
+        "franchise_freeagency",
       ].includes(ph)
     ) {
       cam.x = FW / 2;
@@ -3925,6 +3939,8 @@ export class GameEngine {
     else if (ph === "franchise_results") this.rFranchiseResults();
     else if (ph === "franchise_playoffs") this.rFranchisePlayoffs();
     else if (ph === "franchise_champion") this.rFranchiseChampion();
+    else if (ph === "franchise_stats") this.rFranchiseStats();
+    else if (ph === "franchise_freeagency") this.rFranchiseFreeAgency();
     else if (ph === "live" || ph === "ball_in_air") this.rLiveHint();
     else if (ph === "pause") this.rPause();
   }
@@ -8162,7 +8178,7 @@ export class GameEngine {
         // Find indices for rating comparison
         const userTeamIdx = TEAMS.indexOf(userIdx0);
         const oppTeamIdx  = TEAMS.indexOf(oppIdx0);
-        const userR = teamRating(userTeamIdx), oppR = teamRating(oppTeamIdx);
+        const userR = teamRating(userTeamIdx, fr), oppR = teamRating(oppTeamIdx, fr);
         if (userR >= oppR) uS += 3; else oS += 3;
       }
       const m = fr.playoffs.find(mm =>
@@ -8173,6 +8189,8 @@ export class GameEngine {
         if (userIsHome) { m.homeScore = uS; m.awayScore = oS; }
         else            { m.homeScore = oS; m.awayScore = uS; }
         m.played = true;
+        // User-played playoff games credit stats too.
+        creditGameStats(fr, m);
         // Defensive: ensure rest of round is simmed before advancing (in case
         // the user somehow entered the game without startFranchiseGame's
         // pre-sim, e.g. via a direct-restore code path in the future).
@@ -8247,6 +8265,8 @@ export class GameEngine {
     out.push({ id: 'sim', label: matchup ? '⏩  SIM WEEK (auto)' : '⏩  SIM WEEK' });
     out.push({ id: 'standings', label: '📊  STANDINGS' });
     out.push({ id: 'schedule',  label: '🗓  SCHEDULE' });
+    out.push({ id: 'stats',     label: '🏆  STATS  /  MVP RACE' });
+    out.push({ id: 'freeagency',label: '✍  FREE AGENCY' });
     out.push({ id: 'results',   label: '📰  LAST RESULTS' });
     if (fr.week >= 18) out.push({ id: 'playoffs', label: '🏈  PLAYOFF BRACKET' });
     out.push({ id: 'reset', label: '🗑  NEW FRANCHISE' });
@@ -8275,6 +8295,8 @@ export class GameEngine {
     }
     if (id === 'standings') { this.state.phase = "franchise_standings"; return; }
     if (id === 'schedule')  { this.state.phase = "franchise_schedule";  return; }
+    if (id === 'stats')     { this.state.phase = "franchise_stats";     return; }
+    if (id === 'freeagency'){ this.state.phase = "franchise_freeagency";return; }
     if (id === 'results')   { this.state.phase = "franchise_results";   return; }
     if (id === 'playoffs')  { this.state.phase = "franchise_playoffs";  return; }
     if (id === 'reset') {
@@ -8400,17 +8422,285 @@ export class GameEngine {
       ctx.fillText(buttons[i]!.label, bx + 14, by + 23);
     }
 
+    // ── Defending champion card (left, under matchup) ──
+    const champAbbr = fr.defendingChampAbbr;
+    const champTeam = TEAMS.find(t => t.abbr === champAbbr);
+    if (champTeam) {
+      const cy0 = 290;
+      ctx.fillStyle = "#1a1410";
+      ctx.fillRect(20, cy0, 380, 60);
+      ctx.fillStyle = champTeam.primary;
+      ctx.fillRect(20, cy0, 8, 60);
+      ctx.fillStyle = "#d4af37";
+      ctx.font = "bold 11px sans-serif";
+      ctx.textAlign = "left";
+      ctx.fillText(`👑  DEFENDING SUPER BOWL CHAMPION (${fr.season - 1})`, 38, cy0 + 20);
+      ctx.fillStyle = "#fff";
+      ctx.font = "bold 17px sans-serif";
+      ctx.fillText(`${champTeam.city} ${champTeam.name}`, 38, cy0 + 44);
+    }
+
+    // ── MVP race mini panel (right side, above buttons isn't space, so fit at bottom-right) ──
+    const mvp = mvpRace(fr, 3);
+    if (mvp.length > 0) {
+      const mx0 = cx + 60, my0 = 405, mw = 240, mh = 95;
+      ctx.fillStyle = "#0d1a2c";
+      ctx.fillRect(mx0, my0, mw, mh);
+      ctx.strokeStyle = "#d4af37";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(mx0 + 0.5, my0 + 0.5, mw - 1, mh - 1);
+      ctx.fillStyle = "#d4af37";
+      ctx.font = "bold 11px sans-serif";
+      ctx.textAlign = "left";
+      ctx.fillText("🏆  MVP RACE", mx0 + 10, my0 + 18);
+      ctx.font = "11px sans-serif";
+      ctx.fillStyle = "#fff";
+      for (let i = 0; i < mvp.length; i++) {
+        const r = mvp[i]!;
+        ctx.fillText(`${i + 1}. ${r.name} (${r.abbr}) — ${r.value}`, mx0 + 10, my0 + 38 + i * 16);
+      }
+    }
+
     // ── Recent feed (bottom strip) ──
     ctx.fillStyle = "#0d1a2c";
     ctx.fillRect(20, CH - 120, CW - 40, 100);
     ctx.fillStyle = "#d4af37";
     ctx.font = "bold 12px sans-serif";
+    ctx.textAlign = "left";
     ctx.fillText("RECENT", 32, CH - 100);
     ctx.fillStyle = "#fff";
     ctx.font = "12px sans-serif";
     const items = fr.feed.slice(0, 5);
     for (let i = 0; i < items.length; i++) {
       ctx.fillText(`• ${items[i]}`, 32, CH - 80 + i * 16);
+    }
+  }
+
+  // ── STATS / MVP RACE / LEAGUE LEADERS ──────────────────────────────────
+  private rFranchiseStats() {
+    const ctx = this.ctx;
+    const fr = this.state.franchise;
+    if (!fr) return;
+    ctx.fillStyle = "#0a1628";
+    ctx.fillRect(0, 0, CW, CH);
+    ctx.fillStyle = "#d4af37";
+    ctx.font = "bold 22px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("STATS  •  MVP RACE  •  LEAGUE LEADERS", CW / 2, 32);
+    ctx.fillStyle = "rgba(255,255,255,0.6)";
+    ctx.font = "11px sans-serif";
+    ctx.fillText("Click anywhere to return", CW / 2, 50);
+
+    // MVP RACE column
+    const drawList = (title: string, x: number, y: number, w: number, rows: LeaderRow[], unit: string) => {
+      ctx.fillStyle = "#16243a";
+      ctx.fillRect(x, y, w, 24);
+      ctx.fillStyle = "#d4af37";
+      ctx.font = "bold 12px sans-serif";
+      ctx.textAlign = "left";
+      ctx.fillText(title, x + 10, y + 17);
+      ctx.font = "11px sans-serif";
+      ctx.fillStyle = "#fff";
+      const visible = rows.slice(0, 8);
+      for (let i = 0; i < visible.length; i++) {
+        const r = visible[i]!;
+        const ry = y + 24 + i * 17 + 12;
+        ctx.fillStyle = i === 0 ? "#ffd700" : "#fff";
+        ctx.textAlign = "left";
+        ctx.fillText(`${i + 1}. ${r.name}  (${r.abbr})`, x + 8, ry);
+        ctx.textAlign = "right";
+        ctx.fillText(`${r.value} ${unit}`, x + w - 8, ry);
+      }
+      if (visible.length === 0) {
+        ctx.fillStyle = "rgba(255,255,255,0.4)";
+        ctx.textAlign = "center";
+        ctx.font = "11px italic sans-serif";
+        ctx.fillText("(no data yet — sim some weeks)", x + w / 2, y + 64);
+      }
+    };
+
+    const colW = 220, gap = 16;
+    const totalW = colW * 4 + gap * 3;
+    const startX = (CW - totalW) / 2;
+    const top = 70;
+    drawList("🏆  MVP RACE",      startX,                          top, colW, mvpRace(fr, 8),                            "pts");
+    drawList("PASSING YDS",       startX + (colW + gap),           top, colW, leadersByCategory(fr, 'passYds', 8),       "yds");
+    drawList("RUSHING YDS",       startX + (colW + gap) * 2,       top, colW, leadersByCategory(fr, 'rushYds', 8),       "yds");
+    drawList("RECEIVING YDS",     startX + (colW + gap) * 3,       top, colW, leadersByCategory(fr, 'recYds', 8),        "yds");
+
+    const top2 = 320;
+    drawList("PASS TD",           startX,                          top2, colW, leadersByCategory(fr, 'passTD', 8),       "TD");
+    drawList("RUSH TD",           startX + (colW + gap),           top2, colW, leadersByCategory(fr, 'rushTD', 8),       "TD");
+    drawList("SACKS",             startX + (colW + gap) * 2,       top2, colW, leadersByCategory(fr, 'sacks', 8),        "sk");
+    drawList("INTERCEPTIONS",     startX + (colW + gap) * 3,       top2, colW, leadersByCategory(fr, 'ints', 8),         "INT");
+  }
+
+  // ── FREE AGENCY ────────────────────────────────────────────────────────
+  /** Visible row count + scroll state for FA list. */
+  private faScroll = 0;
+  private rFranchiseFreeAgency() {
+    const ctx = this.ctx;
+    const fr = this.state.franchise;
+    if (!fr) return;
+    ctx.fillStyle = "#0a1628";
+    ctx.fillRect(0, 0, CW, CH);
+    // Header
+    ctx.fillStyle = "#1a2e4a";
+    ctx.fillRect(0, 0, CW, 56);
+    ctx.fillStyle = "#d4af37";
+    ctx.font = "bold 22px sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillText("FREE AGENCY", 18, 36);
+    ctx.fillStyle = "#fff";
+    ctx.font = "bold 13px sans-serif";
+    const team = TEAMS[fr.userTeamIdx]!;
+    ctx.fillText(`Signing for: ${team.city} ${team.name}`, 220, 36);
+
+    // Back button
+    ctx.fillStyle = "#3a1a1a";
+    ctx.fillRect(CW - 100, 14, 84, 28);
+    ctx.fillStyle = "#ff8a8a";
+    ctx.font = "bold 13px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("◀ BACK", CW - 58, 33);
+
+    // Column headers
+    const cols = [
+      { label: "POS",    x: 30  },
+      { label: "PLAYER", x: 80  },
+      { label: "OVR",    x: 360 },
+      { label: "ARCH",   x: 410 },
+      { label: "ASK",    x: 600 },
+      { label: "ACTION", x: 730 },
+    ];
+    ctx.fillStyle = "#d4af37";
+    ctx.font = "bold 11px sans-serif";
+    ctx.textAlign = "left";
+    for (const c of cols) ctx.fillText(c.label, c.x, 78);
+    ctx.fillStyle = "#1f3658";
+    ctx.fillRect(20, 84, CW - 40, 1);
+
+    // Rows (scrollable)
+    const rowH = 28;
+    const visibleRows = 14;
+    const startIdx = Math.max(0, Math.min(this.faScroll, Math.max(0, fr.freeAgents.length - visibleRows)));
+    this.faScroll = startIdx;
+    const endIdx = Math.min(fr.freeAgents.length, startIdx + visibleRows);
+
+    for (let i = startIdx; i < endIdx; i++) {
+      const fa = fr.freeAgents[i]!;
+      const y = 90 + (i - startIdx) * rowH;
+      // Zebra
+      if ((i - startIdx) % 2 === 0) {
+        ctx.fillStyle = "rgba(255,255,255,0.03)";
+        ctx.fillRect(20, y, CW - 40, rowH);
+      }
+      const dim = fa.signed ? "rgba(255,255,255,0.35)" : "#fff";
+      ctx.fillStyle = dim;
+      ctx.font = "bold 12px sans-serif";
+      ctx.textAlign = "left";
+      ctx.fillText(fa.player.pos, cols[0]!.x, y + 19);
+      ctx.font = "13px sans-serif";
+      ctx.fillText(fa.player.name, cols[1]!.x, y + 19);
+      // OVR colored by tier
+      const ovr = fa.player.ovr;
+      ctx.fillStyle = fa.signed ? "rgba(255,255,255,0.35)"
+        : ovr >= 88 ? "#ffd700" : ovr >= 82 ? "#7af68a" : ovr >= 75 ? "#fff" : "#bbb";
+      ctx.font = "bold 13px sans-serif";
+      ctx.fillText(String(ovr), cols[2]!.x, y + 19);
+      ctx.fillStyle = dim;
+      ctx.font = "11px sans-serif";
+      ctx.fillText(fa.player.arch ?? '—', cols[3]!.x, y + 19);
+      ctx.font = "bold 12px sans-serif";
+      ctx.fillText(`$${fa.salaryM}M`, cols[4]!.x, y + 19);
+      // SIGN button or SIGNED label
+      const bx = cols[5]!.x, by = y + 4, bw = 110, bh = 22;
+      if (fa.signed) {
+        ctx.fillStyle = "#1a3a1a";
+        ctx.fillRect(bx, by, bw, bh);
+        ctx.fillStyle = "#7af68a";
+        ctx.font = "bold 11px sans-serif";
+        ctx.textAlign = "center";
+        const owner = fa.signedTeamIdx !== undefined ? TEAMS[fa.signedTeamIdx]?.abbr ?? '' : '';
+        ctx.fillText(`✓ SIGNED ${owner}`, bx + bw / 2, by + 15);
+      } else {
+        ctx.fillStyle = "#1f5838";
+        ctx.fillRect(bx, by, bw, bh);
+        ctx.strokeStyle = "#7af68a";
+        ctx.lineWidth = 1;
+        ctx.strokeRect(bx + 0.5, by + 0.5, bw - 1, bh - 1);
+        ctx.fillStyle = "#fff";
+        ctx.font = "bold 11px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("SIGN", bx + bw / 2, by + 15);
+      }
+    }
+
+    // Scroll hint + scrollbar
+    if (fr.freeAgents.length > visibleRows) {
+      ctx.fillStyle = "rgba(255,255,255,0.5)";
+      ctx.font = "10px sans-serif";
+      ctx.textAlign = "right";
+      ctx.fillText(`Showing ${startIdx + 1}-${endIdx} of ${fr.freeAgents.length}  •  Scroll wheel`, CW - 30, CH - 14);
+      // Up/Down buttons
+      ctx.fillStyle = "#1f3658";
+      ctx.fillRect(CW - 60, 90, 40, 28);
+      ctx.fillRect(CW - 60, CH - 60, 40, 28);
+      ctx.fillStyle = "#fff";
+      ctx.font = "bold 14px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("▲", CW - 40, 109);
+      ctx.fillText("▼", CW - 40, CH - 41);
+    }
+
+    // Signed roster mini-panel (bottom-left)
+    const signed = fr.signings[team.abbr] ?? [];
+    if (signed.length > 0) {
+      ctx.fillStyle = "#0d1a2c";
+      ctx.fillRect(20, CH - 80, 460, 60);
+      ctx.fillStyle = "#7af68a";
+      ctx.font = "bold 11px sans-serif";
+      ctx.textAlign = "left";
+      ctx.fillText(`✅ YOUR SIGNINGS (${signed.length})`, 32, CH - 60);
+      ctx.fillStyle = "#fff";
+      ctx.font = "11px sans-serif";
+      const summary = signed.map(p => `${p.pos} ${p.name} (${p.ovr})`).slice(0, 4).join("  •  ");
+      ctx.fillText(summary, 32, CH - 40);
+    }
+  }
+
+  private checkFreeAgencyClick(mx: number, my: number) {
+    const fr = this.state.franchise;
+    if (!fr) { this.state.phase = "main_menu"; return; }
+    // Back
+    if (mx > CW - 100 && mx < CW - 16 && my > 14 && my < 42) {
+      this.state.phase = "franchise_hub";
+      return;
+    }
+    // Scroll buttons
+    const visibleRows = 14;
+    if (fr.freeAgents.length > visibleRows) {
+      if (mx > CW - 60 && mx < CW - 20) {
+        if (my > 90 && my < 118)         { this.faScroll = Math.max(0, this.faScroll - 5); return; }
+        if (my > CH - 60 && my < CH - 32){ this.faScroll = Math.min(fr.freeAgents.length - visibleRows, this.faScroll + 5); return; }
+      }
+    }
+    // SIGN buttons
+    const rowH = 28;
+    const startIdx = this.faScroll;
+    const endIdx = Math.min(fr.freeAgents.length, startIdx + visibleRows);
+    for (let i = startIdx; i < endIdx; i++) {
+      const y = 90 + (i - startIdx) * rowH;
+      const bx = 730, by = y + 4, bw = 110, bh = 22;
+      if (mx > bx && mx < bx + bw && my > by && my < by + bh) {
+        const fa = fr.freeAgents[i]!;
+        if (!fa.signed) {
+          if (signFreeAgent(fr, i, fr.userTeamIdx)) {
+            saveFranchise(fr);
+          }
+        }
+        return;
+      }
     }
   }
 

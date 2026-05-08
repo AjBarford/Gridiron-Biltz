@@ -103,7 +103,8 @@ export type GamePhase =
   | 'kick_meter'
   // Franchise Mode phases
   | 'franchise_hub' | 'franchise_standings' | 'franchise_schedule'
-  | 'franchise_results' | 'franchise_playoffs' | 'franchise_champion';
+  | 'franchise_results' | 'franchise_playoffs' | 'franchise_champion'
+  | 'franchise_stats' | 'franchise_freeagency';
 
 // ── Per-player stat line tracked across the whole game ──
 export interface PlayerStatLine {

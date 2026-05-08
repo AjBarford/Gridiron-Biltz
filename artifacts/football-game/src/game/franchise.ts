@@ -11,7 +11,11 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { TEAMS } from './teams';
-import { ROSTER_DB_2026 } from './roster2026';
+import { ROSTER_DB_2026, type RatedPlayer } from './roster2026';
+
+// ── Last season's Super Bowl champion (alt-universe 2025 result) ────────────
+// Used by Franchise Hub "Defending champ" card before any history is built.
+export const PRIOR_CHAMPION_2025_ABBR = 'PHI';
 
 // ── Division / conference layout ────────────────────────────────────────────
 export const DIVISION_NAMES = [
@@ -53,9 +57,34 @@ export interface SeasonRecord {
   userWonChampionship: boolean;
 }
 
+/** Per-player season-cumulative stat line. */
+export interface SeasonStat {
+  games: number;
+  passYds: number; passTD: number; passInt: number;
+  rushYds: number; rushTD: number;
+  rec: number; recYds: number; recTD: number;
+  sacks: number; ints: number; tackles: number;
+  fgMade: number; fgAtt: number;
+}
+
+export function emptyStat(): SeasonStat {
+  return { games: 0, passYds: 0, passTD: 0, passInt: 0, rushYds: 0, rushTD: 0,
+    rec: 0, recYds: 0, recTD: 0, sacks: 0, ints: 0, tackles: 0, fgMade: 0, fgAtt: 0 };
+}
+
+/** Free-agent pool entry: a RatedPlayer plus an asking salary (visual only). */
+export interface FreeAgent {
+  player: RatedPlayer;
+  /** Asking annual salary in millions. */
+  salaryM: number;
+  /** True once a team has signed them. */
+  signed: boolean;
+  signedTeamIdx?: number;
+}
+
 export interface FranchiseState {
   /** Format version — bump when shape changes so old saves are dropped. */
-  v: 1;
+  v: 2;
   season: number;                 // 2026, 2027, ...
   week: number;                   // 1..21 (1-17 reg, 18-21 playoff)
   userTeamIdx: number;
@@ -66,6 +95,15 @@ export interface FranchiseState {
   history: SeasonRecord[];
   /** Recent results / notifications — newest first, capped at 8. */
   feed: string[];
+  /** Per-player season-cumulative stats. Key = `${abbr}|${num}|${pos}`. */
+  seasonStats: Record<string, SeasonStat>;
+  /** Free-agent market for the current season. */
+  freeAgents: FreeAgent[];
+  /** Per-team list of FAs the user (or CPU) has signed this season.
+   *  Adds a small rating boost via teamRating(). */
+  signings: Record<string, RatedPlayer[]>;
+  /** Defending champion abbr (carried into next season). */
+  defendingChampAbbr: string;
 }
 
 export interface TeamStanding {
@@ -152,13 +190,20 @@ export function generateSchedule(): Matchup[] {
 
 // ── Sim engine ──────────────────────────────────────────────────────────────
 /** Composite team rating 0-99: top-22 OVR avg + small coach bump. Falls back
- *  to 75 (league average) if the team has no rating DB entry. */
-export function teamRating(teamIdx: number): number {
+ *  to 75 (league average) if the team has no rating DB entry. Optionally
+ *  augmented with free-agent signings from the franchise save. */
+export function teamRating(teamIdx: number, fr?: FranchiseState | null): number {
   const team = TEAMS[teamIdx];
   if (!team) return 75;
   const db = ROSTER_DB_2026[team.abbr];
   if (!db) return 75;
-  const sorted = db.players.slice().sort((a, b) => b.ovr - a.ovr);
+  const baseRoster = db.players.slice();
+  // Fold any FAs signed by this team into the rating pool
+  if (fr) {
+    const signed = fr.signings[team.abbr] ?? [];
+    for (const p of signed) baseRoster.push(p);
+  }
+  const sorted = baseRoster.sort((a, b) => b.ovr - a.ovr);
   const top = sorted.slice(0, Math.min(22, sorted.length));
   if (!top.length) return 75;
   const avg = top.reduce((s, p) => s + p.ovr, 0) / top.length;
@@ -170,11 +215,270 @@ export function teamRating(teamIdx: number): number {
   return avg + coachBoost;
 }
 
+// ── Per-player stat sim ─────────────────────────────────────────────────────
+/** Pick the highest-OVR starter at a position; null if none. */
+function topAt(abbr: string, pos: string): RatedPlayer | null {
+  const db = ROSTER_DB_2026[abbr];
+  if (!db) return null;
+  const matches = db.players.filter(p => p.pos === pos);
+  if (!matches.length) return null;
+  return matches.slice().sort((a, b) => b.ovr - a.ovr)[0]!;
+}
+
+/** Pick top-N by OVR at a position. */
+function topNAt(abbr: string, pos: string, n: number): RatedPlayer[] {
+  const db = ROSTER_DB_2026[abbr];
+  if (!db) return [];
+  return db.players.filter(p => p.pos === pos).slice().sort((a, b) => b.ovr - a.ovr).slice(0, n);
+}
+
+const playerKey = (abbr: string, p: RatedPlayer) => `${abbr}|${p.num}|${p.pos}`;
+
+function addStat(fr: FranchiseState, abbr: string, p: RatedPlayer, partial: Partial<SeasonStat>) {
+  const k = playerKey(abbr, p);
+  if (!fr.seasonStats[k]) fr.seasonStats[k] = emptyStat();
+  const s = fr.seasonStats[k]!;
+  for (const key of Object.keys(partial) as (keyof SeasonStat)[]) {
+    s[key] = (s[key] ?? 0) + (partial[key] ?? 0);
+  }
+}
+
+const rnd = (lo: number, hi: number) => lo + Math.random() * (hi - lo);
+const ri  = (lo: number, hi: number) => Math.floor(rnd(lo, hi + 1));
+
+/** Distribute a team's per-game offensive output to its skill-position stars.
+ *  scored = team points, opp = opponent points (used to scale yardage). */
+function creditOffense(fr: FranchiseState, abbr: string, scored: number, opp: number) {
+  const qb = topAt(abbr, 'QB');
+  const rb = topAt(abbr, 'RB');
+  const wrs = topNAt(abbr, 'WR', 3);
+  const te = topAt(abbr, 'TE');
+  // Yardage scales with points and is flavoured by opponent strength
+  const passVol = clampN(180 + scored * 7 + opp * 2 + rnd(-60, 70), 90, 480);
+  const rushVol = clampN(60 + scored * 3 + rnd(-30, 50), 30, 220);
+  // QB
+  if (qb) {
+    addStat(fr, abbr, qb, {
+      games: 1,
+      passYds: Math.round(passVol),
+      passTD: Math.max(0, Math.round(scored / 10) + ri(-1, 2)),
+      passInt: ri(0, 2),
+    });
+  }
+  // RB
+  if (rb) {
+    addStat(fr, abbr, rb, {
+      games: 1,
+      rushYds: Math.round(rushVol),
+      rushTD: Math.max(0, Math.round(scored / 22) + ri(0, 1)),
+    });
+  }
+  // WRs (split passVol roughly 45/30/15)
+  if (wrs[0]) {
+    addStat(fr, abbr, wrs[0], {
+      games: 1,
+      rec: ri(4, 9),
+      recYds: Math.round(passVol * 0.45 + rnd(-20, 30)),
+      recTD: Math.max(0, Math.round(scored / 24) + ri(0, 1)),
+    });
+  }
+  if (wrs[1]) {
+    addStat(fr, abbr, wrs[1], {
+      games: 1,
+      rec: ri(2, 6),
+      recYds: Math.round(passVol * 0.28 + rnd(-15, 20)),
+      recTD: ri(0, 1),
+    });
+  }
+  if (te) {
+    addStat(fr, abbr, te, {
+      games: 1,
+      rec: ri(2, 5),
+      recYds: Math.round(passVol * 0.18 + rnd(-10, 18)),
+      recTD: ri(0, 1),
+    });
+  }
+}
+
+function creditDefense(fr: FranchiseState, abbr: string, oppScored: number) {
+  // Top pass-rusher gets sacks; top CB/S gets ints. Worse defense (high oppScored) → fewer.
+  const defMult = Math.max(0.4, 1 - oppScored / 60); // 0pts→1.0, 30pts→0.5, 50pts→0.17
+  const edges = topNAt(abbr, 'RE', 1).concat(topNAt(abbr, 'LE', 1)).concat(topNAt(abbr, 'DT', 1));
+  for (const p of edges) addStat(fr, abbr, p, { sacks: ri(0, 2) * (defMult > 0.6 ? 1 : 0) + (Math.random() < 0.5 * defMult ? 1 : 0) });
+  const lb = topAt(abbr, 'MLB');
+  if (lb) addStat(fr, abbr, lb, { tackles: ri(4, 11), ints: Math.random() < 0.08 * defMult ? 1 : 0 });
+  const cb = topAt(abbr, 'CB');
+  if (cb) addStat(fr, abbr, cb, { tackles: ri(2, 6), ints: Math.random() < 0.18 * defMult ? 1 : 0 });
+  const fs = topAt(abbr, 'FS');
+  if (fs) addStat(fr, abbr, fs, { tackles: ri(2, 6), ints: Math.random() < 0.14 * defMult ? 1 : 0 });
+}
+
+function creditKicking(fr: FranchiseState, abbr: string, scored: number) {
+  const k = topAt(abbr, 'K');
+  if (!k) return;
+  // Estimate FG attempts: ~scored/12, with 80-95% accuracy by acc/awr
+  const att = Math.max(0, Math.round(scored / 12) + ri(-1, 1));
+  const acc = (k.awr ?? 80) / 100 + 0.05;
+  const made = Array.from({ length: att }, () => Math.random() < acc ? 1 : 0).reduce((a, b) => a + b, 0);
+  addStat(fr, abbr, k, { fgMade: made, fgAtt: att });
+}
+
+function clampN(v: number, lo: number, hi: number) { return Math.max(lo, Math.min(hi, v)); }
+
+/** Apply per-player stat credits for a completed game. Idempotent if called
+ *  more than once with the same matchup — only the FIRST call should fire. */
+export function creditGameStats(fr: FranchiseState, m: Matchup): void {
+  if (m.homeScore === null || m.awayScore === null) return;
+  const homeAbbr = TEAMS[m.homeIdx]!.abbr;
+  const awayAbbr = TEAMS[m.awayIdx]!.abbr;
+  creditOffense(fr, homeAbbr, m.homeScore, m.awayScore);
+  creditOffense(fr, awayAbbr, m.awayScore, m.homeScore);
+  creditDefense(fr, homeAbbr, m.awayScore);
+  creditDefense(fr, awayAbbr, m.homeScore);
+  creditKicking(fr, homeAbbr, m.homeScore);
+  creditKicking(fr, awayAbbr, m.awayScore);
+}
+
+// ── League leaders / MVP race ───────────────────────────────────────────────
+export interface LeaderRow {
+  key: string;        // playerKey
+  abbr: string;
+  num: number;
+  pos: string;
+  name: string;
+  value: number;
+  stat: SeasonStat;
+}
+
+function leaderRows(fr: FranchiseState): LeaderRow[] {
+  const out: LeaderRow[] = [];
+  for (const [k, s] of Object.entries(fr.seasonStats)) {
+    const [abbr, numStr, pos] = k.split('|');
+    const db = ROSTER_DB_2026[abbr!];
+    const p = db?.players.find(pp => pp.num === parseInt(numStr!, 10) && pp.pos === pos);
+    // Fall back to FA signings
+    const sig = fr.signings[abbr!] ?? [];
+    const fa = sig.find(pp => pp.num === parseInt(numStr!, 10) && pp.pos === pos);
+    const found = p ?? fa;
+    if (!found) continue;
+    out.push({ key: k, abbr: abbr!, num: found.num, pos: found.pos, name: found.name, value: 0, stat: s });
+  }
+  return out;
+}
+
+export function leadersByCategory(
+  fr: FranchiseState,
+  cat: 'passYds' | 'passTD' | 'rushYds' | 'rushTD' | 'recYds' | 'recTD' | 'sacks' | 'ints',
+  limit = 10,
+): LeaderRow[] {
+  return leaderRows(fr)
+    .map(r => ({ ...r, value: r.stat[cat] }))
+    .filter(r => r.value > 0)
+    .sort((a, b) => b.value - a.value)
+    .slice(0, limit);
+}
+
+/** MVP composite score: heavily favours QB efficiency, then RB/WR production. */
+export function mvpRace(fr: FranchiseState, limit = 5): LeaderRow[] {
+  return leaderRows(fr)
+    .map(r => {
+      const s = r.stat;
+      let v = 0;
+      if (r.pos === 'QB') v = s.passYds * 0.04 + s.passTD * 8 - s.passInt * 4 + s.rushYds * 0.05 + s.rushTD * 6;
+      else if (r.pos === 'RB') v = s.rushYds * 0.06 + s.rushTD * 6 + s.recYds * 0.04;
+      else if (r.pos === 'WR' || r.pos === 'TE') v = s.recYds * 0.05 + s.recTD * 6 + s.rec * 0.5;
+      else v = s.sacks * 5 + s.ints * 6 + s.tackles * 0.3;
+      return { ...r, value: Math.round(v) };
+    })
+    .filter(r => r.value > 0)
+    .sort((a, b) => b.value - a.value)
+    .slice(0, limit);
+}
+
+// ── Free agent pool ─────────────────────────────────────────────────────────
+const FA_FIRSTS = ['M.', 'J.', 'D.', 'T.', 'C.', 'A.', 'B.', 'R.', 'K.', 'S.', 'L.', 'N.', 'E.', 'P.'];
+const FA_LASTS  = ['Reynolds', 'Mason', 'Caldwell', 'Bishop', 'Crawford', 'Holt', 'Pierce', 'Strickland',
+  'Thornton', 'Mendez', 'Hawkins', 'Acker', 'Boone', 'Cobb', 'Doss', 'Fields', 'Greer', 'Henson',
+  'Idris', 'Jett', 'Kingsley', 'Lattimore', 'Mosby', 'Ngata Jr.', 'Okonkwo', 'Pena', 'Quincy',
+  'Rashad', 'Solomon', 'Tatum', 'Underwood', 'Vega', 'Whittaker', 'Yates'];
+
+function pick<T>(a: readonly T[]): T { return a[Math.floor(Math.random() * a.length)]!; }
+
+/** Generate a one-time pool of ~30 unsigned free agents at varying ratings. */
+export function generateFreeAgents(seed = 0): FreeAgent[] {
+  void seed;
+  const positions: { pos: RatedPlayer['pos']; arch: RatedPlayer['arch']; tier: number }[] = [
+    { pos: 'QB',  arch: 'Field General',  tier: 78 },
+    { pos: 'QB',  arch: 'Mobile Passer',  tier: 72 },
+    { pos: 'RB',  arch: 'Power',          tier: 80 },
+    { pos: 'RB',  arch: 'Elusive',        tier: 82 },
+    { pos: 'RB',  arch: 'Receiving',      tier: 76 },
+    { pos: 'WR',  arch: 'Deep Threat',    tier: 84 },
+    { pos: 'WR',  arch: 'Possession',     tier: 80 },
+    { pos: 'WR',  arch: 'Route Technician', tier: 82 },
+    { pos: 'WR',  arch: 'Deep Threat',    tier: 76 },
+    { pos: 'TE',  arch: 'Receiving',      tier: 80 },
+    { pos: 'TE',  arch: 'Blocking',       tier: 74 },
+    { pos: 'LT',  arch: 'Pass Protector', tier: 82 },
+    { pos: 'RG',  arch: 'Run Blocker',    tier: 78 },
+    { pos: 'C',   arch: 'Pass Protector', tier: 80 },
+    { pos: 'LE',  arch: 'Pass Rusher',    tier: 84 },
+    { pos: 'RE',  arch: 'Pass Rusher',    tier: 82 },
+    { pos: 'DT',  arch: 'Run Stopper',    tier: 80 },
+    { pos: 'MLB', arch: 'Hybrid',         tier: 82 },
+    { pos: 'OLB', arch: 'Pass Rusher',    tier: 80 },
+    { pos: 'CB',  arch: 'Ball Hawk',      tier: 84 },
+    { pos: 'CB',  arch: 'Hybrid',         tier: 78 },
+    { pos: 'FS',  arch: 'Ball Hawk',      tier: 80 },
+    { pos: 'SS',  arch: 'Run Stopper',    tier: 78 },
+    { pos: 'K',   arch: 'Power Leg',      tier: 84 },
+    { pos: 'K',   arch: 'Accuracy',       tier: 78 },
+    { pos: 'P',   arch: 'Directional',    tier: 80 },
+    // A handful of higher-tier headliners
+    { pos: 'WR',  arch: 'Possession',     tier: 88 },
+    { pos: 'RB',  arch: 'Power',          tier: 87 },
+    { pos: 'QB',  arch: 'Gunslinger',     tier: 85 },
+    { pos: 'LE',  arch: 'Pass Rusher',    tier: 89 },
+  ];
+  const pool: FreeAgent[] = positions.map((spec, i) => {
+    const ovr = clampN(spec.tier + ri(-4, 5), 65, 92);
+    const player: RatedPlayer = {
+      num: 80 + i,
+      name: `${pick(FA_FIRSTS)} ${pick(FA_LASTS)}`,
+      pos: spec.pos,
+      ovr,
+      arch: spec.arch,
+      spd: clampN(70 + ri(-6, 18), 60, 99),
+      str: clampN(70 + ri(-6, 18), 60, 99),
+      awr: clampN(70 + ri(-6, 18), 60, 99),
+      tend: [],
+    };
+    // Salary: ovr-anchored, $1-22M
+    const salaryM = +(((ovr - 65) * 0.7 + Math.random() * 3).toFixed(1));
+    return { player, salaryM, signed: false };
+  });
+  return pool;
+}
+
+/** Sign a free-agent into the user's team. No-op if already signed. */
+export function signFreeAgent(fr: FranchiseState, faIdx: number, teamIdx: number): boolean {
+  const fa = fr.freeAgents[faIdx];
+  if (!fa || fa.signed) return false;
+  const team = TEAMS[teamIdx];
+  if (!team) return false;
+  fa.signed = true;
+  fa.signedTeamIdx = teamIdx;
+  if (!fr.signings[team.abbr]) fr.signings[team.abbr] = [];
+  fr.signings[team.abbr]!.push(fa.player);
+  pushFeed(fr, `✅ Signed ${fa.player.name} (${fa.player.pos}, OVR ${fa.player.ovr}) — $${fa.salaryM}M`);
+  return true;
+}
+
 /** Simulate a single game. Pure function (uses Math.random internally).
  *  Returns realistic scores in the 7-42 typical NFL range. */
-export function simGame(homeIdx: number, awayIdx: number): { homeScore: number; awayScore: number } {
-  const homeR = teamRating(homeIdx) + 2.5; // home-field bump (~2.5 pts)
-  const awayR = teamRating(awayIdx);
+export function simGame(homeIdx: number, awayIdx: number, fr?: FranchiseState | null): { homeScore: number; awayScore: number } {
+  const homeR = teamRating(homeIdx, fr) + 2.5; // home-field bump (~2.5 pts)
+  const awayR = teamRating(awayIdx, fr);
   const diff = homeR - awayR;              // typically -25..+25
   // Base expected points around 22 each, modulated by rating diff
   const baseHome = 22 + diff * 0.45;
@@ -202,10 +506,11 @@ export function simWeek(
   for (const m of fr.schedule) {
     if (m.week !== week || m.played) continue;
     if (skipUserTeamIdx !== null && (m.homeIdx === skipUserTeamIdx || m.awayIdx === skipUserTeamIdx)) continue;
-    const { homeScore, awayScore } = simGame(m.homeIdx, m.awayIdx);
+    const { homeScore, awayScore } = simGame(m.homeIdx, m.awayIdx, fr);
     m.homeScore = homeScore;
     m.awayScore = awayScore;
     m.played = true;
+    creditGameStats(fr, m);
     played.push(m);
   }
   return played;
@@ -228,6 +533,8 @@ export function recordUserResult(
   if (userIsHome) { m.homeScore = userScore; m.awayScore = oppScore; }
   else            { m.homeScore = oppScore;  m.awayScore = userScore; }
   m.played = true;
+  // User-played games count toward MVP race + league leaders too.
+  creditGameStats(fr, m);
   return m;
 }
 
@@ -432,13 +739,14 @@ export function simPlayoffWeek(fr: FranchiseState, week: number, skipUserTeamIdx
   for (const m of fr.playoffs) {
     if (m.week !== week || m.played) continue;
     if (skipUserTeamIdx !== null && (m.homeIdx === skipUserTeamIdx || m.awayIdx === skipUserTeamIdx)) continue;
-    let { homeScore, awayScore } = simGame(m.homeIdx, m.awayIdx);
+    let { homeScore, awayScore } = simGame(m.homeIdx, m.awayIdx, fr);
     // Playoffs cannot tie — overtime: bump the higher-rated team by 3
     if (homeScore === awayScore) {
-      const diff = teamRating(m.homeIdx) - teamRating(m.awayIdx);
+      const diff = teamRating(m.homeIdx, fr) - teamRating(m.awayIdx, fr);
       if (diff >= 0) homeScore += 3; else awayScore += 3;
     }
     m.homeScore = homeScore; m.awayScore = awayScore; m.played = true;
+    creditGameStats(fr, m);
     played.push(m);
   }
   return played;
@@ -447,12 +755,16 @@ export function simPlayoffWeek(fr: FranchiseState, week: number, skipUserTeamIdx
 // ── Franchise lifecycle ─────────────────────────────────────────────────────
 export function createFranchise(userTeamIdx: number, season = 2026): FranchiseState {
   return {
-    v: 1, season, week: 1, userTeamIdx,
+    v: 2, season, week: 1, userTeamIdx,
     schedule: generateSchedule(),
     playoffs: [],
     champion: null, runnerUp: null,
     history: [],
     feed: [`Welcome to the ${season} season, Coach.`],
+    seasonStats: {},
+    freeAgents: generateFreeAgents(),
+    signings: {},
+    defendingChampAbbr: PRIOR_CHAMPION_2025_ABBR,
   };
 }
 
@@ -487,9 +799,16 @@ export function loadFranchise(): FranchiseState | null {
   try {
     const raw = localStorage.getItem(FRANCHISE_STORAGE_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as FranchiseState;
-    if (parsed?.v !== 1) return null;
-    return parsed;
+    const parsed = JSON.parse(raw) as { v?: number };
+    if (parsed?.v !== 2) {
+      // Migration cliff: v:1 saves don't carry seasonStats / freeAgents and
+      // are silently dropped. Log so users opening devtools see why.
+      if (typeof console !== 'undefined' && parsed?.v) {
+        console.warn(`[Franchise] Dropping incompatible save (v:${parsed.v}). Starting fresh.`);
+      }
+      return null;
+    }
+    return parsed as FranchiseState;
   } catch { return null; }
 }
 
