@@ -21,6 +21,28 @@ import {
   type RatedPlayer,
   type Position,
 } from "./roster2026";
+import {
+  createFranchise,
+  saveFranchise,
+  loadFranchise,
+  clearFranchise,
+  recordUserResult,
+  simWeek,
+  simPlayoffWeek,
+  computeStandings,
+  sortByStandings,
+  computeSeeds,
+  teamRating,
+  buildWildCardRound,
+  buildDivisionalRound,
+  buildConferenceRound,
+  buildSuperBowl,
+  phaseLabel as franchisePhaseLabel,
+  userRecord as franchiseUserRecord,
+  pushFeed as franchisePushFeed,
+  type FranchiseState,
+  type Matchup,
+} from "./franchise";
 
 // ═══════════════════════════════════════════════════════
 //  CONSTANTS
@@ -509,6 +531,12 @@ export class GameEngine {
             "replay",
             "game_over",
             "kick_meter",
+            "franchise_hub",
+            "franchise_standings",
+            "franchise_schedule",
+            "franchise_results",
+            "franchise_playoffs",
+            "franchise_champion",
           ].includes(this.state.phase)
         )
           this.togglePause();
@@ -656,6 +684,12 @@ export class GameEngine {
           "kickoff",
           "game_over",
           "kick_meter",
+          "franchise_hub",
+          "franchise_standings",
+          "franchise_schedule",
+          "franchise_results",
+          "franchise_playoffs",
+          "franchise_champion",
         ].includes(ph)
       ) {
         this.togglePause();
@@ -754,7 +788,20 @@ export class GameEngine {
       this.endKickoff();
     }
     if (ph === "game_over") {
+      // Franchise Mode intercept: instead of resetting to landing, fold the
+      // result into the franchise save and return to the franchise hub.
+      if (this.state.franchiseActiveGame && this.state.franchise) {
+        this.finishFranchiseGame();
+        return;
+      }
       this.initState();
+    }
+    if (ph === "franchise_hub") { this.checkFranchiseHubClick(x, y); return; }
+    if (ph === "franchise_standings" || ph === "franchise_schedule" ||
+        ph === "franchise_results"  || ph === "franchise_playoffs" ||
+        ph === "franchise_champion") {
+      this.checkFranchiseModalClick(x, y);
+      return;
     }
     if (ph === "result" || ph === "turnover") {
       this.state.phaseTimer = 99;
@@ -937,6 +984,9 @@ export class GameEngine {
       penaltyFlag: false,
       lastPlayIsRun: false,
       consecutiveRunGains: 0,
+      franchise: null,
+      franchiseActiveGame: false,
+      franchiseSimResults: [],
       cpuAdjustWarning: false,
       cpuAdjustTimer: 0,
       playCallTab: "run_inside",
@@ -1515,6 +1565,12 @@ export class GameEngine {
         break;
       case "pause":
       case "game_over":
+      case "franchise_hub":
+      case "franchise_standings":
+      case "franchise_schedule":
+      case "franchise_results":
+      case "franchise_playoffs":
+      case "franchise_champion":
         break;
     }
     // Sideline animation timer
@@ -1659,6 +1715,10 @@ export class GameEngine {
 
   // ─── PHASE: MAIN MENU ────────────────────────────────
   private checkMainMenuClick(mx: number, my: number) {
+    // Defensive: any time the user lands back at the main menu, clear the
+    // franchise-active flag so an aborted franchise game (ESC out of match_prep)
+    // doesn't intercept a subsequent Exhibition game's game_over screen.
+    this.state.franchiseActiveGame = false;
     const cx = CW / 2,
       cy = CH / 2;
     const buttons: [string, string][] = [
@@ -1680,6 +1740,9 @@ export class GameEngine {
         const id = buttons[i][0];
         if (id === "play_now") {
           this.state.phase = "play_now_sub";
+          this.menuAnimT = 0;
+        } else if (id === "franchise") {
+          this.enterFranchiseMode();
           this.menuAnimT = 0;
         } else {
           this.state.comingSoonText = buttons[i][1];
@@ -3693,6 +3756,12 @@ export class GameEngine {
         "kickoff",
         "pause",
         "kick_meter",
+        "franchise_hub",
+        "franchise_standings",
+        "franchise_schedule",
+        "franchise_results",
+        "franchise_playoffs",
+        "franchise_champion",
       ].includes(ph)
     ) {
       cam.x = FW / 2;
@@ -3850,6 +3919,12 @@ export class GameEngine {
     if (ph === "replay") this.rReplayOverlay();
     else if (ph === "turnover") this.rTurnover();
     else if (ph === "game_over") this.rGameOver();
+    else if (ph === "franchise_hub") this.rFranchiseHub();
+    else if (ph === "franchise_standings") this.rFranchiseStandings();
+    else if (ph === "franchise_schedule") this.rFranchiseSchedule();
+    else if (ph === "franchise_results") this.rFranchiseResults();
+    else if (ph === "franchise_playoffs") this.rFranchisePlayoffs();
+    else if (ph === "franchise_champion") this.rFranchiseChampion();
     else if (ph === "live" || ph === "ball_in_air") this.rLiveHint();
     else if (ph === "pause") this.rPause();
   }
@@ -7963,5 +8038,580 @@ export class GameEngine {
         localStorage.setItem(GameEngine.PLAYER_EDITS_KEY, JSON.stringify(this.playerEdits));
       }
     } catch { /* ignore */ }
+  }
+
+  // ═════════════════════════════════════════════════════════════════════════
+  //  FRANCHISE MODE
+  //  ─ Hub: header + this-week opponent + actions + recent feed
+  //  ─ Modals: standings (8 divisions), schedule (user team), results, playoffs
+  //  ─ Game integration: PLAY routes through team_select preset, and game_over
+  //    is intercepted to fold the result back into the franchise save.
+  // ═════════════════════════════════════════════════════════════════════════
+
+  private enterFranchiseMode() {
+    const s = this.state;
+    let fr = loadFranchise();
+    if (!fr) {
+      // Use favorite team for logged-in users; otherwise team 13 default
+      const userIdx = s.guestMode ? 13 : s.favoriteTeamIdx;
+      fr = createFranchise(userIdx);
+      saveFranchise(fr);
+    }
+    s.franchise = fr;
+    s.phase = "franchise_hub";
+  }
+
+  /** Layout: weeks 1-17 use schedule; weeks 18-21 use playoffs.
+   *  Returns the user's matchup for the current week, or null if user is out. */
+  private getUserCurrentMatchup(): Matchup | null {
+    const fr = this.state.franchise;
+    if (!fr) return null;
+    const pool = fr.week >= 18 ? fr.playoffs : fr.schedule;
+    return pool.find(m => m.week === fr.week &&
+      (m.homeIdx === fr.userTeamIdx || m.awayIdx === fr.userTeamIdx)) ?? null;
+  }
+
+  /** Advance to the next playoff round if the current one is complete.
+   *  Returns true if a new round was built (or season ended). */
+  private advancePlayoffsIfReady(): boolean {
+    const fr = this.state.franchise;
+    if (!fr) return false;
+    const week = fr.week;
+    if (week < 18) return false;
+    const games = fr.playoffs.filter(m => m.week === week);
+    if (games.length === 0 || games.some(m => !m.played)) return false;
+    // Build next round
+    if (week === 18) {
+      fr.playoffs.push(...buildDivisionalRound(fr));
+      fr.week = 19;
+    } else if (week === 19) {
+      fr.playoffs.push(...buildConferenceRound(fr));
+      fr.week = 20;
+    } else if (week === 20) {
+      fr.playoffs.push(...buildSuperBowl(fr));
+      fr.week = 21;
+    } else if (week === 21) {
+      const sb = fr.playoffs.find(m => m.round === 'SB' && m.played);
+      if (sb && sb.homeScore !== null && sb.awayScore !== null) {
+        const winner = sb.homeScore >= sb.awayScore ? sb.homeIdx : sb.awayIdx;
+        const loser  = sb.homeScore >= sb.awayScore ? sb.awayIdx : sb.homeIdx;
+        fr.champion = winner;
+        fr.runnerUp = loser;
+        franchisePushFeed(fr, `🏆 ${TEAMS[winner]!.city} ${TEAMS[winner]!.name} win the Super Bowl!`);
+        this.state.phase = "franchise_champion";
+      }
+    }
+    saveFranchise(fr);
+    return true;
+  }
+
+  /** Sim every other game in the current week (skipping the user's game).
+   *  Returns the matchups that were simmed. */
+  private simRestOfWeek(): Matchup[] {
+    const fr = this.state.franchise;
+    if (!fr) return [];
+    if (fr.week >= 18) return simPlayoffWeek(fr, fr.week, fr.userTeamIdx);
+    return simWeek(fr, fr.week, fr.userTeamIdx);
+  }
+
+  /** Sim ALL games in current week (including user's). Used for "Sim Week". */
+  private simEntireWeek(): Matchup[] {
+    const fr = this.state.franchise;
+    if (!fr) return [];
+    if (fr.week >= 18) return simPlayoffWeek(fr, fr.week, null);
+    return simWeek(fr, fr.week, null);
+  }
+
+  /** Set up + launch the user's game from their franchise matchup.
+   *  Reuses the existing match_prep flow so the user can pick weather/etc. */
+  private startFranchiseGame() {
+    const fr = this.state.franchise;
+    if (!fr) return;
+    const m = this.getUserCurrentMatchup();
+    if (!m) return;
+    // Sim everyone else first so the week is fully populated before kickoff
+    this.simRestOfWeek();
+    saveFranchise(fr);
+    const s = this.state;
+    s.homeTeam = TEAMS[m.homeIdx]!;
+    s.awayTeam = TEAMS[m.awayIdx]!;
+    s.selectedTeam1 = m.homeIdx;
+    s.selectedTeam2 = m.awayIdx;
+    s.controlledTeam = m.homeIdx === fr.userTeamIdx ? "home" : "away";
+    s.franchiseActiveGame = true;
+    s.phase = "match_prep";
+  }
+
+  /** Called from game_over click. Folds the final score into the franchise
+   *  save, advances the week, and returns the user to the franchise hub. */
+  private finishFranchiseGame() {
+    const s = this.state;
+    const fr = s.franchise;
+    if (!fr) { this.initState(); return; }
+    const userIsHome = s.controlledTeam === "home";
+    const userScore = userIsHome ? s.homeScore : s.awayScore;
+    const oppScore  = userIsHome ? s.awayScore : s.homeScore;
+    const isPlayoff = fr.week >= 18;
+    if (isPlayoff) {
+      // Playoff result — playoffs cannot tie. If the user's score ties, bump
+      // the higher-rated team by a FG (matches simPlayoffWeek behavior).
+      let uS = userScore, oS = oppScore;
+      if (uS === oS) {
+        const oppIdx0 = userIsHome ? this.state.awayTeam : this.state.homeTeam;
+        const userIdx0 = userIsHome ? this.state.homeTeam : this.state.awayTeam;
+        // Find indices for rating comparison
+        const userTeamIdx = TEAMS.indexOf(userIdx0);
+        const oppTeamIdx  = TEAMS.indexOf(oppIdx0);
+        const userR = teamRating(userTeamIdx), oppR = teamRating(oppTeamIdx);
+        if (userR >= oppR) uS += 3; else oS += 3;
+      }
+      const m = fr.playoffs.find(mm =>
+        mm.week === fr.week && !mm.played &&
+        (mm.homeIdx === fr.userTeamIdx || mm.awayIdx === fr.userTeamIdx),
+      );
+      if (m) {
+        if (userIsHome) { m.homeScore = uS; m.awayScore = oS; }
+        else            { m.homeScore = oS; m.awayScore = uS; }
+        m.played = true;
+        // Defensive: ensure rest of round is simmed before advancing (in case
+        // the user somehow entered the game without startFranchiseGame's
+        // pre-sim, e.g. via a direct-restore code path in the future).
+        simPlayoffWeek(fr, fr.week, null);
+        const won = uS > oS;
+        const oppIdx = userIsHome ? m.awayIdx : m.homeIdx;
+        franchisePushFeed(fr,
+          `${won ? 'W' : 'L'} ${uS}-${oS} ${won ? 'over' : 'to'} ${TEAMS[oppIdx]!.city} (${franchisePhaseLabel(fr.week)})`);
+      }
+    } else {
+      const m = recordUserResult(fr, fr.week, fr.userTeamIdx, userIsHome, userScore, oppScore);
+      if (m) {
+        const won = userScore > oppScore;
+        const tied = userScore === oppScore;
+        const oppIdx = userIsHome ? m.awayIdx : m.homeIdx;
+        franchisePushFeed(fr,
+          `${tied ? 'T' : won ? 'W' : 'L'} ${userScore}-${oppScore} ${won ? 'over' : tied ? 'with' : 'to'} ${TEAMS[oppIdx]!.city} (Wk ${fr.week})`);
+      }
+    }
+    // Advance week
+    if (fr.week < 17) {
+      fr.week += 1;
+    } else if (fr.week === 17) {
+      // Regular season ended — build wild-card bracket
+      fr.playoffs = buildWildCardRound(fr);
+      fr.week = 18;
+      franchisePushFeed(fr, `Regular season complete — Playoffs begin.`);
+    } else {
+      // Playoff round may need to advance
+      this.advancePlayoffsIfReady();
+    }
+    saveFranchise(fr);
+    s.franchiseActiveGame = false;
+    s.phase = s.phase === "franchise_champion" ? "franchise_champion" : "franchise_hub";
+  }
+
+  // ── HUB CLICK HANDLER ──────────────────────────────────────────────────
+  private checkFranchiseHubClick(mx: number, my: number) {
+    const fr = this.state.franchise;
+    if (!fr) { this.state.phase = "main_menu"; return; }
+    const cx = CW / 2;
+
+    // Champion screen short-circuit (handled by champion modal click)
+    if (this.state.phase === "franchise_champion") return;
+
+    // Action button column on the right side. Buttons are 240px wide,
+    // 38px tall, stacked from y=170.
+    const bx = cx + 60;
+    const bw = 240, bh = 36, gap = 10;
+    const labels = this.getHubButtons();
+    for (let i = 0; i < labels.length; i++) {
+      const by = 170 + i * (bh + gap);
+      if (mx > bx && mx < bx + bw && my > by && my < by + bh) {
+        this.handleHubAction(labels[i]!.id);
+        return;
+      }
+    }
+    // QUIT button (top-right)
+    if (mx > CW - 100 && mx < CW - 16 && my > 14 && my < 42) {
+      this.state.phase = "main_menu";
+      return;
+    }
+  }
+
+  private getHubButtons(): { id: string; label: string }[] {
+    const fr = this.state.franchise!;
+    const out: { id: string; label: string }[] = [];
+    const matchup = this.getUserCurrentMatchup();
+    if (matchup && fr.week <= 21) {
+      out.push({ id: 'play', label: '▶  PLAY THIS WEEK' });
+    }
+    out.push({ id: 'sim', label: matchup ? '⏩  SIM WEEK (auto)' : '⏩  SIM WEEK' });
+    out.push({ id: 'standings', label: '📊  STANDINGS' });
+    out.push({ id: 'schedule',  label: '🗓  SCHEDULE' });
+    out.push({ id: 'results',   label: '📰  LAST RESULTS' });
+    if (fr.week >= 18) out.push({ id: 'playoffs', label: '🏈  PLAYOFF BRACKET' });
+    out.push({ id: 'reset', label: '🗑  NEW FRANCHISE' });
+    return out;
+  }
+
+  private handleHubAction(id: string) {
+    const fr = this.state.franchise;
+    if (!fr) return;
+    if (id === 'play')      { this.startFranchiseGame(); return; }
+    if (id === 'sim') {
+      const played = this.simEntireWeek();
+      this.state.franchiseSimResults = played;
+      // Advance week
+      if (fr.week < 17) fr.week += 1;
+      else if (fr.week === 17) {
+        fr.playoffs = buildWildCardRound(fr);
+        fr.week = 18;
+        franchisePushFeed(fr, `Regular season complete — Playoffs begin.`);
+      } else {
+        this.advancePlayoffsIfReady();
+      }
+      saveFranchise(fr);
+      this.state.phase = "franchise_results";
+      return;
+    }
+    if (id === 'standings') { this.state.phase = "franchise_standings"; return; }
+    if (id === 'schedule')  { this.state.phase = "franchise_schedule";  return; }
+    if (id === 'results')   { this.state.phase = "franchise_results";   return; }
+    if (id === 'playoffs')  { this.state.phase = "franchise_playoffs";  return; }
+    if (id === 'reset') {
+      clearFranchise();
+      const userIdx = this.state.guestMode ? 13 : this.state.favoriteTeamIdx;
+      const fresh = createFranchise(userIdx);
+      saveFranchise(fresh);
+      this.state.franchise = fresh;
+      this.state.franchiseSimResults = [];
+      return;
+    }
+  }
+
+  /** Modal click handler: any click → back to hub. (Champion screen too.) */
+  private checkFranchiseModalClick(_mx: number, _my: number) {
+    if (this.state.phase === "franchise_champion") {
+      // From champion screen, click → main menu (season is over)
+      this.state.phase = "main_menu";
+      return;
+    }
+    this.state.phase = "franchise_hub";
+  }
+
+  // ── HUB RENDER ─────────────────────────────────────────────────────────
+  private rFranchiseHub() {
+    const ctx = this.ctx;
+    const fr = this.state.franchise;
+    const cx = CW / 2;
+    // Background
+    ctx.fillStyle = "#0a1628";
+    ctx.fillRect(0, 0, CW, CH);
+    // Header bar
+    ctx.fillStyle = "#1a2e4a";
+    ctx.fillRect(0, 0, CW, 56);
+    ctx.fillStyle = "#d4af37";
+    ctx.font = "bold 22px sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillText("FRANCHISE MODE", 18, 36);
+    if (!fr) {
+      ctx.fillStyle = "#fff";
+      ctx.fillText("(no save)", 220, 36);
+      return;
+    }
+    ctx.fillStyle = "#fff";
+    ctx.font = "bold 16px sans-serif";
+    ctx.fillText(`${fr.season} Season  •  ${franchisePhaseLabel(fr.week)}`, 220, 36);
+    // QUIT
+    ctx.fillStyle = "#3a1a1a";
+    ctx.fillRect(CW - 100, 14, 84, 28);
+    ctx.fillStyle = "#ff8a8a";
+    ctx.font = "bold 13px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("QUIT", CW - 58, 33);
+
+    // ── User team panel (top-left) ──
+    const team = TEAMS[fr.userTeamIdx]!;
+    const rec = franchiseUserRecord(fr);
+    ctx.fillStyle = team.primary;
+    ctx.fillRect(20, 80, 380, 70);
+    ctx.fillStyle = team.secondary;
+    ctx.fillRect(20, 80, 8, 70);
+    ctx.fillStyle = "#fff";
+    ctx.font = "bold 18px sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillText(`${team.city} ${team.name}`, 40, 108);
+    ctx.font = "bold 28px sans-serif";
+    ctx.fillText(rec, 40, 142);
+    ctx.font = "13px sans-serif";
+    ctx.fillStyle = "rgba(255,255,255,0.75)";
+    ctx.fillText("Your team", 130, 142);
+
+    // ── This week's matchup panel ──
+    const matchup = this.getUserCurrentMatchup();
+    ctx.fillStyle = "#16243a";
+    ctx.fillRect(20, 165, 380, 110);
+    ctx.fillStyle = "#d4af37";
+    ctx.font = "bold 13px sans-serif";
+    ctx.fillText(`${franchisePhaseLabel(fr.week).toUpperCase()} OPPONENT`, 32, 186);
+    if (matchup) {
+      const userIsHome = matchup.homeIdx === fr.userTeamIdx;
+      const oppIdx = userIsHome ? matchup.awayIdx : matchup.homeIdx;
+      const opp = TEAMS[oppIdx]!;
+      ctx.fillStyle = "#fff";
+      ctx.font = "bold 22px sans-serif";
+      ctx.fillText(`${userIsHome ? 'vs' : '@'} ${opp.city} ${opp.name}`, 32, 220);
+      ctx.font = "13px sans-serif";
+      ctx.fillStyle = "rgba(255,255,255,0.7)";
+      ctx.fillText(userIsHome ? "Home game" : "Road game", 32, 240);
+      // Opp record
+      const all = computeStandings(fr);
+      const oppRec = all.find(s => s.teamIdx === oppIdx);
+      if (oppRec) {
+        const r = oppRec.ties > 0 ? `${oppRec.wins}-${oppRec.losses}-${oppRec.ties}` : `${oppRec.wins}-${oppRec.losses}`;
+        ctx.fillText(`Opponent: ${r}`, 32, 258);
+      }
+    } else if (fr.champion !== null) {
+      ctx.fillStyle = "#ffd700";
+      ctx.font = "bold 18px sans-serif";
+      ctx.fillText("Season complete.", 32, 222);
+      ctx.fillStyle = "#fff";
+      ctx.font = "13px sans-serif";
+      ctx.fillText(`Champion: ${TEAMS[fr.champion]!.city} ${TEAMS[fr.champion]!.name}`, 32, 244);
+    } else {
+      ctx.fillStyle = "rgba(255,255,255,0.7)";
+      ctx.font = "14px sans-serif";
+      ctx.fillText("Your team is out of the playoffs.", 32, 222);
+      ctx.fillText("Sim through the rest of the postseason.", 32, 244);
+    }
+
+    // ── Action buttons (right column) ──
+    const buttons = this.getHubButtons();
+    const bx = cx + 60, bw = 240, bh = 36, gap = 10;
+    for (let i = 0; i < buttons.length; i++) {
+      const by = 170 + i * (bh + gap);
+      ctx.fillStyle = "#1f3658";
+      ctx.fillRect(bx, by, bw, bh);
+      ctx.strokeStyle = "#d4af37";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(bx + 0.5, by + 0.5, bw - 1, bh - 1);
+      ctx.fillStyle = "#fff";
+      ctx.font = "bold 13px sans-serif";
+      ctx.textAlign = "left";
+      ctx.fillText(buttons[i]!.label, bx + 14, by + 23);
+    }
+
+    // ── Recent feed (bottom strip) ──
+    ctx.fillStyle = "#0d1a2c";
+    ctx.fillRect(20, CH - 120, CW - 40, 100);
+    ctx.fillStyle = "#d4af37";
+    ctx.font = "bold 12px sans-serif";
+    ctx.fillText("RECENT", 32, CH - 100);
+    ctx.fillStyle = "#fff";
+    ctx.font = "12px sans-serif";
+    const items = fr.feed.slice(0, 5);
+    for (let i = 0; i < items.length; i++) {
+      ctx.fillText(`• ${items[i]}`, 32, CH - 80 + i * 16);
+    }
+  }
+
+  // ── STANDINGS RENDER (8 divisions in 2×4 grid) ─────────────────────────
+  private rFranchiseStandings() {
+    const ctx = this.ctx;
+    const fr = this.state.franchise!;
+    ctx.fillStyle = "#0a1628";
+    ctx.fillRect(0, 0, CW, CH);
+    ctx.fillStyle = "#d4af37";
+    ctx.font = "bold 18px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(`STANDINGS — ${franchisePhaseLabel(fr.week)}`, CW / 2, 28);
+    const all = computeStandings(fr);
+    const colW = (CW - 40) / 4, colH = (CH - 60) / 2;
+    const divNames = ['AFC East','AFC North','AFC South','AFC West',
+                      'NFC East','NFC North','NFC South','NFC West'];
+    for (let d = 0; d < 8; d++) {
+      const col = d % 4, row = Math.floor(d / 4);
+      const x = 20 + col * colW, y = 50 + row * colH;
+      ctx.fillStyle = "#16243a";
+      ctx.fillRect(x, y, colW - 6, colH - 6);
+      ctx.fillStyle = "#d4af37";
+      ctx.font = "bold 12px sans-serif";
+      ctx.textAlign = "left";
+      ctx.fillText(divNames[d]!, x + 8, y + 16);
+      const teams = sortByStandings(all.filter(s =>
+        Math.floor(s.teamIdx / 4) === d));
+      ctx.font = "11px monospace";
+      for (let i = 0; i < teams.length; i++) {
+        const s = teams[i]!;
+        const t = TEAMS[s.teamIdx]!;
+        const isUser = s.teamIdx === fr.userTeamIdx;
+        ctx.fillStyle = isUser ? "#ffd700" : "#fff";
+        const recStr = s.ties > 0 ? `${s.wins}-${s.losses}-${s.ties}` : `${s.wins}-${s.losses}`;
+        ctx.fillText(`${(t.abbr+'  ').slice(0,4)} ${recStr.padStart(6)}  PD ${(s.pf-s.pa>=0?'+':'')+(s.pf-s.pa)}`,
+          x + 8, y + 36 + i * 16);
+      }
+    }
+    ctx.fillStyle = "rgba(255,255,255,0.6)";
+    ctx.font = "12px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("Click anywhere to return", CW / 2, CH - 8);
+  }
+
+  // ── SCHEDULE RENDER (user team's slate) ────────────────────────────────
+  private rFranchiseSchedule() {
+    const ctx = this.ctx;
+    const fr = this.state.franchise!;
+    ctx.fillStyle = "#0a1628";
+    ctx.fillRect(0, 0, CW, CH);
+    ctx.fillStyle = "#d4af37";
+    ctx.font = "bold 18px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(`SCHEDULE — ${TEAMS[fr.userTeamIdx]!.city} ${TEAMS[fr.userTeamIdx]!.name}`, CW / 2, 28);
+    const games = fr.schedule.filter(m =>
+      m.homeIdx === fr.userTeamIdx || m.awayIdx === fr.userTeamIdx)
+      .sort((a, b) => a.week - b.week);
+    ctx.font = "13px monospace";
+    ctx.textAlign = "left";
+    for (let i = 0; i < games.length; i++) {
+      const m = games[i]!;
+      const userHome = m.homeIdx === fr.userTeamIdx;
+      const oppIdx = userHome ? m.awayIdx : m.homeIdx;
+      const opp = TEAMS[oppIdx]!;
+      const col = i < 9 ? 0 : 1;
+      const row = i % 9;
+      const x = 30 + col * (CW / 2 - 20);
+      const y = 64 + row * 24;
+      let line = `Wk ${String(m.week).padStart(2)}  ${userHome ? 'vs' : '@ '} ${opp.abbr.padEnd(4)} ${opp.name.slice(0, 10).padEnd(10)}`;
+      if (m.played && m.homeScore !== null && m.awayScore !== null) {
+        const us = userHome ? m.homeScore : m.awayScore;
+        const op = userHome ? m.awayScore : m.homeScore;
+        const won = us > op, tied = us === op;
+        ctx.fillStyle = won ? "#7fff7f" : tied ? "#ffd700" : "#ff7f7f";
+        line += ` ${won ? 'W' : tied ? 'T' : 'L'} ${us}-${op}`;
+      } else {
+        ctx.fillStyle = m.week === fr.week ? "#ffd700" : "rgba(255,255,255,0.85)";
+        line += `  —`;
+      }
+      ctx.fillText(line, x, y);
+    }
+    ctx.fillStyle = "rgba(255,255,255,0.6)";
+    ctx.font = "12px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("Click anywhere to return", CW / 2, CH - 12);
+  }
+
+  // ── RESULTS RENDER (last simmed week) ──────────────────────────────────
+  private rFranchiseResults() {
+    const ctx = this.ctx;
+    const fr = this.state.franchise!;
+    ctx.fillStyle = "#0a1628";
+    ctx.fillRect(0, 0, CW, CH);
+    ctx.fillStyle = "#d4af37";
+    ctx.font = "bold 18px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("WEEK RESULTS", CW / 2, 28);
+    const results = this.state.franchiseSimResults;
+    if (!results.length) {
+      ctx.fillStyle = "#fff";
+      ctx.font = "14px sans-serif";
+      ctx.fillText("No recent simulated results.", CW / 2, CH / 2);
+      ctx.fillStyle = "rgba(255,255,255,0.6)";
+      ctx.font = "12px sans-serif";
+      ctx.fillText("Click anywhere to return", CW / 2, CH - 12);
+      return;
+    }
+    ctx.font = "13px monospace";
+    ctx.textAlign = "left";
+    for (let i = 0; i < results.length; i++) {
+      const m = results[i]!;
+      const home = TEAMS[m.homeIdx]!, away = TEAMS[m.awayIdx]!;
+      const col = i < 8 ? 0 : 1;
+      const row = i % 8;
+      const x = 30 + col * (CW / 2 - 20);
+      const y = 64 + row * 28;
+      const userIn = m.homeIdx === fr.userTeamIdx || m.awayIdx === fr.userTeamIdx;
+      ctx.fillStyle = userIn ? "#ffd700" : "#fff";
+      const line = `${away.abbr.padEnd(4)} ${String(m.awayScore ?? 0).padStart(2)}  @  ${home.abbr.padEnd(4)} ${String(m.homeScore ?? 0).padStart(2)}`;
+      ctx.fillText(line, x, y);
+    }
+    ctx.fillStyle = "rgba(255,255,255,0.6)";
+    ctx.font = "12px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("Click anywhere to return", CW / 2, CH - 12);
+  }
+
+  // ── PLAYOFF BRACKET RENDER ─────────────────────────────────────────────
+  private rFranchisePlayoffs() {
+    const ctx = this.ctx;
+    const fr = this.state.franchise!;
+    ctx.fillStyle = "#0a1628";
+    ctx.fillRect(0, 0, CW, CH);
+    ctx.fillStyle = "#d4af37";
+    ctx.font = "bold 18px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("PLAYOFF BRACKET", CW / 2, 28);
+    const rounds: { label: string; round: 'WC'|'DIV'|'CONF'|'SB' }[] = [
+      { label: 'Wild Card',  round: 'WC' },
+      { label: 'Divisional', round: 'DIV' },
+      { label: 'Conf Champ', round: 'CONF' },
+      { label: 'Super Bowl', round: 'SB' },
+    ];
+    const colW = (CW - 40) / 4;
+    for (let c = 0; c < rounds.length; c++) {
+      const x = 20 + c * colW;
+      ctx.fillStyle = "#d4af37";
+      ctx.font = "bold 12px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(rounds[c]!.label, x + colW / 2, 56);
+      const games = fr.playoffs.filter(m => m.round === rounds[c]!.round);
+      ctx.font = "11px monospace";
+      ctx.textAlign = "left";
+      for (let i = 0; i < games.length; i++) {
+        const m = games[i]!;
+        const home = TEAMS[m.homeIdx]!, away = TEAMS[m.awayIdx]!;
+        const y = 80 + i * 60;
+        ctx.fillStyle = "#16243a";
+        ctx.fillRect(x + 6, y, colW - 18, 50);
+        const userIn = m.homeIdx === fr.userTeamIdx || m.awayIdx === fr.userTeamIdx;
+        ctx.fillStyle = userIn ? "#ffd700" : "#fff";
+        const aLine = `${away.abbr}${m.played ? '  ' + m.awayScore : ''}`;
+        const hLine = `${home.abbr}${m.played ? '  ' + m.homeScore : ''}`;
+        ctx.fillText(aLine, x + 14, y + 20);
+        ctx.fillText(hLine, x + 14, y + 40);
+      }
+    }
+    ctx.fillStyle = "rgba(255,255,255,0.6)";
+    ctx.font = "12px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("Click anywhere to return", CW / 2, CH - 12);
+  }
+
+  // ── CHAMPION RENDER ────────────────────────────────────────────────────
+  private rFranchiseChampion() {
+    const ctx = this.ctx;
+    const fr = this.state.franchise!;
+    ctx.fillStyle = "#000";
+    ctx.fillRect(0, 0, CW, CH);
+    if (fr.champion === null) return;
+    const t = TEAMS[fr.champion]!;
+    ctx.fillStyle = t.primary;
+    ctx.fillRect(0, CH / 2 - 80, CW, 160);
+    ctx.fillStyle = t.secondary;
+    ctx.fillRect(0, CH / 2 - 80, CW, 6);
+    ctx.fillRect(0, CH / 2 + 74, CW, 6);
+    ctx.fillStyle = "#ffd700";
+    ctx.font = "bold 26px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("🏆 SUPER BOWL CHAMPIONS 🏆", CW / 2, CH / 2 - 30);
+    ctx.fillStyle = "#fff";
+    ctx.font = "bold 38px sans-serif";
+    ctx.fillText(`${t.city} ${t.name}`, CW / 2, CH / 2 + 18);
+    if (fr.champion === fr.userTeamIdx) {
+      ctx.fillStyle = "#ffd700";
+      ctx.font = "bold 18px sans-serif";
+      ctx.fillText("YOUR TEAM HAS WON IT ALL!", CW / 2, CH / 2 + 56);
+    }
+    ctx.fillStyle = "rgba(255,255,255,0.6)";
+    ctx.font = "12px sans-serif";
+    ctx.fillText("Click to return to main menu", CW / 2, CH - 18);
   }
 }

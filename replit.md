@@ -67,6 +67,37 @@ Three CPU decision points now read `ROSTER_DB_2026[abbr]?.coaching` directly:
 - **CPU 4th-down decision** (`doPlayCall`, ~line 2087): replaces the old fixed `Math.random() < 0.55` PUNT/FG branch. `goChance = aggr/100` then modified — `*0.45` if `distance ≥ 5`, `*1.30` if `distance ≤ 2`, raised to ≥0.85 if late+desperate (Q4 & down ≥7), `*0.40` if late+closing-out (Q4 & up ≥7), clamped `[0.05, 0.97]`. Roll happens twice (once for FG, once for punt) so a high-aggression coach genuinely goes for it.
 - **CPU offensive picker** (`selectCPUPlay`, ~line 6358): early-down balanced pool now branches on `oCoach.off` — Air Raid favors short+deep passes, Vertical Attack favors deep, West Coast favors short+runs, Run Heavy favors inside+outside runs, RPO-focused favors the `rpo` play + short passes, Balanced is the legacy 2:1 run/pass mix. The 3rd-and-long pass branch also biases short vs deep by style. Goal-line / Hail Mary / clock-killing branches unchanged.
 
+## Franchise Mode
+
+Single-season league simulation playable from the **Franchise Mode** main-menu button. Saved to `localStorage` (`gridiron_franchise_v1`).
+
+- **Pure module**: `artifacts/football-game/src/game/franchise.ts` (~510 lines, no canvas/React deps).
+  - 8 divisions × 4 teams derived from `TEAMS` array order: `divIdxOf(i)=floor(i/4)`, `confIdxOf(i)=floor(i/16)` (AFC=0..15, NFC=16..31).
+  - `generateSchedule()` — 17 weeks: 15 in-conference round-robin (circle method) + 2 weeks of random cross-conf pairings (each team plays 2 cross-conf games).
+  - `simGame(home,away)` — `teamRating()` = top-22 OVR avg of `ROSTER_DB_2026[abbr].players` + small coach bump (`gameAdjustment`, `hcAggressiveness`); home-field +2.5; ±13 spread for upsets; 85% chance ties get bumped by FG to higher-rated team.
+  - `simWeek(fr, week, skipUserTeamIdx)` — sims unplayed games; pass user idx to leave their game for them.
+  - `recordUserResult(fr, week, userIdx, userIsHome, userScore, oppScore)` — folds user's final score into the schedule.
+  - **Standings & tiebreakers** (`computeStandings` → `sortByStandings`): Win% → divW% → confW% → point differential.
+  - **7-seed playoffs per conference** (`computeSeeds`): 4 div winners + 3 wild cards. WC matchups = 2v7, 3v6, 4v5 (seed 1 byes). Higher seed always at home. Builders: `buildWildCardRound` (week 18) → `buildDivisionalRound` (19) → `buildConferenceRound` (20) → `buildSuperBowl` (21). Playoff sims **cannot tie** — `simPlayoffWeek` bumps the higher-rated team by 3.
+  - Lifecycle: `createFranchise(userIdx, season=2026)` / `saveFranchise` / `loadFranchise` / `clearFranchise`. Save format: `v: 1` (bump to drop old saves).
+  - Helpers: `userMatchupForWeek`, `userRecord` ("9-7" / "9-7-1"), `userMadePlayoffs`, `phaseLabel(week)`, `pushFeed` (cap 8, newest first).
+
+- **GameEngine wiring** (all in `GameEngine.ts`, ~600 lines appended at end of class under `// FRANCHISE MODE`):
+  - **State** (`GameState`): `franchise: FranchiseState | null`, `franchiseActiveGame: boolean`, `franchiseSimResults: Matchup[]` — all init `null/false/[]` in `initState()`.
+  - **Phases** (`GamePhase` union): `franchise_hub | franchise_standings | franchise_schedule | franchise_results | franchise_playoffs | franchise_champion`. Added to ESC pause blacklist (both keydown handler + pause-button click), camera-reset list, phase update switch (no-op cases), and phase render router.
+  - **Main menu wire** (`checkMainMenuClick`): `id === 'franchise'` calls `enterFranchiseMode()` (loads existing save or creates new one for favorite team / team 13 for guests) instead of falling through to COMING SOON.
+  - **Hub UI** (`rFranchiseHub` + `checkFranchiseHubClick`): user team panel + this-week opponent + action button column (Play / Sim Week / Standings / Schedule / Last Results / Playoff Bracket (week≥18) / New Franchise) + 5-item feed strip + QUIT (top-right).
+  - **Game integration**:
+    - `startFranchiseGame()` — auto-sims rest of week, sets `homeTeam`/`awayTeam` from matchup, sets `controlledTeam` to home/away, sets `franchiseActiveGame=true`, routes to `match_prep` (existing flow handles weather/sliders → kickoff → game).
+    - **`game_over` click intercept** (in `onMouseDown`): if `franchiseActiveGame && franchise`, calls `finishFranchiseGame()` instead of `initState()` — records score, advances week (week 17 → builds WC bracket, sets week=18), in playoffs calls `advancePlayoffsIfReady()` after each round, returns to hub. Super Bowl completion sets `champion`/`runnerUp` and routes to `franchise_champion` screen.
+  - **Sim Week** action — `simEntireWeek()` then advances week the same way; jumps to `franchise_results` modal.
+  - **Modal screens**: `rFranchiseStandings` (8 divisions in 2×4 grid, user team highlighted gold), `rFranchiseSchedule` (user's 17-game slate in 2 columns with W/L color), `rFranchiseResults` (last simmed week's scores), `rFranchisePlayoffs` (4-column bracket), `rFranchiseChampion` (full-screen team-colored champion card). All dismissable with any click via `checkFranchiseModalClick`.
+
+- **Gotchas**:
+  - When adding a new menu/non-gameplay phase, remember to update **all 4** phase blacklists (ESC keydown, pause button click, camera reset, render router) — franchise phases already in.
+  - Franchise sim engine reads `ROSTER_DB_2026[abbr]` so coaching canon overrides (NYG=Harbaugh, TEN=Saleh/Daboll) flow through to sim results automatically.
+  - `team.primary` / `team.secondary` (NOT `color1`/`color2`) for team color rendering — `NFLTeam` interface uses `primary: string; secondary: string; textColor: string`.
+
 ## Architecture decisions
 
 - All game logic in a single `GameEngine` class with phase-based state machine

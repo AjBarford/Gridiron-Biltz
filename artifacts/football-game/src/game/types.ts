@@ -100,7 +100,10 @@ export type GamePhase =
   | 'commentary' | 'broadcast_intro' | 'intro' | 'coin_toss' | 'kickoff'
   | 'play_call' | 'pre_snap' | 'live' | 'pass_mode' | 'ball_in_air'
   | 'tackle_anim' | 'replay' | 'result' | 'touchdown' | 'turnover' | 'pause' | 'game_over'
-  | 'kick_meter';
+  | 'kick_meter'
+  // Franchise Mode phases
+  | 'franchise_hub' | 'franchise_standings' | 'franchise_schedule'
+  | 'franchise_results' | 'franchise_playoffs' | 'franchise_champion';
 
 // ── Per-player stat line tracked across the whole game ──
 export interface PlayerStatLine {
@@ -177,6 +180,13 @@ export interface GameState {
   // Sequencing / AI memory
   lastPlayIsRun: boolean;
   consecutiveRunGains: number;
+  // ── Franchise Mode ──
+  /** Active franchise save, or null if not in Franchise Mode. */
+  franchise: import('./franchise').FranchiseState | null;
+  /** True while a franchise game is being played (intercepts game_over). */
+  franchiseActiveGame: boolean;
+  /** Last set of simmed results — shown on the franchise_results screen. */
+  franchiseSimResults: import('./franchise').Matchup[];
   // CPU coaching warning — pulses when the CPU coordinator adjusts to a run-stop call
   cpuAdjustWarning: boolean;
   cpuAdjustTimer: number;
