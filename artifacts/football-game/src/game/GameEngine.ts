@@ -4703,37 +4703,37 @@ export class GameEngine {
 
     // Home block — authentic team color
     ctx.fillStyle = home.primary;
-    ctx.fillRect(6, 4, 118, 42);
+    ctx.fillRect(6, 4, 120, 42);
     ctx.fillStyle = home.secondary;
-    ctx.fillRect(6, 40, 118, 6); // accent stripe
+    ctx.fillRect(6, 40, 120, 6); // accent stripe
     ctx.fillStyle = home.textColor;
-    ctx.font = 'bold 9px "Courier New",monospace';
+    ctx.font = 'bold 12px "Courier New",monospace';
     ctx.textAlign = "center";
-    ctx.fillText(home.name, 65, 17);
-    ctx.font = 'bold 22px "Courier New",monospace';
-    ctx.fillText(String(s.homeScore), 65, 40);
+    ctx.fillText(home.abbr, 66, 19);
+    ctx.font = 'bold 20px "Courier New",monospace';
+    ctx.fillText(String(s.homeScore), 66, 40);
     if (s.controlledTeam === "home") {
       ctx.fillStyle = "#00ddff";
       ctx.font = 'bold 7px "Courier New",monospace';
-      ctx.fillText("YOU", 65, 6);
+      ctx.fillText("YOU", 66, 7);
     }
     if (s.possession === "home") {
       ctx.fillStyle = "#FFE500";
-      ctx.font = "8px sans-serif";
-      ctx.fillText("▶", 126, 28);
+      ctx.font = "10px sans-serif";
+      ctx.fillText("▶", 130, 27);
     }
 
     // Away block
     ctx.fillStyle = away.primary;
-    ctx.fillRect(CW - 124, 4, 118, 42);
+    ctx.fillRect(CW - 126, 4, 120, 42);
     ctx.fillStyle = away.secondary;
-    ctx.fillRect(CW - 124, 40, 118, 6);
+    ctx.fillRect(CW - 126, 40, 120, 6);
     ctx.fillStyle = away.textColor;
-    ctx.font = 'bold 9px "Courier New",monospace';
+    ctx.font = 'bold 12px "Courier New",monospace';
     ctx.textAlign = "center";
-    ctx.fillText(away.name, CW - 65, 17);
-    ctx.font = 'bold 22px "Courier New",monospace';
-    ctx.fillText(String(s.awayScore), CW - 65, 40);
+    ctx.fillText(away.abbr, CW - 66, 19);
+    ctx.font = 'bold 20px "Courier New",monospace';
+    ctx.fillText(String(s.awayScore), CW - 66, 40);
     if (s.controlledTeam === "away") {
       ctx.fillStyle = "#00ddff";
       ctx.font = 'bold 7px "Courier New",monospace';
@@ -5264,11 +5264,39 @@ export class GameEngine {
     ctx.font = 'bold 44px "Courier New",monospace';
     ctx.textAlign = "center";
     ctx.fillText("FINAL SCORE", CW / 2, CH / 2 - 90);
+    // Home team score row
+    ctx.fillStyle = s.homeTeam.primary;
+    ctx.fillRect(CW / 2 - 200, CH / 2 - 55, 400, 44);
     ctx.fillStyle = s.homeTeam.secondary;
-    ctx.font = 'bold 22px "Courier New",monospace';
-    ctx.fillText(`${s.homeTeam.name}  ${s.homeScore}`, CW / 2, CH / 2 - 30);
+    ctx.fillRect(CW / 2 - 200, CH / 2 - 55, 5, 44);
+    ctx.fillStyle = s.homeTeam.textColor;
+    ctx.font = 'bold 14px "Courier New",monospace';
+    ctx.textAlign = "left";
+    ctx.fillText(s.homeTeam.city.toUpperCase(), CW / 2 - 188, CH / 2 - 33);
+    ctx.font = 'bold 11px "Courier New",monospace';
+    ctx.fillStyle = "rgba(255,255,255,0.6)";
+    ctx.fillText("HOME", CW / 2 - 188, CH / 2 - 18);
+    ctx.fillStyle = s.homeTeam.textColor;
+    ctx.font = 'bold 26px "Courier New",monospace';
+    ctx.textAlign = "right";
+    ctx.fillText(String(s.homeScore), CW / 2 + 192, CH / 2 - 18);
+    // Away team score row
+    ctx.fillStyle = s.awayTeam.primary;
+    ctx.fillRect(CW / 2 - 200, CH / 2 - 4, 400, 44);
     ctx.fillStyle = s.awayTeam.secondary;
-    ctx.fillText(`${s.awayTeam.name}  ${s.awayScore}`, CW / 2, CH / 2 + 10);
+    ctx.fillRect(CW / 2 - 200, CH / 2 - 4, 5, 44);
+    ctx.fillStyle = s.awayTeam.textColor;
+    ctx.font = 'bold 14px "Courier New",monospace';
+    ctx.textAlign = "left";
+    ctx.fillText(s.awayTeam.city.toUpperCase(), CW / 2 - 188, CH / 2 + 18);
+    ctx.font = 'bold 11px "Courier New",monospace';
+    ctx.fillStyle = "rgba(255,255,255,0.6)";
+    ctx.fillText("AWAY", CW / 2 - 188, CH / 2 + 33);
+    ctx.fillStyle = s.awayTeam.textColor;
+    ctx.font = 'bold 26px "Courier New",monospace';
+    ctx.textAlign = "right";
+    ctx.fillText(String(s.awayScore), CW / 2 + 192, CH / 2 + 33);
+    ctx.textAlign = "center";
     const winner =
       s.homeScore > s.awayScore
         ? s.homeTeam
@@ -5276,9 +5304,9 @@ export class GameEngine {
           ? s.awayTeam
           : null;
     if (winner) {
-      ctx.fillStyle = winner.secondary;
+      ctx.fillStyle = "#FFE500";
       ctx.font = 'bold 20px "Courier New",monospace';
-      ctx.fillText(`${winner.name.toUpperCase()} WINS!`, CW / 2, CH / 2 + 60);
+      ctx.fillText(`${winner.city.toUpperCase()} WINS!`, CW / 2, CH / 2 + 72);
     } else {
       ctx.fillStyle = "#aaa";
       ctx.font = 'bold 18px "Courier New",monospace';
@@ -6607,46 +6635,56 @@ export class GameEngine {
     ctx.fillText("🎙", CW / 2, 158);
     const lines = [
       "WELCOME TO GRIDIRON BLITZ!",
-      `TODAY: ${s.homeTeam.name.toUpperCase()}  vs  ${s.awayTeam.name.toUpperCase()}`,
-      `DIFFICULTY: ${s.difficulty}  ·  WEATHER: ${s.settings.weather}  ·  ${s.settings.timeOfDay}`,
+      `${s.homeTeam.city.toUpperCase()}  vs  ${s.awayTeam.city.toUpperCase()}`,
+      `${s.difficulty}  ·  ${s.settings.weather}  ·  ${s.settings.timeOfDay}`,
       "COIN TOSS COMING UP...",
     ];
     for (let i = 0; i <= s.commentaryStep && i < lines.length; i++) {
       const alpha =
         i < s.commentaryStep ? 0.5 : Math.min(1, (s.phaseTimer % 1.4) * 3);
       ctx.globalAlpha = alpha;
-      ctx.fillStyle = i === 0 ? "#FFE500" : "#cce0ff";
+      ctx.fillStyle = i === 0 ? "#FFE500" : i === 1 ? "#ffffff" : "#88aacc";
       ctx.font =
         i === 0
+          ? 'bold 20px "Courier New",monospace'
+          : i === 1
           ? 'bold 22px "Courier New",monospace'
-          : '15px "Courier New",monospace';
+          : '13px "Courier New",monospace';
       ctx.textAlign = "center";
-      ctx.fillText(lines[i], CW / 2, 230 + i * 50);
+      ctx.fillText(lines[i]!, CW / 2, 220 + i * 52);
     }
     ctx.globalAlpha = 1;
-    const h = s.homeTeam,
-      a = s.awayTeam;
+    const h = s.homeTeam, a = s.awayTeam;
+    const userIsHome = s.controlledTeam === "home";
+    const userIsAway = s.controlledTeam === "away";
+    // Bottom team bars
     ctx.fillStyle = h.primary;
-    ctx.fillRect(0, CH - 60, CW / 2, 60);
-    ctx.fillStyle = a.primary;
-    ctx.fillRect(CW / 2, CH - 60, CW / 2, 60);
-    ctx.fillStyle = h.textColor;
-    ctx.font = 'bold 14px "Courier New",monospace';
-    ctx.textAlign = "center";
-    ctx.fillText(h.name, CW / 4, CH - 35);
+    ctx.fillRect(0, CH - 64, CW / 2, 64);
     ctx.fillStyle = h.secondary;
-    ctx.font = '10px "Courier New",monospace';
-    ctx.fillText("HOME", CW / 4, CH - 18);
-    ctx.fillStyle = a.textColor;
-    ctx.font = 'bold 14px "Courier New",monospace';
-    ctx.fillText(a.name, (3 * CW) / 4, CH - 35);
+    ctx.fillRect(0, CH - 64, CW / 2, 4);
+    ctx.fillStyle = a.primary;
+    ctx.fillRect(CW / 2, CH - 64, CW / 2, 64);
     ctx.fillStyle = a.secondary;
-    ctx.font = '10px "Courier New",monospace';
-    ctx.fillText("AWAY", (3 * CW) / 4, CH - 18);
-    ctx.fillStyle = "rgba(255,255,255,0.35)";
-    ctx.font = '10px "Courier New",monospace';
+    ctx.fillRect(CW / 2, CH - 64, CW / 2, 4);
+    // Home team text
+    ctx.fillStyle = h.textColor;
+    ctx.font = 'bold 18px "Courier New",monospace';
     ctx.textAlign = "center";
-    ctx.fillText("[SPACE / CLICK to skip]", CW / 2, CH - 65);
+    ctx.fillText(h.city.toUpperCase(), CW / 4, CH - 36);
+    ctx.font = 'bold 11px "Courier New",monospace';
+    ctx.fillStyle = h.secondary;
+    ctx.fillText(userIsHome ? "▶ YOU  •  HOME" : "HOME", CW / 4, CH - 18);
+    // Away team text
+    ctx.fillStyle = a.textColor;
+    ctx.font = 'bold 18px "Courier New",monospace';
+    ctx.fillText(a.city.toUpperCase(), (3 * CW) / 4, CH - 36);
+    ctx.font = 'bold 11px "Courier New",monospace';
+    ctx.fillStyle = a.secondary;
+    ctx.fillText(userIsAway ? "▶ YOU  •  AWAY" : "AWAY", (3 * CW) / 4, CH - 18);
+    ctx.fillStyle = "rgba(255,255,255,0.30)";
+    ctx.font = '9px "Courier New",monospace';
+    ctx.textAlign = "center";
+    ctx.fillText("[SPACE / CLICK to skip]", CW / 2, CH - 70);
   }
 
   // ─── COIN TOSS ───────────────────────────────────────
@@ -8700,18 +8738,17 @@ export class GameEngine {
     if (this.state.phase === "franchise_champion") return;
 
     // Action button column — must match rFranchiseHub geometry exactly
-    const bx = cx + 10;
-    const bw = CW - cx - 30, bh = 28, gap = 5;
+    const BX = 500, BW = CW - 500 - 10, BH = 32, BGAP = 6, B0Y = 62;
     const labels = this.getHubButtons();
     for (let i = 0; i < labels.length; i++) {
-      const by = 68 + i * (bh + gap);
-      if (mx > bx && mx < bx + bw && my > by && my < by + bh) {
+      const by = B0Y + i * (BH + BGAP);
+      if (mx > BX && mx < BX + BW && my > by && my < by + BH) {
         this.handleHubAction(labels[i]!.id);
         return;
       }
     }
-    // QUIT button (top-right)
-    if (mx > CW - 100 && mx < CW - 16 && my > 14 && my < 42) {
+    // QUIT button (top-right header)
+    if (mx > CW - 98 && mx < CW - 10 && my > 12 && my < 44) {
       this.state.phase = "main_menu";
       return;
     }
@@ -8843,133 +8880,188 @@ export class GameEngine {
   private rFranchiseHub() {
     const ctx = this.ctx;
     const fr = this.state.franchise;
-    const cx = CW / 2;
-    // Background
-    ctx.fillStyle = "#0a1628";
+
+    // ── Background ──
+    const bg = ctx.createLinearGradient(0, 0, 0, CH);
+    bg.addColorStop(0, "#07111f");
+    bg.addColorStop(1, "#0d1e34");
+    ctx.fillStyle = bg;
     ctx.fillRect(0, 0, CW, CH);
-    // Header bar
-    ctx.fillStyle = "#1a2e4a";
+
+    // ── Header bar ──
+    ctx.fillStyle = "#111e30";
     ctx.fillRect(0, 0, CW, 56);
     ctx.fillStyle = "#d4af37";
-    ctx.font = "bold 22px sans-serif";
-    ctx.textAlign = "left";
-    ctx.fillText("FRANCHISE MODE", 18, 36);
-    if (!fr) {
-      ctx.fillStyle = "#fff";
-      ctx.fillText("(no save)", 220, 36);
-      return;
-    }
-    ctx.fillStyle = "#fff";
-    ctx.font = "bold 16px sans-serif";
-    ctx.fillText(`${fr.season} Season  •  ${franchisePhaseLabel(fr.week)}`, 220, 36);
-    // Era + role context pill (top-right of header)
-    this.rFranchiseEraBanner();
-    // QUIT
-    ctx.fillStyle = "#3a1a1a";
-    ctx.fillRect(CW - 100, 14, 84, 28);
-    ctx.fillStyle = "#ff8a8a";
-    ctx.font = "bold 13px sans-serif";
-    ctx.textAlign = "center";
-    ctx.fillText("QUIT", CW - 58, 33);
-
-    // ── User team panel (top-left) ──
-    const team = TEAMS[fr.userTeamIdx]!;
-    const rec = franchiseUserRecord(fr);
-    ctx.fillStyle = team.primary;
-    ctx.fillRect(20, 80, 380, 70);
-    ctx.fillStyle = team.secondary;
-    ctx.fillRect(20, 80, 8, 70);
-    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, CW, 3); // gold top accent line
+    ctx.fillStyle = "#d4af37";
     ctx.font = "bold 18px sans-serif";
     ctx.textAlign = "left";
-    ctx.fillText(`${team.city} ${team.name}`, 40, 108);
-    ctx.font = "bold 28px sans-serif";
-    ctx.fillText(rec, 40, 142);
-    ctx.font = "13px sans-serif";
-    ctx.fillStyle = "rgba(255,255,255,0.75)";
-    ctx.fillText("Your team", 130, 142);
+    ctx.fillText("FRANCHISE MODE", 16, 35);
 
-    // ── This week's matchup panel ──
-    const matchup = this.getUserCurrentMatchup();
-    ctx.fillStyle = "#16243a";
-    ctx.fillRect(20, 165, 380, 110);
-    ctx.fillStyle = "#d4af37";
+    if (!fr) {
+      ctx.fillStyle = "#fff";
+      ctx.fillText("(no save)", 210, 35);
+      return;
+    }
+
+    ctx.fillStyle = "rgba(255,255,255,0.55)";
+    ctx.font = "13px sans-serif";
+    ctx.fillText(`${fr.season} Season  ·  ${franchisePhaseLabel(fr.week)}`, 210, 35);
+    this.rFranchiseEraBanner();
+
+    // QUIT button
+    ctx.fillStyle = "#1e0f0f";
+    ctx.beginPath(); ctx.roundRect(CW - 98, 12, 88, 32, 4); ctx.fill();
+    ctx.strokeStyle = "#cc3333"; ctx.lineWidth = 1;
+    ctx.strokeRect(CW - 97.5, 12.5, 87, 31);
+    ctx.fillStyle = "#ff7070";
+    ctx.font = "bold 12px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("✕  QUIT", CW - 54, 33);
+
+    // ── LEFT COLUMN (x=14 .. 486) ──
+    const LP = 14, LW = 472;
+
+    // Team identity card
+    const team = TEAMS[fr.userTeamIdx]!;
+    const rec  = franchiseUserRecord(fr);
+    ctx.fillStyle = team.primary;
+    ctx.beginPath(); ctx.roundRect(LP, 64, LW, 82, 6); ctx.fill();
+    // left accent stripe
+    ctx.fillStyle = team.secondary;
+    ctx.beginPath(); ctx.roundRect(LP, 64, 6, 82, [6, 0, 0, 6]); ctx.fill();
+    // Team name
+    ctx.fillStyle = team.textColor;
+    ctx.font = "bold 22px sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillText(team.city.toUpperCase(), LP + 20, 96);
     ctx.font = "bold 13px sans-serif";
-    ctx.fillText(`${franchisePhaseLabel(fr.week).toUpperCase()} OPPONENT`, 32, 186);
+    ctx.fillStyle = "rgba(255,255,255,0.65)";
+    ctx.fillText((fr.role ?? "COACH").toUpperCase() + "  ·  YOUR TEAM", LP + 20, 114);
+    // Record (large, right-aligned)
+    ctx.fillStyle = team.textColor;
+    ctx.font = "bold 30px sans-serif";
+    ctx.textAlign = "right";
+    ctx.fillText(rec, LP + LW - 14, 105);
+
+    // Matchup card
+    const matchup = this.getUserCurrentMatchup();
+    ctx.fillStyle = "#131f32";
+    ctx.beginPath(); ctx.roundRect(LP, 154, LW, 98, 6); ctx.fill();
+    ctx.strokeStyle = "rgba(212,175,55,0.25)"; ctx.lineWidth = 1;
+    ctx.strokeRect(LP + 0.5, 154.5, LW - 1, 97);
+    ctx.fillStyle = "#d4af37";
+    ctx.font = "bold 10px sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillText(franchisePhaseLabel(fr.week).toUpperCase() + "  ·  NEXT MATCHUP", LP + 14, 172);
     if (matchup) {
       const userIsHome = matchup.homeIdx === fr.userTeamIdx;
       const oppIdx = userIsHome ? matchup.awayIdx : matchup.homeIdx;
       const opp = TEAMS[oppIdx]!;
-      ctx.fillStyle = "#fff";
-      ctx.font = "bold 22px sans-serif";
-      ctx.fillText(`${userIsHome ? 'vs' : '@'} ${opp.city} ${opp.name}`, 32, 220);
-      ctx.font = "13px sans-serif";
-      ctx.fillStyle = "rgba(255,255,255,0.7)";
-      ctx.fillText(userIsHome ? "Home game" : "Road game", 32, 240);
-      // Opp record
+      // Opponent color swatch
+      ctx.fillStyle = opp.primary;
+      ctx.beginPath(); ctx.roundRect(LP + 14, 178, 4, 44, 2); ctx.fill();
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 20px sans-serif";
+      ctx.fillText(`${userIsHome ? 'vs' : '@'}  ${opp.city}`, LP + 26, 201);
+      ctx.font = "12px sans-serif";
+      ctx.fillStyle = "rgba(255,255,255,0.6)";
+      ctx.fillText(userIsHome ? "Home  ·  " + opp.abbr : "Away  ·  " + opp.abbr, LP + 26, 219);
+      // Opponent record
       const all = computeStandings(fr);
-      const oppRec = all.find(s => s.teamIdx === oppIdx);
+      const oppRec = all.find(sr => sr.teamIdx === oppIdx);
       if (oppRec) {
-        const r = oppRec.ties > 0 ? `${oppRec.wins}-${oppRec.losses}-${oppRec.ties}` : `${oppRec.wins}-${oppRec.losses}`;
-        ctx.fillText(`Opponent: ${r}`, 32, 258);
+        const rStr = oppRec.ties > 0
+          ? `${oppRec.wins}-${oppRec.losses}-${oppRec.ties}`
+          : `${oppRec.wins}-${oppRec.losses}`;
+        ctx.textAlign = "right";
+        ctx.fillStyle = "rgba(255,255,255,0.45)";
+        ctx.font = "11px sans-serif";
+        ctx.fillText(`Opp: ${rStr}`, LP + LW - 14, 219);
       }
     } else if (fr.champion !== null) {
       ctx.fillStyle = "#ffd700";
-      ctx.font = "bold 18px sans-serif";
-      ctx.fillText("Season complete.", 32, 222);
+      ctx.font = "bold 16px sans-serif";
+      ctx.fillText("Season Complete!", LP + 14, 205);
       ctx.fillStyle = "#fff";
-      ctx.font = "13px sans-serif";
-      ctx.fillText(`Champion: ${TEAMS[fr.champion]!.city} ${TEAMS[fr.champion]!.name}`, 32, 244);
+      ctx.font = "12px sans-serif";
+      ctx.fillText(`🏆  ${TEAMS[fr.champion]!.city} are champions`, LP + 14, 226);
     } else {
-      ctx.fillStyle = "rgba(255,255,255,0.7)";
-      ctx.font = "14px sans-serif";
-      ctx.fillText("Your team is out of the playoffs.", 32, 222);
-      ctx.fillText("Sim through the rest of the postseason.", 32, 244);
+      ctx.fillStyle = "rgba(255,255,255,0.6)";
+      ctx.font = "13px sans-serif";
+      ctx.fillText("Out of playoffs — sim remaining games.", LP + 14, 205);
     }
 
-    // ── Action buttons (right column, compact to fit all 12) ──
-    const buttons = this.getHubButtons();
-    const bx = cx + 10, bw = CW - cx - 30, bh = 28, gap = 5;
-    for (let i = 0; i < buttons.length; i++) {
-      const by = 68 + i * (bh + gap);
-      ctx.fillStyle = "#1f3658";
-      ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, 4); ctx.fill();
-      ctx.strokeStyle = "#d4af37"; ctx.lineWidth = 1;
-      ctx.strokeRect(bx + 0.5, by + 0.5, bw - 1, bh - 1);
-      ctx.fillStyle = "#fff"; ctx.font = "bold 12px sans-serif"; ctx.textAlign = "left";
-      ctx.fillText(buttons[i]!.label, bx + 12, by + 18);
-    }
-
-    // ── Defending champion card (left, under matchup) ──
+    // Defending champion strip
     const champAbbr = fr.defendingChampAbbr;
     const champTeam = TEAMS.find(t => t.abbr === champAbbr);
     if (champTeam) {
-      const cy0 = 290;
-      ctx.fillStyle = "#1a1410"; ctx.fillRect(20, cy0, 380, 55);
-      ctx.fillStyle = champTeam.primary; ctx.fillRect(20, cy0, 6, 55);
-      ctx.fillStyle = "#d4af37"; ctx.font = "bold 10px sans-serif"; ctx.textAlign = "left";
-      ctx.fillText(`👑  DEFENDING CHAMPION (${fr.season - 1})`, 36, cy0 + 18);
-      ctx.fillStyle = "#fff"; ctx.font = "bold 16px sans-serif";
-      ctx.fillText(`${champTeam.city} ${champTeam.name}`, 36, cy0 + 40);
+      ctx.fillStyle = "#100e08";
+      ctx.beginPath(); ctx.roundRect(LP, 260, LW, 46, 6); ctx.fill();
+      ctx.fillStyle = champTeam.primary;
+      ctx.beginPath(); ctx.roundRect(LP, 260, 5, 46, [6, 0, 0, 6]); ctx.fill();
+      ctx.fillStyle = "#d4af37";
+      ctx.font = "bold 10px sans-serif";
+      ctx.textAlign = "left";
+      ctx.fillText(`👑  DEFENDING CHAMPION  ·  ${fr.season - 1}`, LP + 16, 279);
+      ctx.fillStyle = "#fff";
+      ctx.font = "bold 15px sans-serif";
+      ctx.fillText(champTeam.city, LP + 16, 298);
     }
 
-    // ── Recent news ticker (slim bottom strip — max 2 items) ──
-    const items = fr.feed.slice(0, 2);
-    const tickY = CH - 38;
-    ctx.fillStyle = "#0d1a2c"; ctx.fillRect(20, tickY, CW - 40, 30);
-    ctx.fillStyle = "rgba(212,175,55,0.80)"; ctx.font = "bold 10px sans-serif"; ctx.textAlign = "left";
-    ctx.fillText("NEWS:", 32, tickY + 19);
-    ctx.fillStyle = "rgba(255,255,255,0.85)"; ctx.font = "11px sans-serif";
+    // News ticker
+    const items = fr.feed.slice(0, 3);
+    const tickY = CH - 50;
+    ctx.fillStyle = "#0b1624";
+    ctx.beginPath(); ctx.roundRect(LP, tickY, LW, 42, 4); ctx.fill();
+    ctx.fillStyle = "#d4af37";
+    ctx.font = "bold 9px sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillText("RECENT NEWS", LP + 12, tickY + 14);
+    ctx.fillStyle = "rgba(255,255,255,0.75)";
+    ctx.font = "10px sans-serif";
     if (items.length > 0) {
-      const combined = items.join("  \u2022  ");
-      // Truncate to fit width
-      let txt = combined;
-      while (txt.length > 2 && ctx.measureText(txt).width > CW - 120) txt = txt.slice(0, -1);
-      if (txt !== combined) txt += "…";
-      ctx.fillText(txt, 80, tickY + 19);
+      for (let ni = 0; ni < Math.min(items.length, 2); ni++) {
+        let txt = items[ni]!;
+        while (txt.length > 3 && ctx.measureText(txt).width > LW - 28) txt = txt.slice(0, -1);
+        if (txt !== items[ni]) txt += "…";
+        ctx.fillText(txt, LP + 12, tickY + 26 + ni * 13);
+      }
     } else {
-      ctx.fillStyle = "rgba(255,255,255,0.35)"; ctx.font = "11px italic sans-serif";
-      ctx.fillText("No news yet.", 80, tickY + 19);
+      ctx.fillStyle = "rgba(255,255,255,0.3)";
+      ctx.font = "10px italic sans-serif";
+      ctx.fillText("No news yet.", LP + 12, tickY + 28);
+    }
+
+    // ── RIGHT COLUMN — Action buttons ──
+    const buttons = this.getHubButtons();
+    const BX = 500, BW = CW - 500 - 10, BH = 32, BGAP = 6, B0Y = 62;
+    for (let i = 0; i < buttons.length; i++) {
+      const by = B0Y + i * (BH + BGAP);
+      const btn = buttons[i]!;
+      const isPlay = btn.id === 'play';
+      const isSim  = btn.id === 'sim';
+
+      // Button fill
+      if (isPlay) {
+        ctx.fillStyle = "#c8951a";
+      } else if (isSim) {
+        ctx.fillStyle = "#1a3a5c";
+      } else {
+        ctx.fillStyle = "#0f1e30";
+      }
+      ctx.beginPath(); ctx.roundRect(BX, by, BW, BH, 5); ctx.fill();
+
+      // Border
+      ctx.strokeStyle = isPlay ? "#ffd700" : "rgba(212,175,55,0.2)";
+      ctx.lineWidth = isPlay ? 1.5 : 1;
+      ctx.strokeRect(BX + 0.5, by + 0.5, BW - 1, BH - 1);
+
+      // Label
+      ctx.fillStyle = isPlay ? "#fff" : "rgba(255,255,255,0.85)";
+      ctx.font = isPlay ? 'bold 13px sans-serif' : '12px sans-serif';
+      ctx.textAlign = "left";
+      ctx.fillText(btn.label, BX + 14, by + BH / 2 + 5);
     }
   }
 
