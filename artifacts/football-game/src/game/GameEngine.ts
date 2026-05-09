@@ -1873,7 +1873,7 @@ export class GameEngine {
       if (mx > bx && mx < bx + 360 && my > by && my < by + 64) {
         const id = buttons[i][0];
         if (id === "play_now") {
-          this.state.phase = "play_now_sub";
+          this.state.phase = "match_prep";
           this.menuAnimT = 0;
         } else if (id === "franchise") {
           this.enterFranchiseMode();
@@ -2018,7 +2018,7 @@ export class GameEngine {
     if (mx > 14 && mx < 102 && my > 12 && my < 40) {
       // Practice / Franchise / Play Now back navigation
       if (s.practiceMode) { s.phase = "practice_setup"; return; }
-      s.phase = s.franchiseActiveGame ? "franchise_hub" : "team_select"; return;
+      s.phase = s.franchiseActiveGame ? "franchise_hub" : "main_menu"; return;
     }
     if (mx > CW - 120 && mx < CW - 14 && my > 12 && my < 40) {
       this.prevModalPhase = "match_prep"; s.phase = "settings_menu"; return;
