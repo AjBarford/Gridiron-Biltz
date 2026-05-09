@@ -115,7 +115,9 @@ export type GamePhase =
   | 'franchise_roster' | 'franchise_boxscores' | 'franchise_depthchart'
   | 'franchise_coaching_carousel'
   // Practice Mode
-  | 'practice_setup' | 'practice';
+  | 'practice_setup' | 'practice'
+  // Player profile overlay
+  | 'player_profile';
 
 // ── Per-player stat line tracked across the whole game ──
 export interface PlayerStatLine {
@@ -231,4 +233,6 @@ export interface GameState {
   showStats: boolean;
   // Per-player stats keyed by `${team}|${num}` aggregated across the game
   gameStats: Record<string, PlayerStatLine>;
+  // Player profile screen — set before navigating to 'player_profile' phase
+  profilePlayer: { name: string; abbr: string; pos: string; num: number; ovr: number } | null;
 }

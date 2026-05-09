@@ -580,6 +580,7 @@ export class GameEngine {
             "franchise_coaching_carousel",
             "settings_menu",
             "practice_setup",
+            "player_profile",
           ].includes(this.state.phase)
         )
           this.togglePause();
@@ -751,6 +752,7 @@ export class GameEngine {
           "franchise_depthchart",
           "franchise_coaching_carousel",
           "practice_setup",
+          "player_profile",
         ].includes(ph)
       ) {
         this.togglePause();
@@ -771,6 +773,7 @@ export class GameEngine {
         "coming_soon",
         "settings_menu",
         "practice_setup",
+        "player_profile",
       ].includes(ph)
     )
       this.playClick(false);
@@ -886,9 +889,11 @@ export class GameEngine {
     if (ph === "franchise_depthchart")  { this.checkFranchiseDepthChartClick(x, y); return; }
     if (ph === "franchise_coaching_carousel") { this.checkFranchiseCoachingCarouselClick(x, y); return; }
     if (ph === "practice_setup") { this.checkPracticeSetupClick(x, y); return; }
+    if (ph === "franchise_stats") { this.checkFranchiseStatsClick(x, y); return; }
+    if (ph === "player_profile")  { this.checkPlayerProfileClick(x, y); return; }
     if (ph === "franchise_standings" || ph === "franchise_schedule" ||
         ph === "franchise_results"  || ph === "franchise_playoffs" ||
-        ph === "franchise_champion"  || ph === "franchise_stats") {
+        ph === "franchise_champion") {
       this.checkFranchiseModalClick(x, y);
       return;
     }
@@ -1107,6 +1112,7 @@ export class GameEngine {
       celebrationTimer: 0,
       practiceMode: false,
       practiceDrill: 'scrimmage',
+      profilePlayer: null,
       playClock: 25,
       delayOfGameFlag: false,
       broadcastScene: 0,
@@ -2040,26 +2046,30 @@ export class GameEngine {
       // Away arrows (left panel, centered at x=170)
       if (mx > 140 && mx < 200 && my > HDR + 4 && my < HDR + 36) {
         const idx = TEAMS.findIndex(t => t.abbr === s.awayTeam.abbr);
-        s.awayTeam = TEAMS[(idx - 1 + TEAMS.length) % TEAMS.length];
+        const ni = (idx - 1 + TEAMS.length) % TEAMS.length;
+        s.awayTeam = TEAMS[ni]!; s.selectedTeam2 = ni;
         if (s.awayTeam.abbr === "DEN") s.settings.weather = "Thin Air";
         this._mpFadeL = 0; this._mpFadeLTimer = 0.25; return;
       }
       if (mx > 140 && mx < 200 && my > CH - FTR - 38 && my < CH - FTR - 6) {
         const idx = TEAMS.findIndex(t => t.abbr === s.awayTeam.abbr);
-        s.awayTeam = TEAMS[(idx + 1) % TEAMS.length];
+        const ni = (idx + 1) % TEAMS.length;
+        s.awayTeam = TEAMS[ni]!; s.selectedTeam2 = ni;
         if (s.awayTeam.abbr === "DEN") s.settings.weather = "Thin Air";
         this._mpFadeL = 0; this._mpFadeLTimer = 0.25; return;
       }
       // Home arrows (right panel, centered at x=790)
       if (mx > RP_X + 148 && mx < RP_X + 192 && my > HDR + 4 && my < HDR + 36) {
         const idx = TEAMS.findIndex(t => t.abbr === s.homeTeam.abbr);
-        s.homeTeam = TEAMS[(idx - 1 + TEAMS.length) % TEAMS.length];
+        const ni = (idx - 1 + TEAMS.length) % TEAMS.length;
+        s.homeTeam = TEAMS[ni]!; s.selectedTeam1 = ni;
         if (s.homeTeam.abbr === "DEN") s.settings.weather = "Thin Air";
         this._mpFadeR = 0; this._mpFadeRTimer = 0.25; return;
       }
       if (mx > RP_X + 148 && mx < RP_X + 192 && my > CH - FTR - 38 && my < CH - FTR - 6) {
         const idx = TEAMS.findIndex(t => t.abbr === s.homeTeam.abbr);
-        s.homeTeam = TEAMS[(idx + 1) % TEAMS.length];
+        const ni = (idx + 1) % TEAMS.length;
+        s.homeTeam = TEAMS[ni]!; s.selectedTeam1 = ni;
         if (s.homeTeam.abbr === "DEN") s.settings.weather = "Thin Air";
         this._mpFadeR = 0; this._mpFadeRTimer = 0.25; return;
       }
@@ -4317,6 +4327,7 @@ export class GameEngine {
     else if (ph === "franchise_playoffs") this.rFranchisePlayoffs();
     else if (ph === "franchise_champion") this.rFranchiseChampion();
     else if (ph === "franchise_stats") this.rFranchiseStats();
+    else if (ph === "player_profile") this.rPlayerProfile();
     else if (ph === "franchise_freeagency") this.rFranchiseFreeAgency();
     else if (ph === "franchise_draft_lobby") this.rFranchiseDraftLobby();
     else if (ph === "franchise_draft") this.rFranchiseDraft();
@@ -9076,9 +9087,15 @@ export class GameEngine {
     ctx.font = "bold 22px sans-serif";
     ctx.textAlign = "center";
     ctx.fillText("STATS  •  MVP RACE  •  LEAGUE LEADERS", CW / 2, 32);
-    ctx.fillStyle = "rgba(255,255,255,0.6)";
-    ctx.font = "11px sans-serif";
-    ctx.fillText("Click anywhere to return", CW / 2, 50);
+    // BACK button (top-left)
+    ctx.fillStyle = "#1a2840";
+    ctx.beginPath(); ctx.roundRect(14, 12, 82, 26, 4); ctx.fill();
+    ctx.strokeStyle = "rgba(212,175,55,0.4)"; ctx.lineWidth = 1;
+    ctx.strokeRect(14.5, 12.5, 81, 25);
+    ctx.fillStyle = "#aac8ff"; ctx.font = 'bold 12px Arial'; ctx.textAlign = "left";
+    ctx.fillText("◄ BACK", 26, 30);
+    ctx.fillStyle = "rgba(255,255,255,0.35)"; ctx.font = "10px sans-serif"; ctx.textAlign = "center";
+    ctx.fillText("Click a player name to view their profile", CW / 2, 50);
 
     // MVP RACE column
     const drawList = (title: string, x: number, y: number, w: number, rows: LeaderRow[], unit: string) => {
