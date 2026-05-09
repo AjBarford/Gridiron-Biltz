@@ -1149,8 +1149,14 @@ export class GameEngine {
       "Hall of Fame",
     ];
     s.difficulty = diffs[s.selectedDifficulty];
-    s.homeTeam = TEAMS[s.selectedTeam1];
-    s.awayTeam = TEAMS[s.selectedTeam2];
+    // Sync indices FROM the displayed team objects — whatever match_prep is showing
+    // is the source of truth, not stale defaults from initState.
+    const _ti1 = TEAMS.findIndex(t => t.abbr === s.homeTeam.abbr);
+    const _ti2 = TEAMS.findIndex(t => t.abbr === s.awayTeam.abbr);
+    if (_ti1 >= 0) s.selectedTeam1 = _ti1;
+    if (_ti2 >= 0) s.selectedTeam2 = _ti2;
+    s.homeTeam = TEAMS[s.selectedTeam1]!;
+    s.awayTeam = TEAMS[s.selectedTeam2]!;
     s.homeScore = 0;
     s.awayScore = 0;
     s.quarter = 1;
@@ -1879,7 +1885,15 @@ export class GameEngine {
       if (mx > bx && mx < bx + 360 && my > by && my < by + 64) {
         const id = buttons[i][0];
         if (id === "play_now") {
-          this.state.phase = "match_prep";
+          const s = this.state;
+          // Seed match_prep with the user's favorite team as HOME
+          // and a default CPU opponent — both indices + objects kept in sync
+          s.selectedTeam1 = s.favoriteTeamIdx;
+          s.selectedTeam2 = (s.favoriteTeamIdx + 8) % TEAMS.length;
+          s.homeTeam = TEAMS[s.selectedTeam1]!;
+          s.awayTeam = TEAMS[s.selectedTeam2]!;
+          s.controlledTeam = "home";
+          s.phase = "match_prep";
           this.menuAnimT = 0;
         } else if (id === "franchise") {
           this.enterFranchiseMode();
