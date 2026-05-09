@@ -11132,50 +11132,44 @@ export class GameEngine {
     ctx.fillStyle = "rgba(255,255,255,0.06)"; ctx.fillRect(0, 0, CW, 52);
     ctx.fillStyle = "#40e060"; ctx.font = 'bold 22px "Arial Black",sans-serif';
     ctx.textAlign = "center"; ctx.fillText("PRACTICE MODE", cx, 34);
+    ctx.fillStyle = "rgba(255,255,255,0.35)"; ctx.font = "11px Arial";
+    ctx.fillText("Sharpen your skills — no Franchise impact", cx, 48);
     ctx.fillStyle = "rgba(255,255,255,0.12)"; ctx.beginPath();
     ctx.roundRect(14, 12, 88, 28, 5); ctx.fill();
-    ctx.fillStyle = "#aac8ff"; ctx.font = 'bold 12px Arial';
-    ctx.fillText("\u25c4 BACK", 58, 30);
+    ctx.fillStyle = "#aac8ff"; ctx.font = 'bold 12px Arial'; ctx.textAlign = "left";
+    ctx.fillText("\u25c4 BACK", 30, 30);
 
-    // ── Left: Team picker ──────────────────────────────────────────────────
-    const team = TEAMS[s.selectedTeam1]!;
-    const LX = 60, TW = 310, TY = 70;
-    ctx.fillStyle = "rgba(255,255,255,0.04)"; ctx.beginPath();
-    ctx.roundRect(LX, TY, TW, 360, 10); ctx.fill();
-    ctx.strokeStyle = "rgba(255,255,255,0.10)"; ctx.lineWidth = 1; ctx.stroke();
-    ctx.fillStyle = "rgba(255,255,255,0.55)"; ctx.font = 'bold 11px "Arial Black"';
-    ctx.textAlign = "left"; ctx.fillText("YOUR TEAM", LX + 12, TY + 22);
-
-    ctx.fillStyle = team.primary; ctx.fillRect(LX + 12, TY + 32, TW - 24, 120);
-    ctx.fillStyle = "rgba(0,0,0,0.3)"; ctx.fillRect(LX + 12, TY + 32, TW - 24, 120);
-    ctx.fillStyle = team.textColor;
-    ctx.font = 'bold 44px "Arial Black",sans-serif'; ctx.textAlign = "center";
-    ctx.fillText(team.abbr, LX + TW / 2, TY + 108);
-    ctx.fillStyle = "#fff"; ctx.font = "bold 14px Arial";
-    ctx.fillText(`${team.city}`, LX + TW / 2, TY + 174);
-    ctx.fillText(team.name, LX + TW / 2, TY + 192);
-    const teamOvr = Math.round(teamRating(s.selectedTeam1));
-    ctx.fillStyle = "#40e060"; ctx.font = 'bold 11px "Arial Black"';
-    ctx.fillText(`OVR ${teamOvr}`, LX + TW / 2, TY + 214);
-
-    const arrowY = TY + 150;
-    ["◄", "►"].forEach((arrow, i) => {
-      const ax = i === 0 ? LX + 12 : LX + TW - 36;
-      ctx.fillStyle = "rgba(255,255,255,0.10)"; ctx.beginPath();
-      ctx.roundRect(ax, arrowY, 24, 36, 4); ctx.fill();
+    // ── Left: Team pickers ─────────────────────────────────────────────────
+    const LX = 52, LW = 370;
+    const drawTeamCard = (label: string, teamIdx: number, cardY: number) => {
+      const tm = TEAMS[teamIdx]!;
+      ctx.fillStyle = "rgba(255,255,255,0.45)"; ctx.font = 'bold 10px "Arial Black"';
+      ctx.textAlign = "left"; ctx.fillText(label, LX, cardY);
+      ctx.fillStyle = tm.primary;
+      ctx.beginPath(); ctx.roundRect(LX, cardY + 6, LW, 82, 8); ctx.fill();
+      ctx.fillStyle = tm.secondary;
+      ctx.fillRect(LX, cardY + 6, 6, 82);
+      ctx.beginPath(); ctx.roundRect(LX, cardY + 6, 6, 82, [8,0,0,8]); ctx.fill();
+      ctx.fillStyle = tm.textColor;
+      ctx.font = 'bold 34px "Arial Black",sans-serif'; ctx.textAlign = "center";
+      ctx.fillText(tm.abbr, LX + LW / 2, cardY + 58);
+      ctx.font = "bold 11px Arial";
+      ctx.fillText(tm.city, LX + LW / 2, cardY + 78);
+      const ay = cardY + 30;
+      ctx.fillStyle = "rgba(0,0,0,0.28)";
+      ctx.beginPath(); ctx.roundRect(LX + 8, ay, 26, 30, 5); ctx.fill();
+      ctx.beginPath(); ctx.roundRect(LX + LW - 34, ay, 26, 30, 5); ctx.fill();
       ctx.fillStyle = "#fff"; ctx.font = "bold 14px Arial"; ctx.textAlign = "center";
-      ctx.fillText(arrow, ax + 12, arrowY + 24);
-    });
-
-    // Opponent info
-    const cpu = TEAMS[(s.selectedTeam1 + 8) % TEAMS.length]!;
-    ctx.fillStyle = "rgba(255,255,255,0.30)"; ctx.font = "11px Arial"; ctx.textAlign = "left";
-    ctx.fillText(`CPU Opponent: ${cpu.city} ${cpu.name}`, LX + 12, TY + 238);
+      ctx.fillText("◄", LX + 21, ay + 20);
+      ctx.fillText("►", LX + LW - 21, ay + 20);
+    };
+    drawTeamCard("YOUR TEAM", s.selectedTeam1, 60);
+    drawTeamCard("OPPONENT", s.selectedTeam2, 166);
 
     // ── Right: Drill picker ────────────────────────────────────────────────
-    const RX = cx + 30, RW = CW - RX - 30, DY = 70;
-    ctx.fillStyle = "rgba(255,255,255,0.55)"; ctx.font = 'bold 11px "Arial Black"';
-    ctx.textAlign = "left"; ctx.fillText("DRILL TYPE", RX, DY + 22);
+    const RX = LX + LW + 20, RW = CW - RX - 14, DY = 60;
+    ctx.fillStyle = "rgba(255,255,255,0.45)"; ctx.font = 'bold 10px "Arial Black"';
+    ctx.textAlign = "left"; ctx.fillText("DRILL TYPE", RX, DY);
 
     const drills: { id: typeof s.practiceDrill; label: string; desc: string }[] = [
       { id: "scrimmage",    label: "Full Scrimmage",   desc: "Normal game from kickoff, no stakes" },
@@ -11184,67 +11178,257 @@ export class GameEngine {
       { id: "special_teams",label: "Special Teams",    desc: "Kickoff, punts, and field goals" },
     ];
     drills.forEach((d, i) => {
-      const dy = DY + 30 + i * 78;
+      const dy = DY + 8 + i * 70;
       const sel = s.practiceDrill === d.id;
-      ctx.fillStyle = sel ? "rgba(64,224,96,0.15)" : "rgba(255,255,255,0.04)";
-      ctx.beginPath(); ctx.roundRect(RX, dy, RW, 66, 8); ctx.fill();
+      ctx.fillStyle = sel ? "rgba(64,224,96,0.12)" : "rgba(255,255,255,0.04)";
+      ctx.beginPath(); ctx.roundRect(RX, dy, RW, 58, 8); ctx.fill();
       ctx.strokeStyle = sel ? "#40e060" : "rgba(255,255,255,0.08)";
       ctx.lineWidth = sel ? 2 : 1; ctx.stroke();
       ctx.fillStyle = sel ? "#40e060" : "#fff"; ctx.font = 'bold 13px "Arial Black"';
-      ctx.textAlign = "left"; ctx.fillText(d.label, RX + 12, dy + 26);
-      ctx.fillStyle = "rgba(255,255,255,0.45)"; ctx.font = "11px Arial";
-      ctx.fillText(d.desc, RX + 12, dy + 45);
+      ctx.textAlign = "left"; ctx.fillText(d.label, RX + 12, dy + 24);
+      ctx.fillStyle = "rgba(255,255,255,0.40)"; ctx.font = "11px Arial";
+      ctx.fillText(d.desc, RX + 12, dy + 42);
       if (sel) {
         ctx.fillStyle = "#40e060"; ctx.textAlign = "right";
-        ctx.fillText("✓", RX + RW - 14, dy + 26);
+        ctx.fillText("✓", RX + RW - 12, dy + 24);
       }
     });
 
     // ── Start button ──────────────────────────────────────────────────────
-    const btnY = CH - 58, btnW = 260;
+    const btnY = CH - 54, btnW = 280;
     ctx.fillStyle = "#40e060"; ctx.beginPath();
     ctx.roundRect(cx - btnW / 2, btnY, btnW, 40, 8); ctx.fill();
     ctx.fillStyle = "#000"; ctx.font = 'bold 15px "Arial Black"';
     ctx.textAlign = "center"; ctx.fillText("START PRACTICE", cx, btnY + 26);
-    ctx.fillStyle = "rgba(255,255,255,0.25)"; ctx.font = "11px Arial";
-    ctx.fillText("Practice never counts toward your Franchise record.", cx, CH - 10);
+    ctx.fillStyle = "rgba(255,255,255,0.22)"; ctx.font = "11px Arial";
+    ctx.fillText("Practice never counts toward your Franchise record.", cx, CH - 8);
   }
 
   private checkPracticeSetupClick(mx: number, my: number) {
     const s = this.state, cx = CW / 2;
-    const LX = 60, TW = 310, TY = 70;
-    const RX = cx + 30, RW = CW - RX - 30, DY = 70;
+    const LX = 52, LW = 370;
+    const RX = LX + LW + 20, RW = CW - RX - 14, DY = 60;
 
     if (mx > 14 && mx < 102 && my > 12 && my < 40) { s.phase = "main_menu"; return; }
 
-    // Team arrows
-    const arrowY = TY + 150;
-    if (my > arrowY && my < arrowY + 36) {
-      if (mx > LX + 12 && mx < LX + 36) {
+    // Your team arrows (card at cardY=60, arrows at cardY+30=90)
+    const ay1 = 60 + 30;
+    if (my > ay1 && my < ay1 + 30) {
+      if (mx > LX + 8 && mx < LX + 34) {
         s.selectedTeam1 = (s.selectedTeam1 - 1 + TEAMS.length) % TEAMS.length; return;
       }
-      if (mx > LX + TW - 36 && mx < LX + TW - 12) {
+      if (mx > LX + LW - 34 && mx < LX + LW - 8) {
         s.selectedTeam1 = (s.selectedTeam1 + 1) % TEAMS.length; return;
+      }
+    }
+
+    // Opponent arrows (card at cardY=166, arrows at cardY+30=196)
+    const ay2 = 166 + 30;
+    if (my > ay2 && my < ay2 + 30) {
+      if (mx > LX + 8 && mx < LX + 34) {
+        s.selectedTeam2 = (s.selectedTeam2 - 1 + TEAMS.length) % TEAMS.length; return;
+      }
+      if (mx > LX + LW - 34 && mx < LX + LW - 8) {
+        s.selectedTeam2 = (s.selectedTeam2 + 1) % TEAMS.length; return;
       }
     }
 
     // Drill selection
     const drillIds: (typeof s.practiceDrill)[] = ["scrimmage", "2min", "redzone", "special_teams"];
     for (let i = 0; i < drillIds.length; i++) {
-      const dy = DY + 30 + i * 78;
-      if (mx > RX && mx < RX + RW && my > dy && my < dy + 66) {
+      const dy = DY + 8 + i * 70;
+      if (mx > RX && mx < RX + RW && my > dy && my < dy + 58) {
         s.practiceDrill = drillIds[i]!; return;
       }
     }
 
-    // Start button
-    const btnY = CH - 58, btnW = 260;
+    // Start button — skip match_prep, go straight to game
+    const btnY = CH - 54, btnW = 280;
     if (mx > cx - btnW / 2 && mx < cx + btnW / 2 && my > btnY && my < btnY + 40) {
       s.practiceMode = true;
-      const cpuIdx = (s.selectedTeam1 + 8) % TEAMS.length;
-      s.selectedTeam2 = cpuIdx;
       s.controlledTeam = "home";
-      s.phase = "match_prep";
+      this.startGame();
+    }
+  }
+
+  // ── Franchise stats dedicated click handler ────────────────────────────
+  private checkFranchiseStatsClick(mx: number, my: number) {
+    // BACK button
+    if (mx > 14 && mx < 96 && my > 12 && my < 38) {
+      this.state.phase = "franchise_hub";
+      return;
+    }
+    const fr = this.state.franchise;
+    if (!fr) return;
+    const colW = 220, gap = 16;
+    const totalW = colW * 4 + gap * 3;
+    const startX = (CW - totalW) / 2;
+    const checkCol = (colIdx: number, top: number, rows: LeaderRow[]) => {
+      const cx0 = startX + colIdx * (colW + gap);
+      for (let i = 0; i < Math.min(rows.length, 8); i++) {
+        const ry = top + 24 + i * 17 + 12;
+        if (mx > cx0 && mx < cx0 + colW && my > ry - 11 && my < ry + 6) {
+          const r = rows[i]!;
+          const db = ROSTER_DB_2026[r.abbr];
+          const player = db?.players.find(p => p.num === r.num && p.pos === r.pos);
+          this.state.profilePlayer = {
+            name: r.name, abbr: r.abbr, pos: r.pos, num: r.num,
+            ovr: player?.ovr ?? 70,
+          };
+          this.state.phase = "player_profile";
+          return true;
+        }
+      }
+      return false;
+    };
+    const top = 62, top2 = 290;
+    if (checkCol(0, top,  mvpRace(fr, 6)))                       return;
+    if (checkCol(1, top,  leadersByCategory(fr, 'passYds', 6)))  return;
+    if (checkCol(2, top,  leadersByCategory(fr, 'rushYds', 6)))  return;
+    if (checkCol(3, top,  leadersByCategory(fr, 'recYds', 6)))   return;
+    if (checkCol(0, top2, leadersByCategory(fr, 'passTD', 6)))   return;
+    if (checkCol(1, top2, leadersByCategory(fr, 'rushTD', 6)))   return;
+    if (checkCol(2, top2, leadersByCategory(fr, 'sacks', 6)))    return;
+    if (checkCol(3, top2, leadersByCategory(fr, 'ints', 6)))     return;
+  }
+
+  // ── Player profile screen ─────────────────────────────────────────────
+  private rPlayerProfile() {
+    const ctx = this.ctx;
+    const p = this.state.profilePlayer;
+    const fr = this.state.franchise;
+    if (!p) { this.state.phase = "franchise_stats"; return; }
+
+    const teamData = TEAMS.find(t => t.abbr === p.abbr);
+    const primary   = teamData?.primary   ?? "#1a2840";
+    const secondary = teamData?.secondary ?? "#d4af37";
+    const textColor = teamData?.textColor ?? "#ffffff";
+
+    // Background
+    const bg = ctx.createLinearGradient(0, 0, 0, CH);
+    bg.addColorStop(0, "#060c18"); bg.addColorStop(1, "#0d1a2c");
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, CW, CH);
+
+    // Team color header band
+    ctx.fillStyle = primary; ctx.fillRect(0, 0, CW, 84);
+    ctx.fillStyle = secondary; ctx.fillRect(0, 80, CW, 4);
+
+    // BACK button
+    ctx.fillStyle = "rgba(0,0,0,0.28)";
+    ctx.beginPath(); ctx.roundRect(14, 14, 80, 26, 4); ctx.fill();
+    ctx.fillStyle = textColor; ctx.font = 'bold 12px Arial'; ctx.textAlign = "left";
+    ctx.fillText("◄ BACK", 26, 32);
+
+    // Jersey number badge (top-right)
+    ctx.fillStyle = secondary;
+    ctx.beginPath(); ctx.roundRect(CW - 108, 10, 90, 62, 8); ctx.fill();
+    ctx.fillStyle = primary; ctx.font = 'bold 36px "Arial Black"'; ctx.textAlign = "center";
+    ctx.fillText(`#${p.num}`, CW - 63, 60);
+
+    // Name + position
+    ctx.fillStyle = textColor;
+    ctx.font = 'bold 24px "Arial Black"'; ctx.textAlign = "left";
+    ctx.fillText(p.name, 20, 46);
+    ctx.fillStyle = "rgba(255,255,255,0.72)"; ctx.font = "bold 12px Arial";
+    ctx.fillText(`${p.pos}  ·  ${teamData?.city ?? p.abbr}`, 20, 68);
+
+    // OVR badge
+    const ovrColor = p.ovr >= 90 ? "#ffd700" : p.ovr >= 80 ? "#40e060" : p.ovr >= 70 ? "#88aaff" : "#aaa";
+    ctx.fillStyle = "rgba(0,0,0,0.50)";
+    ctx.beginPath(); ctx.roundRect(20, 96, 110, 52, 8); ctx.fill();
+    ctx.fillStyle = ovrColor; ctx.font = 'bold 30px "Arial Black"'; ctx.textAlign = "center";
+    ctx.fillText(String(p.ovr), 75, 132);
+    ctx.fillStyle = "rgba(255,255,255,0.50)"; ctx.font = "bold 9px Arial";
+    ctx.fillText("OVERALL", 75, 142);
+
+    // Season stats (if franchise data available)
+    const statKey = `${p.abbr}|${p.num}|${p.pos}`;
+    const seasonStat = fr?.seasonStats?.[statKey];
+    const cols: [string, string][] = [];
+    if (seasonStat) {
+      if (p.pos === "QB") {
+        cols.push(["PASS YDS", String(seasonStat.passYds ?? 0)]);
+        cols.push(["PASS TD",  String(seasonStat.passTD  ?? 0)]);
+        cols.push(["INT",      String(seasonStat.passInt ?? 0)]);
+        cols.push(["RUSH YDS", String(seasonStat.rushYds ?? 0)]);
+      } else if (p.pos === "RB") {
+        cols.push(["RUSH YDS", String(seasonStat.rushYds ?? 0)]);
+        cols.push(["RUSH TD",  String(seasonStat.rushTD  ?? 0)]);
+        cols.push(["REC",      String(seasonStat.rec     ?? 0)]);
+        cols.push(["REC YDS",  String(seasonStat.recYds  ?? 0)]);
+      } else if (p.pos === "WR" || p.pos === "TE") {
+        cols.push(["REC",      String(seasonStat.rec     ?? 0)]);
+        cols.push(["REC YDS",  String(seasonStat.recYds  ?? 0)]);
+        cols.push(["REC TD",   String(seasonStat.recTD   ?? 0)]);
+        cols.push(["RUSH YDS", String(seasonStat.rushYds ?? 0)]);
+      } else {
+        cols.push(["TACKLES",  String(seasonStat.tackles ?? 0)]);
+        cols.push(["SACKS",    String(seasonStat.sacks   ?? 0)]);
+        cols.push(["INT",      String(seasonStat.ints    ?? 0)]);
+      }
+    }
+
+    const statX0 = 146, statW = 152, statH = 60, statY = 100;
+    cols.forEach(([label, val], i) => {
+      const sx = statX0 + i * (statW + 8);
+      ctx.fillStyle = "rgba(255,255,255,0.06)";
+      ctx.beginPath(); ctx.roundRect(sx, statY, statW, statH, 6); ctx.fill();
+      ctx.strokeStyle = "rgba(255,255,255,0.09)"; ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = "#fff"; ctx.font = 'bold 24px "Arial Black"'; ctx.textAlign = "center";
+      ctx.fillText(val, sx + statW / 2, statY + 38);
+      ctx.fillStyle = "rgba(255,255,255,0.45)"; ctx.font = "9px Arial";
+      ctx.fillText(label, sx + statW / 2, statY + 55);
+    });
+    if (!seasonStat) {
+      ctx.fillStyle = "rgba(255,255,255,0.28)"; ctx.font = "12px italic Arial";
+      ctx.textAlign = "center";
+      ctx.fillText("No season stats yet — sim or play some games.", CW / 2, statY + 38);
+    }
+
+    // Ratings from ROSTER_DB_2026
+    const dbPlayer = ROSTER_DB_2026[p.abbr]?.players.find(pl => pl.num === p.num && pl.pos === p.pos);
+    const ratingY = 176;
+    ctx.fillStyle = secondary; ctx.font = 'bold 10px "Arial Black"'; ctx.textAlign = "left";
+    ctx.fillText("RATINGS", 20, ratingY);
+    const ratingPairs: [string, number][] = ([
+      ["SPD", dbPlayer?.spd], ["AWR", dbPlayer?.awr],
+      ["THP", dbPlayer?.thp], ["THA", dbPlayer?.tha],
+      ["PSR", dbPlayer?.psr], ["RTE", dbPlayer?.rte],
+      ["CAT", dbPlayer?.cat], ["COV", dbPlayer?.cov],
+    ] as [string, number | undefined][]).filter(([,v]) => v !== undefined) as [string, number][];
+
+    const rw = 108, rh = 52;
+    ratingPairs.forEach(([lbl, val], i) => {
+      const rx = 20 + i * (rw + 6);
+      if (rx + rw > CW - 10) return;
+      const bc = val >= 90 ? "#ffd700" : val >= 80 ? "#40e060" : val >= 70 ? "#88aaff" : "#888";
+      ctx.fillStyle = "rgba(255,255,255,0.05)";
+      ctx.beginPath(); ctx.roundRect(rx, ratingY + 8, rw, rh, 5); ctx.fill();
+      ctx.fillStyle = bc; ctx.fillRect(rx, ratingY + 8 + rh - 3, Math.round(val * rw / 99), 3);
+      ctx.fillStyle = "#fff"; ctx.font = "bold 20px Arial"; ctx.textAlign = "center";
+      ctx.fillText(String(val), rx + rw / 2, ratingY + 8 + rh - 10);
+      ctx.fillStyle = "rgba(255,255,255,0.45)"; ctx.font = "9px Arial";
+      ctx.fillText(lbl, rx + rw / 2, ratingY + 8 + rh + 10);
+    });
+
+    // Archetype / tendencies
+    if (dbPlayer?.arch || dbPlayer?.tend?.length) {
+      const ay = ratingY + 8 + rh + 18;
+      ctx.fillStyle = "rgba(255,255,255,0.05)";
+      ctx.beginPath(); ctx.roundRect(20, ay, CW - 40, 38, 6); ctx.fill();
+      ctx.strokeStyle = "rgba(255,255,255,0.08)"; ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = secondary; ctx.font = 'bold 10px "Arial Black"'; ctx.textAlign = "left";
+      ctx.fillText("ARCH: " + (dbPlayer.arch ?? "—"), 32, ay + 16);
+      if (dbPlayer.tend?.length) {
+        ctx.fillStyle = "rgba(255,255,255,0.50)"; ctx.font = "10px Arial";
+        ctx.fillText("TEND: " + dbPlayer.tend.join(" · "), 32, ay + 30);
+      }
+    }
+  }
+
+  private checkPlayerProfileClick(mx: number, my: number) {
+    if (mx > 14 && mx < 94 && my > 14 && my < 40) {
+      this.state.phase = "franchise_stats";
     }
   }
 }
