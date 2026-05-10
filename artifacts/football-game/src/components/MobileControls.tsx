@@ -66,8 +66,27 @@ export default function MobileControls({ engine, canvasRef, isTouchDevice }: Pro
     return () => cancelAnimationFrame(rafId);
   }, [engine]);
 
-  // Hide everything when the user toggled controls off
-  if (!showControls) return null;
+  // On touch devices, never go fully invisible — show a small restore button
+  // so the player can't get stuck without controls.
+  if (!showControls) {
+    if (!isTouchDevice) return null;
+    return (
+      <div style={{ position: 'fixed', inset: 0, pointerEvents: 'none', zIndex: 200 }}>
+        <div
+          onTouchStart={(e) => { e.preventDefault(); e.stopPropagation(); engine?.toggleShowControls(); }}
+          style={{
+            position: 'absolute', bottom: 28, right: 20,
+            width: 52, height: 52, borderRadius: '50%',
+            background: 'rgba(30,30,30,0.75)',
+            border: '2px solid rgba(255,255,255,0.35)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            fontSize: 22, pointerEvents: 'auto', touchAction: 'none',
+            userSelect: 'none', WebkitUserSelect: 'none',
+          }}
+        >🕹</div>
+      </div>
+    );
+  }
 
   const isGameplay  = GAMEPLAY_PHASES.includes(phase);
   const isKickMeter = phase === 'kick_meter';

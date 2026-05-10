@@ -1,16 +1,18 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useCallback } from 'react';
 import { GameEngine } from '../game/GameEngine';
 import MobileControls, { isMobileDevice } from '../components/MobileControls';
 
 export const CANVAS_W = 960;
 export const CANVAS_H = 540;
 
-const IS_TOUCH = isMobileDevice();
-
 export default function Game() {
   const canvasRef  = useRef<HTMLCanvasElement>(null);
   const engineRef  = useRef<GameEngine | null>(null);
   const [engineReady, setEngineReady] = useState(false);
+
+  // Start with static detection; upgrades to true on first real touch event.
+  // This handles browsers/devices where isMobileDevice() incorrectly returns false.
+  const [isTouchDevice, setIsTouchDevice] = useState(isMobileDevice());
 
   // Swipe tracking (for team gallery + franchise screens)
   const swipeStartX = useRef(0);
@@ -62,13 +64,15 @@ export default function Game() {
     engineRef.current?.onMouseUp(cx, cy, e.button);
   }
 
-  // ── Touch — with horizontal swipe detection ─────────────────────────────
+  // ── Touch — always registered; upgrades isTouchDevice on first fire ─────
   function coordsFromTouch(t: React.Touch) {
     return canvasCoords(t.clientX, t.clientY);
   }
 
-  function handleTouchStart(e: React.TouchEvent<HTMLCanvasElement>) {
+  const handleTouchStart = useCallback((e: React.TouchEvent<HTMLCanvasElement>) => {
     e.preventDefault();
+    // Auto-upgrade: if device wasn't detected at load time, flip now
+    setIsTouchDevice(true);
     const engine = engineRef.current; if (!engine) return;
     const t = e.changedTouches[0];
     swipeStartX.current = t.clientX;
@@ -76,16 +80,16 @@ export default function Game() {
     const { cx, cy } = coordsFromTouch(t);
     if (!engine.tryTapPlayer(cx, cy)) engine.onMouseDown(cx, cy, 0);
     engine.onMouseMove(cx, cy);
-  }
+  }, []);
 
-  function handleTouchMove(e: React.TouchEvent<HTMLCanvasElement>) {
+  const handleTouchMove = useCallback((e: React.TouchEvent<HTMLCanvasElement>) => {
     e.preventDefault();
     const engine = engineRef.current; if (!engine) return;
     const { cx, cy } = coordsFromTouch(e.changedTouches[0]);
     engine.onMouseMove(cx, cy);
-  }
+  }, []);
 
-  function handleTouchEnd(e: React.TouchEvent<HTMLCanvasElement>) {
+  const handleTouchEnd = useCallback((e: React.TouchEvent<HTMLCanvasElement>) => {
     e.preventDefault();
     const engine = engineRef.current; if (!engine) return;
     const t = e.changedTouches[0];
@@ -98,7 +102,7 @@ export default function Game() {
     }
     const { cx, cy } = coordsFromTouch(t);
     engine.onMouseUp(cx, cy, 0);
-  }
+  }, []);
 
   // ── Canvas CSS — fills 95% of viewport, maintains 16:9 ratio ───────────
   const canvasStyle: React.CSSProperties = {
@@ -130,16 +134,17 @@ export default function Game() {
         onMouseDown={handleCanvasMouseDown}
         onMouseUp={handleCanvasMouseUp}
         onContextMenu={(e) => e.preventDefault()}
-        onTouchStart={IS_TOUCH ? handleTouchStart : undefined}
-        onTouchMove={IS_TOUCH ? handleTouchMove   : undefined}
-        onTouchEnd={IS_TOUCH ? handleTouchEnd    : undefined}
+        // Touch handlers always registered — they only fire on real touch devices
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
       />
 
       {engineReady && (
         <MobileControls
           engine={engineRef.current}
           canvasRef={canvasRef}
-          isTouchDevice={IS_TOUCH}
+          isTouchDevice={isTouchDevice}
         />
       )}
     </div>
