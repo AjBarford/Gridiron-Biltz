@@ -65,7 +65,7 @@ import {
 import { ERAS, getEra, eraTeamLabel, type EraId } from "./eras";
 import { loadSlots, saveSlot, deleteSlot, getDeviceId, type SaveSlotInfo } from "./saveSlots";
 import {
-  loadCareerSlots, writeCareerSlot, eraseCareerSlot, createCareerSlot,
+  loadCareerSlots, writeCareerSlot, eraseCareerSlot, createCareerSlot, computeCareerOvr,
   formatCareerDate, CAREER_ARCHETYPES, CAREER_SLOT_COUNT,
   archetypeDesc, ratingPreviewForPos, statDisplayForPos,
   type CareerSaveSlot, type CareerSeasonStats,
@@ -586,6 +586,7 @@ export class GameEngine {
             "franchise_coaching_carousel",
             "settings_menu",
             "practice_setup",
+            "practice_eval",
             "player_profile",
             "career_hub",
             "career_slot_menu",
@@ -762,6 +763,7 @@ export class GameEngine {
           "franchise_depthchart",
           "franchise_coaching_carousel",
           "practice_setup",
+          "practice_eval",
           "player_profile",
           "career_hub",
           "career_slot_menu",
@@ -787,6 +789,7 @@ export class GameEngine {
         "coming_soon",
         "settings_menu",
         "practice_setup",
+        "practice_eval",
         "player_profile",
         "career_hub",
         "career_slot_menu",
@@ -881,10 +884,14 @@ export class GameEngine {
         this.finishFranchiseGame();
         return;
       }
-      // Practice Mode intercept: return to setup instead of full reset
+      // Practice Mode intercept — career: evaluate session; otherwise: return to setup
       if (this.state.practiceMode) {
-        this.state.phase = "practice_setup";
-        this.state.practiceMode = false;
+        if (this.state.activeCareer) {
+          this.evalPracticeSession();   // computes XP, grades, sets practice_eval phase
+        } else {
+          this.state.phase = "practice_setup";
+          this.state.practiceMode = false;
+        }
         return;
       }
       this.initState();
@@ -907,6 +914,7 @@ export class GameEngine {
     if (ph === "franchise_depthchart")  { this.checkFranchiseDepthChartClick(x, y); return; }
     if (ph === "franchise_coaching_carousel") { this.checkFranchiseCoachingCarouselClick(x, y); return; }
     if (ph === "practice_setup") { this.checkPracticeSetupClick(x, y); return; }
+    if (ph === "practice_eval")  { this.checkPracticeEvalClick(x, y);  return; }
     if (ph === "franchise_stats") { this.checkFranchiseStatsClick(x, y); return; }
     if (ph === "player_profile")  { this.checkPlayerProfileClick(x, y); return; }
     if (ph === "career_hub")       { this.checkCareerHubClick(x, y); return; }
@@ -1134,6 +1142,7 @@ export class GameEngine {
       celebrationTimer: 0,
       practiceMode: false,
       practiceDrill: 'scrimmage',
+      practiceEvalResult: null,
       profilePlayer: null,
       activeCareer: null,
       careerCreateName: '',
@@ -4515,6 +4524,7 @@ export class GameEngine {
     else if (ph === "franchise_depthchart")  this.rFranchiseDepthChart();
     else if (ph === "franchise_coaching_carousel") this.rFranchiseCoachingCarousel();
     else if (ph === "practice_setup") this.rPracticeSetup();
+    else if (ph === "practice_eval")  this.rPracticeEval();
     else if (ph === "career_hub")       this.rCareerHub();
     else if (ph === "career_slot_menu") this.rCareerSlotMenu();
     else if (ph === "career_create")    this.rCareerCreate();
@@ -12048,16 +12058,28 @@ export class GameEngine {
     // ── Action buttons ────────────────────────────────────────────────────────
     const btnY2 = c3Y + c3H + 14;
     const btns = [
-      { label: "▶  PLAY NEXT GAME", bg: "#1a4099", fg: "#fff",                   w: 224 },
-      { label: "◄  EXIT TO HUB",    bg: "rgba(255,255,255,0.08)", fg: "rgba(255,255,255,0.72)", w: 180 },
+      { label: "▶  PLAY NEXT GAME", bg: "#1a4099",                                fg: "#fff",                        w: 220 },
+      { label: "🏋  PRACTICE",       bg: "#0d3320",                                fg: "#44ff88",                     w: 160 },
+      { label: "◄  EXIT TO HUB",    bg: "rgba(255,255,255,0.08)",                 fg: "rgba(255,255,255,0.72)",      w: 160 },
     ];
     let bX = 14;
     btns.forEach(b => {
       ctx.fillStyle = b.bg; ctx.beginPath(); ctx.roundRect(bX, btnY2, b.w, 42, 8); ctx.fill();
+      // Practice button: green border
+      if (b.label.includes('PRACTICE')) {
+        ctx.strokeStyle = '#33cc66'; ctx.lineWidth = 1.5; ctx.stroke();
+      }
       ctx.fillStyle = b.fg; ctx.font = 'bold 13px "Arial Black"'; ctx.textAlign = "center";
       ctx.fillText(b.label, bX + b.w / 2, btnY2 + 27);
       bX += b.w + 12;
     });
+
+    // Practice count badge
+    if ((career.practiceCount ?? 0) > 0) {
+      ctx.fillStyle = 'rgba(68,255,136,0.18)';
+      ctx.font = '9px Arial'; ctx.textAlign = 'left';
+      ctx.fillText(`${career.practiceCount} session${career.practiceCount === 1 ? '' : 's'} completed`, 14 + 220 + 12, btnY2 + 56);
+    }
 
     ctx.fillStyle = "rgba(255,255,255,0.20)"; ctx.font = "10px Arial"; ctx.textAlign = "center";
     ctx.fillText("Phase 2 will add weekly schedule, training camp, contract negotiations, attribute upgrades, and draft integration", cx, CH - 8);
@@ -12205,8 +12227,8 @@ export class GameEngine {
       s.phase = "career_hub"; return;
     }
 
-    // PLAY NEXT GAME  (x=14, w=224)
-    if (mx > 14 && mx < 238 && my > btnY2 && my < btnY2 + 42) {
+    // PLAY NEXT GAME  (x=14, w=220)
+    if (mx > 14 && mx < 234 && my > btnY2 && my < btnY2 + 42) {
       const teamIdx = TEAMS.findIndex(t => t.abbr === career.teamAbbr);
       if (teamIdx >= 0) {
         s.selectedTeam1 = teamIdx;
@@ -12219,9 +12241,408 @@ export class GameEngine {
       return;
     }
 
-    // EXIT TO HUB  (x=250, w=180)
-    if (mx > 250 && mx < 430 && my > btnY2 && my < btnY2 + 42) {
+    // PRACTICE  (x=246, w=160)
+    if (mx > 246 && mx < 406 && my > btnY2 && my < btnY2 + 42) {
+      const teamIdx = TEAMS.findIndex(t => t.abbr === career.teamAbbr);
+      if (teamIdx >= 0) {
+        s.selectedTeam1 = teamIdx;
+        s.selectedTeam2 = (teamIdx + 8) % TEAMS.length;
+        s.homeTeam = TEAMS[teamIdx]!;
+        s.awayTeam = TEAMS[s.selectedTeam2]!;
+      }
+      s.phase = "practice_setup";
+      return;
+    }
+
+    // EXIT TO HUB  (x=418, w=160)
+    if (mx > 418 && mx < 578 && my > btnY2 && my < btnY2 + 42) {
       s.phase = "career_hub"; return;
+    }
+  }
+
+  // ─── PRACTICE EVALUATION SYSTEM ──────────────────────────────────────────
+  // Computes XP, grades, attribute gains, and habit detection after a
+  // career practice session. Persists changes and sets practice_eval phase.
+  private evalPracticeSession(): void {
+    const s = this.state;
+    const career = s.activeCareer;
+    if (!career) return;
+
+    const pos = career.position; // QB | RB | WR | TE | DE | LB | CB | S
+    const drillType = s.practiceDrill;
+
+    // Drill XP multiplier
+    const drillMult =
+      drillType === '2min'          ? 1.6 :
+      drillType === 'redzone'       ? 1.4 :
+      drillType === 'special_teams' ? 1.2 : 1.0;
+
+    // Difficulty XP multiplier
+    const diffMult =
+      s.difficulty === 'Rookie'       ? 0.6  :
+      s.difficulty === 'Pro'          ? 0.85 :
+      s.difficulty === 'All-Star'     ? 1.0  :
+      s.difficulty === 'Champion'     ? 1.3  : 1.6;
+
+    // Drill display name
+    const drillLabel: Record<string, string> = {
+      scrimmage: 'Full Scrimmage', '2min': '2-Minute Drill',
+      redzone: 'Red Zone Drill', special_teams: 'Special Teams',
+    };
+    const drillName = drillLabel[drillType] ?? 'Practice';
+
+    // Pull stats from the controlled team
+    const team = s.controlledTeam;
+    const teamStats = Object.values(s.gameStats).filter(gs => gs.team === team);
+
+    // ── Performance score 0-100 by position ──────────────────────────────
+    let perfScore = 40;
+    let habitDetected: { type: 'good' | 'bad'; text: string } | null = null;
+
+    if (pos === 'QB') {
+      const qb = teamStats.find(gs => gs.role === 'QB');
+      if (qb) {
+        const comp = qb.passAtt > 0 ? qb.passComp / qb.passAtt : 0;
+        perfScore = clamp(Math.round(comp * 45 + qb.passYds / 30 + qb.passTD * 12 - qb.passInt * 18), 0, 100);
+        if (qb.passInt >= 2)
+          habitDetected = { type: 'bad',  text: 'Forcing throws into coverage — turnover risk increasing' };
+        else if (comp >= 0.70 && qb.passTD >= 2)
+          habitDetected = { type: 'good', text: 'Sharp decision-making — throw accuracy improving' };
+        else if (qb.rushYds > 60)
+          habitDetected = { type: 'good', text: 'Using your legs effectively as an extension of the pass game' };
+      }
+    } else if (pos === 'RB') {
+      const rb = teamStats.find(gs => gs.role === 'RB');
+      if (rb) {
+        perfScore = clamp(Math.round(rb.rushYds / 4 + rb.rushTD * 20 + rb.rec * 6), 0, 100);
+        if (rb.rushYds > 80)
+          habitDetected = { type: 'good', text: 'Finding lanes consistently — vision and agility improving' };
+      }
+    } else if (pos === 'WR' || pos === 'TE') {
+      const best = teamStats
+        .filter(gs => gs.role === 'WR' || gs.role === 'TE')
+        .reduce<PlayerStatLine | null>((b, g) => (!b || g.recYds > b.recYds ? g : b), null);
+      if (best) {
+        perfScore = clamp(Math.round(best.rec * 18 + best.recYds / 2 + best.recTD * 20), 0, 100);
+        if (best.rec >= 5)
+          habitDetected = { type: 'good', text: 'Finding soft spots in coverage — route discipline up' };
+      }
+    } else if (pos === 'DE' || pos === 'LB') {
+      const defLines = teamStats.filter(gs => gs.role === 'DL' || gs.role === 'LB');
+      const totalTak   = defLines.reduce((a, g) => a + g.tackles, 0);
+      const totalSacks = defLines.reduce((a, g) => a + g.sacks,   0);
+      perfScore = clamp(Math.round(totalTak * 14 + totalSacks * 22), 0, 100);
+      if (totalSacks >= 2)
+        habitDetected = { type: 'good', text: 'Getting to the QB — pass rush motor improving' };
+    } else { // CB | S
+      const dbLines  = teamStats.filter(gs => gs.role === 'CB' || gs.role === 'S');
+      const totalInts = dbLines.reduce((a, g) => a + g.ints,    0);
+      const totalTak  = dbLines.reduce((a, g) => a + g.tackles, 0);
+      perfScore = clamp(40 + Math.round(totalTak * 8 + totalInts * 24), 0, 100);
+      if (totalInts >= 1)
+        habitDetected = { type: 'good', text: 'Reading the QB pre-snap — coverage instincts sharpening' };
+    }
+
+    // ── Grade ─────────────────────────────────────────────────────────────
+    const grade =
+      perfScore >= 92 ? 'A+' : perfScore >= 80 ? 'A'  : perfScore >= 70 ? 'B+' :
+      perfScore >= 60 ? 'B'  : perfScore >= 50 ? 'C'  : perfScore >= 38 ? 'D'  : 'F';
+
+    // ── XP ────────────────────────────────────────────────────────────────
+    const xpEarned = Math.round(perfScore * 1.4 * drillMult * diffMult);
+
+    // ── Attribute gains (position-specific, tier-scaled) ──────────────────
+    type AttrKey = keyof CareerSaveSlot['attributes'];
+    const posGains: Record<string, { key: AttrKey; label: string }[]> = {
+      QB: [{ key: 'tha', label: 'THA' }, { key: 'awr', label: 'AWR' }, { key: 'thp', label: 'THP' }],
+      RB: [{ key: 'spd', label: 'SPD' }, { key: 'acc', label: 'ACC' }, { key: 'cat', label: 'CAT' }],
+      WR: [{ key: 'cat', label: 'CAT' }, { key: 'rte', label: 'RTE' }, { key: 'spd', label: 'SPD' }],
+      TE: [{ key: 'cat', label: 'CAT' }, { key: 'rte', label: 'RTE' }, { key: 'str', label: 'STR' }],
+      DE: [{ key: 'psr', label: 'PSR' }, { key: 'str', label: 'STR' }, { key: 'awr', label: 'AWR' }],
+      LB: [{ key: 'tak', label: 'TAK' }, { key: 'awr', label: 'AWR' }, { key: 'cov', label: 'COV' }],
+      CB: [{ key: 'cov', label: 'COV' }, { key: 'spd', label: 'SPD' }, { key: 'awr', label: 'AWR' }],
+      S:  [{ key: 'cov', label: 'COV' }, { key: 'awr', label: 'AWR' }, { key: 'tak', label: 'TAK' }],
+    };
+    const tier = perfScore >= 80 ? 2 : perfScore >= 55 ? 1 : 0;
+    const attrGains: { key: string; label: string; delta: number }[] = [];
+    if (tier > 0) {
+      const attrs = posGains[pos] ?? posGains['QB']!;
+      const numGains = tier >= 2 ? 3 : 2;
+      for (let i = 0; i < numGains; i++) {
+        const attr = attrs[i]; if (!attr) break;
+        const delta = (tier >= 2 && i === 0) ? 2 : 1;
+        attrGains.push({ key: attr.key, label: attr.label, delta });
+        const cur = (career.attributes[attr.key] as number) ?? 70;
+        (career.attributes as unknown as Record<string, number>)[attr.key] = Math.min(99, cur + delta);
+      }
+    }
+
+    // ── XP → career ───────────────────────────────────────────────────────
+    career.xp += xpEarned;
+    if (career.xp >= career.xpToNext) {
+      career.xp -= career.xpToNext;
+      career.xpToNext = Math.round(career.xpToNext * 1.35);
+    }
+    career.ovr = computeCareerOvr(career.attributes);
+    career.practiceCount = (career.practiceCount ?? 0) + 1;
+
+    // ── Habit log ─────────────────────────────────────────────────────────
+    if (habitDetected) {
+      const log = career.habitLog ?? [];
+      log.unshift(habitDetected.text);
+      career.habitLog = log.slice(0, 5);
+    }
+
+    // ── Coach feedback ────────────────────────────────────────────────────
+    const coachLines: Record<string, string[]> = {
+      'A+': ["Outstanding session. That's how you play on Sundays.", "Elite-level reps. Keep that momentum."],
+      'A':  ["Strong showing. Build on this going into the week.", "Good fundamentals. The defense will remember that."],
+      'B+': ["Solid work. A couple plays left on the field, but trending up.", "Good energy. Clean up those reads and we're rolling."],
+      'B':  ["Decent practice. Need to be sharper when it counts.", "Improving. Don't let the small mistakes become habits."],
+      'C':  ["Inconsistent day. You've got the tools — use them.", "We need more when it matters. Refocus."],
+      'D':  ["That's not going to cut it on game day. Come in ready tomorrow.", "Tough session. Film study tonight. Come in hungry."],
+      'F':  ["We have to talk. That can't happen in a real game.", "You've got to want it more than that."],
+    };
+    const pool = coachLines[grade] ?? coachLines['C']!;
+    const coachFeedback = pool[Math.floor(Math.random() * pool.length)]!;
+
+    // ── Persist ───────────────────────────────────────────────────────────
+    writeCareerSlot(career.slotId - 1, career);
+
+    // ── Store result + transition ─────────────────────────────────────────
+    s.practiceEvalResult = { grade, score: perfScore, xpEarned, attrGains, habitDetected, coachFeedback, drillName };
+    s.phase = 'practice_eval';
+    s.phaseTimer = 0;
+    s.practiceMode = false;
+  }
+
+  // ── PRACTICE EVAL RENDER ─────────────────────────────────────────────────
+  private rPracticeEval() {
+    const ctx = this.ctx;
+    const s   = this.state;
+    const ev  = s.practiceEvalResult;
+    const career = s.activeCareer;
+    if (!ev || !career) { s.phase = 'practice_setup'; return; }
+
+    const cx = CW / 2, cy = CH / 2;
+    const team = TEAMS.find(t => t.abbr === career.teamAbbr);
+    const primary   = team?.primary   ?? '#1a2840';
+    const secondary = team?.secondary ?? '#d4af37';
+
+    // ── Background ─────────────────────────────────────────────────────────
+    const bg = ctx.createLinearGradient(0, 0, 0, CH);
+    bg.addColorStop(0, '#060d18'); bg.addColorStop(1, '#0b1524');
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, CW, CH);
+
+    // Header band
+    ctx.fillStyle = primary;
+    ctx.fillRect(0, 0, CW, 56);
+    ctx.fillStyle = secondary;
+    ctx.fillRect(0, 52, CW, 4);
+
+    // Title
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 20px "Courier New",monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('PRACTICE COMPLETE', cx, 34);
+    ctx.font = '11px "Courier New",monospace';
+    ctx.fillStyle = 'rgba(255,255,255,0.55)';
+    ctx.fillText(ev.drillName.toUpperCase(), cx, 50);
+
+    // ── LEFT COLUMN: Grade circle + score ──────────────────────────────────
+    const lx = 130, topY = 90;
+
+    // Grade circle
+    const gradeColor =
+      ev.grade === 'A+' || ev.grade === 'A' ? '#44ff88' :
+      ev.grade === 'B+' || ev.grade === 'B' ? '#ffe066' :
+      ev.grade === 'C'                       ? '#ffaa33' : '#ff4444';
+    ctx.beginPath();
+    ctx.arc(lx, topY + 50, 46, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fill();
+    ctx.strokeStyle = gradeColor; ctx.lineWidth = 4; ctx.stroke();
+    ctx.fillStyle = gradeColor;
+    ctx.font = `bold ${ev.grade.length > 1 ? '28' : '36'}px "Courier New",monospace`;
+    ctx.textAlign = 'center';
+    ctx.fillText(ev.grade, lx, topY + 63);
+
+    // Score label
+    ctx.fillStyle = 'rgba(255,255,255,0.5)';
+    ctx.font = '10px "Courier New",monospace';
+    ctx.fillText(`SCORE: ${ev.score}/100`, lx, topY + 114);
+
+    // Practice count
+    ctx.fillStyle = 'rgba(255,255,255,0.3)';
+    ctx.font = '9px "Courier New",monospace';
+    ctx.fillText(`SESSION #${career.practiceCount ?? 1}`, lx, topY + 130);
+
+    // ── CENTER COLUMN: XP + attribute gains ────────────────────────────────
+    const midX = 380, midY = 76;
+
+    // XP gained
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 13px "Courier New",monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText('XP EARNED', midX, midY + 14);
+    ctx.fillStyle = secondary;
+    ctx.font = 'bold 24px "Courier New",monospace';
+    ctx.fillText(`+${ev.xpEarned}`, midX, midY + 44);
+
+    // XP bar
+    const barW = 200, barH = 10;
+    const xpPct = Math.min(1, career.xp / career.xpToNext);
+    ctx.fillStyle = 'rgba(255,255,255,0.12)';
+    ctx.fillRect(midX, midY + 52, barW, barH);
+    ctx.fillStyle = secondary;
+    ctx.fillRect(midX, midY + 52, Math.round(barW * xpPct), barH);
+    ctx.fillStyle = 'rgba(255,255,255,0.35)';
+    ctx.font = '8px "Courier New",monospace';
+    ctx.textAlign = 'right';
+    ctx.fillText(`${career.xp} / ${career.xpToNext} XP`, midX + barW, midY + 74);
+
+    // Attribute gains
+    const agY = midY + 90;
+    ctx.fillStyle = 'rgba(255,255,255,0.6)';
+    ctx.font = 'bold 10px "Courier New",monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText('ATTRIBUTE GAINS', midX, agY);
+
+    if (ev.attrGains.length === 0) {
+      ctx.fillStyle = 'rgba(255,255,255,0.3)';
+      ctx.font = '10px "Courier New",monospace';
+      ctx.fillText('No gains this session — practice harder!', midX, agY + 20);
+    } else {
+      for (let i = 0; i < ev.attrGains.length; i++) {
+        const g = ev.attrGains[i]!;
+        const gy = agY + 18 + i * 24;
+        ctx.fillStyle = '#44ff88';
+        ctx.font = 'bold 13px "Courier New",monospace';
+        ctx.fillText(`▲ +${g.delta}  ${g.label}`, midX, gy);
+      }
+    }
+
+    // OVR display
+    const ovrY = agY + 18 + Math.max(ev.attrGains.length, 1) * 24 + 10;
+    ctx.fillStyle = 'rgba(255,255,255,0.22)';
+    ctx.fillRect(midX, ovrY, barW, 1);
+    ctx.fillStyle = 'rgba(255,255,255,0.5)';
+    ctx.font = '10px "Courier New",monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText(`OVERALL RATING:`, midX, ovrY + 16);
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 16px "Courier New",monospace';
+    ctx.fillText(`${career.ovr} OVR`, midX + 120, ovrY + 16);
+
+    // ── RIGHT COLUMN: Habit + Coach ────────────────────────────────────────
+    const rx = 640, rW = 280;
+
+    // Habit panel
+    const hbg = ev.habitDetected?.type === 'good' ? 'rgba(30,80,40,0.6)' :
+                ev.habitDetected?.type === 'bad'  ? 'rgba(80,30,30,0.6)' :
+                                                    'rgba(20,30,50,0.6)';
+    ctx.fillStyle = hbg;
+    ctx.fillRect(rx, topY - 16, rW, 84);
+    ctx.strokeStyle = ev.habitDetected?.type === 'good' ? '#44ff88' :
+                      ev.habitDetected?.type === 'bad'  ? '#ff4444' : 'rgba(255,255,255,0.2)';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(rx, topY - 16, rW, 84);
+
+    ctx.fillStyle = ev.habitDetected?.type === 'good' ? '#44ff88' :
+                    ev.habitDetected?.type === 'bad'  ? '#ff6666' : '#aaa';
+    ctx.font = 'bold 10px "Courier New",monospace';
+    ctx.textAlign = 'left';
+    const habitTitle = ev.habitDetected
+      ? (ev.habitDetected.type === 'good' ? '🟢 GOOD HABIT DETECTED' : '🔴 BAD HABIT DETECTED')
+      : '⚪ NO HABIT FLAGGED';
+    ctx.fillText(habitTitle, rx + 10, topY + 4);
+
+    if (ev.habitDetected) {
+      // Word-wrap habit text into ~35 char lines
+      const words = ev.habitDetected.text.split(' ');
+      let line = ''; const lines: string[] = [];
+      for (const w of words) {
+        if ((line + w).length > 36) { lines.push(line.trim()); line = ''; }
+        line += w + ' ';
+      }
+      if (line.trim()) lines.push(line.trim());
+      ctx.fillStyle = '#ddd'; ctx.font = '9px "Courier New",monospace';
+      lines.forEach((l, i) => ctx.fillText(l, rx + 10, topY + 22 + i * 14));
+    }
+
+    // Coach feedback
+    const cfY = topY + 80;
+    ctx.fillStyle = 'rgba(20,30,60,0.7)';
+    ctx.fillRect(rx, cfY, rW, 102);
+    ctx.strokeStyle = 'rgba(100,160,255,0.35)'; ctx.lineWidth = 1.5;
+    ctx.strokeRect(rx, cfY, rW, 102);
+
+    ctx.fillStyle = 'rgba(100,180,255,0.8)';
+    ctx.font = 'bold 10px "Courier New",monospace'; ctx.textAlign = 'left';
+    ctx.fillText('👨‍💼 COACH SAYS', rx + 10, cfY + 16);
+
+    // Word-wrap coach text
+    const cWords = ev.coachFeedback.split(' ');
+    let cLine = ''; const cLines: string[] = [];
+    for (const w of cWords) {
+      if ((cLine + w).length > 32) { cLines.push(cLine.trim()); cLine = ''; }
+      cLine += w + ' ';
+    }
+    if (cLine.trim()) cLines.push(cLine.trim());
+    ctx.fillStyle = '#ccc'; ctx.font = 'italic 10px "Courier New",monospace';
+    cLines.forEach((l, i) => ctx.fillText(`"${i === 0 ? '' : ''}${l}`, rx + 10, cfY + 34 + i * 16));
+
+    // Habit history log (last 3)
+    const logY = cfY + 112;
+    if (career.habitLog && career.habitLog.length > 0) {
+      ctx.fillStyle = 'rgba(255,255,255,0.3)';
+      ctx.font = 'bold 9px "Courier New",monospace';
+      ctx.fillText('RECENT HABITS:', rx, logY);
+      career.habitLog.slice(0, 3).forEach((h, i) => {
+        ctx.fillStyle = 'rgba(255,255,255,0.22)';
+        ctx.font = '8px "Courier New",monospace';
+        ctx.fillText(`· ${h.slice(0, 38)}`, rx, logY + 14 + i * 12);
+      });
+    }
+
+    // ── Buttons ────────────────────────────────────────────────────────────
+    const btnY = CH - 52, btnW = 220, btnH = 38;
+
+    // TRAIN AGAIN
+    ctx.fillStyle = '#0d2a18';
+    ctx.fillRect(cx - btnW - 10, btnY, btnW, btnH);
+    ctx.strokeStyle = '#33cc66'; ctx.lineWidth = 2;
+    ctx.strokeRect(cx - btnW - 10, btnY, btnW, btnH);
+    ctx.fillStyle = '#44ff88';
+    ctx.font = 'bold 12px "Courier New",monospace'; ctx.textAlign = 'center';
+    ctx.fillText('▶  TRAIN AGAIN', cx - btnW / 2 - 10, btnY + 24);
+
+    // CAREER HOME
+    ctx.fillStyle = '#1a1a3a';
+    ctx.fillRect(cx + 10, btnY, btnW, btnH);
+    ctx.strokeStyle = '#4488ee'; ctx.lineWidth = 2;
+    ctx.strokeRect(cx + 10, btnY, btnW, btnH);
+    ctx.fillStyle = '#aaccff';
+    ctx.font = 'bold 12px "Courier New",monospace';
+    ctx.fillText('◀  CAREER HOME', cx + btnW / 2 + 10, btnY + 24);
+  }
+
+  // ── PRACTICE EVAL CLICK HANDLER ──────────────────────────────────────────
+  private checkPracticeEvalClick(mx: number, my: number) {
+    const s = this.state;
+    const btnY = CH - 52, btnW = 220, btnH = 38;
+    const cx   = CW / 2;
+
+    // TRAIN AGAIN
+    if (mx > cx - btnW - 10 && mx < cx - 10 && my > btnY && my < btnY + btnH) {
+      s.practiceEvalResult = null;
+      s.phase = 'practice_setup';
+      return;
+    }
+    // CAREER HOME
+    if (mx > cx + 10 && mx < cx + btnW + 10 && my > btnY && my < btnY + btnH) {
+      s.practiceEvalResult = null;
+      s.phase = 'career_home';
+      return;
     }
   }
 }

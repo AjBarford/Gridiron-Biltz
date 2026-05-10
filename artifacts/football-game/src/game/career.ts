@@ -66,6 +66,10 @@ export interface CareerSaveSlot {
   seasonStats: CareerSeasonStats[];
   awards: string[];
   teamHistory: { season: number; abbr: string; city: string }[];
+  /** Number of practice sessions completed. */
+  practiceCount?: number;
+  /** Last 5 habits detected in practice (most recent first). */
+  habitLog?: string[];
 }
 
 // ── Base attributes by position ──────────────────────────────────────────────

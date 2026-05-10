@@ -115,7 +115,7 @@ export type GamePhase =
   | 'franchise_roster' | 'franchise_boxscores' | 'franchise_depthchart'
   | 'franchise_coaching_carousel'
   // Practice Mode
-  | 'practice_setup' | 'practice'
+  | 'practice_setup' | 'practice' | 'practice_eval'
   // Player profile overlay
   | 'player_profile'
   // Career Mode phases
@@ -238,6 +238,13 @@ export interface GameState {
   // Player profile screen — set before navigating to 'player_profile' phase
   profilePlayer: { name: string; abbr: string; pos: string; num: number; ovr: number } | null;
   // ── Career Mode ──
+  /** Result of the last practice session evaluation — shown on practice_eval screen. */
+  practiceEvalResult: {
+    grade: string; score: number; xpEarned: number;
+    attrGains: { key: string; label: string; delta: number }[];
+    habitDetected: { type: 'good' | 'bad'; text: string } | null;
+    coachFeedback: string; drillName: string;
+  } | null;
   /** Active career save slot loaded into memory, or null when not in Career Mode. */
   activeCareer: import('./career').CareerSaveSlot | null;
   /** Keyboard-typed name being built in career_create. */

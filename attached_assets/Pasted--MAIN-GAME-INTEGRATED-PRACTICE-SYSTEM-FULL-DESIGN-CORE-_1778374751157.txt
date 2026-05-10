@@ -1,0 +1,245 @@
+
+🏈 MAIN GAME INTEGRATED PRACTICE SYSTEM (FULL DESIGN)
+
+🎮 CORE IDEA
+
+Practice is not a separate “mode” — it is a live progression system inside the main game that directly affects:
+
+* Player ratings
+* In-game performance
+* AI behavior
+* Career development
+* Team chemistry
+* Playbook effectiveness
+
+Everything you do in practice becomes real gameplay consequences.
+
+⸻
+
+🧠 SYSTEM STRUCTURE (3 LAYERS)
+
+1. 🧍 PLAYER PROGRESSION LAYER
+
+2. 🏟️ GAMEPLAY IMPACT LAYER
+
+3. 🧠 AI + COACHING LAYER
+
+⸻
+
+📈 1. PLAYER PROGRESSION LAYER (XP → ATTRIBUTES)
+
+🎯 HOW PRACTICE AFFECTS MAIN GAME
+
+Every action in practice feeds a live development engine:
+
+\Delta XP = f(Performance, Difficulty, Consistency, Situation Pressure)
+
+⸻
+
+🧠 BREAKDOWN:
+
+📊 PERFORMANCE
+
+* Accuracy in throws
+* Catch success rate
+* Defensive stops
+* Decision speed
+
+🔥 DIFFICULTY MULTIPLIER
+
+* Rookie → low XP gain
+* All-Pro → balanced
+* Elite → high risk/high reward
+
+🔁 CONSISTENCY SYSTEM
+
+* Repeated good performance = trait growth
+* Repeated mistakes = weakness flags
+
+⚡ PRESSURE FACTOR
+
+* 2-minute drills = higher XP multiplier
+* Scrimmage = moderate
+* Free practice = low XP
+
+⸻
+
+🏈 RESULT:
+
+Practice directly modifies:
+
+* Throw Accuracy
+* Awareness
+* Catching
+* Route Running
+* Tackling
+* Play recognition speed
+
+⸻
+
+🏟️ 2. GAMEPLAY IMPACT LAYER (WHAT CHANGES IN REAL MATCHES)
+
+This is where your system becomes “Madden-level deep.”
+
+⸻
+
+🎮 REAL GAME EFFECTS
+
+🧠 1. DECISION MAKING AI (PLAYER IQ)
+
+If you train:
+
+* Quick reads → QB releases faster in real games
+* Bad habits → QB holds ball too long
+
+⸻
+
+🏈 2. PLAY EXECUTION QUALITY
+
+Practice affects:
+
+* Route precision (WRs actually run cleaner routes)
+* Blocking timing (OL reacts faster/slower)
+* Defensive awareness (better coverage shifts)
+
+⸻
+
+⚡ 3. CLUTCH SYSTEM (HUGE FEATURE)
+
+If player trains 2-minute drills:
+
+* Unlocks “Clutch Rating”
+* Improves late-game performance
+* Reduces panic throws / mistakes
+
+⸻
+
+🧱 4. FATIGUE & INJURY LOGIC
+
+Overtraining in practice:
+
+* Slight injury risk increase
+* Temporary stamina reduction in games
+* Realistic load management system
+
+⸻
+
+🧠 3. COACHING + AI LEARNING LAYER
+
+This is what makes it feel alive.
+
+⸻
+
+👨‍🏫 COACH SYSTEM
+
+Coach is NOT cosmetic — it actively changes gameplay:
+
+📢 COACH BEHAVIOR:
+
+* Suggests drills based on weaknesses
+* Changes playbook usage
+* Adjusts game plan tendencies
+
+⸻
+
+🧠 EXAMPLE:
+
+If QB struggles with deep throws:
+
+* Coach reduces deep pass calls in real games
+* Adds short-pass-heavy playbook
+* Forces training focus on deep accuracy drills
+
+⸻
+
+🤖 AI ADAPTATION SYSTEM
+
+Opposing teams learn from YOU:
+
+* If you always scramble → defenses spy QB more
+* If you spam deep passes → safeties play deeper
+* If you favor one WR → double coverage appears
+
+⸻
+
+🏈 PRACTICE → GAME LOOP (FULL FLOW)(only in franchise and career mode)
+
+Practice Session
+   ↓
+Performance Evaluation
+   ↓
+XP + Attribute Changes
+   ↓
+Coach Adjustments
+   ↓
+AI Adaptation Updates
+   ↓
+Next Real Game Impact
+
+⸻
+
+🎮 MAIN MENU INTEGRATION (HOW IT CONNECTS)
+
+Practice is embedded directly into main game UI:
+
+🟦 MAIN MENU
+
+PLAY GAME
+CAREER MODE
+FRANCHISE
+🏈 TRAINING HUB (LIVE PROGRESSION SYSTEM)
+SETTINGS
+
+⸻
+
+🏟️ TRAINING HUB (REAL GAME ENTRY) (only in fanchise and career mode)
+
+Not separate — it feeds everything:
+
+* Weekly training schedules
+* Position drills
+* Team practice
+* Film study sessions
+
+⸻
+
+🧩 KEY SYSTEM FEATURE: “HABIT ENGINE”
+
+This is the most important mechanic.
+
+🧠 HOW IT WORKS:
+
+The game tracks repeated behavior:
+
+* 🟢 Good habits → boosted attributes over time
+* 🔴 Bad habits → AI punishes in real games
+
+⸻
+
+EXAMPLES:
+
+* Always throws short → deep accuracy stagnates
+* Always scrambles → pocket discipline drops
+* Always aggressive → turnover risk increases
+
+⸻
+
+⚡ REALISM GOAL
+
+This system makes sure:
+
+* Practice is NOT optional
+* Skill matters beyond stats
+* Player growth feels earned
+* Every game reflects preparation
+
+⸻
+
+🏆 FINAL DESIGN GOAL
+
+This system should feel like:
+
+* “I am building my player in real time”
+* “What I do in practice shows up on Sundays”
+* “My mistakes actually matter”
+* “The AI learns me, and I learn the game”
