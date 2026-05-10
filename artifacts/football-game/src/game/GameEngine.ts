@@ -28,6 +28,10 @@ import {
   type WeatherCond,
 } from "./world";
 import {
+  drawPlayerSprite, paletteForTeam, bodyKindForRole,
+  defaultSkinForPlayer, deriveSpriteAnim, deriveFacing,
+} from "./sprites/playerSprite";
+import {
   ROSTER_DB_2026,
   type RatedPlayer,
   type Position,
@@ -5485,52 +5489,42 @@ export class GameEngine {
     for (const p of this.players) {
       const px = p.x - PW / 2,
         py = p.y - PH / 2;
+      // Ground shadow
       ctx.fillStyle = "rgba(0,0,0,0.28)";
       ctx.beginPath();
       ctx.ellipse(p.x, p.y + PH / 2 + 2, PW / 2 + 1, 3, 0, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = p.isTackled ? "#666" : p.tc;
-      ctx.fillRect(px, py, PW, PH);
-      ctx.fillStyle = p.isTackled ? "#555" : p.ac;
-      ctx.fillRect(px, py, PW, 5);
-      ctx.fillRect(px, py + PH - 5, PW, 5);
-      ctx.fillStyle = p.txc || "#fff";
-      ctx.font = 'bold 7px "Courier New",monospace';
-      ctx.textAlign = "center";
-      ctx.fillText(String(p.number), p.x, p.y + 4);
-      if (!p.isTackled && Math.sqrt(p.vx ** 2 + p.vy ** 2) > 25) {
-        const lo = [0, 3, 0, -3][p.animFrame];
-        ctx.fillStyle = p.ac;
-        ctx.fillRect(px + 1, py + PH - 6, 4, 6 + lo);
-        ctx.fillRect(px + PW - 5, py + PH - 6, 4, 6 - lo);
-      }
+      // ── 16-bit pixel-art sprite ────────────────────────────────────────
+      const palette = paletteForTeam(
+        { primary: p.tc, secondary: p.ac, textColor: p.txc || '#ffffff' },
+        defaultSkinForPlayer(p),
+      );
+      const { anim, frame } = deriveSpriteAnim(p);
+      drawPlayerSprite(ctx, p.x, p.y - 1, {
+        palette,
+        body:   bodyKindForRole(p.role),
+        anim,
+        frame,
+        facing: deriveFacing(p),
+        number: p.number,
+        scale:  1.0,
+      });
+      // Role label above head
       ctx.fillStyle = "rgba(255,255,255,0.5)";
       ctx.font = '6px "Courier New",monospace';
-      ctx.fillText(p.role, p.x, py - 2);
-      // ── Pixel-art helmet + facemask above each player ──
-      if (!p.isTackled) {
-        // Helmet dome — team-colored, sits on top of the body
-        ctx.fillStyle = p.tc;
-        ctx.fillRect(px + 1, py - 5, PW - 2, 5);
-        // Helmet stripe — accent color down the crown
-        ctx.fillStyle = p.ac;
-        ctx.fillRect(p.x - 1, py - 5, 2, 5);
-        // White facemask — small bar on the front of the helmet
-        ctx.fillStyle = "#dde";
-        if (p.facingRight) ctx.fillRect(px + PW - 1, py - 3, 2, 2);
-        else               ctx.fillRect(px - 1,      py - 3, 2, 2);
-        // Hurdle flash — gold tint while invulnerable
-        if (p.hurdleTimer > 0) {
-          ctx.fillStyle = "rgba(255,224,102,0.55)";
-          ctx.fillRect(px - 2, py - 6, PW + 4, PH + 6);
-        }
-        // SPY indicator — red label above assigned spy defender
-        if (p.isSpy) {
-          ctx.fillStyle = "rgba(255,60,60,0.9)";
-          ctx.font = 'bold 6px "Courier New",monospace';
-          ctx.textAlign = "center";
-          ctx.fillText("SPY", p.x, py - 13);
-        }
+      ctx.textAlign = "center";
+      ctx.fillText(p.role, p.x, py - 14);
+      // Hurdle flash — gold tint while invulnerable
+      if (p.hurdleTimer > 0 && !p.isTackled) {
+        ctx.fillStyle = "rgba(255,224,102,0.55)";
+        ctx.fillRect(p.x - 13, p.y - 13, 26, 26);
+      }
+      // SPY indicator — red label above assigned spy defender
+      if (p.isSpy && !p.isTackled) {
+        ctx.fillStyle = "rgba(255,60,60,0.9)";
+        ctx.font = 'bold 6px "Courier New",monospace';
+        ctx.textAlign = "center";
+        ctx.fillText("SPY", p.x, py - 22);
       }
       if (p.isCarrier && !p.isTackled) {
         // Football tucked under the carrier's arm

@@ -45,6 +45,10 @@ export interface Player {
   coachOff?: OffensiveStyle;
   coachTempo?: Tempo;
   coachAggr?: number; // 0-100 fourth-down aggression
+  // Sprite-system override hint — when set, takes priority over velocity-based
+  // animation derivation. Engine should set this in event hooks (QB release →
+  // 'throw', WR catch → 'catch', TD → 'celebrate', dive tackle → 'dive').
+  spriteAnim?: 'idle'|'run'|'throw'|'catch'|'tackle'|'dive'|'celebrate';
 }
 
 export interface Ball {

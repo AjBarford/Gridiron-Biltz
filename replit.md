@@ -299,6 +299,48 @@ Wired now: closed-roof wind kill, attendance + atmosphere drive crowd band densi
 
 `pro: 32, college: 136, highschool: 40, practice: 5, total: 213`. Pro stadium names mirror the existing `getStadiumName` map. The retro pixel-art style is preserved — stadium "visuals" are crowd bands + lighting tint + wear overlay, not 3D models.
 
+## 16-Bit Pixel-Art Player Sprites (`src/game/sprites/`)
+
+A procedural pixel-art sprite system that replaces the old shape-based player rendering with 24×24 16-bit Genesis/SNES-style sprites. **No external sprite-sheet files** — every frame is generated at runtime by drawing rectangles into an offscreen canvas, then cached.
+
+### File
+
+`sprites/playerSprite.ts` — exports `drawPlayerSprite()`, `paletteForTeam()`, `bodyKindForRole()`, `defaultSkinForPlayer()`, `deriveSpriteAnim()`, `deriveFacing()`, `clearSpriteCache()`.
+
+### Palette system (per-team color swap)
+
+`paletteForTeam(team, skin?, overrides?)` builds a `PlayerPalette` from `team.primary / secondary / textColor` plus a skin tone. 11 swappable channels: helmet, helmetStripe, facemask, jersey, jerseyAccent, pants, socks, shoes, gloves, skin, numberColor. Pants default to a light neutral (NFL standard); jersey number color auto-picks white/black for contrast against the jersey. Caller can pass `overrides` to customize any channel for player customization.
+
+### Body kinds (position-driven proportions)
+
+`bodyKindForRole(role)`: `'lean'` (WR/CB/S) · `'compact'` (RB) · `'normal'` (QB/TE/LB) · `'wide'` (DL) · `'xwide'` (OL — C/LG/RG/LT/RT). Each kind defines `shoulderHalfW`, `torsoHalfW`, `legHalfW`, `legGap`, `helmetHalfW`. Linemen are visibly wider than receivers.
+
+### Animation states (7 + 4 facings)
+
+`SpriteAnim`: `idle | run | throw | catch | tackle | dive | celebrate`. `SpriteFacing`: `right | left | back | front`. **Frames are 4-step where applicable** (run cycle, throw wind-up→release, tackle approach, etc.). Left facing is rendered by mirroring the cached right-facing frame at draw time (no duplicate cache entries).
+
+### Cache
+
+Frame key: `palette-colors|body|anim|frame|facing|number`. First draw of any unique combo builds the 24×24 offscreen canvas; subsequent draws are a single `drawImage`. Worst-case cache grows on demand — typical real-game footprint ~200-500 frames. Use `clearSpriteCache()` for HMR or palette resets.
+
+### Animation derivation (`deriveSpriteAnim`)
+
+Default driver: `isTackled` → `tackle` (frame 3 prone), `speed > 25` → `run` cycle from `p.animFrame`, else `idle`. **Engine override hook**: setting `(p as any).spriteAnim = 'throw'` (or `'catch'/'celebrate'/'dive'`) on a Player at runtime takes priority — wire in QB release / WR catch / TD celebration moments incrementally without changing the sprite system.
+
+### Engine integration (GameEngine.ts)
+
+- Imports at top of file alongside world imports.
+- `rPlayers()` was simplified: shadow → `drawPlayerSprite()` → role label, hurdle flash, SPY label, ball+star (carrier), user-control outline, tackled-red overlay, name, stamina bar. The old per-frame shape-drawing for body/helmet/facemask/jersey-number/leg-blob is **gone** — replaced by one cached `drawImage` per player per frame.
+- `ctx.imageSmoothingEnabled = false` (engine-wide) + canvas CSS `image-rendering: pixelated` (already in `index.css` and `Game.tsx`) preserve crisp pixel edges at any scale.
+
+### Gameplay coverage
+
+The sprite system is used **everywhere** the engine calls `rPlayers()` — gameplay, replay, broadcast intros, practice mode, franchise mode (live games), career mode (when wired). Menu/franchise screens that draw players differently (e.g. roster cards) can call `drawPlayerSprite()` directly.
+
+### Performance
+
+22 players × 1 cached `drawImage` per frame = ~1320 `drawImage` calls/sec at 60 fps. Palette object alloc per player per frame is ~22 small objects/frame (negligible). No per-pixel work after first cache hit.
+
 ## Gotchas
 
 - `team.primary / team.secondary / team.textColor` — NOT `color1/color2`
