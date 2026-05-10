@@ -1,0 +1,137 @@
+Use the attached sprite sheet image as the visual reference and art template for all football player graphics in my game. Rebuild the player rendering system so every athlete uses this early-to-mid 1990s 16-bit pixel-art style inspired by Sega Genesis and Super Nintendo sports games, while remaining completely original and not copying any existing game directly.
+
+ART STYLE REQUIREMENTS
+- Use the attached image as the master reference for proportions, shading, and animation layout.
+- Each player frame is 24×24 pixels.
+- Display sprites scaled up 2× or 3× in-game while preserving crisp pixels.
+- Use large helmets, broad shoulder pads, detailed uniforms, and bright team colors.
+- Maintain a consistent 16-bit football look across gameplay, menus, instant replay, franchise mode, career mode, and practice mode.
+
+PIXEL RENDERING SETTINGS
+- Disable image smoothing in the canvas renderer.
+- Use CSS image-rendering: pixelated.
+- Preserve sharp pixel edges on all devices.
+
+SPRITE ANIMATIONS TO IMPLEMENT
+Create and support the following animation states using the attached sprite sheet layout:
+- idle
+- run (4 frames)
+- throw (4 frames)
+- catch (4 frames)
+- tackle (4 frames)
+- dive (4 frames)
+- celebrate (4 frames)
+- directional views: front, back, left, right
+
+TEAM COLOR PALETTE SYSTEM
+Apply the team colors that I selected in my team editor to the base sprite automatically.
+The following sprite regions must be recolored dynamically:
+- helmet shell
+- facemask (optional)
+- jersey primary color
+- jersey numbers
+- sleeve stripes
+- pants
+- socks
+- shoes
+- gloves
+- accessories
+
+Each team should support:
+- primary color
+- secondary color
+- accent color
+- pants color
+- helmet color
+- facemask color
+- number color
+
+Do not require a separate sprite sheet for every team. Use one master sprite and recolor it at runtime.
+
+PLAYER APPEARANCE CUSTOMIZATION
+Make each player visually reflect their generated or edited appearance while keeping the same retro art style.
+
+Supported appearance attributes:
+- skin tone
+- hair color
+- hairstyle
+- facial hair
+- eye color (when visible)
+- arm accessories
+- gloves
+- wristbands
+- socks
+- visor tint
+- towel
+- hand warmers
+- sleeves
+- shoe color
+
+POSITION-BASED BODY TYPES
+Slightly adjust sprite proportions by position:
+- quarterbacks: balanced build
+- running backs: compact and quick
+- wide receivers and defensive backs: lean
+- linebackers: muscular
+- offensive and defensive linemen: larger shoulder pads and wider frames
+- kickers and punters: slimmer builds
+
+NUMBER AND NAME DISPLAY
+Render jersey numbers directly on the sprite in pixel-art form.
+Use roster data so each player wears their assigned number and team colors.
+
+EQUIPMENT SYSTEM
+Support retro-styled equipment variations:
+- single-bar and two-bar facemasks
+- visors
+- taped wrists
+- gloves
+- knee braces
+- towels
+
+REALISTIC TEAM REPRESENTATION
+Every rostered player should use:
+- correct jersey number
+- team colors
+- body type based on position
+- appearance settings
+- equipment settings
+
+This ensures all athletes look distinct while still fitting the same 24×24 retro style.
+
+FILE STRUCTURE
+/assets/
+  sprites/
+    football_player_master.png
+  palettes/
+    team_palettes.json
+  generated/
+    cache/
+  ui/
+
+RUNTIME SYSTEM
+1. Load the master sprite sheet.
+2. Detect predefined placeholder colors.
+3. Replace those colors with the selected team palette.
+4. Apply skin tone and appearance colors.
+5. Cache generated sprite sheets for performance.
+6. Assign the finished sprite set to each player.
+7. Play the correct animation state during gameplay.
+
+GAMEPLAY INTEGRATION
+Use these sprites in:
+- on-field gameplay
+- franchise mode
+- career mode
+- practice mode
+- instant replay
+- highlights
+- menus and roster screens
+
+PERFORMANCE REQUIREMENTS
+- Generate palette-swapped sprites only once and cache them.
+- Support hundreds of players without noticeable lag.
+- Work on both desktop and mobile devices.
+
+GOAL
+Every football player in the game should look like a custom 1990s 16-bit athlete based on the attached sprite sheet. Team colors should update automatically from my selected palettes, and each player should visually reflect their roster appearance and equipment while maintaining a cohesive retro football art style.
