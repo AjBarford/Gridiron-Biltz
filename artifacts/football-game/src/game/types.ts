@@ -242,6 +242,10 @@ export interface GameState {
   practiceDrill: 'scrimmage' | '2min' | 'redzone' | 'special_teams' | 'situational' | 'lab';
   practiceSituation: 'third_long' | 'redzone' | 'goal_line' | '2min_warning';
   practiceLabMode: boolean;
+  /** Starting field position for the Playbook Lab drill (user-configurable) */
+  practiceFieldPos: number;
+  /** Active category tab on the Minigames menu */
+  minigamesTab: 'qb' | 'wr' | 'rb' | 'def' | 'st';
   // Play clock — counts down between snaps; 0 → delay of game penalty
   playClock: number;
   delayOfGameFlag: boolean;

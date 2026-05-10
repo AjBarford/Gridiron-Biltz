@@ -1160,6 +1160,8 @@ export class GameEngine {
       practiceDrill: 'scrimmage',
       practiceSituation: 'third_long',
       practiceLabMode: false,
+      practiceFieldPos: 20,
+      minigamesTab: 'qb',
       practiceEvalResult: null,
       profilePlayer: null,
       activeCareer: null,
@@ -4983,6 +4985,56 @@ export class GameEngine {
     ctx.fillText(dTeam.name.toUpperCase(), 0, 7);
     ctx.restore();
     ctx.restore();
+    // ── Practice field overlay: lighter turf + midfield logo + drill cones ──
+    if (s.practiceMode) {
+      // Brighter, open-air practice turf tint
+      ctx.fillStyle = "rgba(180,255,160,0.10)";
+      ctx.fillRect(PF_X0, 22, PF_X1 - PF_X0, FH - 44);
+      // Team logo diamond at midfield
+      const mx50 = PF_X0 + 50 * YARD, myF = FH / 2;
+      ctx.save();
+      ctx.translate(mx50, myF);
+      ctx.rotate(Math.PI / 4);
+      ctx.fillStyle = s.homeTeam.primary + '30';
+      ctx.fillRect(-28, -28, 56, 56);
+      ctx.strokeStyle = s.homeTeam.secondary + '55';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(-28, -28, 56, 56);
+      ctx.restore();
+      ctx.fillStyle = s.homeTeam.textColor + '44';
+      ctx.font = 'bold 14px "Arial Black",sans-serif';
+      ctx.textAlign = "center";
+      ctx.fillText(s.homeTeam.abbr, mx50, myF + 5);
+      // PRACTICE watermark
+      ctx.save();
+      ctx.translate(mx50, myF - 44);
+      ctx.fillStyle = "rgba(255,255,255,0.07)";
+      ctx.font = 'bold 11px "Courier New",monospace';
+      ctx.textAlign = "center";
+      ctx.fillText("PRACTICE FACILITY", mx50, myF - 44);
+      ctx.restore();
+      // Drill cones along the sideline — small orange triangles at 10-yard intervals
+      for (let y = 10; y <= 90; y += 10) {
+        const cx2 = PF_X0 + y * YARD;
+        [24, FH - 24].forEach(cy => {
+          ctx.fillStyle = "rgba(255,140,0,0.55)";
+          ctx.beginPath();
+          ctx.moveTo(cx2, cy - 4);
+          ctx.lineTo(cx2 - 3, cy + 3);
+          ctx.lineTo(cx2 + 3, cy + 3);
+          ctx.closePath();
+          ctx.fill();
+        });
+      }
+      // Coaching staff dots on near sideline
+      for (let i = 0; i < 6; i++) {
+        const csx = PF_X0 + (20 + i * 18) * YARD;
+        ctx.fillStyle = "rgba(255,255,255,0.20)";
+        ctx.beginPath();
+        ctx.arc(csx, FH - 10, 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
     ctx.strokeStyle = "#fff";
     ctx.lineWidth = 3;
     ctx.beginPath();
@@ -12009,7 +12061,7 @@ export class GameEngine {
     ctx.fillStyle = "#ffc840"; ctx.font = 'bold 13px "Arial Black"'; ctx.textAlign = "center";
     ctx.fillText("MINIGAMES", LX + LW / 2, mgY + 24);
     ctx.fillStyle = "rgba(255,200,50,0.55)"; ctx.font = "10px Arial";
-    ctx.fillText("QB Accuracy · WR Catch Lab · 2-Min Challenge", LX + LW / 2, mgY + 40);
+    ctx.fillText("QB · WR · RB · Defense · Special Teams", LX + LW / 2, mgY + 40);
 
     // ── Right: Drill picker (2-col × 3-row grid) ───────────────────────────
     const RX = 382, RW = CW - RX - 14;
@@ -12074,6 +12126,32 @@ export class GameEngine {
         ctx.fillStyle = selSit ? "#40e060" : "#b0c4de";
         ctx.font = 'bold 10px "Arial Black"'; ctx.textAlign = "center";
         ctx.fillText(sit.label, px + pillW / 2, py + 18);
+      });
+    }
+
+    // ── Playbook Lab: start position picker ──────────────────────────────
+    if (s.practiceDrill === 'lab') {
+      const posY = DY + 3 * (cardH + 8) + 6;
+      ctx.fillStyle = "rgba(255,255,255,0.35)"; ctx.font = 'bold 9px "Arial Black"';
+      ctx.textAlign = "left"; ctx.fillText("LAB START SPOT:", RX, posY);
+      const spots: { label: string; fp: number }[] = [
+        { label: 'OWN 20',   fp: 20 },
+        { label: 'OWN 40',   fp: 40 },
+        { label: 'MIDFIELD', fp: 50 },
+        { label: 'OPP 25',   fp: 75 },
+        { label: 'GOAL LINE',fp: 97 },
+      ];
+      const sW = (RW - (spots.length - 1) * 5) / spots.length;
+      spots.forEach((sp, i) => {
+        const sx = RX + i * (sW + 5), sy = posY + 8;
+        const sel = s.practiceFieldPos === sp.fp;
+        ctx.fillStyle = sel ? 'rgba(64,224,96,0.18)' : 'rgba(255,255,255,0.05)';
+        ctx.beginPath(); ctx.roundRect(sx, sy, sW, 26, 5); ctx.fill();
+        ctx.strokeStyle = sel ? '#40e060' : 'rgba(255,255,255,0.10)';
+        ctx.lineWidth = 1; ctx.stroke();
+        ctx.fillStyle = sel ? '#40e060' : '#b0c4de';
+        ctx.font = `bold 8px "Courier New",monospace`; ctx.textAlign = 'center';
+        ctx.fillText(sp.label, sx + sW / 2, sy + 17);
       });
     }
 
@@ -12151,6 +12229,19 @@ export class GameEngine {
       }
     }
 
+    // Playbook Lab: start position picker
+    if (s.practiceDrill === 'lab') {
+      const posY = DY + 3 * (cardH + 8) + 6;
+      const spots = [20, 40, 50, 75, 97];
+      const sW = (RW - (spots.length - 1) * 5) / spots.length;
+      for (let i = 0; i < spots.length; i++) {
+        const sx = RX + i * (sW + 5), sy = posY + 8;
+        if (mx > sx && mx < sx + sW && my > sy && my < sy + 26) {
+          s.practiceFieldPos = spots[i]!; return;
+        }
+      }
+    }
+
     // Start button
     const btnY = CH - 54, btnW = 280;
     if (mx > cx - btnW / 2 && mx < cx + btnW / 2 && my > btnY && my < btnY + 40) {
@@ -12199,7 +12290,8 @@ export class GameEngine {
         s.quarter = 3; s.timeRemaining = 180; s.fieldPosition = 85;
         break;
       case "lab":
-        s.practiceLabMode = true; s.fieldPosition = 40;
+        s.practiceLabMode = true;
+        s.fieldPosition = s.practiceFieldPos; // user-selected start spot
         break;
       case "situational":
         s.quarter = 4;
@@ -12223,7 +12315,7 @@ export class GameEngine {
 
   // ── Minigames menu render ─────────────────────────────────────────────────
   private rMinigamesMenu() {
-    const ctx = this.ctx, cx = CW / 2;
+    const ctx = this.ctx, s = this.state, cx = CW / 2;
     const grd = ctx.createLinearGradient(0, 0, 0, CH);
     grd.addColorStop(0, "#0a0a18"); grd.addColorStop(1, "#0f0f25");
     ctx.fillStyle = grd; ctx.fillRect(0, 0, CW, CH);
@@ -12233,58 +12325,114 @@ export class GameEngine {
     ctx.fillStyle = "#ffc840"; ctx.font = 'bold 22px "Arial Black",sans-serif';
     ctx.textAlign = "center"; ctx.fillText("MINIGAMES", cx, 34);
     ctx.fillStyle = "rgba(255,255,255,0.35)"; ctx.font = "11px Arial";
-    ctx.fillText("Quick skill challenges — no team or franchise required", cx, 48);
+    ctx.fillText("Position drills · Skill challenges · No franchise impact", cx, 48);
     ctx.fillStyle = "rgba(255,255,255,0.12)"; ctx.beginPath();
     ctx.roundRect(14, 12, 88, 28, 5); ctx.fill();
     ctx.fillStyle = "#aac8ff"; ctx.font = 'bold 12px Arial'; ctx.textAlign = "left";
     ctx.fillText("\u25c4 BACK", 30, 30);
 
-    // Game cards
-    const games: { id: string; label: string; desc: string; icon: string; color: string; avail: boolean }[] = [
-      { id: "qb_accuracy",    label: "QB Accuracy",      desc: "Hit moving targets before time runs out",      icon: "🎯", color: "#4488ff", avail: false },
-      { id: "2min_challenge", label: "2-Min Challenge",  desc: "Score before the clock hits zero",             icon: "⏱", color: "#ff6644", avail: true  },
-      { id: "wr_catch_lab",   label: "WR Catch Lab",     desc: "Run routes and make contested catches",        icon: "🏈", color: "#44cc88", avail: false },
+    // ── Category tabs ──
+    type MGTab = GameState['minigamesTab'];
+    const tabs: { id: MGTab; label: string; icon: string; color: string }[] = [
+      { id: 'qb',  label: 'QB DRILLS',  icon: '🎯', color: '#4488ff' },
+      { id: 'wr',  label: 'WR DRILLS',  icon: '🏈', color: '#44cc88' },
+      { id: 'rb',  label: 'RB DRILLS',  icon: '💨', color: '#ff9933' },
+      { id: 'def', label: 'DEFENSE',    icon: '🛡',  color: '#cc44ff' },
+      { id: 'st',  label: 'SPEC TEAMS', icon: '🦶',  color: '#ff4466' },
     ];
-    const cardW = 256, cardH = 190, gap = 24;
-    const totalW = games.length * cardW + (games.length - 1) * gap;
-    const startX = cx - totalW / 2;
-    games.forEach((g, i) => {
-      const gx = startX + i * (cardW + gap);
-      const gy = CH / 2 - cardH / 2 - 8;
-      ctx.fillStyle = g.avail ? "rgba(255,255,255,0.05)" : "rgba(255,255,255,0.03)";
-      ctx.beginPath(); ctx.roundRect(gx, gy, cardW, cardH, 12); ctx.fill();
-      ctx.strokeStyle = g.avail ? g.color + "66" : "rgba(255,255,255,0.08)";
-      ctx.lineWidth = g.avail ? 2 : 1; ctx.stroke();
-      // Top accent
-      ctx.fillStyle = g.avail ? g.color : "#333344";
-      ctx.beginPath(); ctx.roundRect(gx, gy, cardW, 4, [12, 12, 0, 0]); ctx.fill();
-      // Icon
-      ctx.font = "36px Arial"; ctx.textAlign = "center";
-      ctx.fillText(g.icon, gx + cardW / 2, gy + 58);
-      // Title
-      ctx.fillStyle = g.avail ? "#ffffff" : "#666677";
-      ctx.font = 'bold 15px "Arial Black",sans-serif';
-      ctx.fillText(g.label, gx + cardW / 2, gy + 92);
-      // Desc
-      ctx.fillStyle = "rgba(255,255,255,0.35)"; ctx.font = "10px Arial";
-      ctx.fillText(g.desc, gx + cardW / 2, gy + 112);
-      // Status badge
-      if (g.avail) {
-        ctx.fillStyle = g.color; ctx.beginPath();
-        ctx.roundRect(gx + cardW / 2 - 52, gy + cardH - 42, 104, 28, 6); ctx.fill();
-        ctx.fillStyle = "#000"; ctx.font = 'bold 12px "Arial Black"';
-        ctx.fillText("\u25b6  PLAY", gx + cardW / 2, gy + cardH - 22);
-      } else {
-        ctx.fillStyle = "rgba(255,255,255,0.07)"; ctx.beginPath();
-        ctx.roundRect(gx + cardW / 2 - 56, gy + cardH - 42, 112, 28, 6); ctx.fill();
-        ctx.fillStyle = "#555566"; ctx.font = 'bold 10px "Arial Black"';
-        ctx.fillText("COMING SOON", gx + cardW / 2, gy + cardH - 22);
-      }
+    const tabW = 172, tabH = 34, tabGap = 6;
+    const tabsTotal = tabs.length * tabW + (tabs.length - 1) * tabGap;
+    const tabX0 = cx - tabsTotal / 2;
+    const tabY = 60;
+    tabs.forEach((t, i) => {
+      const tx = tabX0 + i * (tabW + tabGap);
+      const active = t.id === s.minigamesTab;
+      ctx.fillStyle = active ? t.color + '28' : 'rgba(255,255,255,0.04)';
+      ctx.beginPath(); ctx.roundRect(tx, tabY, tabW, tabH, 6); ctx.fill();
+      ctx.strokeStyle = active ? t.color : 'rgba(255,255,255,0.08)';
+      ctx.lineWidth = active ? 2 : 1; ctx.stroke();
+      ctx.fillStyle = active ? t.color : 'rgba(255,255,255,0.35)';
+      ctx.font = `${active ? 'bold ' : ''}11px "Arial Black",sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.fillText(`${t.icon} ${t.label}`, tx + tabW / 2, tabY + 22);
     });
 
-    ctx.fillStyle = "rgba(255,255,255,0.18)"; ctx.font = "11px Arial";
-    ctx.textAlign = "center";
-    ctx.fillText("More minigames coming with future updates!", cx, CH - 18);
+    // ── Drill data per category ──
+    type DrillEntry = { id: string; label: string; desc: string; avail: boolean };
+    const drillsByTab: Record<MGTab, DrillEntry[]> = {
+      qb: [
+        { id: '2min_challenge',   label: '2-Min Challenge',      desc: 'Drive 75 yds before the clock hits zero',   avail: true  },
+        { id: 'qb_accuracy',      label: 'QB Accuracy',          desc: 'Hit moving targets at every depth',          avail: false },
+        { id: 'pocket_presence',  label: 'Pocket Presence',      desc: 'Avoid pass rush, find the open receiver',    avail: false },
+        { id: 'deep_ball',        label: 'Deep Ball Timing',     desc: 'Arc and release window on go routes',        avail: false },
+        { id: 'coverage_read',    label: 'Coverage Recognition', desc: 'Identify defensive shells pre-snap',         avail: false },
+        { id: 'rz_decisions',     label: 'Red Zone IQ',          desc: 'Quick reads in tight scoring windows',       avail: false },
+      ],
+      wr: [
+        { id: 'catch_lab',        label: 'Catch Lab',            desc: 'Adjust to placement, secure the ball',       avail: false },
+        { id: 'route_tree',       label: 'Route Tree Mastery',   desc: 'Run every major route with precision',       avail: false },
+        { id: 'release_battle',   label: 'Release Battle',       desc: 'Beat press coverage at the line',            avail: false },
+        { id: 'sideline_toes',    label: 'Sideline Awareness',   desc: 'Tap toes and maintain possession in-bounds', avail: false },
+        { id: 'jump_ball',        label: 'Contested Catch Arena', desc: 'Win 50/50 jump balls against DBs',          avail: false },
+      ],
+      rb: [
+        { id: 'vision_drill',     label: 'Vision Drill',         desc: 'Read blocks and find the correct gap',       avail: false },
+        { id: 'open_field',       label: 'Open Field Moves',     desc: 'Time jukes, spins, and stiff arms',          avail: false },
+        { id: 'pass_pro',         label: 'Pass Protection',      desc: 'Identify and block blitz packages',          avail: false },
+        { id: 'goal_line_power',  label: 'Goal Line Power',      desc: 'Finish through contact from the 1-yard line',avail: false },
+      ],
+      def: [
+        { id: 'coverage_lab',     label: 'Coverage Lab',         desc: 'Match routes in man and zone coverage',      avail: false },
+        { id: 'int_drill',        label: 'Interception Drill',   desc: 'Read the QB and jump throwing lanes',        avail: false },
+        { id: 'tackle_angles',    label: 'Tackling Angles',      desc: 'Take efficient pursuit paths to the ball',   avail: false },
+        { id: 'pass_rush_duel',   label: 'Pass Rush Duel',       desc: 'Use moves to beat blockers off the edge',    avail: false },
+        { id: 'run_fit',          label: 'Run Fit Trainer',      desc: 'Fill gaps and shed blocks in run defense',   avail: false },
+      ],
+      st: [
+        { id: 'fg_accuracy',      label: 'Field Goal Accuracy',  desc: 'Aim and time kicks in variable wind',        avail: false },
+        { id: 'punt_placement',   label: 'Punt Placement',       desc: 'Land punts inside target zones',             avail: false },
+        { id: 'kick_return',      label: 'Kick Return Challenge', desc: 'Navigate lanes and break open-field tackles',avail: false },
+        { id: 'punt_return',      label: 'Punt Return Reaction', desc: 'Catch and return with proper timing',        avail: false },
+        { id: 'onside',           label: 'Onside Recovery',      desc: 'Compete for loose-ball control',             avail: false },
+      ],
+    };
+    const activeDrills = drillsByTab[s.minigamesTab];
+    const tabColor = tabs.find(t => t.id === s.minigamesTab)!.color;
+
+    // Drill cards — 3 per row, 2 rows max
+    const cardW = (CW - 28 - 16) / 3, cardH = 68, cardGap = 8;
+    const gridY = tabY + tabH + 14;
+    activeDrills.forEach((d, i) => {
+      const col = i % 3, row = Math.floor(i / 3);
+      const gx = 14 + col * (cardW + cardGap);
+      const gy = gridY + row * (cardH + cardGap);
+      ctx.fillStyle = d.avail ? 'rgba(255,255,255,0.06)' : 'rgba(255,255,255,0.03)';
+      ctx.beginPath(); ctx.roundRect(gx, gy, cardW, cardH, 8); ctx.fill();
+      ctx.strokeStyle = d.avail ? tabColor + '55' : 'rgba(255,255,255,0.07)';
+      ctx.lineWidth = d.avail ? 1.5 : 1; ctx.stroke();
+      // Left accent stripe
+      ctx.fillStyle = d.avail ? tabColor : '#333344';
+      ctx.beginPath(); ctx.roundRect(gx, gy, 4, cardH, [8, 0, 0, 8]); ctx.fill();
+      // Label
+      ctx.fillStyle = d.avail ? '#ffffff' : '#555566';
+      ctx.font = `bold 12px "Arial Black",sans-serif`; ctx.textAlign = 'left';
+      ctx.fillText(d.label, gx + 14, gy + 24);
+      // Desc
+      ctx.fillStyle = 'rgba(255,255,255,0.32)'; ctx.font = '9px Arial';
+      ctx.fillText(d.desc, gx + 14, gy + 42);
+      // Badge
+      if (d.avail) {
+        ctx.fillStyle = tabColor;
+        ctx.beginPath(); ctx.roundRect(gx + cardW - 68, gy + cardH - 30, 60, 20, 4); ctx.fill();
+        ctx.fillStyle = '#000'; ctx.font = 'bold 9px "Arial Black"'; ctx.textAlign = 'center';
+        ctx.fillText('\u25b6 PLAY', gx + cardW - 38, gy + cardH - 16);
+      } else {
+        ctx.fillStyle = 'rgba(255,255,255,0.07)';
+        ctx.beginPath(); ctx.roundRect(gx + cardW - 90, gy + cardH - 30, 82, 20, 4); ctx.fill();
+        ctx.fillStyle = '#444455'; ctx.font = 'bold 8px "Arial Black"'; ctx.textAlign = 'center';
+        ctx.fillText('COMING SOON', gx + cardW - 49, gy + cardH - 16);
+      }
+    });
   }
 
   // ── Minigames menu click handler ──────────────────────────────────────────
@@ -12293,25 +12441,41 @@ export class GameEngine {
     // Back to Practice Hub
     if (mx > 14 && mx < 102 && my > 12 && my < 40) { s.phase = "practice_setup"; return; }
 
-    const cardW = 256, cardH = 190, gap = 24;
-    const games = ["qb_accuracy", "2min_challenge", "wr_catch_lab"];
-    const totalW = games.length * cardW + (games.length - 1) * gap;
-    const startX = cx - totalW / 2;
-    const gy = CH / 2 - cardH / 2 - 8;
-
-    games.forEach((g, i) => {
-      const gx = startX + i * (cardW + gap);
-      if (mx > gx && mx < gx + cardW && my > gy && my < gy + cardH) {
-        if (g === "2min_challenge") {
-          // Wire to the 2-min practice drill directly
-          s.practiceMode = true;
-          s.controlledTeam = "home";
-          s.practiceDrill = "2min";
-          this.startPracticeDrillDirect();
-        }
-        // qb_accuracy / wr_catch_lab: coming soon — no action yet
+    // Category tab row
+    type MGTab = GameState['minigamesTab'];
+    const tabs: MGTab[] = ['qb', 'wr', 'rb', 'def', 'st'];
+    const tabW = 172, tabH = 34, tabGap = 6;
+    const tabsTotal = tabs.length * tabW + (tabs.length - 1) * tabGap;
+    const tabX0 = cx - tabsTotal / 2;
+    const tabY = 60;
+    for (let i = 0; i < tabs.length; i++) {
+      const tx = tabX0 + i * (tabW + tabGap);
+      if (mx > tx && mx < tx + tabW && my > tabY && my < tabY + tabH) {
+        s.minigamesTab = tabs[i]!; return;
       }
-    });
+    }
+
+    // Drill cards grid (3 per row)
+    const cardW = (CW - 28 - 16) / 3, cardH = 68, cardGap = 8;
+    const gridY = tabY + tabH + 14;
+    // Only "2min_challenge" on the QB tab is currently playable
+    const qbDrills = ['2min_challenge', 'qb_accuracy', 'pocket_presence', 'deep_ball', 'coverage_read', 'rz_decisions'];
+    if (s.minigamesTab === 'qb') {
+      for (let i = 0; i < qbDrills.length; i++) {
+        const col = i % 3, row = Math.floor(i / 3);
+        const gx = 14 + col * (cardW + cardGap);
+        const gy = gridY + row * (cardH + cardGap);
+        if (mx > gx && mx < gx + cardW && my > gy && my < gy + cardH) {
+          if (qbDrills[i] === '2min_challenge') {
+            s.practiceMode = true;
+            s.controlledTeam = "home";
+            s.practiceDrill = "2min";
+            this.startPracticeDrillDirect();
+          }
+          return;
+        }
+      }
+    }
   }
 
   // ── Franchise stats dedicated click handler ────────────────────────────

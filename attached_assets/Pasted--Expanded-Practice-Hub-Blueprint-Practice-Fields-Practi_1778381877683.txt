@@ -1,0 +1,342 @@
+🏈 Expanded Practice Hub Blueprint — Practice Fields, Practice Uniforms, and Complete Minigame Suite
+
+Excellent additions. This turns your practice mode into a true football training environment rather than just a regular game with no stakes.
+
+⸻
+
+🏟️ Practice Field System (All Modes)
+
+Whenever the player enters any practice-related activity, the game should automatically load a team-specific practice complex instead of the normal stadium.
+
+This applies to:
+
+* Main Menu Practice Hub
+* Franchise Training Camp
+* Franchise Weekly Practice
+* Career Practice
+* Career Position Battles
+* All Minigames
+* Free Practice
+* Two-Minute Drill
+* Situational Practice
+* Playbook Lab
+
+⸻
+
+🏈 Team-Specific Practice Facilities
+
+Each team has its own unique training complex inspired by real NFL training camps.
+
+Practice Field Features
+
+* Team logos at midfield
+* Team colors on end zones
+* Training buildings in the background
+* Bleachers for coaches and scouts
+* Goalposts
+* Yard markers
+* Trees, mountains, or city skyline depending on location
+* Weather matching the team’s home region
+
+Examples
+
+* Green Bay-style rural training camp
+* Dallas-style modern complex
+* Miami-style palm tree practice field
+* Denver-style mountain backdrop
+* New England-style wooded campus
+
+⸻
+
+👕 Practice Uniform System
+
+All teams wear dedicated practice uniforms instead of game uniforms.
+
+Offensive Practice Jerseys
+
+* Team-colored jersey
+* White numbers
+* Minimal striping
+* No player-specific accessories unless equipped
+
+Defensive Practice Jerseys
+
+* Alternate color shell or mesh look
+
+Special Teams
+
+* Same practice gear
+
+Optional Variants
+
+* Home practice jersey
+* Away practice jersey
+* Throwback practice jersey
+* Training camp bibs (red no-contact QB jersey)
+
+⸻
+
+🏈 Updated Free Practice Mode
+
+Free Practice replaces any “full scrimmage” naming.
+
+This is not a regular game beginning with kickoff. It is a controlled practice environment.
+
+Features
+
+* Start from any field position
+* Choose down and distance
+* Reset after each play
+* Instant replay
+* Unlimited attempts
+* Optional scorekeeping
+* Select offense only, defense only, or both
+* Coaches can call plays or user can choose manually
+
+Start Options
+
+* Own 20-yard line
+* Midfield
+* Opponent 25-yard line
+* Goal line
+* Custom spot
+
+⸻
+
+🎯 Complete Minigame Suite
+
+⸻
+
+🏈 Quarterback Minigames
+
+QB Accuracy Challenge
+
+Hit moving targets at different depths and route timings.
+
+Pocket Presence Drill
+
+Avoid pass rushers while maintaining mechanics.
+
+Coverage Recognition
+
+Identify defensive shells pre-snap and post-snap.
+
+Deep Ball Timing
+
+Throw with correct arc and release windows.
+
+Red Zone Decision Making
+
+Work in tight spaces under pressure.
+
+⸻
+
+👐 Wide Receiver Minigames
+
+Catch Lab
+
+Secure passes while adjusting to ball placement.
+
+Route Tree Mastery
+
+Run every major route with precision.
+
+Release Battle
+
+Beat press coverage at the line.
+
+Sideline Awareness
+
+Tap toes and maintain possession.
+
+Contested Catch Arena
+
+Win jump balls against defenders.
+
+⸻
+
+🏃 Running Back Minigames
+
+Vision Drill
+
+Read blocks and find the correct gap.
+
+Open Field Moves
+
+Time jukes, spins, and stiff arms.
+
+Pass Protection Challenge
+
+Identify and block blitzers.
+
+Goal Line Power
+
+Finish runs through contact.
+
+⸻
+
+🛡️ Defensive Minigames
+
+Coverage Lab
+
+Match routes in man and zone coverage.
+
+Interception Drill
+
+Read the quarterback and jump passes.
+
+Tackling Angle Challenge
+
+Take efficient pursuit paths.
+
+Pass Rush Duel
+
+Use moves to beat blockers.
+
+Run Fit Trainer
+
+Fill gaps and shed blocks.
+
+⸻
+
+🦶 Special Teams Minigames
+
+Field Goal Accuracy
+
+Aim and time kicks under varying wind.
+
+Punt Placement
+
+Land punts inside target zones.
+
+Kick Return Challenge
+
+Navigate lanes and break tackles.
+
+Punt Return Reaction
+
+Catch and return with proper timing.
+
+Onside Recovery
+
+Compete for loose-ball control.
+
+⸻
+
+⏱️ Two-Minute Drill (Practice Version)
+
+Always played at the practice field in practice uniforms.
+
+Features
+
+* Configurable time remaining
+* Field position selection
+* Timeout management
+* Hurry-up offense
+* Dynamic defensive play calling
+
+⸻
+
+🧠 Situational Practice
+
+Examples include:
+
+* 3rd and Long
+* 4th and Inches
+* Goal Line Defense
+* Red Zone Offense
+* Hail Mary
+* Last-Second Field Goal
+* Prevent Defense
+* Backed Up at Own Goal Line
+
+⸻
+
+📘 Playbook Lab
+
+Test any offensive or defensive play immediately.
+
+Options
+
+* Show route art
+* Display blocking assignments
+* Freeze defense before snap
+* Repeat same look
+* Compare multiple plays
+
+⸻
+
+🧑‍🏫 Tutorials / How to Play
+
+A dedicated teaching mode for new players.
+
+Lessons
+
+* Passing mechanics
+* Running controls
+* Defense basics
+* Special teams
+* Clock management
+* Reading coverages
+* Audibles and hot routes
+
+⸻
+
+🏆 Practice Performance Grading
+
+Every activity can be graded:
+
+* Accuracy
+* Timing
+* Decision Making
+* Football IQ
+* Execution
+* Consistency
+
+Grades:
+
+* A+
+* A
+* B
+* C
+* D
+* F
+
+⸻
+
+🎮 Final Practice Hub Structure
+
+PRACTICE HUB
+│
+├── Select Team
+├── Select Opponent
+├── Load Team Practice Facility
+│
+├── Free Practice
+├── Two-Minute Drill
+├── Situational Practice
+├── Playbook Lab
+├── Tutorials
+├── Minigames
+│   ├── QB Drills
+│   ├── WR Drills
+│   ├── RB Drills
+│   ├── Defensive Drills
+│   └── Special Teams Drills
+│
+└── Start Practice
+
+⸻
+
+🏈 Core Design Philosophy
+
+Your practice mode should feel like:
+
+* Real NFL training camp
+* Team-specific facilities
+* Authentic practice uniforms
+* Interactive skill development
+* Educational football systems
+* Endless replay value
+
+This transforms practice from a simple menu into one of the deepest and most enjoyable parts of your retro 2D football game.
