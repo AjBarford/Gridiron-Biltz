@@ -36,6 +36,7 @@ export interface Player {
   jukeCooldown: number;   // seconds remaining until next juke is allowed
   hurdleTimer: number;    // seconds of tackle-immunity remaining
   stiffArmTimer: number;  // seconds remaining of stiff-arm "stunned" state for defenders hit
+  wrJamTimer?: number;    // seconds WR is slowed by press jam at LOS
   // Optional 2026 roster DB snapshot — undefined for players w/o a DB match.
   // Read by AI for situational decisions (QB pressure response, target choice, accuracy).
   ratings?: RatedPlayer;

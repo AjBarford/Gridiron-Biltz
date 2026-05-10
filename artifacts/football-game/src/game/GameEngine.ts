@@ -3163,14 +3163,21 @@ export class GameEngine {
         const defPlayers = this.players.filter((p) => !p.isOffense && !p.isTackled);
         let nearestDefDist = 999;
         let covRating = 70;
+        let nearestDef: typeof defPlayers[0] | null = null;
+        let defSpeed = 0;
+        let defWeight = 1.0;
         for (const def of defPlayers) {
           const dd = d2(def.x, def.y, bestRec.x, bestRec.y);
           if (dd < nearestDefDist) {
             nearestDefDist = dd;
+            nearestDef = def;
             // CBs/S use cov rating; LBs/DL use a lighter psr proxy
             covRating = (def.role === "CB" || def.role === "S")
               ? rate(def, "cov", 70)
               : rate(def, "psr", 62);
+            // Momentum: defender approach speed & weight drive extra disruption
+            defSpeed  = Math.sqrt(def.vx ** 2 + def.vy ** 2);
+            defWeight = def.weight;
           }
         }
 
@@ -3185,9 +3192,14 @@ export class GameEngine {
           // Contested: receiver catch skill vs defender coverage rating
           const catchAdv  = (cat - 70) / 100;           // -0.30 … +0.30
           const coverAdv  = (covRating - 70) / 130;      // -0.23 … +0.23
-          const jamPenalty = nearestDefDist < 16 ? -0.14 : 0; // tight press hurts more
+          const jamPenalty = nearestDefDist < 16 ? -0.14 : 0;
           const ccBonus   = hasTend(bestRec, "contested_catch") ? 0.10 : 0;
-          catchProb = clamp(0.52 + catchAdv - coverAdv + jamPenalty + ccBonus, 0.06, 0.88);
+          // Momentum penalty: fast-closing heavy defender disrupts the catch
+          const momentumPenalty = clamp((defSpeed / 220) * (defWeight / 1.1) * 0.12, 0, 0.18);
+          catchProb = clamp(
+            0.52 + catchAdv - coverAdv + jamPenalty + ccBonus - momentumPenalty,
+            0.06, 0.88,
+          );
           resultText = "Pass Broken Up";
         } else if (isDive) {
           // Dive / off-target: harder catch, Possession / Route Technician archetypes help
@@ -3218,6 +3230,28 @@ export class GameEngine {
           }
           s.phase = "live";
         } else {
+          // ── BALL TIP: contested drops have ~22% chance of tipping to a nearby defender ──
+          if (isContested && Math.random() < 0.22) {
+            let tipDef: typeof defPlayers[0] | null = nearestDef;
+            // Only award tip-INT if defender is close enough to plausibly grab it
+            if (tipDef && nearestDefDist < 52) {
+              this.spawnParts(bestRec.x, bestRec.y, 14, "#ff8844", "hit");
+              this.spawnParts(bestRec.x, bestRec.y,  8, "#ffe066", "star");
+              this.addStat(tipDef, "ints", 1);
+              const qb = this.players.find((pl) => pl.role === "QB" && pl.isOffense);
+              if (qb) { this.addStat(qb, "passAtt", 1); this.addStat(qb, "passInt", 1); }
+              tipDef.isCarrier  = true;
+              tipDef.isOffense  = true;
+              tipDef.facingRight = false;
+              tipDef.isUserControlled = !userOnOffense;
+              this.ball.inFlight = false;
+              this.ball.landed   = false;
+              this.ball.carrier  = tipDef;
+              this.showCommentary(getCommentary("interception"));
+              s.phase = "live";
+              return;
+            }
+          }
           this.showCommentary(getCommentary("incomplete"));
           this.endPlay(0, resultText);
         }
@@ -4130,24 +4164,58 @@ export class GameEngine {
   private doRoutes(dt: number) {
     const ballInAir = this.ball.inFlight;
     const [lx, ly] = ballInAir ? this.landingZone() : [0, 0];
-    // Defenders used for separation engine
+
+    // Defenders for separation engine + coverage read
     const nearDefs = this.players.filter(
       (q) => !q.isOffense && !q.isTackled &&
         (q.role === "CB" || q.role === "S" || q.role === "LB"),
     );
 
+    // ── COVERAGE TYPE DETECTION ──────────────────────────────────────────────
+    // Evaluated once per tick and shared across all WR/TE route decisions
+    const offReceivers = this.players.filter(
+      (p) => p.isOffense && !p.isTackled && (p.role === "WR" || p.role === "TE"),
+    );
+    const centerX = CW / 2;
+    // Blitz: 4+ non-linemen defenders crowded near center field
+    const isBlitz = nearDefs.filter((d) => Math.abs(d.x - centerX) < 70).length >= 4;
+    // Man: most receivers have a dedicated shadow within 48px
+    const manCount = offReceivers.filter(
+      (wr) => nearDefs.some((d) => d2(d.x, d.y, wr.x, wr.y) < 48),
+    ).length;
+    const isMan = !isBlitz && manCount >= Math.max(1, offReceivers.length - 1);
+    const coverageType: "man" | "zone" | "blitz" = isBlitz ? "blitz" : isMan ? "man" : "zone";
+
+    // ── QB SCRAMBLE DETECTION ─────────────────────────────────────────────────
+    const QB = this.players.find((q) => q.role === "QB" && q.isOffense && !q.isTackled);
+    const qbScrambling = !ballInAir && QB?.isCarrier === true;
+
     for (const p of this.players) {
       if (!p.routeActive || p.isTackled) continue;
 
-      // ── BALL TRACKING: eligible receivers chase landing zone while ball is in air ──
+      // ── BALL TRACKING: eligible receivers abandon route and chase landing zone ──
       if (ballInAir && p.isOffense &&
           (p.role === "WR" || p.role === "TE" || p.role === "RB")) {
         const cat = rate(p, "cat", 70);
         const spd = rate(p, "spd", 70);
-        // Elite catchers read the ball faster; stamina affects burst
         const staminaMult = 0.85 + (p.stamina / 100) * 0.15;
         const trackMult = clamp(0.82 + (cat - 70) / 200 + (spd - 70) / 300, 0.72, 1.0);
-        this.moveToward(p, lx, ly, p.maxSpeed * trackMult * staminaMult, dt);
+
+        // ── BACK-SHOULDER READ: if a safety lurks near landing zone, offset track point ──
+        // WR reads the safety and adjusts to catch behind the coverage
+        let trackX = lx, trackY = ly;
+        const hasSafetyOverTop = nearDefs.some(
+          (d) => d.role === "S" && d2(d.x, d.y, lx, ly) < 55,
+        );
+        if (hasSafetyOverTop && QB) {
+          const throwDX = lx - QB.x;
+          const throwDY = ly - QB.y;
+          const throwLen = Math.sqrt(throwDX ** 2 + throwDY ** 2) || 1;
+          trackX = lx - (throwDX / throwLen) * 20;
+          trackY = ly - (throwDY / throwLen) * 10;
+        }
+
+        this.moveToward(p, trackX, trackY, p.maxSpeed * trackMult * staminaMult, dt);
         continue;
       }
 
@@ -4164,24 +4232,79 @@ export class GameEngine {
       let adjustY = tgt.y;
       let routeSpd = p.maxSpeed;
 
-      // ── SEPARATION ENGINE: WRs/TEs nudge away from nearest defender while running routes ──
+      // ── WR / TE ROUTE INTELLIGENCE ───────────────────────────────────────────
       if (p.isOffense && (p.role === "WR" || p.role === "TE")) {
+
+        // ── PRESS JAM: CB within 10px at line of scrimmage slows WR for 1.2s ──
+        if (p.routeIndex <= 1 && (p.wrJamTimer ?? 0) === 0) {
+          const nearCB = nearDefs.find(
+            (d) => d.role === "CB" && d2(d.x, d.y, p.x, p.y) < 10,
+          );
+          if (nearCB) p.wrJamTimer = 1.2;
+        }
+        if ((p.wrJamTimer ?? 0) > 0) {
+          p.wrJamTimer = Math.max(0, (p.wrJamTimer ?? 0) - dt);
+          routeSpd *= 0.44; // pressed WR barely gets off the line
+        }
+
+        // ── QB SCRAMBLE ESCAPE VALVE ─────────────────────────────────────────
+        // WRs past their first cut break off into escape valve drift
+        if (qbScrambling && QB && p.routeIndex >= 1) {
+          let escapeY = p.y;
+          let nearestEscape = 999;
+          for (const d of nearDefs) {
+            const dd = d2(d.x, d.y, p.x, p.y);
+            if (dd < nearestEscape) nearestEscape = dd;
+          }
+          if (nearestEscape < 55) escapeY = p.y > CH / 2 ? p.y - 40 : p.y + 40;
+          adjustX = clamp(QB.x + 65, PF_X0, PF_X1);
+          adjustY = clamp(escapeY, 40, FH - 40);
+          routeSpd *= 0.85 + (p.stamina / 100) * 0.15;
+          this.moveToward(p, adjustX, adjustY, routeSpd, dt);
+          continue;
+        }
+
+        // ── BLITZ HOT ROUTE: snap to final waypoint for quick release ─────────
+        if (coverageType === "blitz" && p.routeIndex < p.routePoints.length - 1) {
+          p.routeIndex = p.routePoints.length - 1;
+        }
+
+        // ── COVERAGE-AWARE SEPARATION ENGINE ──────────────────────────────────
         let nearestDist = 999;
-        let ndx = 0, ndy = 0;
+        let nearDefX = p.x, nearDefY = p.y;
         for (const def of nearDefs) {
           const dd = d2(def.x, def.y, p.x, p.y);
-          if (dd < nearestDist) { nearestDist = dd; ndx = p.x - def.x; ndy = p.y - def.y; }
+          if (dd < nearestDist) { nearestDist = dd; nearDefX = def.x; nearDefY = def.y; }
         }
         if (nearestDist < 58) {
-          // Perpendicular push away from nearest defender, scaled by proximity
-          const [nx, ny] = norm(ndx, ndy);
-          const sepStrength = (1 - nearestDist / 58) * 24;
-          adjustX = clamp(tgt.x + nx * sepStrength, PF_X0, PF_X1);
-          adjustY = clamp(tgt.y + ny * sepStrength, 32, FH - 32);
+          const [nx, ny] = norm(p.x - nearDefX, p.y - nearDefY);
+          // Man → push harder for separation; zone → softer (find gap instead)
+          const sepStrength = (1 - nearestDist / 58) * (coverageType === "man" ? 30 : 22);
+
+          if (coverageType === "zone") {
+            // Zone: sit in soft spot between two zone defenders
+            let sep2 = 999, def2x = p.x, def2y = p.y;
+            for (const def of nearDefs) {
+              const dd = d2(def.x, def.y, p.x, p.y);
+              if (dd > nearestDist + 5 && dd < sep2) { sep2 = dd; def2x = def.x; def2y = def.y; }
+            }
+            let gx = nx, gy = ny;
+            if (sep2 < 80) {
+              const [n2x, n2y] = norm(p.x - def2x, p.y - def2y);
+              [gx, gy] = norm(nx + n2x, ny + n2y);
+            }
+            adjustX = clamp(tgt.x + gx * sepStrength, PF_X0, PF_X1);
+            adjustY = clamp(tgt.y + gy * sepStrength, 32, FH - 32);
+          } else {
+            // Man / blitz: aggressive push directly away from shadow
+            adjustX = clamp(tgt.x + nx * sepStrength, PF_X0, PF_X1);
+            adjustY = clamp(tgt.y + ny * sepStrength, 32, FH - 32);
+          }
         }
-        // Route break deceleration: WRs slow at the cut point for crisp route running
+
+        // Route break deceleration: crisp cuts at waypoints
         if (distToWpt < 30) routeSpd *= 0.66;
-        // Stamina affects route sharpness late in plays
+        // Stamina affects route sharpness late in the play
         routeSpd *= 0.85 + (p.stamina / 100) * 0.15;
       }
 
