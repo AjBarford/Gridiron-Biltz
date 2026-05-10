@@ -1,0 +1,283 @@
+
+🎮 CORE GOAL
+
+Create a full TV-style intro sequence:
+
+1. Black screen fade-in
+2. Network-style broadcast intro animation
+3. Team logos reveal
+4. Stadium flyover shot
+5. Scoreboard animation
+6. Tunnel entrance sequence (players emerge)
+7. Star player spotlight intro
+8. Crowd build-up + camera shake
+9. Transition into kickoff gameplay
+
+⸻
+
+📁 REQUIRED FILE STRUCTURE
+
+/index.html
+/style.css
+/main.js
+/engine/
+  broadcastEngine.js
+  camera.js
+  transitions.js
+  scoreboard.js
+  introSequence.js
+  tunnelScene.js
+/assets/
+  logos/
+  teams/
+  stadium/
+  ui/
+  sprites/
+
+⸻
+
+🧠 SYSTEM ARCHITECTURE
+
+1. BROADCAST ENGINE (broadcastEngine.js)
+
+This is the main controller for the entire pregame presentation.
+
+Must include:
+
+* Scene manager
+* Timeline system (keyframes)
+* Transition controller
+* Event triggers
+
+Example flow:
+
+IntroSequence = [
+  "BLACK_FADE_IN",
+  "BROADCAST_LOGO",
+  "TEAM_REVEAL",
+  "STADIUM_FLYOVER",
+  "SCOREBOARD_POP",
+  "TUNNEL_START",
+  "PLAYER_INTROS",
+  "SPOTLIGHT_STAR_PLAYER",
+  "CROWD_BUILD",
+  "KICKOFF_TRANSITION"
+];
+
+⸻
+
+2. CAMERA SYSTEM (camera.js)
+
+Must support cinematic broadcast movement:
+
+Features:
+
+* Smooth pan + zoom
+* Shake effects for hype moments
+* Fixed “TV angles” for shots
+* Transition blending between scenes
+
+Camera modes:
+
+* WIDE_STADIUM_SHOT
+* TUNNEL_CLOSEUP
+* PLAYER_SPOTLIGHT
+* SCOREBOARD_FOCUS
+
+⸻
+
+3. SCOREBOARD SYSTEM (scoreboard.js)
+
+Create animated retro scoreboard overlay:
+
+Features:
+
+* Slide-in animation from top
+* Team logos + colors
+* Flicker effect (retro TV feel)
+* Dynamic clock (pregame state)
+* Team names + records
+
+Example layout:
+
+HOME TEAM   VS   AWAY TEAM
+0 - 0
+PRE-GAME
+
+⸻
+
+4. INTRO SEQUENCE ENGINE (introSequence.js)
+
+This controls timing and transitions.
+
+Must support:
+
+* Frame-based timing OR timestamp system
+* Scene switching
+* Delayed triggers
+* Event callbacks
+
+Example:
+
+if (time > 3000) startScene("TEAM_REVEAL");
+if (time > 8000) startScene("STADIUM_FLYOVER");
+
+⸻
+
+5. TUNNEL BROADCAST INTEGRATION
+
+Reuse your tunnel system but upgrade it:
+
+Add:
+
+* Camera zoom tracking lead player
+* Helmet-first visibility effect
+* Spotlight on QB/captain
+* Slow-motion entrance moments
+
+⸻
+
+6. TEAM LOGO REVEAL SYSTEM
+
+Each team must have:
+
+* Logo fade-in
+* Glow effect
+* Color pulse animation
+* Background gradient matching team colors
+
+⸻
+
+7. STADIUM FLYOVER SHOT
+
+Simulate aerial broadcast camera:
+
+* Slow zoom over stadium
+* Crowd fade-in
+* Lights turning on
+* Fog + light bloom effects
+
+⸻
+
+8. PLAYER INTRO SYSTEM
+
+Each player intro includes:
+
+* Name display (pixel font)
+* Position (QB, RB, WR, etc.)
+* Team color background
+* Quick spotlight animation
+* Entrance animation into tunnel line
+
+Star players get:
+
+* extra zoom
+* glow outline
+* longer spotlight duration
+
+⸻
+
+9. TRANSITIONS SYSTEM (transitions.js)
+
+Must include:
+
+* fade to black
+* fade from black
+* swipe transitions
+* zoom blur transition (optional)
+* camera shake transition
+
+⸻
+
+10. VISUAL STYLE RULES (VERY IMPORTANT)
+
+* 24×24 pixel sprites for players
+* 90s CRT-style look
+* image smoothing OFF:
+
+ctx.imageSmoothingEnabled = false;
+
+* pixelated fonts (retro broadcast style)
+* strong contrast lighting
+* limited animation frames (4–6 max)
+
+⸻
+
+11. AUDIO HOOKS (OPTIONAL SUPPORT)
+
+Prepare hooks for:
+
+* stadium roar
+* intro music swell
+* tunnel hype sound
+* scoreboard beep
+
+Even if audio isn’t implemented, structure system for it.
+
+⸻
+
+🎬 FULL BROADCAST FLOW
+
+PHASE 1: NETWORK INTRO
+
+* Black screen
+* “GAME BROADCAST PRESENTATION” text
+
+PHASE 2: TEAM REVEAL
+
+* Logos animate in
+* Colors pulse
+
+PHASE 3: STADIUM SHOT
+
+* Aerial view zoom-in
+* Crowd fades in
+
+PHASE 4: SCOREBOARD POP-IN
+
+* Retro scoreboard slides in
+
+PHASE 5: TUNNEL SEQUENCE
+
+* Players line up
+* Helmet-top visibility first
+* Walk → jog → run
+
+PHASE 6: STAR PLAYER SPOTLIGHT
+
+* Camera locks on QB/captain
+* Name + number overlay
+
+PHASE 7: CROWD BUILD
+
+* Stadium fully visible
+* Shake effect + lights brighten
+
+PHASE 8: KICKOFF TRANSITION
+
+* Camera snaps to field center
+* Gameplay begins
+
+⸻
+
+🧩 MAIN ENGINE LOOP
+
+function gameLoop() {
+  broadcastEngine.update();
+  camera.update();
+  renderer.render();
+  requestAnimationFrame(gameLoop);
+}
+
+⸻
+
+🚀 OUTPUT REQUIREMENTS
+
+The system must:
+
+* Run in Replit directly
+* Be modular and expandable
+* Support multiple teams
+* Integrate with gameplay system later
+* Handle cinematic transitions smoothly
+* Feel like a real 1990s sports TV broadcast intro
