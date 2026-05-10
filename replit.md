@@ -267,6 +267,38 @@ Redesigned `play_call` UI in `rPlayCall` + `checkPlayCallClick` with a shared `p
 ### Defensive playbook
 Still uses the original flat 8-row list inside the new wider panel (580×318). Tabbed redesign for defense is a planned follow-up (categorize as MAN | ZONE | BLITZ | RUN STOP | PREVENT).
 
+## Stadium / Lighting / Atmosphere World (`src/game/world/`)
+
+A modular subsystem under `src/game/world/` that adds dynamic stadium environments to every game. All logic-only — rendering is orchestrated by GameEngine.ts via thin `_renderWearOverlay` / `_renderLightingOverlay` / `_renderCrowdBandsScreen` helpers.
+
+### Files
+
+| File | Purpose |
+|------|---------|
+| `world/stadium.ts` | Types: `Stadium`, `RoofType/State`, `TimeOfDay`, `WeatherCond`, `LightingState`, `AtmosphereProfile`, `FieldWearGrid` |
+| `world/stadiumData.ts` | 32 PRO + 136 COLLEGE + 40 HIGH SCHOOL + 5 PRACTICE = **213 stadiums**. Compact `school|stadium|state|cap|roof|surface` RAW strings parsed at module load. Real school names, no logos. |
+| `world/lighting.ts` | `computeLighting(time, roof, weather, stadium) → LightingState`. Hard rule: night/evening NEVER look like daytime even with closed roof. Closed roofs force flat indoor lighting (low shadow + high artificial intensity). |
+| `world/fieldWear.ts` | 60×30 `Float32Array` wear grid. `registerPlayWear(grid, fx, fy, kind, weather)` drops gaussian splats per play; `applyNaturalWearPattern` pre-bakes hash-mark + center-of-field traffic. Turf wears at 45% rate of grass; rain/snow boost wear 1.5×/1.3×. |
+| `world/atmosphere.ts` | `signatureForCity` (chaotic / loud / aggressive / spotlight / balanced / tradition / electric / modest) → `baseAtmosphereFor(cap, sig)` → `resolveGameDayAtmosphere({rivalry, bigGame, weather, homeRecord01, primetime})`. Helpers: `effectiveHFA(atmo, attendance)`, `shakeAmpFor`, `flashIntensityFor`. |
+| `world/crowd.ts` | `computeAttendance({stadium, homeWinRate01, rivalry, weather, bigGame, popularity, primetime})` → 0..1. `renderCrowdBands(ctx, bounds, attendance, atmo, homeColor, awayColor, roof, t, seed)` draws procedural pixel-speckle bands top + bottom of canvas with deterministic seat colors and intensity-driven wave animation. |
+| `world/index.ts` | Barrel export. |
+
+### Engine integration (GameEngine.ts)
+
+- **State** (added to `GameState`): `stadium`, `roofState`, `attendance`, `lighting`, `atmosphere`, `fieldWear`, `crowdSeed`.
+- **`_initWorldForGame()`** called at end of `startGame()` — picks stadium by home abbr, defaults retractable roof to closed if Rain/Snow, computes atmosphere (with rivalry from `_isRival` divisional table + franchise win-rate from `_homeWinRate01`), computes attendance, creates wear grid, seeds crowd. Practice mode forces 5% attendance + zero atmosphere.
+- **`_registerWorldWear()`** called at top of `endPlay()` — drops a wear splat at carrier's final position; splat type = `sack` (QB pass), `pass`, or `run`.
+- **Render order** (in `render()`): rField → `_renderWearOverlay` → rFirstDown → rWeather → rParticles → rPlayers → rRefs → rBall → ctx.restore → `_renderCrowdBandsScreen` (screen-space) → `_renderLightingOverlay` (final filter, recomputes lighting per frame so weather/roof toggles update live) → rHUD.
+- **Closed roof = no wind** — overrides `s.windX = 0` so kicks/passes are unaffected indoors.
+
+### Atmosphere → gameplay (current wiring + planned)
+
+Wired now: closed-roof wind kill, attendance + atmosphere drive crowd band density and wave intensity. **Planned follow-ups** (helpers exist, just need to be called from existing AI hooks): `effectiveHFA(atmo, attendance)` → multiply visiting-team false-start chance and reduce visiting QB accuracy; `shakeAmpFor(atmo, baseAmp)` → boost camera shake on TDs/sacks at chaotic venues.
+
+### Stadium counts (`STADIUM_COUNTS` export)
+
+`pro: 32, college: 136, highschool: 40, practice: 5, total: 213`. Pro stadium names mirror the existing `getStadiumName` map. The retro pixel-art style is preserved — stadium "visuals" are crowd bands + lighting tint + wear overlay, not 3D models.
+
 ## Gotchas
 
 - `team.primary / team.secondary / team.textColor` — NOT `color1/color2`

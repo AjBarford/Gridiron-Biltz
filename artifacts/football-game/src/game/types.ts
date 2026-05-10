@@ -347,4 +347,19 @@ export interface GameState {
   careerDNAPresetIdx: number;
   /** Live DNA draft mutated by both PRESETS and CUSTOM tabs; copied to slot on finalize. */
   careerDNADraft: import('./dna').GridironDNA | null;
+  // ── Stadium / Lighting / Atmosphere world (set by _initWorldForGame on game start) ──
+  /** Resolved home stadium for the active game (pro/college/HS/practice). null until startGame. */
+  stadium: import('./world').Stadium | null;
+  /** Current roof state — for retractable stadiums this can be toggled. */
+  roofState: import('./world').RoofState;
+  /** Crowd density 0..1 of capacity. Set once at startGame from team/weather/rivalry/popularity. */
+  attendance: number;
+  /** Per-frame lighting snapshot (recomputed each render from time/roof/weather). */
+  lighting: import('./world').LightingState | null;
+  /** Per-game atmosphere profile (energy/HFA/intensity). */
+  atmosphere: import('./world').AtmosphereProfile | null;
+  /** Field wear grid — degraded each play in registerPlayWear. */
+  fieldWear: import('./world').FieldWearGrid | null;
+  /** Deterministic seed for crowd render (so seat colors don't flicker). */
+  crowdSeed: number;
 }

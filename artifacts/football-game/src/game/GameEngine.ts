@@ -21,6 +21,13 @@ import { TEAMS } from "./teams";
 import { PLAYS, DEF_PLAYS } from "./plays";
 import { getCommentary } from "./commentary";
 import {
+  computeLighting, timeOfDayFromSetting,
+  createWearGrid, applyNaturalWearPattern, registerPlayWear,
+  resolveGameDayAtmosphere, computeAttendance, renderCrowdBands,
+  getProStadiumByAbbr,
+  type WeatherCond,
+} from "./world";
+import {
   ROSTER_DB_2026,
   type RatedPlayer,
   type Position,
@@ -1312,6 +1319,14 @@ export class GameEngine {
       throwType: 'touch',
       windX: 0,
       passAimTimer: 0,
+      // ── Stadium / Lighting / Atmosphere world (populated by _initWorldForGame) ──
+      stadium: null,
+      roofState: 'open',
+      attendance: 0.6,
+      lighting: null,
+      atmosphere: null,
+      fieldWear: null,
+      crowdSeed: 0,
     };
     this.camera = {
       x: FW / 2,
@@ -1378,6 +1393,8 @@ export class GameEngine {
     s.passAimTimer = 0;
     this.commentaryText = "";
     this.commentaryTimer = 0;
+    // ── Stadium / Lighting / Atmosphere world setup ──
+    this._initWorldForGame();
   }
 
   private mkBall(x: number, y: number): Ball {
@@ -3782,6 +3799,8 @@ export class GameEngine {
     // Reset block tracking for next play
     this.hadEngagedBlock = false;
     s.lastGainYards = gainYds;
+    // Stadium System: register field wear at the carrier's final position
+    this._registerWorldWear();
     // Clear the CPU's defensive call so a fresh, situational pick fires next snap
     s.selectedDefPlay = null;
     s.fieldPosition = clamp(s.snapFieldPosition + gainYds, 0, 100);
@@ -5157,6 +5176,7 @@ export class GameEngine {
     ctx.scale(this.camera.zoom, this.camera.zoom);
     ctx.translate(-this.camera.x, -this.camera.y);
     this.rField();
+    this._renderWearOverlay();   // Stadium System: grass degradation tint
     this.rFirstDown();
     this.rWeather();
     this.rParticles();
@@ -5164,6 +5184,9 @@ export class GameEngine {
     this.rRefs();   // zebra-striped officials drawn above players
     this.rBall();
     ctx.restore();
+    // Stadium System: screen-space crowd bands + lighting overlay (above field, below HUD)
+    this._renderCrowdBandsScreen();
+    this._renderLightingOverlay();
 
     if (ph === "kickoff") {
       this.rHUD();
@@ -8469,6 +8492,158 @@ export class GameEngine {
   // ─── PRIMETIME BROADCAST INTRO ─────────────────────────
   // 4-scene state machine before the existing tunnel intro.
   // Scene 0: stadium exterior · 1: title card · 2: matchup card · 3: spotlights
+  // ─────────────────────────────────────────────────────────────────────────
+  //  STADIUM SYSTEM — init / wear / lighting / crowd helpers
+  //  Pure orchestration: all logic lives in src/game/world/*.
+  // ─────────────────────────────────────────────────────────────────────────
+
+  /** Set up stadium, atmosphere, attendance, field wear at the start of a game. */
+  private _initWorldForGame(): void {
+    const s = this.state;
+    const stad = getProStadiumByAbbr(s.homeTeam.abbr);
+    s.stadium = stad;
+    // Roof state default — open, but auto-close retractable in bad weather
+    if (stad.roofType === 'retractable') {
+      s.roofState = (s.settings.weather === 'Rain' || s.settings.weather === 'Snow') ? 'closed' : 'open';
+    } else {
+      s.roofState = stad.roofType === 'closed' ? 'closed' : 'open';
+    }
+    // Closed roof = no wind (indoor)
+    if (s.roofState === 'closed') s.windX = 0;
+    // Atmosphere
+    const fr = s.franchise;
+    const homeRecord01 = fr ? this._homeWinRate01(fr, s.homeTeam.abbr) : 0.5;
+    const isPlayoffs = !!(fr && (fr as { phase?: string }).phase?.toString().includes('playoff'));
+    const isPrimetime = (s.settings.timeOfDay === 'Night');
+    const wxWorld: WeatherCond = s.settings.weather as WeatherCond; // engine Weather is a subset
+    const rivalry = this._isRival(s.homeTeam.abbr, s.awayTeam.abbr) ? 0.7 : 0;
+    s.atmosphere = resolveGameDayAtmosphere({
+      base: stad.atmosphere, rivalry, bigGame: isPlayoffs,
+      weather: wxWorld, homeRecord01, primetime: isPrimetime,
+    });
+    s.attendance = computeAttendance({
+      stadium: stad, homeWinRate01: homeRecord01, rivalry,
+      weather: wxWorld, bigGame: isPlayoffs, primetime: isPrimetime,
+    });
+    // Practice mode → empty stadium, no atmosphere boost
+    if (s.practiceMode) {
+      s.attendance = 0.05;
+      s.atmosphere = { ...s.atmosphere, noiseLevel: 10, intensity: 8, homeBoost: 0 };
+    }
+    // Field wear: fresh grid + bake natural high-traffic patterns
+    s.fieldWear = createWearGrid(stad.surface);
+    applyNaturalWearPattern(s.fieldWear, 0.08);
+    s.crowdSeed = (Math.random() * 0xffffffff) | 0;
+  }
+
+  /** Divisional rivalry lookup (used for atmosphere boost). */
+  private _isRival(a: string, b: string): boolean {
+    const RIVALS: Record<string, string[]> = {
+      BUF: ['MIA','NEP','NYJ'], MIA: ['BUF','NEP','NYJ'], NEP: ['BUF','MIA','NYJ'], NYJ: ['BUF','MIA','NEP'],
+      BAL: ['CIN','CLE','PIT'], CIN: ['BAL','CLE','PIT'], CLE: ['BAL','CIN','PIT'], PIT: ['BAL','CIN','CLE'],
+      HOU: ['IND','JAX','TEN'], IND: ['HOU','JAX','TEN'], JAX: ['HOU','IND','TEN'], TEN: ['HOU','IND','JAX'],
+      DEN: ['KCC','LVR','LAC'], KCC: ['DEN','LVR','LAC'], LVR: ['DEN','KCC','LAC'], LAC: ['DEN','KCC','LVR'],
+      DAL: ['NYG','PHI','WAS'], NYG: ['DAL','PHI','WAS'], PHI: ['DAL','NYG','WAS'], WAS: ['DAL','NYG','PHI'],
+      CHI: ['DET','GB','MIN'],  DET: ['CHI','GB','MIN'],  GB:  ['CHI','DET','MIN'], MIN: ['CHI','DET','GB'],
+      ATL: ['CAR','NO','TB'],   CAR: ['ATL','NO','TB'],   NO:  ['ATL','CAR','TB'],  TB:  ['ATL','CAR','NO'],
+      ARI: ['LAR','SF','SEA'],  LAR: ['ARI','SF','SEA'],  SF:  ['ARI','LAR','SEA'], SEA: ['ARI','LAR','SF'],
+    };
+    return (RIVALS[a] ?? []).includes(b);
+  }
+
+  /** Pull a 0..1 win rate for a team out of franchise standings (defensively typed). */
+  private _homeWinRate01(fr: unknown, abbr: string): number {
+    try {
+      const stand = (fr as { standings?: Array<{ abbr: string; w: number; l: number; t?: number }> })?.standings ?? [];
+      const row = stand.find(r => r.abbr === abbr);
+      if (!row) return 0.5;
+      const g = (row.w ?? 0) + (row.l ?? 0) + (row.t ?? 0);
+      if (g <= 0) return 0.5;
+      return ((row.w ?? 0) + (row.t ?? 0) * 0.5) / g;
+    } catch { return 0.5; }
+  }
+
+  /** Drop a wear splat at the end-of-play carrier position. Called from endPlay. */
+  private _registerWorldWear(): void {
+    const s = this.state;
+    if (!s.fieldWear) return;
+    const carrier = this.players.find(p => p.isCarrier) ?? null;
+    const tx = carrier?.x ?? this.ball.x;
+    const ty = carrier?.y ?? this.ball.y;
+    const fx = (tx - PF_X0) / (PF_X1 - PF_X0);
+    const fy = (ty - 22) / (FH - 44);
+    if (fx < 0 || fx > 1 || fy < 0 || fy > 1) return;
+    const isPass = !!(s.selectedPlay && !s.selectedPlay.isRun);
+    const isSack = isPass && carrier?.role === 'QB';
+    const kind: 'run' | 'pass' | 'sack' | 'tackle' =
+      isSack ? 'sack' : isPass ? 'pass' : 'run';
+    registerPlayWear(s.fieldWear, fx, fy, kind, s.settings.weather as WeatherCond);
+  }
+
+  /** Tint each wear cell over the field — drawn between rField and rPlayers (camera-space). */
+  private _renderWearOverlay(): void {
+    const s = this.state, ctx = this.ctx;
+    const fw = s.fieldWear;
+    if (!fw) return;
+    const x0 = PF_X0, y0 = 22, x1 = PF_X1, y1 = FH - 22;
+    const cellW = (x1 - x0) / fw.cols;
+    const cellH = (y1 - y0) / fw.rows;
+    const isTurf = fw.surface === 'turf';
+    for (let y = 0; y < fw.rows; y++) {
+      for (let x = 0; x < fw.cols; x++) {
+        const w = fw.cells[y * fw.cols + x] ?? 0;
+        if (w < 0.05) continue;
+        const a = Math.min(0.55, w * 0.7);
+        if (isTurf) {
+          ctx.fillStyle = `rgba(35,55,28,${a.toFixed(3)})`;
+        } else if (w < 0.35) {
+          ctx.fillStyle = `rgba(140,110,60,${a.toFixed(3)})`;
+        } else if (w < 0.7) {
+          ctx.fillStyle = `rgba(120,85,45,${a.toFixed(3)})`;
+        } else {
+          ctx.fillStyle = `rgba(95,65,35,${a.toFixed(3)})`;
+        }
+        ctx.fillRect(x0 + x * cellW, y0 + y * cellH, cellW + 0.5, cellH + 0.5);
+      }
+    }
+  }
+
+  /** Final lighting tint — drawn AFTER ctx.restore so it composites over the whole scene. */
+  private _renderLightingOverlay(): void {
+    const s = this.state, ctx = this.ctx;
+    if (!s.stadium) return;
+    // Recompute lighting each frame so weather/roof toggles update live
+    const tod = timeOfDayFromSetting(s.settings.timeOfDay);
+    const wx: WeatherCond = s.settings.weather as WeatherCond;
+    s.lighting = computeLighting(tod, s.roofState, wx, s.stadium);
+    const L = s.lighting;
+    ctx.save();
+    if (L.ambient < 1.0) {
+      ctx.fillStyle = `rgba(0,0,0,${((1 - L.ambient) * 0.55).toFixed(3)})`;
+      ctx.fillRect(0, 0, CW, CH);
+    }
+    ctx.fillStyle = L.tint;
+    ctx.fillRect(0, 0, CW, CH);
+    ctx.restore();
+  }
+
+  /** Stylized crowd bands above + below the field (screen-space, retro pixel speckle). */
+  private _renderCrowdBandsScreen(): void {
+    const s = this.state, ctx = this.ctx;
+    if (!s.stadium || !s.atmosphere) return;
+    renderCrowdBands(
+      ctx,
+      { x: 0, y: 0, w: CW, h: CH },
+      s.attendance,
+      s.atmosphere,
+      s.homeTeam.primary,
+      s.awayTeam.primary,
+      s.roofState,
+      performance.now() / 1000,
+      s.crowdSeed,
+    );
+  }
+
   private getStadiumName(team: NFLTeam): string {
     const map: Record<string, string> = {
       NYG: "MetLife Stadium", NYJ: "MetLife Stadium",
@@ -12613,6 +12788,8 @@ export class GameEngine {
     }
 
     s.firstDownMarker = Math.min(s.fieldPosition + s.distance, 100);
+    // Stadium System: practice drills bypass startGame, so init the world directly
+    this._initWorldForGame();
     s.phase = "play_call";
   }
 
