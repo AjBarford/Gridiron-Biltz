@@ -64,6 +64,12 @@ import {
 } from "./franchise";
 import { ERAS, getEra, eraTeamLabel, type EraId } from "./eras";
 import { loadSlots, saveSlot, deleteSlot, getDeviceId, type SaveSlotInfo } from "./saveSlots";
+import {
+  loadCareerSlots, writeCareerSlot, eraseCareerSlot, createCareerSlot,
+  formatCareerDate, CAREER_ARCHETYPES, CAREER_SLOT_COUNT,
+  archetypeDesc, ratingPreviewForPos, statDisplayForPos,
+  type CareerSaveSlot, type CareerSeasonStats,
+} from "./career";
 
 // ═══════════════════════════════════════════════════════
 //  CONSTANTS
@@ -581,6 +587,10 @@ export class GameEngine {
             "settings_menu",
             "practice_setup",
             "player_profile",
+            "career_hub",
+            "career_slot_menu",
+            "career_create",
+            "career_home",
           ].includes(this.state.phase)
         )
           this.togglePause();
@@ -753,6 +763,10 @@ export class GameEngine {
           "franchise_coaching_carousel",
           "practice_setup",
           "player_profile",
+          "career_hub",
+          "career_slot_menu",
+          "career_create",
+          "career_home",
         ].includes(ph)
       ) {
         this.togglePause();
@@ -774,6 +788,10 @@ export class GameEngine {
         "settings_menu",
         "practice_setup",
         "player_profile",
+        "career_hub",
+        "career_slot_menu",
+        "career_create",
+        "career_home",
       ].includes(ph)
     )
       this.playClick(false);
@@ -891,6 +909,10 @@ export class GameEngine {
     if (ph === "practice_setup") { this.checkPracticeSetupClick(x, y); return; }
     if (ph === "franchise_stats") { this.checkFranchiseStatsClick(x, y); return; }
     if (ph === "player_profile")  { this.checkPlayerProfileClick(x, y); return; }
+    if (ph === "career_hub")       { this.checkCareerHubClick(x, y); return; }
+    if (ph === "career_slot_menu") { this.checkCareerSlotMenuClick(x, y); return; }
+    if (ph === "career_create")    { this.checkCareerCreateClick(x, y); return; }
+    if (ph === "career_home")      { this.checkCareerHomeClick(x, y); return; }
     if (ph === "franchise_standings" || ph === "franchise_schedule" ||
         ph === "franchise_results"  || ph === "franchise_playoffs" ||
         ph === "franchise_champion") {
@@ -1113,6 +1135,11 @@ export class GameEngine {
       practiceMode: false,
       practiceDrill: 'scrimmage',
       profilePlayer: null,
+      activeCareer: null,
+      careerCreateName: '',
+      careerCreatePos: 'QB',
+      careerCreateArch: 'Gunslinger',
+      careerCreateTeamIdx: 0,
       playClock: 25,
       delayOfGameFlag: false,
       broadcastScene: 0,
@@ -1630,6 +1657,16 @@ export class GameEngine {
         break;
       case "practice":
         break;
+      case "career_hub":
+      case "career_slot_menu":
+      case "career_home":
+        this.menuAnimT += dt;
+        if (this.keysJP.has("Escape")) this.state.phase = "main_menu";
+        break;
+      case "career_create":
+        this.menuAnimT += dt;
+        this.doCareerCreate(dt);
+        break;
       case "team_select":
         this.doTeamSelect(dt);
         break;
@@ -1903,6 +1940,10 @@ export class GameEngine {
           this.menuAnimT = 0;
         } else if (id === "practice") {
           this.state.phase = "practice_setup";
+          this.menuAnimT = 0;
+        } else if (id === "career") {
+          this._careerSlots = loadCareerSlots();
+          this.state.phase = "career_hub";
           this.menuAnimT = 0;
         } else {
           this.state.comingSoonText = buttons[i][1];
@@ -4359,6 +4400,10 @@ export class GameEngine {
     else if (ph === "franchise_depthchart")  this.rFranchiseDepthChart();
     else if (ph === "franchise_coaching_carousel") this.rFranchiseCoachingCarousel();
     else if (ph === "practice_setup") this.rPracticeSetup();
+    else if (ph === "career_hub")       this.rCareerHub();
+    else if (ph === "career_slot_menu") this.rCareerSlotMenu();
+    else if (ph === "career_create")    this.rCareerCreate();
+    else if (ph === "career_home")      this.rCareerHome();
     else if (ph === "live" || ph === "ball_in_air") this.rLiveHint();
     else if (ph === "pause") this.rPause();
   }
@@ -11443,6 +11488,625 @@ export class GameEngine {
   private checkPlayerProfileClick(mx: number, my: number) {
     if (mx > 14 && mx < 94 && my > 14 && my < 40) {
       this.state.phase = "franchise_stats";
+    }
+  }
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // CAREER MODE — Phase 1: Hub · Slot Menu · Create · Home
+  // ══════════════════════════════════════════════════════════════════════════
+
+  private _careerSlots: (CareerSaveSlot | null)[] = Array(CAREER_SLOT_COUNT).fill(null);
+  private _careerActiveSlotIdx = 0;
+
+  // ── Keyboard text-capture for player name entry ──────────────────────────
+  private doCareerCreate(_dt: number) {
+    const s = this.state;
+    if (this.keysJP.has("Escape")) { s.phase = "career_slot_menu"; return; }
+    if (this.keysJP.has("Backspace")) {
+      s.careerCreateName = s.careerCreateName.slice(0, -1);
+      return;
+    }
+    for (const key of this.keysJP) {
+      if (key.length === 1 && /[a-zA-Z0-9'. ]/.test(key) && s.careerCreateName.length < 16) {
+        s.careerCreateName += key;
+        break;
+      }
+    }
+  }
+
+  // ── RENDER: Career Hub (6 save slots) ────────────────────────────────────
+  private rCareerHub() {
+    const ctx = this.ctx, cx = CW / 2;
+    // Background
+    const bg = ctx.createLinearGradient(0, 0, 0, CH);
+    bg.addColorStop(0, "#080d1c"); bg.addColorStop(1, "#0c1428");
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, CW, CH);
+
+    // Header band
+    ctx.fillStyle = "rgba(255,255,255,0.04)"; ctx.fillRect(0, 0, CW, 52);
+    ctx.strokeStyle = "rgba(212,175,55,0.30)"; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(0, 52); ctx.lineTo(CW, 52); ctx.stroke();
+
+    ctx.fillStyle = "#d4af37";
+    ctx.font = 'bold 22px "Arial Black",sans-serif';
+    ctx.textAlign = "center"; ctx.fillText("CAREER MODE", cx, 34);
+    ctx.fillStyle = "rgba(255,255,255,0.35)"; ctx.font = "11px Arial";
+    ctx.fillText("Build your legacy from the ground up — 6 independent save files", cx, 48);
+
+    // BACK button
+    ctx.fillStyle = "rgba(255,255,255,0.09)";
+    ctx.beginPath(); ctx.roundRect(14, 12, 88, 28, 5); ctx.fill();
+    ctx.fillStyle = "#aac8ff"; ctx.font = 'bold 12px Arial'; ctx.textAlign = "left";
+    ctx.fillText("◄ BACK", 28, 31);
+
+    // 6 slot cards: 3 columns × 2 rows
+    const slotW = 290, slotH = 130, gX = 15, gY = 12;
+    const gridW = 3 * slotW + 2 * gX;
+    const startX = (CW - gridW) / 2;
+    const startY = 62;
+
+    for (let i = 0; i < CAREER_SLOT_COUNT; i++) {
+      const col = i % 3, row = Math.floor(i / 3);
+      const sx = startX + col * (slotW + gX);
+      const sy = startY + row * (slotH + gY);
+      const slot = this._careerSlots[i] ?? null;
+
+      // Card background
+      ctx.fillStyle = slot ? "rgba(255,255,255,0.06)" : "rgba(255,255,255,0.025)";
+      ctx.beginPath(); ctx.roundRect(sx, sy, slotW, slotH, 8); ctx.fill();
+      ctx.strokeStyle = slot ? "rgba(212,175,55,0.22)" : "rgba(255,255,255,0.07)";
+      ctx.lineWidth = 1; ctx.stroke();
+
+      if (!slot) {
+        // ── Empty slot ──
+        ctx.fillStyle = "rgba(255,255,255,0.16)";
+        ctx.font = 'bold 11px "Arial Black"'; ctx.textAlign = "center";
+        ctx.fillText(`SAVE SLOT ${i + 1}`, sx + slotW / 2, sy + 42);
+
+        ctx.fillStyle = "rgba(64,224,96,0.14)";
+        ctx.beginPath(); ctx.roundRect(sx + slotW / 2 - 72, sy + 52, 144, 34, 6); ctx.fill();
+        ctx.strokeStyle = "rgba(64,224,96,0.38)"; ctx.lineWidth = 1; ctx.stroke();
+        ctx.fillStyle = "#40e060"; ctx.font = 'bold 12px "Arial Black"';
+        ctx.fillText("+ NEW CAREER", sx + slotW / 2, sy + 76);
+      } else {
+        // ── Occupied slot ──
+        const tm = TEAMS.find(t => t.abbr === slot.teamAbbr);
+        if (tm) {
+          ctx.fillStyle = tm.primary;
+          ctx.beginPath(); ctx.roundRect(sx, sy, 8, slotH, [8, 0, 0, 8]); ctx.fill();
+        }
+        // OVR badge
+        const ovrClr = slot.ovr >= 90 ? "#ffd700" : slot.ovr >= 80 ? "#40e060" : "#88aaff";
+        ctx.fillStyle = "rgba(0,0,0,0.45)";
+        ctx.beginPath(); ctx.roundRect(sx + slotW - 54, sy + 8, 46, 38, 6); ctx.fill();
+        ctx.fillStyle = ovrClr; ctx.font = 'bold 22px "Arial Black"'; ctx.textAlign = "center";
+        ctx.fillText(String(slot.ovr), sx + slotW - 31, sy + 33);
+        ctx.fillStyle = "rgba(255,255,255,0.40)"; ctx.font = "8px Arial";
+        ctx.fillText("OVR", sx + slotW - 31, sy + 43);
+
+        // Player name
+        ctx.fillStyle = "#fff"; ctx.font = 'bold 16px "Arial Black"'; ctx.textAlign = "left";
+        ctx.fillText(slot.playerName, sx + 18, sy + 28);
+
+        // Pos · Arch
+        ctx.fillStyle = "rgba(255,255,255,0.52)"; ctx.font = "11px Arial";
+        ctx.fillText(`${slot.position}  ·  ${slot.archetype}`, sx + 18, sy + 46);
+
+        // Level badge
+        const lvlClr = slot.level === 'NFL' ? "#4488ff" : slot.level === 'College' ? "#ffaa22" : "#88cc44";
+        ctx.fillStyle = lvlClr; ctx.font = 'bold 9px "Arial Black"';
+        ctx.fillText(slot.level.toUpperCase(), sx + 18, sy + 63);
+
+        // Team · Season
+        ctx.fillStyle = "rgba(255,255,255,0.68)"; ctx.font = "11px Arial";
+        ctx.fillText(`${slot.teamCity}  ·  ${slot.season} Season`, sx + 18, sy + 80);
+
+        // Last played
+        ctx.fillStyle = "rgba(255,255,255,0.32)"; ctx.font = "10px Arial";
+        ctx.fillText(`Last played: ${formatCareerDate(slot.lastPlayed)}`, sx + 18, sy + 97);
+
+        // Tap hint
+        ctx.fillStyle = "rgba(212,175,55,0.55)"; ctx.font = "9px Arial";
+        ctx.textAlign = "right";
+        ctx.fillText("TAP TO MANAGE ▶", sx + slotW - 10, sy + slotH - 8);
+      }
+    }
+
+    ctx.fillStyle = "rgba(255,255,255,0.22)"; ctx.font = "10px Arial"; ctx.textAlign = "center";
+    ctx.fillText("Progress carries across sessions — your career always waits for you", cx, CH - 8);
+  }
+
+  // ── RENDER: Career Slot Menu (modal overlay) ─────────────────────────────
+  private rCareerSlotMenu() {
+    const ctx = this.ctx, cx = CW / 2;
+    // Draw hub as base layer
+    this.rCareerHub();
+
+    const idx = this._careerActiveSlotIdx;
+    const slot = this._careerSlots[idx] ?? null;
+
+    // Dark overlay
+    ctx.fillStyle = "rgba(0,0,0,0.74)"; ctx.fillRect(0, 0, CW, CH);
+
+    // Modal dimensions
+    const mW = 400, mH = slot ? 296 : 210;
+    const mX = cx - mW / 2, mY = CH / 2 - mH / 2;
+
+    ctx.fillStyle = "#111c2e";
+    ctx.beginPath(); ctx.roundRect(mX, mY, mW, mH, 12); ctx.fill();
+    ctx.strokeStyle = "rgba(212,175,55,0.40)"; ctx.lineWidth = 1.5; ctx.stroke();
+
+    // Modal header
+    ctx.fillStyle = "#d4af37"; ctx.font = 'bold 13px "Arial Black"'; ctx.textAlign = "center";
+    ctx.fillText(`SAVE SLOT ${idx + 1}`, cx, mY + 30);
+
+    if (slot) {
+      const tm = TEAMS.find(t => t.abbr === slot.teamAbbr);
+      if (tm) {
+        ctx.fillStyle = tm.primary; ctx.fillRect(mX, mY + 38, mW, 3);
+      }
+      ctx.fillStyle = "#fff"; ctx.font = 'bold 17px "Arial Black"'; ctx.textAlign = "center";
+      ctx.fillText(slot.playerName, cx, mY + 66);
+      ctx.fillStyle = "rgba(255,255,255,0.52)"; ctx.font = "12px Arial";
+      ctx.fillText(`${slot.position}  ·  ${slot.archetype}  ·  OVR ${slot.ovr}`, cx, mY + 84);
+      ctx.fillStyle = "rgba(255,255,255,0.38)"; ctx.font = "11px Arial";
+      ctx.fillText(`${slot.teamCity}  ·  ${slot.season} Season`, cx, mY + 100);
+
+      const btns = [
+        { label: "▶  CONTINUE CAREER", bg: "#1a4099", fg: "#fff" },
+        { label: "✕  DELETE SAVE",     bg: "#7a1a18", fg: "#ffaaaa" },
+        { label: "CANCEL",             bg: "rgba(255,255,255,0.07)", fg: "rgba(255,255,255,0.65)" },
+      ];
+      btns.forEach((b, i) => {
+        const by = mY + 118 + i * 54;
+        ctx.fillStyle = b.bg; ctx.beginPath();
+        ctx.roundRect(mX + 28, by, mW - 56, 42, 8); ctx.fill();
+        ctx.fillStyle = b.fg; ctx.font = 'bold 13px "Arial Black"'; ctx.textAlign = "center";
+        ctx.fillText(b.label, cx, by + 27);
+      });
+    } else {
+      ctx.fillStyle = "rgba(255,255,255,0.32)"; ctx.font = "12px Arial"; ctx.textAlign = "center";
+      ctx.fillText("Empty save slot — start a new journey", cx, mY + 58);
+
+      const btns = [
+        { label: "+ CREATE NEW CAREER", bg: "#1a4a28", fg: "#40e060", border: "rgba(64,224,96,0.35)" },
+        { label: "CANCEL",              bg: "rgba(255,255,255,0.07)", fg: "rgba(255,255,255,0.65)", border: "transparent" },
+      ];
+      btns.forEach((b, i) => {
+        const by = mY + 80 + i * 58;
+        ctx.fillStyle = b.bg; ctx.beginPath();
+        ctx.roundRect(mX + 28, by, mW - 56, 42, 8); ctx.fill();
+        ctx.strokeStyle = b.border; ctx.lineWidth = 1; ctx.stroke();
+        ctx.fillStyle = b.fg; ctx.font = 'bold 13px "Arial Black"'; ctx.textAlign = "center";
+        ctx.fillText(b.label, cx, by + 27);
+      });
+    }
+  }
+
+  // ── RENDER: Career Create ─────────────────────────────────────────────────
+  private rCareerCreate() {
+    const ctx = this.ctx, s = this.state, cx = CW / 2;
+    const LX = 18;
+
+    // Background
+    const bg = ctx.createLinearGradient(0, 0, 0, CH);
+    bg.addColorStop(0, "#080d1c"); bg.addColorStop(1, "#0c1428");
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, CW, CH);
+
+    // Header
+    ctx.fillStyle = "rgba(255,255,255,0.04)"; ctx.fillRect(0, 0, CW, 52);
+    ctx.strokeStyle = "rgba(212,175,55,0.30)"; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(0, 52); ctx.lineTo(CW, 52); ctx.stroke();
+    ctx.fillStyle = "#d4af37"; ctx.font = 'bold 22px "Arial Black",sans-serif';
+    ctx.textAlign = "center"; ctx.fillText("CREATE YOUR PLAYER", cx, 34);
+
+    // BACK
+    ctx.fillStyle = "rgba(255,255,255,0.09)";
+    ctx.beginPath(); ctx.roundRect(14, 12, 88, 28, 5); ctx.fill();
+    ctx.fillStyle = "#aac8ff"; ctx.font = 'bold 12px Arial'; ctx.textAlign = "left";
+    ctx.fillText("◄ BACK", 28, 31);
+
+    // ── Name input ──────────────────────────────────────────────────────────
+    ctx.fillStyle = "rgba(255,255,255,0.38)"; ctx.font = 'bold 10px "Arial Black"';
+    ctx.textAlign = "left"; ctx.fillText("PLAYER NAME", LX, 68);
+    const nW = 400, nH = 34, nX = cx - nW / 2, nY = 73;
+    ctx.fillStyle = "rgba(255,255,255,0.08)";
+    ctx.beginPath(); ctx.roundRect(nX, nY, nW, nH, 6); ctx.fill();
+    ctx.strokeStyle = "rgba(212,175,55,0.52)"; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.font = "bold 15px Arial"; ctx.textAlign = "left";
+    ctx.fillStyle = s.careerCreateName ? "#fff" : "rgba(255,255,255,0.28)";
+    ctx.fillText(s.careerCreateName || "Type your name…", nX + 12, nY + 23);
+    // blinking cursor
+    if (s.careerCreateName.length < 16 && Math.floor(Date.now() / 520) % 2 === 0) {
+      const tw = ctx.measureText(s.careerCreateName).width;
+      ctx.fillStyle = "#d4af37"; ctx.fillRect(nX + 12 + tw, nY + 7, 2, 20);
+    }
+
+    // ── Position grid (4 × 2) ───────────────────────────────────────────────
+    ctx.fillStyle = "rgba(255,255,255,0.38)"; ctx.font = 'bold 10px "Arial Black"';
+    ctx.textAlign = "left"; ctx.fillText("POSITION", LX, 120);
+    const positions = ['QB', 'RB', 'WR', 'TE', 'DE', 'LB', 'CB', 'S'];
+    const posW = (CW - 2 * LX - 7 * 8) / 8, posH = 32;
+    positions.forEach((pos, i) => {
+      const px = LX + i * (posW + 8), py = 126;
+      const sel = s.careerCreatePos === pos;
+      ctx.fillStyle = sel ? "#d4af37" : "rgba(255,255,255,0.06)";
+      ctx.beginPath(); ctx.roundRect(px, py, posW, posH, 6); ctx.fill();
+      ctx.strokeStyle = sel ? "#d4af37" : "rgba(255,255,255,0.11)";
+      ctx.lineWidth = sel ? 1.5 : 1; ctx.stroke();
+      ctx.fillStyle = sel ? "#000" : "#ddd";
+      ctx.font = 'bold 11px "Arial Black"'; ctx.textAlign = "center";
+      ctx.fillText(pos, px + posW / 2, py + posH / 2 + 4);
+    });
+
+    // ── Archetype row ────────────────────────────────────────────────────────
+    ctx.fillStyle = "rgba(255,255,255,0.38)"; ctx.font = 'bold 10px "Arial Black"';
+    ctx.textAlign = "left"; ctx.fillText("ARCHETYPE", LX, 174);
+    const archs = CAREER_ARCHETYPES[s.careerCreatePos] ?? [];
+    const aTotal = archs.length;
+    const aW = Math.min(218, (CW - 2 * LX - (aTotal - 1) * 10) / aTotal);
+    const aX0 = cx - (aTotal * aW + (aTotal - 1) * 10) / 2;
+    archs.forEach((arch, i) => {
+      const ax = aX0 + i * (aW + 10), ay = 180;
+      const sel = s.careerCreateArch === arch;
+      ctx.fillStyle = sel ? "rgba(64,224,96,0.17)" : "rgba(255,255,255,0.05)";
+      ctx.beginPath(); ctx.roundRect(ax, ay, aW, 46, 8); ctx.fill();
+      ctx.strokeStyle = sel ? "#40e060" : "rgba(255,255,255,0.09)";
+      ctx.lineWidth = sel ? 2 : 1; ctx.stroke();
+      ctx.fillStyle = sel ? "#40e060" : "#ddd";
+      ctx.font = 'bold 11px "Arial Black"'; ctx.textAlign = "center";
+      ctx.fillText(arch, ax + aW / 2, ay + 18);
+      const desc = archetypeDesc(arch);
+      const short = desc.length > 26 ? desc.slice(0, 26) + "…" : desc;
+      ctx.fillStyle = "rgba(255,255,255,0.32)"; ctx.font = "9px Arial";
+      ctx.fillText(short, ax + aW / 2, ay + 36);
+    });
+
+    // ── Team picker ──────────────────────────────────────────────────────────
+    ctx.fillStyle = "rgba(255,255,255,0.38)"; ctx.font = 'bold 10px "Arial Black"';
+    ctx.textAlign = "left"; ctx.fillText("YOUR TEAM", LX, 240);
+    const tm = TEAMS[s.careerCreateTeamIdx]!;
+    const cW = 380, cH = 62, cX = cx - cW / 2, cY = 246;
+    ctx.fillStyle = tm.primary; ctx.beginPath(); ctx.roundRect(cX, cY, cW, cH, 8); ctx.fill();
+    ctx.fillStyle = tm.secondary;
+    ctx.beginPath(); ctx.roundRect(cX, cY, 8, cH, [8, 0, 0, 8]); ctx.fill();
+    ctx.fillStyle = tm.textColor; ctx.font = 'bold 30px "Arial Black"'; ctx.textAlign = "center";
+    ctx.fillText(tm.abbr, cx, cY + 43);
+    ctx.font = "bold 10px Arial"; ctx.fillText(tm.city, cx, cY + 57);
+    // Arrow buttons
+    ctx.fillStyle = "rgba(0,0,0,0.32)";
+    ctx.beginPath(); ctx.roundRect(cX + 6, cY + 16, 28, 28, 4); ctx.fill();
+    ctx.beginPath(); ctx.roundRect(cX + cW - 34, cY + 16, 28, 28, 4); ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,0.90)"; ctx.font = "bold 14px Arial"; ctx.textAlign = "center";
+    ctx.fillText("◄", cX + 20, cY + 35); ctx.fillText("►", cX + cW - 20, cY + 35);
+
+    // ── Rating preview (6 key stats) ─────────────────────────────────────────
+    const ratings = ratingPreviewForPos(s.careerCreatePos);
+    const rY = 320, rW2 = 150, rGap = (CW - 2 * LX - 6 * rW2) / 5;
+    ratings.forEach(([lbl, val], i) => {
+      const rx = LX + i * (rW2 + rGap), ry = rY;
+      ctx.fillStyle = "rgba(255,255,255,0.05)";
+      ctx.beginPath(); ctx.roundRect(rx, ry, rW2, 36, 4); ctx.fill();
+      ctx.fillStyle = "#fff"; ctx.font = "bold 17px Arial"; ctx.textAlign = "center";
+      ctx.fillText(String(val), rx + rW2 / 2, ry + 22);
+      ctx.fillStyle = "rgba(255,255,255,0.42)"; ctx.font = "9px Arial";
+      ctx.fillText(lbl, rx + rW2 / 2, ry + 33);
+      const barColor = val >= 80 ? "#40e060" : val >= 70 ? "#88aaff" : "#aaa";
+      ctx.fillStyle = barColor;
+      ctx.fillRect(rx + 4, ry + 35, Math.round((rW2 - 8) * val / 99), 2);
+    });
+
+    // ── CREATE PLAYER button ─────────────────────────────────────────────────
+    const canCreate = s.careerCreateName.trim().length >= 2;
+    const btnW = 300, btnY = 368;
+    ctx.fillStyle = canCreate ? "#1e8c42" : "rgba(30,140,66,0.25)";
+    ctx.beginPath(); ctx.roundRect(cx - btnW / 2, btnY, btnW, 44, 8); ctx.fill();
+    if (canCreate) {
+      ctx.strokeStyle = "#40e060"; ctx.lineWidth = 1.5; ctx.stroke();
+    }
+    ctx.fillStyle = canCreate ? "#fff" : "rgba(255,255,255,0.28)";
+    ctx.font = 'bold 15px "Arial Black"'; ctx.textAlign = "center";
+    ctx.fillText("CREATE PLAYER", cx, btnY + 30);
+
+    if (!canCreate) {
+      ctx.fillStyle = "rgba(255,165,0,0.80)"; ctx.font = "10px Arial";
+      ctx.fillText("Enter at least 2 characters to continue", cx, btnY + 52);
+    }
+
+    ctx.fillStyle = "rgba(255,255,255,0.20)"; ctx.font = "10px Arial";
+    ctx.fillText("All attributes improve through gameplay and weekly training  ·  Phase 2 adds full schedule integration", cx, CH - 8);
+  }
+
+  // ── RENDER: Career Home (dashboard) ─────────────────────────────────────
+  private rCareerHome() {
+    const ctx = this.ctx, s = this.state;
+    const career = s.activeCareer;
+    if (!career) { s.phase = "career_hub"; return; }
+    const cx = CW / 2;
+
+    const tm = TEAMS.find(t => t.abbr === career.teamAbbr);
+    const primary   = tm?.primary   ?? "#1a2840";
+    const secondary = tm?.secondary ?? "#d4af37";
+    const textClr   = tm?.textColor ?? "#ffffff";
+
+    // Background
+    const bg = ctx.createLinearGradient(0, 0, 0, CH);
+    bg.addColorStop(0, "#050a14"); bg.addColorStop(1, "#0a1520");
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, CW, CH);
+
+    // Team-colored header band
+    ctx.fillStyle = primary; ctx.fillRect(0, 0, CW, 66);
+    ctx.fillStyle = secondary; ctx.fillRect(0, 62, CW, 4);
+
+    // ◄ HUB button
+    ctx.fillStyle = "rgba(0,0,0,0.28)";
+    ctx.beginPath(); ctx.roundRect(12, 14, 80, 28, 4); ctx.fill();
+    ctx.fillStyle = textClr; ctx.font = 'bold 11px Arial'; ctx.textAlign = "left";
+    ctx.fillText("◄ HUB", 24, 32);
+
+    // Player name + descriptor
+    ctx.fillStyle = textClr; ctx.font = 'bold 24px "Arial Black"'; ctx.textAlign = "left";
+    ctx.fillText(career.playerName, 108, 42);
+    ctx.fillStyle = "rgba(255,255,255,0.68)"; ctx.font = "bold 11px Arial";
+    ctx.fillText(`${career.position}  ·  ${career.archetype}  ·  ${career.teamCity}  ·  ${career.season} Season`, 108, 60);
+
+    // OVR badge (top-right)
+    const ovrClr = career.ovr >= 90 ? "#ffd700" : career.ovr >= 80 ? "#40e060" : "#88aaff";
+    ctx.fillStyle = secondary;
+    ctx.beginPath(); ctx.roundRect(CW - 96, 8, 80, 52, 8); ctx.fill();
+    ctx.fillStyle = primary; ctx.font = 'bold 30px "Arial Black"'; ctx.textAlign = "center";
+    ctx.fillText(String(career.ovr), CW - 56, 46);
+    ctx.fillStyle = "rgba(0,0,0,0.55)"; ctx.font = 'bold 8px "Arial Black"';
+    ctx.fillText("OVERALL", CW - 56, 56);
+
+    // ── XP / Progression card ────────────────────────────────────────────────
+    const c1X = 14, c1Y = 74, c1W = 280, c1H = 106;
+    ctx.fillStyle = "rgba(255,255,255,0.05)";
+    ctx.beginPath(); ctx.roundRect(c1X, c1Y, c1W, c1H, 8); ctx.fill();
+    ctx.strokeStyle = "rgba(255,255,255,0.08)"; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = "#d4af37"; ctx.font = 'bold 10px "Arial Black"'; ctx.textAlign = "left";
+    ctx.fillText("PROGRESSION", c1X + 12, c1Y + 18);
+    ctx.fillStyle = ovrClr; ctx.font = 'bold 22px "Arial Black"';
+    ctx.fillText(`OVR  ${career.ovr}`, c1X + 12, c1Y + 44);
+    ctx.fillStyle = "#fff"; ctx.font = "11px Arial";
+    ctx.fillText(`${career.xp.toLocaleString()} / ${career.xpToNext.toLocaleString()} XP`, c1X + 12, c1Y + 60);
+    const barW = c1W - 24;
+    ctx.fillStyle = "rgba(255,255,255,0.10)"; ctx.fillRect(c1X + 12, c1Y + 68, barW, 10);
+    ctx.fillStyle = ovrClr;
+    ctx.fillRect(c1X + 12, c1Y + 68, Math.round(barW * career.xp / Math.max(1, career.xpToNext)), 10);
+    ctx.fillStyle = "rgba(255,255,255,0.36)"; ctx.font = "10px Arial";
+    ctx.fillText(`Level: ${career.level}`, c1X + 12, c1Y + 94);
+
+    // ── Season stats card ────────────────────────────────────────────────────
+    const c2X = c1X + c1W + 12, c2Y = c1Y, c2W = CW - c2X - 14, c2H = c1H;
+    ctx.fillStyle = "rgba(255,255,255,0.05)";
+    ctx.beginPath(); ctx.roundRect(c2X, c2Y, c2W, c2H, 8); ctx.fill();
+    ctx.strokeStyle = "rgba(255,255,255,0.08)"; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = "#d4af37"; ctx.font = 'bold 10px "Arial Black"'; ctx.textAlign = "left";
+    ctx.fillText("SEASON STATS", c2X + 12, c2Y + 18);
+    const latestStat = career.seasonStats[career.seasonStats.length - 1] ?? null;
+    const statPairs = statDisplayForPos(career.position, latestStat);
+    statPairs.forEach(([lbl, val], i) => {
+      const sX = c2X + 12 + i * Math.floor((c2W - 24) / 4), sY = c2Y + 34;
+      const sw = Math.floor((c2W - 24) / 4);
+      ctx.fillStyle = "#fff"; ctx.font = "bold 22px Arial"; ctx.textAlign = "center";
+      ctx.fillText(val, sX + sw / 2, sY + 22);
+      ctx.fillStyle = "rgba(255,255,255,0.42)"; ctx.font = "9px Arial";
+      ctx.fillText(lbl, sX + sw / 2, sY + 36);
+    });
+    if (!latestStat) {
+      ctx.fillStyle = "rgba(255,255,255,0.24)"; ctx.font = "11px italic Arial";
+      ctx.textAlign = "center";
+      ctx.fillText("No games played yet — hit the field!", c2X + c2W / 2, c2Y + c2H / 2 + 6);
+    }
+
+    // ── Awards card ──────────────────────────────────────────────────────────
+    const c3X = 14, c3Y = c1Y + c1H + 12, c3W = 280, c3H = 80;
+    ctx.fillStyle = "rgba(255,255,255,0.05)";
+    ctx.beginPath(); ctx.roundRect(c3X, c3Y, c3W, c3H, 8); ctx.fill();
+    ctx.strokeStyle = "rgba(212,175,55,0.12)"; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = "#d4af37"; ctx.font = 'bold 10px "Arial Black"'; ctx.textAlign = "left";
+    ctx.fillText("AWARDS", c3X + 12, c3Y + 18);
+    if (career.awards.length === 0) {
+      ctx.fillStyle = "rgba(255,255,255,0.24)"; ctx.font = "11px italic Arial";
+      ctx.fillText("No awards yet — make your mark.", c3X + 12, c3Y + 48);
+    } else {
+      career.awards.slice(0, 3).forEach((a, i) => {
+        ctx.fillStyle = "#ffd700"; ctx.font = "11px Arial";
+        ctx.fillText(`★  ${a}`, c3X + 12, c3Y + 36 + i * 16);
+      });
+    }
+
+    // ── Team history card ────────────────────────────────────────────────────
+    const c4X = c3X + c3W + 12, c4Y = c3Y, c4W = CW - c4X - 14, c4H = c3H;
+    ctx.fillStyle = "rgba(255,255,255,0.05)";
+    ctx.beginPath(); ctx.roundRect(c4X, c4Y, c4W, c4H, 8); ctx.fill();
+    ctx.strokeStyle = "rgba(255,255,255,0.08)"; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = "#d4af37"; ctx.font = 'bold 10px "Arial Black"'; ctx.textAlign = "left";
+    ctx.fillText("TEAM HISTORY", c4X + 12, c4Y + 18);
+    career.teamHistory.slice(-4).reverse().forEach((h, i) => {
+      ctx.fillStyle = i === 0 ? "#fff" : "rgba(255,255,255,0.48)";
+      ctx.font = i === 0 ? "bold 11px Arial" : "11px Arial";
+      ctx.fillText(`${h.season}  ${h.city}`, c4X + 12, c4Y + 36 + i * 15);
+    });
+
+    // ── Action buttons ────────────────────────────────────────────────────────
+    const btnY2 = c3Y + c3H + 14;
+    const btns = [
+      { label: "▶  PLAY NEXT GAME", bg: "#1a4099", fg: "#fff",                   w: 224 },
+      { label: "◄  EXIT TO HUB",    bg: "rgba(255,255,255,0.08)", fg: "rgba(255,255,255,0.72)", w: 180 },
+    ];
+    let bX = 14;
+    btns.forEach(b => {
+      ctx.fillStyle = b.bg; ctx.beginPath(); ctx.roundRect(bX, btnY2, b.w, 42, 8); ctx.fill();
+      ctx.fillStyle = b.fg; ctx.font = 'bold 13px "Arial Black"'; ctx.textAlign = "center";
+      ctx.fillText(b.label, bX + b.w / 2, btnY2 + 27);
+      bX += b.w + 12;
+    });
+
+    ctx.fillStyle = "rgba(255,255,255,0.20)"; ctx.font = "10px Arial"; ctx.textAlign = "center";
+    ctx.fillText("Phase 2 will add weekly schedule, training camp, contract negotiations, attribute upgrades, and draft integration", cx, CH - 8);
+  }
+
+  // ── CLICK: Career Hub ─────────────────────────────────────────────────────
+  private checkCareerHubClick(mx: number, my: number) {
+    // BACK
+    if (mx > 14 && mx < 102 && my > 12 && my < 40) {
+      this.state.phase = "main_menu"; return;
+    }
+    // Slot cards
+    const slotW = 290, slotH = 130, gX = 15, gY = 12;
+    const gridW = 3 * slotW + 2 * gX;
+    const startX = (CW - gridW) / 2;
+    const startY = 62;
+    for (let i = 0; i < CAREER_SLOT_COUNT; i++) {
+      const col = i % 3, row = Math.floor(i / 3);
+      const sx = startX + col * (slotW + gX);
+      const sy = startY + row * (slotH + gY);
+      if (mx > sx && mx < sx + slotW && my > sy && my < sy + slotH) {
+        this._careerActiveSlotIdx = i;
+        this.state.phase = "career_slot_menu";
+        return;
+      }
+    }
+  }
+
+  // ── CLICK: Career Slot Menu ───────────────────────────────────────────────
+  private checkCareerSlotMenuClick(mx: number, my: number) {
+    const idx = this._careerActiveSlotIdx;
+    const slot = this._careerSlots[idx] ?? null;
+    const mW = 400, mH = slot ? 296 : 210;
+    const mX = CW / 2 - mW / 2, mY = CH / 2 - mH / 2;
+
+    if (slot) {
+      // CONTINUE — by = mY + 118
+      if (mx > mX + 28 && mx < mX + mW - 28 && my > mY + 118 && my < mY + 160) {
+        this.state.activeCareer = slot;
+        this.state.phase = "career_home"; return;
+      }
+      // DELETE — by = mY + 172
+      if (mx > mX + 28 && mx < mX + mW - 28 && my > mY + 172 && my < mY + 214) {
+        this._careerSlots = eraseCareerSlot(idx);
+        this.state.phase = "career_hub"; return;
+      }
+      // CANCEL — by = mY + 226
+      if (mx > mX + 28 && mx < mX + mW - 28 && my > mY + 226 && my < mY + 268) {
+        this.state.phase = "career_hub"; return;
+      }
+    } else {
+      // CREATE — by = mY + 80
+      if (mx > mX + 28 && mx < mX + mW - 28 && my > mY + 80 && my < mY + 122) {
+        this.state.careerCreateName = '';
+        this.state.careerCreatePos = 'QB';
+        this.state.careerCreateArch = CAREER_ARCHETYPES['QB']![0]!;
+        this.state.careerCreateTeamIdx = this.state.favoriteTeamIdx;
+        this.state.phase = "career_create"; return;
+      }
+      // CANCEL — by = mY + 138
+      if (mx > mX + 28 && mx < mX + mW - 28 && my > mY + 138 && my < mY + 180) {
+        this.state.phase = "career_hub"; return;
+      }
+    }
+    // Click outside modal → close
+    if (mx < mX || mx > mX + mW || my < mY || my > mY + mH) {
+      this.state.phase = "career_hub";
+    }
+  }
+
+  // ── CLICK: Career Create ──────────────────────────────────────────────────
+  private checkCareerCreateClick(mx: number, my: number) {
+    const s = this.state, cx = CW / 2;
+    const LX = 18;
+
+    // BACK
+    if (mx > 14 && mx < 102 && my > 12 && my < 40) {
+      s.phase = "career_slot_menu"; return;
+    }
+
+    // Position buttons
+    const positions = ['QB', 'RB', 'WR', 'TE', 'DE', 'LB', 'CB', 'S'];
+    const posW = (CW - 2 * LX - 7 * 8) / 8;
+    positions.forEach((pos, i) => {
+      const px = LX + i * (posW + 8), py = 126;
+      if (mx > px && mx < px + posW && my > py && my < py + 32) {
+        s.careerCreatePos = pos;
+        s.careerCreateArch = CAREER_ARCHETYPES[pos]?.[0] ?? 'Gunslinger';
+      }
+    });
+
+    // Archetype buttons
+    const archs = CAREER_ARCHETYPES[s.careerCreatePos] ?? [];
+    const aTotal = archs.length;
+    const aW = Math.min(218, (CW - 2 * LX - (aTotal - 1) * 10) / aTotal);
+    const aX0 = cx - (aTotal * aW + (aTotal - 1) * 10) / 2;
+    archs.forEach((arch, i) => {
+      const ax = aX0 + i * (aW + 10), ay = 180;
+      if (mx > ax && mx < ax + aW && my > ay && my < ay + 46) {
+        s.careerCreateArch = arch;
+      }
+    });
+
+    // Team arrows
+    const cW = 380, cX = cx - cW / 2, cY = 246;
+    if (my > cY + 16 && my < cY + 44) {
+      if (mx > cX + 6 && mx < cX + 34) {
+        s.careerCreateTeamIdx = (s.careerCreateTeamIdx - 1 + TEAMS.length) % TEAMS.length;
+      }
+      if (mx > cX + cW - 34 && mx < cX + cW - 6) {
+        s.careerCreateTeamIdx = (s.careerCreateTeamIdx + 1) % TEAMS.length;
+      }
+    }
+
+    // CREATE PLAYER button
+    const btnW = 300, btnY = 368;
+    if (mx > cx - btnW / 2 && mx < cx + btnW / 2 && my > btnY && my < btnY + 44) {
+      if (s.careerCreateName.trim().length < 2) return;
+      const team = TEAMS[s.careerCreateTeamIdx]!;
+      const newSlot = createCareerSlot(
+        this._careerActiveSlotIdx + 1,
+        s.careerCreateName.trim(),
+        s.careerCreatePos,
+        s.careerCreateArch,
+        team.abbr,
+      );
+      this._careerSlots = writeCareerSlot(this._careerActiveSlotIdx, newSlot);
+      s.activeCareer = newSlot;
+      s.phase = "career_home";
+    }
+  }
+
+  // ── CLICK: Career Home ────────────────────────────────────────────────────
+  private checkCareerHomeClick(mx: number, my: number) {
+    const s = this.state;
+    const career = s.activeCareer;
+    if (!career) { s.phase = "career_hub"; return; }
+
+    const c1H = 106, c3H = 80;
+    const c3Y = 74 + c1H + 12;
+    const btnY2 = c3Y + c3H + 14;
+
+    // ◄ HUB button
+    if (mx > 12 && mx < 92 && my > 14 && my < 42) {
+      s.phase = "career_hub"; return;
+    }
+
+    // PLAY NEXT GAME  (x=14, w=224)
+    if (mx > 14 && mx < 238 && my > btnY2 && my < btnY2 + 42) {
+      const teamIdx = TEAMS.findIndex(t => t.abbr === career.teamAbbr);
+      if (teamIdx >= 0) {
+        s.selectedTeam1 = teamIdx;
+        s.selectedTeam2 = (teamIdx + 8) % TEAMS.length;
+        s.homeTeam = TEAMS[teamIdx]!;
+        s.awayTeam = TEAMS[s.selectedTeam2]!;
+      }
+      s.controlledTeam = "home";
+      s.phase = "match_prep";
+      return;
+    }
+
+    // EXIT TO HUB  (x=250, w=180)
+    if (mx > 250 && mx < 430 && my > btnY2 && my < btnY2 + 42) {
+      s.phase = "career_hub"; return;
     }
   }
 }

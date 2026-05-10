@@ -117,7 +117,9 @@ export type GamePhase =
   // Practice Mode
   | 'practice_setup' | 'practice'
   // Player profile overlay
-  | 'player_profile';
+  | 'player_profile'
+  // Career Mode phases
+  | 'career_hub' | 'career_slot_menu' | 'career_create' | 'career_home';
 
 // ── Per-player stat line tracked across the whole game ──
 export interface PlayerStatLine {
@@ -235,4 +237,15 @@ export interface GameState {
   gameStats: Record<string, PlayerStatLine>;
   // Player profile screen — set before navigating to 'player_profile' phase
   profilePlayer: { name: string; abbr: string; pos: string; num: number; ovr: number } | null;
+  // ── Career Mode ──
+  /** Active career save slot loaded into memory, or null when not in Career Mode. */
+  activeCareer: import('./career').CareerSaveSlot | null;
+  /** Keyboard-typed name being built in career_create. */
+  careerCreateName: string;
+  /** Position selected in career_create (string so no circular-import issues). */
+  careerCreatePos: string;
+  /** Archetype selected in career_create. */
+  careerCreateArch: string;
+  /** Index into TEAMS for the team picker in career_create. */
+  careerCreateTeamIdx: number;
 }
