@@ -24,7 +24,7 @@
 // archetypes, AI tendencies and coaching styles for the deeper modes.
 // ─────────────────────────────────────────────────────────────────────────────
 
-export type QBArchetype  = 'Scrambler' | 'Field General' | 'Gunslinger' | 'Mobile Passer';
+export type QBArchetype  = 'Scrambler' | 'Field General' | 'Gunslinger' | 'Mobile Passer' | 'Elite Adaptive';
 export type RBArchetype  = 'Power' | 'Elusive' | 'Receiving';
 export type WRArchetype  = 'Deep Threat' | 'Route Technician' | 'Possession';
 export type TEArchetype  = 'Vertical' | 'Blocking' | 'Receiving';

@@ -37,6 +37,7 @@ export interface Player {
   hurdleTimer: number;    // seconds of tackle-immunity remaining
   stiffArmTimer: number;  // seconds remaining of stiff-arm "stunned" state for defenders hit
   wrJamTimer?: number;    // seconds WR is slowed by press jam at LOS
+  isSpy?: boolean;        // defensive LB assigned to shadow the QB this play
   // Optional 2026 roster DB snapshot — undefined for players w/o a DB match.
   // Read by AI for situational decisions (QB pressure response, target choice, accuracy).
   ratings?: RatedPlayer;
@@ -254,6 +255,14 @@ export interface GameState {
   showStats: boolean;
   // Per-player stats keyed by `${team}|${num}` aggregated across the game
   gameStats: Record<string, PlayerStatLine>;
+  // QB tendency tracking — used for defensive adaptations mid-game
+  qbTendency: {
+    home: { deepThrows: number; scrambles: number; checkdowns: number };
+    away: { deepThrows: number; scrambles: number; checkdowns: number };
+  };
+  // Catch window flash text (PERFECT CATCH!, DIVING GRAB!, etc.) + countdown
+  catchWindowText: string;
+  catchWindowTimer: number;
   // Player profile screen — set before navigating to 'player_profile' phase
   profilePlayer: { name: string; abbr: string; pos: string; num: number; ovr: number } | null;
   // ── Career Mode ──

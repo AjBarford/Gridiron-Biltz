@@ -419,6 +419,8 @@ export class GameEngine {
   private commentaryTimer = 0;
   private weatherTimer = 0;
   private activeSlider: string | null = null;
+  /** True once the CPU QB has scrambled this play — prevents double-counting tendency. */
+  private _qbScramblingThisPlay = false;
   private prevModalPhase: GamePhase = "match_prep";
   private hoveredMenuBtn: string | null = null;
   private menuAnimT = 0;
@@ -1177,6 +1179,12 @@ export class GameEngine {
       playerOutTimer: 0,
       showStats: false,
       gameStats: {},
+      qbTendency: {
+        home: { deepThrows: 0, scrambles: 0, checkdowns: 0 },
+        away: { deepThrows: 0, scrambles: 0, checkdowns: 0 },
+      },
+      catchWindowText: '',
+      catchWindowTimer: 0,
     };
     this.camera = {
       x: FW / 2,
@@ -1626,6 +1634,18 @@ export class GameEngine {
     this.ball = this.mkBall(QB.x, QB.y);
     this.ball.carrier = QB;
     s.snapFieldPosition = s.fieldPosition;
+    this._qbScramblingThisPlay = false;
+    // ── SPY ASSIGNMENT: if offense QB is a scrambler, one LB shadows the QB ──
+    for (const p of this.players) p.isSpy = false; // clear previous spy
+    const offQBForSpy = this.players.find((p) => p.role === 'QB' && p.isOffense);
+    const qbArchForSpy = offQBForSpy?.ratings?.arch;
+    const needsSpy = qbArchForSpy === 'Scrambler' || qbArchForSpy === 'Mobile Passer' ||
+                     qbArchForSpy === 'Elite Adaptive' ||
+                     s.qbTendency[s.possession].scrambles >= 2;
+    if (needsSpy && s.possession !== s.controlledTeam) {
+      const spyCand = this.players.find((p) => !p.isOffense && p.role === 'LB' && !p.isTackled);
+      if (spyCand) spyCand.isSpy = true;
+    }
     s.phase = "pre_snap";
     s.phaseTimer = 0;
     const hz = CW / 2 / this.camera.zoom;
@@ -1653,6 +1673,8 @@ export class GameEngine {
       this.state.heatCheckTimer = Math.max(0, this.state.heatCheckTimer - dt);
       if (this.state.heatCheckTimer === 0) this.state.heatCheckTeam = null;
     }
+    if (this.state.catchWindowTimer > 0)
+      this.state.catchWindowTimer = Math.max(0, this.state.catchWindowTimer - dt);
     // Update referees (only meaningful during gameplay phases — guarded internally)
     this.updateRefs(dt);
     switch (this.state.phase) {
@@ -3071,19 +3093,39 @@ export class GameEngine {
           s.phaseTimer = 0;
           return;
         }
-        // Scramble — flee the closest defender. Mobile QBs run further before throwing.
+        // ── POISE QB (Field General → Burrow-style): step UP in pocket, don't flee ──
+        if (arch === "Field General" || hasTend(carrier, "pocket_passer")) {
+          const pocketStepX = carrier.x + 14;
+          const pocketStepY = FH / 2 + (carrier.y - FH / 2) * 0.35;
+          this.moveToward(carrier, pocketStepX, pocketStepY, carrier.maxSpeed * 0.26, dt);
+          // Poise QBs throw late under pressure but very accurately — extended window
+          if (s.phaseTimer > timeToThrow + 0.55 + rnd(0, 0.25)) this.doOffensePassAI();
+          return;
+        }
+        // ── Standard scramble — flee the closest defender ──
         const fx = carrier.x - t0.x, fy = carrier.y - t0.y;
         const fd = Math.sqrt(fx * fx + fy * fy) || 1;
         const flightSpd = carrier.maxSpeed * (0.80 + scrambleTend * 0.20);
+        // ELITE ADAPTIVE QB (Mahomes-style): unpredictable, chaotic scramble direction
+        const eliteChaosY = arch === "Elite Adaptive" ? rnd(-45, 45) : 0;
         this.moveToward(
           carrier,
           carrier.x + (fx / fd) * 60,
-          carrier.y + (fy / fd) * 40,
+          carrier.y + (fy / fd) * 40 + eliteChaosY,
           flightSpd,
           dt,
         );
-        // Mobile QBs hold the ball longer while scrambling; gunslingers chuck it.
-        const scrambleHold = arch === "Scrambler" || arch === "Mobile Passer" ? 1.0 : 0.6;
+        // Scrambler/Mobile Passer hold ball longest; Elite Adaptive extends plays furthest;
+        // Gunslingers chuck it early under pressure.
+        const scrambleHold =
+          arch === "Scrambler" || arch === "Mobile Passer" ? 1.0 :
+          arch === "Elite Adaptive" ? 1.5 + rnd(0, 0.6) :
+          0.6;
+        // Track scramble tendency once per play (gates spy assignment on subsequent plays)
+        if (!this._qbScramblingThisPlay) {
+          this._qbScramblingThisPlay = true;
+          s.qbTendency[s.possession].scrambles++;
+        }
         if (s.phaseTimer > timeToThrow + scrambleHold + rnd(0, 0.4)) this.doOffensePassAI();
         return;
       }
@@ -3120,6 +3162,11 @@ export class GameEngine {
     const lateGame = s.quarter >= 4;
     const desperate = lateGame && scoreDiff <= -7;
     const closingOut = lateGame && scoreDiff >= 8;
+    // ── PRE-SNAP READ: blitz detection + safety depth ──────────────────────────
+    const defId = s.selectedDefPlay?.id;
+    const isBlitzPlay = defId === 'nickel_blitz' || defId === 'zone_blitz' || defId === 'engage_8';
+    const safeties = this.players.filter((p) => !p.isOffense && p.role === 'S' && !p.isTackled);
+    const safetiesDeep = safeties.length > 0 && safeties.every((sa) => Math.abs(sa.x - QB.x) > 145);
     // Score each receiver: depthFit + openness, weighted by situation
     const yardsToGo = s.distance;
     let preferredDepth: "short" | "mid" | "deep" = "mid";
@@ -3131,6 +3178,9 @@ export class GameEngine {
                hasTend(QB, "quick_release") || hasTend(QB, "check_down")) {
       if (preferredDepth === "deep") preferredDepth = "mid";
     }
+    // PRE-SNAP OVERRIDES: blitz hot-routes to shortest available; safeties deep → go over top
+    if (isBlitzPlay) preferredDepth = "short";
+    else if (safetiesDeep && preferredDepth === "mid") preferredDepth = "deep";
     const depthIdeal = preferredDepth === "short" ? 80 : preferredDepth === "mid" ? 180 : 320;
     // Receiver score: prefer closer-to-ideal depth + most separation from nearest defender
     const defs = this.players.filter((p) => !p.isOffense && !p.isTackled);
@@ -3152,11 +3202,13 @@ export class GameEngine {
       return { wr, dist, score };
     });
     scored.sort((a, b) => b.score - a.score);
-    const pick = scored[0];
-    const target = pick.wr;
+    // ELITE ADAPTIVE QB (Mahomes-style): 30% chance to pick 2nd-best receiver (chaos reads)
+    const bestPick = (arch === 'Elite Adaptive' && scored.length > 1 && Math.random() < 0.30)
+      ? scored[1]! : scored[0]!;
+    const target = bestPick.wr;
     const dx = target.x - QB.x;
     const dy = target.y - QB.y;
-    const dist_ = pick.dist;
+    const dist_ = bestPick.dist;
     // ─── Throw power: scales with thp ───
     const thp = rate(QB, "thp", 70);
     const cannonBoost = QB.style === "Cannon Arm" ? 0.10 : 0;
@@ -3177,6 +3229,11 @@ export class GameEngine {
     inaccuracy = Math.max(2, inaccuracy);
     const jx = rnd(-inaccuracy, inaccuracy);
     const jy = rnd(-inaccuracy, inaccuracy);
+    // ARM TALENT QB (Gunslinger → Josh Allen): off-platform throw when pressured
+    // Adds a lateral spin-out component — spectacular but slightly wilder
+    const offPlatformVx = (arch === 'Gunslinger' && pressured)
+      ? rnd(-inaccuracy * 0.65, inaccuracy * 0.65) * (QB.facingRight ? -0.5 : 0.5)
+      : 0;
     QB.isCarrier = false;
     QB.isUserControlled = false;
     this.ball.carrier = null;
@@ -3185,11 +3242,14 @@ export class GameEngine {
     this.ball.y = QB.y;
     this.ball.z = 12;
     const t = dist_ / throwSpd;
-    this.ball.vx = (dx + jx) / t;
+    this.ball.vx = (dx + jx) / t + offPlatformVx;
     this.ball.vy = (dy + jy) / t;
     this.ball.vz = (GRAVITY * t) / 2;
     this.ball.spin = 18;
     this.ball.spinDir = dx > 0 ? 1 : -1;
+    // Track QB tendency for mid-game defensive adaptations
+    if (dist_ > 200) s.qbTendency[s.possession].deepThrows++;
+    else if (target.role === 'RB') s.qbTendency[s.possession].checkdowns++;
     s.phase = "ball_in_air";
     s.phaseTimer = 0;
     if (dist_ > 280) {
@@ -3320,6 +3380,8 @@ export class GameEngine {
         // ── Classify catch type ──
         const isContested = nearestDefDist < 30;   // defender within press range
         const isDive      = bestDist > 28;          // ball arrived past the receiver
+        const isPerfect   = !isContested && bestDist < 10; // ball arrived spot-on
+        const isHighPoint = isContested && this.ball.z > 16; // aerial jump ball
 
         let catchProb: number;
         let resultText = "Incomplete Pass";
@@ -3355,14 +3417,33 @@ export class GameEngine {
           this.ball.carrier = bestRec;
           this.ball.inFlight = false;
           this.ball.landed = false;
-          if (isDive) {
-            this.spawnParts(bestRec.x, bestRec.y, 10, "#7ec850", "turf");
-            this.spawnParts(bestRec.x, bestRec.y, 6,  "#ffe066", "star");
+          // ── Catch window visual feedback ──
+          if (isPerfect) {
+            s.catchWindowText = 'PERFECT CATCH!';
+            s.catchWindowTimer = 2.4;
+            this.spawnParts(bestRec.x, bestRec.y, 18, "#44ff88", "star");
+            this.spawnParts(bestRec.x, bestRec.y, 10, "#ffe066", "confetti");
+            this.addMomentum(s.possession, 12);
+          } else if (isHighPoint) {
+            s.catchWindowText = 'HIGH POINT CATCH!';
+            s.catchWindowTimer = 2.2;
+            this.spawnParts(bestRec.x, bestRec.y, 14, "#44aaff", "star");
+            this.spawnParts(bestRec.x, bestRec.y, 8,  "#ffcc88", "hit");
+            this.addMomentum(s.possession, 8);
           } else if (isContested) {
+            s.catchWindowText = 'CONTESTED CATCH!';
+            s.catchWindowTimer = 2.0;
             this.spawnParts(bestRec.x, bestRec.y, 10, "#ffcc88", "hit");
             this.spawnParts(bestRec.x, bestRec.y, 8,  "#ffe066", "star");
+            this.addMomentum(s.possession, 6);
+          } else if (isDive) {
+            s.catchWindowText = 'DIVING GRAB!';
+            s.catchWindowTimer = 2.0;
+            this.spawnParts(bestRec.x, bestRec.y, 10, "#7ec850", "turf");
+            this.spawnParts(bestRec.x, bestRec.y, 6,  "#ffe066", "star");
+            this.addMomentum(s.possession, 6);
           } else {
-            this.spawnParts(bestRec.x, bestRec.y, 8,  "#ffe066", "star");
+            this.spawnParts(bestRec.x, bestRec.y, 8, "#ffe066", "star");
           }
           s.phase = "live";
         } else {
@@ -4331,6 +4412,15 @@ export class GameEngine {
     for (const p of this.players) {
       if (!p.routeActive || p.isTackled) continue;
 
+      // ── SPY DEFENDER: shadows QB instead of running defensive route ──
+      if (p.isSpy && !p.isOffense && !ballInAir) {
+        const offQB = this.players.find((q) => q.role === 'QB' && q.isOffense && !q.isTackled);
+        if (offQB) {
+          this.moveToward(p, offQB.x - 28, offQB.y, p.maxSpeed * 0.72, dt);
+          continue;
+        }
+      }
+
       // ── BALL TRACKING: eligible receivers abandon route and chase landing zone ──
       if (ballInAir && p.isOffense &&
           (p.role === "WR" || p.role === "TE" || p.role === "RB")) {
@@ -4800,7 +4890,7 @@ export class GameEngine {
     else if (ph === "career_slot_menu") this.rCareerSlotMenu();
     else if (ph === "career_create")    this.rCareerCreate();
     else if (ph === "career_home")      this.rCareerHome();
-    else if (ph === "live" || ph === "ball_in_air") this.rLiveHint();
+    else if (ph === "live" || ph === "ball_in_air") { this.rLiveHint(); this.rCatchWindow(); }
     else if (ph === "pause") this.rPause();
   }
 
@@ -5030,6 +5120,13 @@ export class GameEngine {
         if (p.hurdleTimer > 0) {
           ctx.fillStyle = "rgba(255,224,102,0.55)";
           ctx.fillRect(px - 2, py - 6, PW + 4, PH + 6);
+        }
+        // SPY indicator — red label above assigned spy defender
+        if (p.isSpy) {
+          ctx.fillStyle = "rgba(255,60,60,0.9)";
+          ctx.font = 'bold 6px "Courier New",monospace';
+          ctx.textAlign = "center";
+          ctx.fillText("SPY", p.x, py - 13);
         }
       }
       if (p.isCarrier && !p.isTackled) {
@@ -5777,6 +5874,32 @@ export class GameEngine {
         CH - 10,
       );
     }
+  }
+
+  private rCatchWindow() {
+    const s = this.state;
+    if (s.catchWindowTimer <= 0 || !s.catchWindowText) return;
+    const ctx = this.ctx;
+    const alpha = Math.min(1, s.catchWindowTimer / 0.4);
+    const text  = s.catchWindowText;
+    // Color by catch type
+    let color = "#ffffff";
+    if (text === 'PERFECT CATCH!')    color = "#44ff88";
+    else if (text === 'HIGH POINT CATCH!') color = "#44aaff";
+    else if (text === 'CONTESTED CATCH!') color = "#ffcc44";
+    else if (text === 'DIVING GRAB!')  color = "#aaffaa";
+    // Pulsing scale for drama
+    const pulse = 1.0 + Math.sin(s.catchWindowTimer * 14) * 0.04;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.textAlign = "center";
+    ctx.font = `bold ${Math.round(18 * pulse)}px "Courier New",monospace`;
+    // Shadow for readability
+    ctx.fillStyle = "rgba(0,0,0,0.7)";
+    ctx.fillText(text, CW / 2 + 2, CH - 52 + 2);
+    ctx.fillStyle = color;
+    ctx.fillText(text, CW / 2, CH - 52);
+    ctx.restore();
   }
 
   private rResult() {
