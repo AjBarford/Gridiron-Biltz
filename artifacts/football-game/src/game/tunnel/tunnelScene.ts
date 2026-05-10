@@ -64,6 +64,7 @@ export interface TunnelSceneState {
   homeName: string;
   homeCity: string;
   homeColors: { primary: string; secondary: string; text: string };
+  starPlayer: { name: string; num: number; posLabel: string } | null;
   cameraX: number;
   cameraZoom: number;
   shakeT: number;
@@ -85,7 +86,10 @@ const HOME_ROLES: PlayerRole[] = ['QB','RB','WR','WR','TE','LT','LG','C','RG','R
 const HOME_NUMBERS = [9, 22, 88, 81, 87, 76, 65, 55, 67, 78, 33];
 
 // ── Init ───────────────────────────────────────────────────────────────────
-export function initTunnelScene(home: NFLTeam): TunnelSceneState {
+export function initTunnelScene(
+  home: NFLTeam,
+  starPlayer: { name: string; num: number; posLabel: string } | null = null,
+): TunnelSceneState {
   const players: TunnelPlayer[] = HOME_ROLES.map((role, i) => {
     const number = HOME_NUMBERS[i] ?? (10 + i);
     const palette = paletteForTeam(home, skinFor(role, number));
@@ -113,6 +117,7 @@ export function initTunnelScene(home: NFLTeam): TunnelSceneState {
     homeName: home.name,
     homeCity: home.city,
     homeColors: { primary: home.primary, secondary: home.secondary, text: home.textColor },
+    starPlayer,
     cameraX: 480,
     cameraZoom: 1.0,
     shakeT: 0,
@@ -263,6 +268,7 @@ export function renderTunnelScene(
 
   // Layer 11 (screen space, no shake): dark vignette + team banner + skip prompt
   drawVignette(ctx, CW, CH, s);
+  drawStarPlayerCard(ctx, CW, CH, s);
   drawTeamBanner(ctx, CW, CH, s);
   drawSkipPrompt(ctx, CW, CH, s);
 }
@@ -499,6 +505,52 @@ function drawTeamBanner(ctx: CanvasRenderingContext2D, CW: number, CH: number, s
   ctx.fillText(s.homeCity.toUpperCase(), bx + 80, by + 18);
   ctx.font = '10px "Courier New", monospace';
   ctx.fillText('TAKES THE FIELD', bx + 80, by + 36);
+}
+
+function drawStarPlayerCard(ctx: CanvasRenderingContext2D, _CW: number, CH: number, s: TunnelSceneState) {
+  if (!s.starPlayer) return;
+  // Show during walk + run + early field (1.5s..5.0s)
+  const slideIn = clamp01((s.t - 1.5) / 0.5);
+  const slideOut = clamp01((s.t - 4.6) / 0.5);
+  if (slideIn === 0) return;
+  const offset = (1 - slideIn) * -360 + slideOut * -360;
+  const cx = 24 + offset;
+  const cy = CH - 180;
+  const cw = 320, ch = 96;
+  // Bezel + bg
+  ctx.fillStyle = 'rgba(0,0,0,0.78)';
+  ctx.fillRect(cx - 4, cy - 4, cw + 8, ch + 8);
+  ctx.fillStyle = '#0e1220';
+  ctx.fillRect(cx, cy, cw, ch);
+  // Team color stripe (left)
+  ctx.fillStyle = s.homeColors.primary;
+  ctx.fillRect(cx, cy, 8, ch);
+  // Header band
+  ctx.fillStyle = s.homeColors.primary;
+  ctx.fillRect(cx + 8, cy, cw - 8, 22);
+  ctx.fillStyle = s.homeColors.text || '#fff';
+  ctx.font = 'bold 11px "Courier New", monospace';
+  ctx.textAlign = 'left';
+  ctx.fillText(`STARTING ${s.starPlayer.posLabel.toUpperCase()}`, cx + 16, cy + 16);
+  // Big jersey number on right
+  ctx.fillStyle = 'rgba(0,0,0,0.55)';
+  ctx.beginPath(); ctx.arc(cx + cw - 38, cy + 60, 26, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = s.homeColors.primary;
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(cx + cw - 38, cy + 60, 26, 0, Math.PI * 2); ctx.stroke();
+  ctx.fillStyle = '#fff';
+  ctx.font = 'bold 22px "Courier New", monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText(`#${s.starPlayer.num}`, cx + cw - 38, cy + 67);
+  // Player name (large)
+  ctx.fillStyle = '#FFE500';
+  ctx.font = 'bold 22px "Courier New", monospace';
+  ctx.textAlign = 'left';
+  ctx.fillText(s.starPlayer.name.toUpperCase(), cx + 16, cy + 52);
+  // Team line
+  ctx.fillStyle = '#cfd6e6';
+  ctx.font = 'bold 11px "Courier New", monospace';
+  ctx.fillText(`${s.homeCity.toUpperCase()} ${s.homeName.toUpperCase()}`, cx + 16, cy + 78);
 }
 
 function drawSkipPrompt(ctx: CanvasRenderingContext2D, CW: number, CH: number, s: TunnelSceneState) {

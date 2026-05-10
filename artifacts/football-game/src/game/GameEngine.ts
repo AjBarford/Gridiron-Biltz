@@ -909,7 +909,7 @@ export class GameEngine {
     if (ph === "broadcast_intro") {
       // Click advances to the next broadcast scene; final scene → tunnel walkout
       const s = this.state;
-      if (s.broadcastScene >= 3) {
+      if (s.broadcastScene >= 4) {
         this._startTunnelEntrance();
       } else {
         s.broadcastScene += 1;
@@ -8679,9 +8679,9 @@ export class GameEngine {
     const s = this.state;
     s.phaseTimer += dt;
     // Auto-advance scenes (skip on click also handled in onMouseDown)
-    const sceneDur = [3.5, 3.0, 3.5, 4.5];
+    const sceneDur = [3.5, 3.0, 3.5, 4.5, 3.0];
     if (s.phaseTimer > sceneDur[s.broadcastScene]) {
-      if (s.broadcastScene >= 3) {
+      if (s.broadcastScene >= 4) {
         this._startTunnelEntrance();
       } else {
         s.broadcastScene += 1;
@@ -8712,20 +8712,51 @@ export class GameEngine {
     };
 
     if (s.broadcastScene === 0) {
-      // ── STADIUM EXTERIOR ──
-      // Night sky gradient
+      // ── STADIUM EXTERIOR (responds to user-selected time of day + weather) ──
+      const tod = s.settings.timeOfDay;
+      const isNight = tod === "Night";
+      const isAfternoon = tod === "Afternoon";
+      // Sky gradient
       const sky = ctx.createLinearGradient(0, 0, 0, CH * 0.7);
-      sky.addColorStop(0, "#020414");
-      sky.addColorStop(1, "#0a1430");
+      if (isNight) {
+        sky.addColorStop(0, "#020414"); sky.addColorStop(1, "#0a1430");
+      } else if (isAfternoon) {
+        sky.addColorStop(0, "#ff8a4a"); sky.addColorStop(1, "#ffd29a");
+      } else { // Day
+        sky.addColorStop(0, "#5fb3e8"); sky.addColorStop(1, "#bfe2f4");
+      }
       ctx.fillStyle = sky;
       ctx.fillRect(0, 0, CW, CH * 0.75);
-      // Stars
-      for (let i = 0; i < 70; i++) {
-        const sx = (i * 137.31) % CW;
-        const sy = ((i * 73.7) % (CH * 0.65));
-        const tw = 0.5 + Math.sin(t * 3 + i) * 0.4;
-        ctx.fillStyle = `rgba(255,255,255,${0.4 + tw * 0.4})`;
-        ctx.fillRect(sx, sy, 1.5, 1.5);
+      // Stars only at night
+      if (isNight) {
+        for (let i = 0; i < 70; i++) {
+          const sx = (i * 137.31) % CW;
+          const sy = ((i * 73.7) % (CH * 0.65));
+          const tw = 0.5 + Math.sin(t * 3 + i) * 0.4;
+          ctx.fillStyle = `rgba(255,255,255,${0.4 + tw * 0.4})`;
+          ctx.fillRect(sx, sy, 1.5, 1.5);
+        }
+      } else if (isAfternoon) {
+        // Sun disc on the horizon
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+        const sg = ctx.createRadialGradient(CW * 0.78, CH * 0.42, 8, CW * 0.78, CH * 0.42, 90);
+        sg.addColorStop(0, "rgba(255,240,180,0.95)");
+        sg.addColorStop(1, "rgba(255,200,120,0)");
+        ctx.fillStyle = sg;
+        ctx.beginPath(); ctx.arc(CW * 0.78, CH * 0.42, 90, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+      } else {
+        // Day: scattered cumulus clouds
+        ctx.fillStyle = "rgba(255,255,255,0.7)";
+        for (let i = 0; i < 6; i++) {
+          const cx = (i * 173 + (t * 6) % 200) % CW;
+          const cy = 60 + (i * 31) % 80;
+          ctx.beginPath();
+          ctx.ellipse(cx, cy, 36, 14, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath();
+          ctx.ellipse(cx + 22, cy - 6, 24, 12, 0, 0, Math.PI * 2); ctx.fill();
+        }
       }
       // Distant city silhouette
       ctx.fillStyle = "#06091a";
@@ -8754,21 +8785,41 @@ export class GameEngine {
       ctx.beginPath();
       ctx.ellipse(CW / 2, bowlY + 35, 280, 28, 0, Math.PI, 2 * Math.PI);
       ctx.fill();
-      // Light pylons (4)
+      // Light pylons (4) — strong glow at night, dim/off in day
       const pylons = [CW / 2 - 350, CW / 2 - 120, CW / 2 + 120, CW / 2 + 350];
+      const pylonGlow = isNight ? 0.85 : isAfternoon ? 0.45 : 0.18;
       pylons.forEach((px) => {
         ctx.fillStyle = "#0a0c14";
         ctx.fillRect(px - 3, bowlY - 80, 6, 80);
-        // Light glow
-        ctx.save();
-        ctx.globalCompositeOperation = "lighter";
-        const g = ctx.createRadialGradient(px, bowlY - 80, 4, px, bowlY - 80, 90);
-        g.addColorStop(0, "rgba(255,255,210,0.85)");
-        g.addColorStop(1, "rgba(255,255,210,0)");
-        ctx.fillStyle = g;
-        ctx.beginPath(); ctx.arc(px, bowlY - 80, 90, 0, Math.PI * 2); ctx.fill();
-        ctx.restore();
+        if (pylonGlow > 0.05) {
+          ctx.save();
+          ctx.globalCompositeOperation = "lighter";
+          const g = ctx.createRadialGradient(px, bowlY - 80, 4, px, bowlY - 80, 90);
+          g.addColorStop(0, `rgba(255,255,210,${pylonGlow})`);
+          g.addColorStop(1, "rgba(255,255,210,0)");
+          ctx.fillStyle = g;
+          ctx.beginPath(); ctx.arc(px, bowlY - 80, 90, 0, Math.PI * 2); ctx.fill();
+          ctx.restore();
+        }
       });
+      // Weather overlay particles
+      const w = s.settings.weather;
+      if (w === "Rain") {
+        ctx.strokeStyle = "rgba(180,200,230,0.55)";
+        ctx.lineWidth = 1;
+        for (let i = 0; i < 80; i++) {
+          const rx = (i * 113.7 + (t * 380) % CW) % CW;
+          const ry = (i * 47.3 + (t * 720) % CH) % CH;
+          ctx.beginPath(); ctx.moveTo(rx, ry); ctx.lineTo(rx - 3, ry + 10); ctx.stroke();
+        }
+      } else if (w === "Snow") {
+        ctx.fillStyle = "rgba(255,255,255,0.85)";
+        for (let i = 0; i < 60; i++) {
+          const sx = (i * 91.7 + Math.sin(t + i) * 18 + (t * 24) % CW) % CW;
+          const sy = (i * 53.1 + (t * 80) % CH) % CH;
+          ctx.beginPath(); ctx.arc(sx, sy, 1.5, 0, Math.PI * 2); ctx.fill();
+        }
+      }
       // Stadium name text
       const fade = clamp(t / 0.6, 0, 1) * clamp((3.5 - t) / 0.6, 0, 1);
       ctx.globalAlpha = fade;
@@ -8886,7 +8937,7 @@ export class GameEngine {
       ctx.fillText("AWAY", CW / 4, 46);
       ctx.fillText("HOME", 3 * CW / 4, 46);
       drawNetworkBug();
-    } else {
+    } else if (s.broadcastScene === 3) {
       // ── PLAYER SPOTLIGHTS (scene 3) ──
       ctx.fillStyle = "#03050f";
       ctx.fillRect(0, 0, CW, CH);
@@ -8984,6 +9035,114 @@ export class GameEngine {
         ctx.globalAlpha = 1;
       });
       drawNetworkBug();
+    } else if (s.broadcastScene === 4) {
+      // ── SCOREBOARD POP (retro CRT slide-in) ──
+      // Backdrop: dim stadium silhouette behind, so it feels like an overlay
+      ctx.fillStyle = "#020610";
+      ctx.fillRect(0, 0, CW, CH);
+      // Faint field hint
+      ctx.fillStyle = "#0e2818";
+      ctx.fillRect(0, CH - 180, CW, 180);
+      ctx.strokeStyle = "rgba(255,255,255,0.08)";
+      ctx.lineWidth = 1;
+      for (let yy = CH - 170; yy < CH - 20; yy += 18) {
+        ctx.beginPath(); ctx.moveTo(0, yy); ctx.lineTo(CW, yy); ctx.stroke();
+      }
+      // Slide-in animation (top → settle), with overshoot bounce
+      const slideT = clamp(t / 0.5, 0, 1);
+      const ease = 1 - Math.pow(1 - slideT, 3);
+      const sbW = 620, sbH = 200;
+      const sbX = (CW - sbW) / 2;
+      const targetY = (CH - sbH) / 2;
+      const sbY = -sbH + (targetY + sbH) * ease;
+      // CRT scanline flicker — stronger early, settles
+      const flicker = t < 0.6 ? 0.7 + Math.sin(t * 60) * 0.3 : 0.95 + Math.sin(t * 8) * 0.05;
+      ctx.save();
+      ctx.globalAlpha = flicker;
+      // Outer bezel
+      ctx.fillStyle = "#000";
+      ctx.fillRect(sbX - 6, sbY - 6, sbW + 12, sbH + 12);
+      ctx.fillStyle = "#1a1f2e";
+      ctx.fillRect(sbX, sbY, sbW, sbH);
+      // Top header bar
+      ctx.fillStyle = "#cc2200";
+      ctx.fillRect(sbX, sbY, sbW, 32);
+      ctx.fillStyle = "#fff";
+      ctx.font = 'bold 14px "Courier New",monospace';
+      ctx.textAlign = "left";
+      ctx.fillText("● PRIMETIME BROADCAST", sbX + 12, sbY + 21);
+      ctx.textAlign = "right";
+      ctx.fillText("PRE-GAME", sbX + sbW - 12, sbY + 21);
+      // Two team color blocks
+      const blockW = 240, blockH = sbH - 32;
+      // Away
+      ctx.fillStyle = s.awayTeam.primary;
+      ctx.fillRect(sbX, sbY + 32, blockW, blockH);
+      ctx.fillStyle = s.awayTeam.textColor;
+      ctx.font = 'bold 12px "Courier New",monospace';
+      ctx.textAlign = "left";
+      ctx.fillText("AWAY", sbX + 14, sbY + 56);
+      ctx.font = 'bold 64px "Courier New",monospace';
+      ctx.textAlign = "center";
+      ctx.fillText(s.awayTeam.abbr, sbX + blockW / 2, sbY + 122);
+      ctx.font = 'bold 14px "Courier New",monospace';
+      ctx.fillText(s.awayTeam.city.toUpperCase(), sbX + blockW / 2, sbY + 152);
+      // Home
+      const homeX = sbX + sbW - blockW;
+      ctx.fillStyle = s.homeTeam.primary;
+      ctx.fillRect(homeX, sbY + 32, blockW, blockH);
+      ctx.fillStyle = s.homeTeam.textColor;
+      ctx.font = 'bold 12px "Courier New",monospace';
+      ctx.textAlign = "right";
+      ctx.fillText("HOME", homeX + blockW - 14, sbY + 56);
+      ctx.font = 'bold 64px "Courier New",monospace';
+      ctx.textAlign = "center";
+      ctx.fillText(s.homeTeam.abbr, homeX + blockW / 2, sbY + 122);
+      ctx.font = 'bold 14px "Courier New",monospace';
+      ctx.fillText(s.homeTeam.city.toUpperCase(), homeX + blockW / 2, sbY + 152);
+      // Center score panel
+      const centerX = sbX + blockW;
+      const centerW = sbW - blockW * 2;
+      ctx.fillStyle = "#03050f";
+      ctx.fillRect(centerX, sbY + 32, centerW, blockH);
+      // 0 - 0
+      ctx.fillStyle = "#FFE500";
+      ctx.font = 'bold 56px "Courier New",monospace';
+      ctx.textAlign = "center";
+      ctx.fillText("0", centerX + centerW / 2 - 36, sbY + 100);
+      ctx.fillText("0", centerX + centerW / 2 + 36, sbY + 100);
+      ctx.fillStyle = "#fff";
+      ctx.font = 'bold 28px "Courier New",monospace';
+      ctx.fillText("-", centerX + centerW / 2, sbY + 96);
+      // Clock + quarter
+      ctx.fillStyle = "#cfd6e6";
+      ctx.font = 'bold 16px "Courier New",monospace';
+      ctx.fillText("Q1   15:00", centerX + centerW / 2, sbY + 134);
+      // Weather + time-of-day pill (so the overlay reflects user settings)
+      ctx.fillStyle = "rgba(255,229,0,0.85)";
+      ctx.fillRect(centerX + 8, sbY + 152, centerW - 16, 22);
+      ctx.fillStyle = "#000";
+      ctx.font = 'bold 11px "Courier New",monospace';
+      ctx.fillText(`${s.settings.weather.toUpperCase()}  ·  ${s.settings.timeOfDay.toUpperCase()}`, centerX + centerW / 2, sbY + 168);
+      ctx.restore();
+      // "GAME ON" pulse near the end
+      if (t > 2.0) {
+        const pulse = 1 + Math.sin(t * 8) * 0.06;
+        ctx.save();
+        ctx.translate(CW / 2, CH - 80);
+        ctx.scale(pulse, pulse);
+        ctx.fillStyle = "rgba(0,0,0,0.7)";
+        ctx.fillRect(-110, -22, 220, 40);
+        ctx.strokeStyle = "#FFE500";
+        ctx.lineWidth = 3;
+        ctx.strokeRect(-110, -22, 220, 40);
+        ctx.fillStyle = "#FFE500";
+        ctx.font = 'bold 24px "Courier New",monospace';
+        ctx.textAlign = "center";
+        ctx.fillText("GAME ON", 0, 8);
+        ctx.restore();
+      }
+      drawNetworkBug();
     }
     // Letterbox bars (always on top)
     ctx.fillStyle = "#000";
@@ -8996,7 +9155,7 @@ export class GameEngine {
     ctx.textAlign = "center";
     ctx.fillText("CLICK or SPACE to advance · ENTER to skip intro", CW / 2, CH - 4);
     // Scene dots top-right
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 5; i++) {
       ctx.fillStyle = i === s.broadcastScene ? "#FFE500" : "rgba(255,255,255,0.3)";
       ctx.beginPath();
       ctx.arc(CW - 110 + i * 18, 34, 4, 0, Math.PI * 2);
@@ -9208,7 +9367,10 @@ export class GameEngine {
     const s = this.state;
     s.phase = "tunnel_entrance";
     s.phaseTimer = 0;
-    this.tunnelScene = initTunnelScene(s.homeTeam);
+    // Pull starting QB from home roster for the star-player overlay card
+    const qb = s.homeTeam.roster?.["QB"]?.[0];
+    const star = qb ? { name: qb.name, num: qb.num, posLabel: "Quarterback" } : null;
+    this.tunnelScene = initTunnelScene(s.homeTeam, star);
     // Single roar at the END of the cinematic (in _endTunnelEntrance) — keeps
     // the moment punchy and avoids overlapping with the existing intro roar.
   }

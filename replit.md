@@ -299,6 +299,15 @@ Wired now: closed-roof wind kill, attendance + atmosphere drive crowd band densi
 
 `pro: 32, college: 136, highschool: 40, practice: 5, total: 213`. Pro stadium names mirror the existing `getStadiumName` map. The retro pixel-art style is preserved — stadium "visuals" are crowd bands + lighting tint + wear overlay, not 3D models.
 
+## Broadcast Intro Enhancements (May 2026)
+
+Added on top of the existing 4-scene `broadcast_intro` and `tunnel_entrance`:
+
+- **Scene 0 now respects user settings** — `s.settings.timeOfDay` switches the sky gradient (Day=blue+clouds, Afternoon=orange+sun disc, Night=dark+twinkling stars). Pylon glow scales accordingly (0.85/0.45/0.18). `s.settings.weather` overlays Rain streaks or Snow flakes. Previously hardcoded to night.
+- **New scene 4: SCOREBOARD_POP** (~3.0s) — retro CRT scoreboard slide-in with cubic-ease overshoot, scanline flicker (heavy first 0.6s, settles after), top header bar ("● PRIMETIME BROADCAST" / "PRE-GAME"), AWAY/HOME color blocks (240×168 each) with big abbr + city, center score panel ("0 - 0", "Q1 15:00"), yellow weather/time-of-day pill, "GAME ON" pulsing badge after t>2.0s. `sceneDur` is now `[3.5, 3.0, 3.5, 4.5, 3.0]` (~17.5s total). Scene-dot indicator extended to 5 dots.
+- **Star player name card in tunnel** — overlay slides in from left at t=1.5s, slides out at t=4.6s. Shows "STARTING QUARTERBACK" header band (team primary), big yellow name, jersey number circle, team line. `TunnelSceneState.starPlayer` populated from `s.homeTeam.roster?.["QB"]?.[0]` in `_startTunnelEntrance()`. Renders before team banner so banner stays in front-right.
+- **Click-skip parity** — `onMouseDown` for `broadcast_intro` updated from `>= 3` to `>= 4` so click-skip still chains correctly through the new scene before kicking off the tunnel walkout.
+
 ## Pregame Tunnel Entrance (`src/game/tunnel/`)
 
 Cinematic walkout phase that plays after `broadcast_intro` and before the existing `intro`. Self-contained module — engine just calls `initTunnelScene`, `updateTunnelScene`, `renderTunnelScene`.
