@@ -192,7 +192,7 @@ export interface CareerSeasonStats {
 // ── Full save slot ───────────────────────────────────────────────────────────
 export interface CareerSaveSlot {
   slotId: number;          // 1–6
-  version: 1;
+  version: 1 | 2;          // v2 adds appearance + biography (created Phase 2 expansion)
   lastPlayed: string;      // ISO date string
   playerName: string;
   position: string;        // QB | RB | WR | TE | DE | LB | CB | S
@@ -219,6 +219,9 @@ export interface CareerSaveSlot {
   isTwoWay?: boolean;
   position2?: string;    // secondary position label
   archetype2?: string;   // secondary archetype
+  // ── Phase 2: Appearance + Biography (v2) ──
+  appearance?: AppearanceData;
+  biography?: BiographyData;
 }
 
 // ── Base attributes by position ──────────────────────────────────────────────
@@ -379,7 +382,15 @@ export function loadCareerSlots(): CareerSlotStore {
     if (!raw) return Array(CAREER_SLOT_COUNT).fill(null) as CareerSlotStore;
     const parsed = JSON.parse(raw) as CareerSlotStore;
     const out: CareerSlotStore = Array(CAREER_SLOT_COUNT).fill(null) as CareerSlotStore;
-    for (let i = 0; i < CAREER_SLOT_COUNT; i++) out[i] = parsed[i] ?? null;
+    for (let i = 0; i < CAREER_SLOT_COUNT; i++) {
+      const s = parsed[i] ?? null;
+      if (!s) { out[i] = null; continue; }
+      // v1 → v2 migration: inject default appearance + biography
+      if (!s.appearance) s.appearance = defaultAppearance(s.position, s.playerName);
+      if (!s.biography)  s.biography  = defaultBiography(s.teamAbbr);
+      s.version = 2;
+      out[i] = s;
+    }
     return out;
   } catch {
     return Array(CAREER_SLOT_COUNT).fill(null) as CareerSlotStore;
@@ -411,6 +422,9 @@ export interface CreateCareerOpts {
   isTwoWay?: boolean;
   position2?: string;
   archetype2?: string;
+  appearance?: AppearanceData;
+  biography?: BiographyData;
+  jerseyNumber?: number;
 }
 
 export function createCareerSlot(
@@ -427,9 +441,21 @@ export function createCareerSlot(
   const weight = opts.weight ?? limits?.defW ?? 215;
   const baseAttrs = baseAttrForPos(position);
   const attributes = bodyAttrAdjust(position, height, weight, baseAttrs);
+  // If caller provided appearance/biography drafts, sync identity name/jersey
+  // and biography favoriteTeam to the actual selections.
+  let appearance = opts.appearance ?? defaultAppearance(position, playerName);
+  let biography  = opts.biography  ?? defaultBiography(team.abbr);
+  appearance = {
+    ...appearance,
+    identity: {
+      ...appearance.identity,
+      jerseyName: appearance.identity.jerseyName || (playerName.split(' ').slice(-1)[0] ?? playerName).toUpperCase(),
+      jerseyNumber: opts.jerseyNumber ?? appearance.identity.jerseyNumber,
+    },
+  };
   return {
     slotId,
-    version: 1,
+    version: 2,
     lastPlayed: new Date().toISOString(),
     playerName,
     position,
@@ -451,6 +477,8 @@ export function createCareerSlot(
     isTwoWay: opts.isTwoWay ?? false,
     position2: opts.position2,
     archetype2: opts.archetype2,
+    appearance,
+    biography,
   };
 }
 
@@ -460,4 +488,359 @@ export function formatCareerDate(iso: string): string {
       month: 'short', day: 'numeric', year: 'numeric',
     });
   } catch { return '—'; }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// PLAYER APPEARANCE + BIOGRAPHY (Phase 2 — NBA 2K-tier creation suite)
+// ═══════════════════════════════════════════════════════════════════════════
+
+// ── Appearance type definitions ──────────────────────────────────────────────
+export interface AppearanceData {
+  identity: AppearanceIdentity;
+  skin: AppearanceSkin;
+  face: AppearanceFace;
+  eyes: AppearanceEyes;
+  nose: AppearanceNose;
+  mouth: AppearanceMouth;
+  ears: AppearanceEars;
+  hair: AppearanceHair;
+  facialHair: AppearanceFacialHair;
+  body: AppearanceBody;
+  tattoos: AppearanceTattoos;
+  accessories: AppearanceAccessories;
+}
+
+export interface AppearanceIdentity {
+  nickname: string;          // "The Snake", "Rocket", etc. (max 16)
+  jerseyName: string;        // back-of-jersey display (max 12, uppercase)
+  pronunciation: string;     // optional phonetic hint
+  hometownCity: string;
+  hometownState: string;     // 2-letter abbr or full name
+  hometownCountry: string;   // default "USA"
+  birthYear: number;         // 1980..2005
+  dominantHand: 'R' | 'L';
+  dominantFoot: 'R' | 'L';
+  jerseyNumber: number;      // 1..99
+}
+
+export interface AppearanceSkin {
+  tone: number;              // index into SKIN_TONES (0..9)
+  undertone: 'warm' | 'neutral' | 'cool';
+  freckles: boolean;
+  moles: boolean;
+  birthmarks: boolean;
+  scars: boolean;
+  acne: 0 | 1 | 2 | 3;       // 0 none, 1 mild, 2 moderate, 3 heavy
+  wrinkles: 0 | 1 | 2 | 3;
+  sunExposure: 0 | 1 | 2 | 3;
+  sweatShine: 0 | 1 | 2 | 3;
+}
+
+export interface AppearanceFace {
+  preset: number;            // 0..11 (12 starting head presets)
+  headWidth: number;         // -3..+3 (sliders are stored as integer offsets)
+  headHeight: number;        // -3..+3
+  jawWidth: number;          // -3..+3
+  jawShape: 0 | 1 | 2 | 3;   // square, round, oval, pointed
+  chinHeight: number;        // -3..+3
+  chinWidth: number;         // -3..+3
+  cheekboneHeight: number;   // -3..+3
+  cheekFullness: number;     // -3..+3
+  faceLength: number;        // -3..+3
+  foreheadHeight: number;    // -3..+3
+  foreheadWidth: number;     // -3..+3
+}
+
+export interface AppearanceEyes {
+  color: number;             // index into EYE_COLORS
+  heterochromia: boolean;
+  colorRight: number;        // used only when heterochromia=true
+  size: number;              // -3..+3
+  shape: 0 | 1 | 2 | 3;      // round, almond, hooded, narrow
+  spacing: number;           // -3..+3
+  eyelid: 0 | 1 | 2;         // standard, hooded, monolid
+  eyebrowShape: 0 | 1 | 2 | 3; // straight, arched, rounded, angular
+  eyebrowThickness: number;  // -3..+3
+  eyebrowColor: number;      // index into HAIR_COLORS
+}
+
+export interface AppearanceNose {
+  length: number;            // -3..+3
+  width: number;
+  bridgeHeight: number;
+  bridgeWidth: number;
+  nostrilWidth: number;
+  tipShape: 0 | 1 | 2 | 3;   // rounded, pointed, flat, upturned
+  tipProjection: number;     // -3..+3
+}
+
+export interface AppearanceMouth {
+  width: number;             // -3..+3
+  lipThickness: number;
+  upperLipShape: 0 | 1 | 2 | 3; // thin, full, cupid, flat
+  lowerLipShape: 0 | 1 | 2 | 3;
+  smileStyle: 0 | 1 | 2 | 3; // neutral, slight, broad, smirk
+  teethVisibility: 0 | 1 | 2;
+}
+
+export interface AppearanceEars {
+  size: number;              // -3..+3
+  angle: number;             // -3..+3 (out from head)
+  earlobe: 0 | 1 | 2;        // attached, free, large
+}
+
+export interface AppearanceHair {
+  style: number;             // index into HAIR_STYLES
+  color: number;             // index into HAIR_COLORS
+  highlights: number;        // index into HAIR_COLORS, -1 = none
+  length: 0 | 1 | 2 | 3;     // none, short, medium, long
+  fade: 0 | 1 | 2 | 3;       // none, low, mid, high
+  curlPattern: 0 | 1 | 2 | 3 | 4; // straight, wavy, curly, coily, kinky
+  hairlineShape: 0 | 1 | 2 | 3;   // straight, widow's peak, receding, irregular
+  balding: 0 | 1 | 2 | 3;    // none, slight, moderate, full
+}
+
+export interface AppearanceFacialHair {
+  style: number;             // index into FACIAL_HAIR_STYLES
+  density: 0 | 1 | 2 | 3;    // light, medium, full, heavy
+  color: number;             // index into HAIR_COLORS
+  sideburns: 0 | 1 | 2 | 3;  // none, short, medium, long
+}
+
+export interface AppearanceBody {
+  type: 'lean' | 'athletic' | 'muscular' | 'heavy';
+  shoulderWidth: number;     // -3..+3
+  armSize: number;
+  chestSize: number;
+  waistSize: number;
+  legSize: number;
+  calfSize: number;
+  neckThickness: number;
+  handSize: number;
+}
+
+export interface AppearanceTattoos {
+  locations: TattooLocation[];        // selected body areas
+  coverage: 0 | 1 | 2 | 3;            // none, light, medium, heavy/sleeve
+  style: TattooStyle;
+  primaryColor: number;               // index into HAIR_COLORS (used for ink shade)
+  opacity: 0 | 1 | 2 | 3;             // faded, medium, dark, jet
+}
+export type TattooLocation = 'arms' | 'forearms' | 'hands' | 'chest' | 'back' | 'neck' | 'legs';
+export type TattooStyle    = 'none' | 'tribal' | 'script' | 'realism' | 'religious' | 'abstract';
+
+export interface AppearanceAccessories {
+  headband: 'none' | 'thin' | 'wide' | 'sweatband';
+  visor: 'none' | 'clear' | 'dark' | 'mirror' | 'amber';
+  armSleeves: 'none' | 'left' | 'right' | 'both';
+  legSleeves: 'none' | 'left' | 'right' | 'both';
+  gloves: 'none' | 'standard' | 'tacky' | 'leather' | 'lineman';
+  wristbands: 'none' | 'left' | 'right' | 'both';
+  socks: 'low' | 'mid' | 'high' | 'tall';
+  cleats: 'low' | 'mid' | 'high';
+  cleatColor: number;        // index into HAIR_COLORS
+  mouthpiece: 'none' | 'colored' | 'fang' | 'gold';
+  towel: boolean;
+  handWarmer: boolean;
+  eyeBlack: 0 | 1 | 2;       // none, stripes, full smear
+  chinStrap: 'standard' | 'low' | 'big';
+}
+
+// ── Biography type ───────────────────────────────────────────────────────────
+export interface BiographyData {
+  birthplace: string;
+  family: 'two_parent' | 'single_parent' | 'guardians' | 'foster' | 'other';
+  personality: 'leader' | 'quiet' | 'fiery' | 'analytical' | 'jokester' | 'humble';
+  motivation: 'legacy' | 'family' | 'rings' | 'records' | 'money' | 'prove_doubters';
+  favoriteTeam: string;       // team abbr
+  favoritePlayer: string;     // freeform name (max 32)
+  academicStrength: 'film_study' | 'leadership' | 'mental_toughness' | 'creativity' | 'discipline';
+  leadershipStyle: 'vocal' | 'lead_by_example' | 'collaborative' | 'demanding';
+  mediaPersona: 'humble' | 'brash' | 'private' | 'fan_favorite' | 'controversial';
+}
+
+// ── Preset palettes & menus ──────────────────────────────────────────────────
+export const SKIN_TONES: readonly string[] = [
+  '#fde2c8', '#f5cba8', '#e6b48a', '#d49b70', '#bd8158',
+  '#9d6644', '#7a4f33', '#5a3a22', '#3e2515', '#2a180e',
+];
+export const HAIR_COLORS: readonly string[] = [
+  '#0a0a0a', '#1f1610', '#3b2418', '#5d3a20', '#8b5a2b',
+  '#b07a3a', '#d4a574', '#e8c896', '#f4e0a8', '#a3a3a3',
+  '#dddddd', '#ffffff',
+];
+export const EYE_COLORS: readonly string[] = [
+  '#3b2818', '#5a3a1c', '#7a5a2a', '#5a7a4a',
+  '#3a6a8a', '#2a4a8a', '#5a5a8a', '#7a4a5a',
+];
+export const HAIR_STYLES: readonly string[] = [
+  'Buzz Cut', 'Crew Cut', 'Low Fade', 'Mid Fade', 'High Fade',
+  'Afro', 'High Top', 'Cornrows', 'Box Braids', 'Dreads Short',
+  'Dreads Long', 'Twists', 'Mohawk', 'Pompadour', 'Slick Back',
+  'Curly Top', 'Wavy Med', 'Long Straight', 'Top Knot', 'Skin Bald',
+];
+export const FACIAL_HAIR_STYLES: readonly string[] = [
+  'Clean Shaven', 'Stubble', 'Mustache', 'Goatee',
+  'Chin Strap', 'Full Beard', 'Long Beard', 'Soul Patch',
+];
+export const HEAD_PRESET_NAMES: readonly string[] = [
+  'Square', 'Oval', 'Round', 'Heart',
+  'Diamond', 'Long', 'Triangular', 'Rugged',
+  'Boyish', 'Veteran', 'Sculpted', 'Wide',
+];
+export const BODY_TYPES: readonly AppearanceBody['type'][] = ['lean', 'athletic', 'muscular', 'heavy'];
+export const TATTOO_LOCATIONS: readonly TattooLocation[] = ['arms', 'forearms', 'hands', 'chest', 'back', 'neck', 'legs'];
+export const TATTOO_STYLES: readonly TattooStyle[] = ['none', 'tribal', 'script', 'realism', 'religious', 'abstract'];
+
+// Friendly labels for the menu pickers
+export const APPEARANCE_TAB_LABELS: readonly { key: AppearanceTab; label: string }[] = [
+  { key: 'identity',    label: 'IDENTITY'    },
+  { key: 'skin',        label: 'SKIN'        },
+  { key: 'face',        label: 'FACE'        },
+  { key: 'hair',        label: 'HAIR'        },
+  { key: 'body',        label: 'BODY'        },
+  { key: 'tattoos',     label: 'TATTOOS'     },
+  { key: 'accessories', label: 'GEAR'        },
+];
+export type AppearanceTab = 'identity' | 'skin' | 'face' | 'hair' | 'body' | 'tattoos' | 'accessories';
+
+// Biography pickers (label + value)
+export const BIO_FAMILY: readonly { v: BiographyData['family']; label: string }[] = [
+  { v: 'two_parent',     label: 'Two-Parent Household' },
+  { v: 'single_parent',  label: 'Single-Parent Home'   },
+  { v: 'guardians',      label: 'Raised by Guardians'  },
+  { v: 'foster',         label: 'Foster Care'          },
+  { v: 'other',          label: 'Other / Private'      },
+];
+export const BIO_PERSONALITY: readonly { v: BiographyData['personality']; label: string }[] = [
+  { v: 'leader',     label: 'Natural Leader' },
+  { v: 'quiet',      label: 'Quiet Workhorse' },
+  { v: 'fiery',      label: 'Fiery Competitor' },
+  { v: 'analytical', label: 'Analytical Mind' },
+  { v: 'jokester',   label: 'Locker Room Jokester' },
+  { v: 'humble',     label: 'Humble Servant' },
+];
+export const BIO_MOTIVATION: readonly { v: BiographyData['motivation']; label: string }[] = [
+  { v: 'legacy',          label: 'Build a Legacy' },
+  { v: 'family',          label: 'Provide for Family' },
+  { v: 'rings',           label: 'Chase Championship Rings' },
+  { v: 'records',         label: 'Break Every Record' },
+  { v: 'money',           label: 'Secure the Bag' },
+  { v: 'prove_doubters',  label: 'Prove the Doubters Wrong' },
+];
+export const BIO_ACADEMIC: readonly { v: BiographyData['academicStrength']; label: string }[] = [
+  { v: 'film_study',        label: 'Elite Film Study' },
+  { v: 'leadership',        label: 'Vocal Leadership' },
+  { v: 'mental_toughness',  label: 'Mental Toughness' },
+  { v: 'creativity',        label: 'Creative Playmaker' },
+  { v: 'discipline',        label: 'Discipline & Routine' },
+];
+export const BIO_LEADERSHIP: readonly { v: BiographyData['leadershipStyle']; label: string }[] = [
+  { v: 'vocal',             label: 'Vocal Leader' },
+  { v: 'lead_by_example',   label: 'Lead by Example' },
+  { v: 'collaborative',     label: 'Collaborative' },
+  { v: 'demanding',         label: 'Demanding Captain' },
+];
+export const BIO_MEDIA: readonly { v: BiographyData['mediaPersona']; label: string }[] = [
+  { v: 'humble',         label: 'Humble & Grateful' },
+  { v: 'brash',          label: 'Brash & Confident' },
+  { v: 'private',        label: 'Private / Reserved' },
+  { v: 'fan_favorite',   label: 'Fan Favorite' },
+  { v: 'controversial',  label: 'Lightning Rod' },
+];
+
+// ── Defaults ────────────────────────────────────────────────────────────────
+export function defaultAppearance(pos: string, playerName: string = ''): AppearanceData {
+  const lastName = (playerName.trim().split(/\s+/).slice(-1)[0] ?? '').toUpperCase();
+  // Position-aware sensible defaults for jersey number + body type
+  const numByPos: Record<string, number> = {
+    QB: 7, RB: 22, WR: 11, TE: 87, OT: 71, G: 65, C: 55,
+    DT: 96, DE: 91, EDGE: 55, OLB: 54, MLB: 50, CB: 24, FS: 31, SS: 32,
+    K: 4, P: 5, LB: 54, S: 31,
+  };
+  const bodyType = (['OT', 'G', 'C', 'DT'].includes(pos) ? 'heavy'
+    : ['DE', 'EDGE', 'TE', 'MLB'].includes(pos) ? 'muscular'
+    : ['CB', 'FS', 'SS', 'WR', 'RB'].includes(pos) ? 'athletic'
+    : 'athletic') as AppearanceBody['type'];
+  return {
+    identity: {
+      nickname: '',
+      jerseyName: lastName,
+      pronunciation: '',
+      hometownCity: '',
+      hometownState: '',
+      hometownCountry: 'USA',
+      birthYear: 2002,
+      dominantHand: 'R',
+      dominantFoot: 'R',
+      jerseyNumber: numByPos[pos] ?? 22,
+    },
+    skin: {
+      tone: 4, undertone: 'neutral',
+      freckles: false, moles: false, birthmarks: false, scars: false,
+      acne: 0, wrinkles: 0, sunExposure: 1, sweatShine: 1,
+    },
+    face: {
+      preset: 1, headWidth: 0, headHeight: 0, jawWidth: 0, jawShape: 0,
+      chinHeight: 0, chinWidth: 0, cheekboneHeight: 0, cheekFullness: 0,
+      faceLength: 0, foreheadHeight: 0, foreheadWidth: 0,
+    },
+    eyes: {
+      color: 0, heterochromia: false, colorRight: 0,
+      size: 0, shape: 1, spacing: 0, eyelid: 0,
+      eyebrowShape: 1, eyebrowThickness: 0, eyebrowColor: 1,
+    },
+    nose: {
+      length: 0, width: 0, bridgeHeight: 0, bridgeWidth: 0,
+      nostrilWidth: 0, tipShape: 0, tipProjection: 0,
+    },
+    mouth: {
+      width: 0, lipThickness: 0, upperLipShape: 0, lowerLipShape: 0,
+      smileStyle: 0, teethVisibility: 1,
+    },
+    ears: { size: 0, angle: 0, earlobe: 0 },
+    hair: {
+      style: 2, color: 1, highlights: -1, length: 1, fade: 1,
+      curlPattern: 0, hairlineShape: 0, balding: 0,
+    },
+    facialHair: { style: 1, density: 1, color: 1, sideburns: 1 },
+    body: {
+      type: bodyType,
+      shoulderWidth: 0, armSize: 0, chestSize: 0, waistSize: 0,
+      legSize: 0, calfSize: 0, neckThickness: 0, handSize: 0,
+    },
+    tattoos: {
+      locations: [], coverage: 0, style: 'none', primaryColor: 0, opacity: 2,
+    },
+    accessories: {
+      headband: 'none', visor: 'none',
+      armSleeves: 'none', legSleeves: 'none',
+      gloves: 'standard', wristbands: 'none',
+      socks: 'mid', cleats: 'mid', cleatColor: 0,
+      mouthpiece: 'none', towel: false, handWarmer: false,
+      eyeBlack: 0, chinStrap: 'standard',
+    },
+  };
+}
+
+export function defaultBiography(teamAbbr: string): BiographyData {
+  return {
+    birthplace: '',
+    family: 'two_parent',
+    personality: 'leader',
+    motivation: 'legacy',
+    favoriteTeam: teamAbbr,
+    favoritePlayer: '',
+    academicStrength: 'film_study',
+    leadershipStyle: 'lead_by_example',
+    mediaPersona: 'humble',
+  };
+}
+
+// Deep clone an appearance (for editing drafts so we can cancel safely)
+export function cloneAppearance(a: AppearanceData): AppearanceData {
+  return JSON.parse(JSON.stringify(a)) as AppearanceData;
+}
+export function cloneBiography(b: BiographyData): BiographyData {
+  return { ...b };
 }

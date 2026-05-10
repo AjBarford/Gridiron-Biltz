@@ -74,6 +74,13 @@ import {
   keyRatingsForPos,
   archetypeDesc, ratingPreviewForPos, statDisplayForPos,
   type CareerSaveSlot, type CareerSeasonStats, type CreateCareerOpts,
+  // Phase 2 appearance + biography
+  type AppearanceData, type BiographyData, type AppearanceTab, type TattooLocation, type TattooStyle,
+  defaultAppearance, defaultBiography, cloneAppearance, cloneBiography,
+  SKIN_TONES, HAIR_COLORS, EYE_COLORS, HAIR_STYLES, FACIAL_HAIR_STYLES,
+  HEAD_PRESET_NAMES, BODY_TYPES, TATTOO_LOCATIONS, TATTOO_STYLES,
+  APPEARANCE_TAB_LABELS,
+  BIO_FAMILY, BIO_PERSONALITY, BIO_MOTIVATION, BIO_ACADEMIC, BIO_LEADERSHIP, BIO_MEDIA,
 } from "./career";
 
 // ═══════════════════════════════════════════════════════
@@ -1179,6 +1186,12 @@ export class GameEngine {
       careerCreateTwoWay: false,
       careerCreatePos2: 'CB',
       careerCreateArch2: 'Ball Hawk',
+      // Phase 2 appearance + biography wizard
+      careerAppearanceTab: 'identity',
+      careerAppearanceDraft: null,
+      careerBiographyDraft: null,
+      careerEditingExisting: false,
+      careerEditingField: '',
       playClock: 25,
       delayOfGameFlag: false,
       broadcastScene: 0,
@@ -12971,9 +12984,9 @@ export class GameEngine {
 
   private _rWizardDots(step: number) {
     const ctx = this.ctx;
-    for (let i = 0; i < 3; i++) {
-      ctx.fillStyle = i === step ? "#d4af37" : "rgba(255,255,255,0.22)";
-      ctx.beginPath(); ctx.arc(CW - 58 + i * 16, 28, i === step ? 5 : 3.5, 0, Math.PI * 2); ctx.fill();
+    for (let i = 0; i < 5; i++) {
+      ctx.fillStyle = i === step ? "#d4af37" : i < step ? "rgba(212,175,55,0.55)" : "rgba(255,255,255,0.22)";
+      ctx.beginPath(); ctx.arc(CW - 92 + i * 16, 28, i === step ? 5 : 3.5, 0, Math.PI * 2); ctx.fill();
     }
   }
 
@@ -12981,13 +12994,15 @@ export class GameEngine {
     const step = this.state.careerCreateStep;
     if (step === 0) this._rCareerCreateStep0();
     else if (step === 1) this._rCareerCreateStep1();
-    else this._rCareerCreateStep2();
+    else if (step === 2) this._rCareerCreateStep2();
+    else if (step === 3) this._rCareerCreateStep3();
+    else this._rCareerCreateStep4();
   }
 
   // ── STEP 0: Name + Position ───────────────────────────────────────────────
   private _rCareerCreateStep0() {
     const ctx = this.ctx, s = this.state, cx = CW / 2;
-    this._rWizardHeader("BUILD YOUR PLAYER", "STEP 1 OF 3  ·  NAME & POSITION");
+    this._rWizardHeader("BUILD YOUR PLAYER", "STEP 1 OF 5  ·  NAME & POSITION");
     this._rWizardDots(0);
 
     // Name input
@@ -13115,7 +13130,7 @@ export class GameEngine {
   // ── STEP 1: Physique + Archetype ──────────────────────────────────────────
   private _rCareerCreateStep1() {
     const ctx = this.ctx, s = this.state;
-    this._rWizardHeader("BUILD YOUR PLAYER", "STEP 2 OF 3  ·  PHYSIQUE & ARCHETYPE");
+    this._rWizardHeader("BUILD YOUR PLAYER", "STEP 2 OF 5  ·  PHYSIQUE & ARCHETYPE");
     this._rWizardDots(1);
 
     const pos = s.careerCreatePos;
@@ -13256,7 +13271,7 @@ export class GameEngine {
   // ── STEP 2: Team + Confirm ────────────────────────────────────────────────
   private _rCareerCreateStep2() {
     const ctx = this.ctx, s = this.state, cx = CW / 2;
-    this._rWizardHeader("BUILD YOUR PLAYER", "STEP 3 OF 3  ·  TEAM & CONFIRM");
+    this._rWizardHeader("BUILD YOUR PLAYER", "STEP 3 OF 5  ·  TEAM SELECT");
     this._rWizardDots(2);
 
     const pos = s.careerCreatePos;
@@ -13342,18 +13357,15 @@ export class GameEngine {
       }
     });
 
-    // CREATE PLAYER button
-    const canCreate = s.careerCreateName.trim().length >= 2;
+    // NEXT: APPEARANCE button
+    const canNext = s.careerCreateName.trim().length >= 2;
     const cbW = 440, cbH = 46, cbX = cx - cbW / 2, cbY = CH - 62;
-    ctx.fillStyle = canCreate ? "#1e8c42" : "rgba(30,140,66,0.22)";
+    ctx.fillStyle = canNext ? "#1e8c42" : "rgba(30,140,66,0.22)";
     ctx.beginPath(); ctx.roundRect(cbX, cbY, cbW, cbH, 8); ctx.fill();
-    if (canCreate) { ctx.strokeStyle = "#40e060"; ctx.lineWidth = 2; ctx.stroke(); }
-    ctx.fillStyle = canCreate ? "#fff" : "rgba(255,255,255,0.28)";
+    if (canNext) { ctx.strokeStyle = "#40e060"; ctx.lineWidth = 2; ctx.stroke(); }
+    ctx.fillStyle = canNext ? "#fff" : "rgba(255,255,255,0.28)";
     ctx.font = 'bold 15px "Arial Black"'; ctx.textAlign = "center";
-    const btnLabel = s.careerCreateTwoWay
-      ? `⚡ CREATE TWO-WAY PLAYER  (${pos}/${s.careerCreatePos2})`
-      : `CREATE ${(s.careerCreateName.trim() || 'PLAYER').toUpperCase()}`;
-    ctx.fillText(btnLabel, cx, cbY + 32);
+    ctx.fillText("NEXT: APPEARANCE  ▶", cx, cbY + 32);
 
     // Back button (bottom left)
     ctx.fillStyle = "rgba(255,255,255,0.07)";
@@ -13367,7 +13379,9 @@ export class GameEngine {
     const step = this.state.careerCreateStep;
     if (step === 0) { this._checkCareerCreateStep0(mx, my); return; }
     if (step === 1) { this._checkCareerCreateStep1(mx, my); return; }
-    this._checkCareerCreateStep2(mx, my);
+    if (step === 2) { this._checkCareerCreateStep2(mx, my); return; }
+    if (step === 3) { this._checkCareerCreateStep3(mx, my); return; }
+    this._checkCareerCreateStep4(mx, my);
   }
 
   private _checkCareerCreateStep0(mx: number, my: number) {
@@ -13505,34 +13519,800 @@ export class GameEngine {
         s.careerCreateTeamIdx = (s.careerCreateTeamIdx + 1) % TEAMS.length;
     }
 
-    // CREATE PLAYER
+    // NEXT → STEP 3 (Appearance)
     const cbW = 440, cbH = 46, cbX = cx - cbW / 2, cbY = CH - 62;
     if (mx > cbX && mx < cbX + cbW && my > cbY && my < cbY + cbH) {
       if (s.careerCreateName.trim().length < 2) return;
+      // Initialise drafts if not already set (i.e. fresh wizard, not coming back from later step)
+      if (!s.careerAppearanceDraft) {
+        s.careerAppearanceDraft = defaultAppearance(s.careerCreatePos, s.careerCreateName.trim());
+      }
+      if (!s.careerBiographyDraft) {
+        const team = TEAMS[s.careerCreateTeamIdx]!;
+        s.careerBiographyDraft = defaultBiography(team.abbr);
+      }
+      // Sync biography favoriteTeam to currently picked team if user changed teams
       const team = TEAMS[s.careerCreateTeamIdx]!;
-      const opts: CreateCareerOpts = {
-        height: s.careerCreateHeight,
-        weight: s.careerCreateWeight,
-        isTwoWay: s.careerCreateTwoWay,
-        position2: s.careerCreateTwoWay ? s.careerCreatePos2 : undefined,
-        archetype2: s.careerCreateTwoWay ? s.careerCreateArch2 : undefined,
-      };
-      const newSlot = createCareerSlot(
-        this._careerActiveSlotIdx + 1,
-        s.careerCreateName.trim(),
-        s.careerCreatePos,
-        s.careerCreateArch,
-        team.abbr,
-        opts,
-      );
-      this._careerSlots = writeCareerSlot(this._careerActiveSlotIdx, newSlot);
-      s.activeCareer = newSlot;
-      s.careerCreateStep = 0;
-      s.phase = "career_home";
+      s.careerBiographyDraft.favoriteTeam = team.abbr;
+      s.careerAppearanceTab = 'identity';
+      s.careerEditingField = '';
+      s.careerCreateStep = 3;
     }
   }
 
-  // (dead stub — body intentionally empty)
+  // ═════════════════════════════════════════════════════════════════════════
+  //  PHASE 2 — STEP 3 (APPEARANCE) + STEP 4 (BIOGRAPHY) editor
+  // ═════════════════════════════════════════════════════════════════════════
+
+  // ── Generic "row" widget used by both Appearance & Biography editors ─────
+  private _drawAppRow(x: number, y: number, w: number, label: string, value: string, swatch?: string) {
+    const ctx = this.ctx;
+    ctx.fillStyle = "rgba(255,255,255,0.04)";
+    ctx.beginPath(); ctx.roundRect(x, y, w, 26, 4); ctx.fill();
+    // Label
+    ctx.fillStyle = "#a8c0e8"; ctx.font = '11px Arial'; ctx.textAlign = 'left';
+    ctx.fillText(label, x + 8, y + 17);
+    // Left arrow
+    ctx.fillStyle = "rgba(255,255,255,0.10)";
+    ctx.fillRect(x + w - 88, y + 2, 22, 22);
+    ctx.fillStyle = "#fff"; ctx.textAlign = 'center'; ctx.font = 'bold 12px Arial';
+    ctx.fillText("◄", x + w - 77, y + 17);
+    // Optional swatch
+    if (swatch) {
+      ctx.fillStyle = swatch;
+      ctx.fillRect(x + w - 60, y + 8, 10, 10);
+      ctx.strokeStyle = "rgba(255,255,255,0.45)"; ctx.lineWidth = 1;
+      ctx.strokeRect(x + w - 60, y + 8, 10, 10);
+    }
+    // Value text
+    ctx.fillStyle = "#fff"; ctx.font = 'bold 11px Arial'; ctx.textAlign = 'center';
+    const valueX = swatch ? x + w - 38 : x + w - 45;
+    ctx.fillText(value, valueX, y + 17);
+    // Right arrow
+    ctx.fillStyle = "rgba(255,255,255,0.10)";
+    ctx.fillRect(x + w - 24, y + 2, 22, 22);
+    ctx.fillStyle = "#fff"; ctx.textAlign = 'center'; ctx.font = 'bold 12px Arial';
+    ctx.fillText("►", x + w - 13, y + 17);
+  }
+
+  private _hitAppRow(mx: number, my: number, x: number, y: number, w: number): 'left' | 'right' | null {
+    if (my < y + 2 || my > y + 24) return null;
+    if (mx >= x + w - 88 && mx <= x + w - 66) return 'left';
+    if (mx >= x + w - 24 && mx <= x + w - 2)  return 'right';
+    return null;
+  }
+
+  // Cycle helpers
+  private _cycInt(cur: number, dir: 1 | -1, min: number, max: number): number {
+    const n = cur + dir;
+    if (n < min) return max;
+    if (n > max) return min;
+    return n;
+  }
+  private _cycIdx(cur: number, dir: 1 | -1, len: number): number {
+    return ((cur + dir) % len + len) % len;
+  }
+
+  // ── Preset cyclers (declared once, reused across editor) ─────────────────
+  private static readonly NICKNAMES = [
+    '(none)', 'The Snake', 'Rocket', 'Big Play', 'Smooth', 'Air', 'Money', 'Cannon',
+    'Truck', 'Bullet', 'Gunner', 'Hitman', 'Cheetah', 'Vortex', 'Maestro', 'Goat',
+    'Nightmare', 'Highlight', 'Diesel', 'Showtime', 'Prime',
+  ];
+  private static readonly HOMETOWN_CITIES = [
+    '(unspecified)', 'Houston', 'Dallas', 'Atlanta', 'Miami', 'New Orleans', 'Tampa',
+    'Jacksonville', 'Orlando', 'Birmingham', 'Mobile', 'Memphis', 'Nashville',
+    'Knoxville', 'Charlotte', 'Raleigh', 'Richmond', 'Baltimore', 'Philadelphia',
+    'Newark', 'New York', 'Boston', 'Hartford', 'Pittsburgh', 'Cleveland', 'Detroit',
+    'Chicago', 'Milwaukee', 'Minneapolis', 'Kansas City', 'St. Louis', 'Omaha',
+    'Denver', 'Salt Lake City', 'Phoenix', 'Albuquerque', 'San Diego', 'Los Angeles',
+    'Oakland', 'San Francisco', 'Sacramento', 'Portland', 'Seattle', 'Honolulu',
+    'Anchorage', 'Las Vegas', 'Tulsa', 'Oklahoma City', 'Indianapolis', 'Cincinnati',
+  ];
+  private static readonly US_STATES = [
+    '(none)', 'AL', 'AK', 'AZ', 'AR', 'CA', 'CO', 'CT', 'DE', 'FL', 'GA',
+    'HI', 'ID', 'IL', 'IN', 'IA', 'KS', 'KY', 'LA', 'ME', 'MD', 'MA',
+    'MI', 'MN', 'MS', 'MO', 'MT', 'NE', 'NV', 'NH', 'NJ', 'NM', 'NY',
+    'NC', 'ND', 'OH', 'OK', 'OR', 'PA', 'RI', 'SC', 'SD', 'TN', 'TX',
+    'UT', 'VT', 'VA', 'WA', 'WV', 'WI', 'WY',
+  ];
+  private static readonly COUNTRIES = ['USA', 'Canada', 'Mexico', 'Bahamas', 'UK', 'Germany', 'Australia', 'Other'];
+  private static readonly FAVORITE_PLAYERS = [
+    '(none)', 'Tom Brady', 'Patrick Mahomes', 'Peyton Manning', 'Joe Montana',
+    'Jerry Rice', 'Barry Sanders', 'Walter Payton', 'Jim Brown', 'Lawrence Taylor',
+    'Reggie White', 'Deion Sanders', 'Ed Reed', 'Ray Lewis', 'Aaron Rodgers',
+    'Drew Brees', 'Brett Favre', 'John Elway', 'Dan Marino', 'Steve Young',
+    'Emmitt Smith', 'Adrian Peterson', 'LaDainian Tomlinson', 'Marshall Faulk',
+    'Randy Moss', 'Calvin Johnson', 'Larry Fitzgerald', 'Tony Gonzalez',
+    'Rob Gronkowski', 'JJ Watt', 'Aaron Donald', 'Khalil Mack', 'Von Miller',
+  ];
+  private static readonly TONE_LABELS = ['T1','T2','T3','T4','T5','T6','T7','T8','T9','T10'];
+  private static readonly INTENSITY_LABELS = ['none', 'mild', 'med', 'heavy'];
+  private static readonly LENGTH_LABELS = ['none', 'short', 'med', 'long'];
+  private static readonly FADE_LABELS   = ['none', 'low',   'mid', 'high'];
+  private static readonly CURL_LABELS   = ['straight', 'wavy', 'curly', 'coily', 'kinky'];
+  private static readonly HAIRLINE_LABELS = ['straight', "widow's", 'receding', 'irregular'];
+  private static readonly UNDERTONE_LABELS = ['warm', 'neutral', 'cool'] as const;
+  private static readonly EYE_SHAPE_LABELS = ['round', 'almond', 'hooded', 'narrow'];
+  private static readonly JAW_SHAPE_LABELS = ['square', 'round', 'oval', 'pointed'];
+  private static readonly NOSE_TIP_LABELS  = ['rounded', 'pointed', 'flat', 'upturned'];
+  private static readonly LIP_SHAPE_LABELS = ['thin', 'full', 'cupid', 'flat'];
+  private static readonly SMILE_LABELS     = ['neutral', 'slight', 'broad', 'smirk'];
+  private static readonly EYELID_LABELS    = ['standard', 'hooded', 'monolid'];
+  private static readonly EARLOBE_LABELS   = ['attached', 'free', 'large'];
+  private static readonly EYEBROW_SHAPE_LABELS = ['straight', 'arched', 'rounded', 'angular'];
+  private static readonly HEADBAND_LABELS  = ['none', 'thin', 'wide', 'sweatband'];
+  private static readonly VISOR_LABELS     = ['none', 'clear', 'dark', 'mirror', 'amber'];
+  private static readonly SLEEVE_LABELS    = ['none', 'left', 'right', 'both'];
+  private static readonly GLOVE_LABELS     = ['none', 'standard', 'tacky', 'leather', 'lineman'];
+  private static readonly SOCK_LABELS      = ['low', 'mid', 'high', 'tall'];
+  private static readonly CLEAT_LABELS     = ['low', 'mid', 'high'];
+  private static readonly MOUTHPIECE_LABELS = ['none', 'colored', 'fang', 'gold'];
+  private static readonly EYEBLACK_LABELS  = ['none', 'stripes', 'full smear'];
+  private static readonly CHINSTRAP_LABELS = ['standard', 'low', 'big'];
+
+  // Build the list of (label, value, cycle) controls for the active appearance tab.
+  // The same array is consumed by both renderer + click handler so layout = hit test.
+  private _buildAppearanceCtls(): { label: string; value: string; swatch?: string; cycle: (dir: 1 | -1) => void }[] {
+    const s = this.state;
+    const a = s.careerAppearanceDraft!;
+    if (!a) return [];
+    const ci = (cur: number, d: 1|-1, mn: number, mx: number) => this._cycInt(cur, d, mn, mx);
+    const cx = (cur: number, d: 1|-1, len: number) => this._cycIdx(cur, d, len);
+    const sliderText = (n: number) => (n > 0 ? `+${n}` : `${n}`);
+
+    switch (s.careerAppearanceTab) {
+      case 'identity': {
+        const id = a.identity;
+        const niIdx = Math.max(0, GameEngine.NICKNAMES.indexOf(id.nickname || '(none)'));
+        const ciIdx = Math.max(0, GameEngine.HOMETOWN_CITIES.indexOf(id.hometownCity || '(unspecified)'));
+        const stIdx = Math.max(0, GameEngine.US_STATES.indexOf(id.hometownState || '(none)'));
+        const cnIdx = Math.max(0, GameEngine.COUNTRIES.indexOf(id.hometownCountry || 'USA'));
+        return [
+          { label: 'Nickname',    value: id.nickname || '(none)',
+            cycle: d => { const n = cx(niIdx, d, GameEngine.NICKNAMES.length);
+              id.nickname = GameEngine.NICKNAMES[n] === '(none)' ? '' : GameEngine.NICKNAMES[n]!; } },
+          { label: 'Jersey Name', value: id.jerseyName || '(blank)',
+            cycle: () => { /* derived from playerName; no-op */ } },
+          { label: 'Hometown City', value: id.hometownCity || '(unspecified)',
+            cycle: d => { const n = cx(ciIdx, d, GameEngine.HOMETOWN_CITIES.length);
+              id.hometownCity = GameEngine.HOMETOWN_CITIES[n] === '(unspecified)' ? '' : GameEngine.HOMETOWN_CITIES[n]!; } },
+          { label: 'State',       value: id.hometownState || '(none)',
+            cycle: d => { const n = cx(stIdx, d, GameEngine.US_STATES.length);
+              id.hometownState = GameEngine.US_STATES[n] === '(none)' ? '' : GameEngine.US_STATES[n]!; } },
+          { label: 'Country',     value: id.hometownCountry,
+            cycle: d => { const n = cx(cnIdx, d, GameEngine.COUNTRIES.length); id.hometownCountry = GameEngine.COUNTRIES[n]!; } },
+          { label: 'Birth Year',  value: String(id.birthYear),
+            cycle: d => { id.birthYear = ci(id.birthYear, d, 1985, 2007); } },
+          { label: 'Dominant Hand', value: id.dominantHand,
+            cycle: () => { id.dominantHand = id.dominantHand === 'R' ? 'L' : 'R'; } },
+          { label: 'Dominant Foot', value: id.dominantFoot,
+            cycle: () => { id.dominantFoot = id.dominantFoot === 'R' ? 'L' : 'R'; } },
+          { label: 'Jersey Number', value: `#${id.jerseyNumber}`,
+            cycle: d => { id.jerseyNumber = ci(id.jerseyNumber, d, 1, 99); } },
+        ];
+      }
+      case 'skin': {
+        const sk = a.skin;
+        return [
+          { label: 'Skin Tone',  value: GameEngine.TONE_LABELS[sk.tone] ?? `T${sk.tone+1}`,
+            swatch: SKIN_TONES[sk.tone] ?? SKIN_TONES[0]!,
+            cycle: d => { sk.tone = cx(sk.tone, d, SKIN_TONES.length); } },
+          { label: 'Undertone',  value: sk.undertone,
+            cycle: d => { const n = cx(GameEngine.UNDERTONE_LABELS.indexOf(sk.undertone), d, GameEngine.UNDERTONE_LABELS.length);
+              sk.undertone = GameEngine.UNDERTONE_LABELS[n]!; } },
+          { label: 'Freckles',   value: sk.freckles ? 'ON' : 'OFF',  cycle: () => { sk.freckles = !sk.freckles; } },
+          { label: 'Moles',      value: sk.moles    ? 'ON' : 'OFF',  cycle: () => { sk.moles = !sk.moles; } },
+          { label: 'Birthmarks', value: sk.birthmarks ? 'ON' : 'OFF', cycle: () => { sk.birthmarks = !sk.birthmarks; } },
+          { label: 'Scars',      value: sk.scars    ? 'ON' : 'OFF',  cycle: () => { sk.scars = !sk.scars; } },
+          { label: 'Acne',       value: GameEngine.INTENSITY_LABELS[sk.acne] ?? `${sk.acne}`,
+            cycle: d => { sk.acne = ci(sk.acne, d, 0, 3) as 0|1|2|3; } },
+          { label: 'Wrinkles',   value: GameEngine.INTENSITY_LABELS[sk.wrinkles] ?? `${sk.wrinkles}`,
+            cycle: d => { sk.wrinkles = ci(sk.wrinkles, d, 0, 3) as 0|1|2|3; } },
+          { label: 'Sun Exposure', value: GameEngine.INTENSITY_LABELS[sk.sunExposure] ?? `${sk.sunExposure}`,
+            cycle: d => { sk.sunExposure = ci(sk.sunExposure, d, 0, 3) as 0|1|2|3; } },
+          { label: 'Sweat Shine',  value: GameEngine.INTENSITY_LABELS[sk.sweatShine] ?? `${sk.sweatShine}`,
+            cycle: d => { sk.sweatShine = ci(sk.sweatShine, d, 0, 3) as 0|1|2|3; } },
+        ];
+      }
+      case 'face': {
+        const f = a.face, e = a.eyes, n = a.nose, m = a.mouth, ea = a.ears;
+        return [
+          { label: 'Head Preset',     value: HEAD_PRESET_NAMES[f.preset] ?? '?',
+            cycle: d => { f.preset = cx(f.preset, d, HEAD_PRESET_NAMES.length); } },
+          { label: 'Head Width',      value: sliderText(f.headWidth),
+            cycle: d => { f.headWidth = ci(f.headWidth, d, -3, 3); } },
+          { label: 'Head Height',     value: sliderText(f.headHeight),
+            cycle: d => { f.headHeight = ci(f.headHeight, d, -3, 3); } },
+          { label: 'Jaw Shape',       value: GameEngine.JAW_SHAPE_LABELS[f.jawShape] ?? '?',
+            cycle: d => { f.jawShape = ci(f.jawShape, d, 0, 3) as 0|1|2|3; } },
+          { label: 'Cheek Fullness',  value: sliderText(f.cheekFullness),
+            cycle: d => { f.cheekFullness = ci(f.cheekFullness, d, -3, 3); } },
+          { label: 'Eye Color',       value: `#${e.color+1}`,
+            swatch: EYE_COLORS[e.color] ?? EYE_COLORS[0]!,
+            cycle: d => { e.color = cx(e.color, d, EYE_COLORS.length); } },
+          { label: 'Eye Shape',       value: GameEngine.EYE_SHAPE_LABELS[e.shape] ?? '?',
+            cycle: d => { e.shape = ci(e.shape, d, 0, 3) as 0|1|2|3; } },
+          { label: 'Eyebrow Shape',   value: GameEngine.EYEBROW_SHAPE_LABELS[e.eyebrowShape] ?? '?',
+            cycle: d => { e.eyebrowShape = ci(e.eyebrowShape, d, 0, 3) as 0|1|2|3; } },
+          { label: 'Eyelid',          value: GameEngine.EYELID_LABELS[e.eyelid] ?? '?',
+            cycle: d => { e.eyelid = ci(e.eyelid, d, 0, 2) as 0|1|2; } },
+          { label: 'Nose Tip',        value: GameEngine.NOSE_TIP_LABELS[n.tipShape] ?? '?',
+            cycle: d => { n.tipShape = ci(n.tipShape, d, 0, 3) as 0|1|2|3; } },
+          { label: 'Lip Thickness',   value: sliderText(m.lipThickness),
+            cycle: d => { m.lipThickness = ci(m.lipThickness, d, -3, 3); } },
+          { label: 'Smile Style',     value: GameEngine.SMILE_LABELS[m.smileStyle] ?? '?',
+            cycle: d => { m.smileStyle = ci(m.smileStyle, d, 0, 3) as 0|1|2|3; } },
+          { label: 'Ear Size',        value: sliderText(ea.size),
+            cycle: d => { ea.size = ci(ea.size, d, -3, 3); } },
+          { label: 'Ear Angle',       value: sliderText(ea.angle),
+            cycle: d => { ea.angle = ci(ea.angle, d, -3, 3); } },
+        ];
+      }
+      case 'hair': {
+        const h = a.hair, fh = a.facialHair;
+        return [
+          { label: 'Hair Style',  value: HAIR_STYLES[h.style] ?? '?',
+            cycle: d => { h.style = cx(h.style, d, HAIR_STYLES.length); } },
+          { label: 'Hair Color',  value: `#${h.color+1}`, swatch: HAIR_COLORS[h.color] ?? HAIR_COLORS[0]!,
+            cycle: d => { h.color = cx(h.color, d, HAIR_COLORS.length); } },
+          { label: 'Highlights',  value: h.highlights < 0 ? 'none' : `#${h.highlights+1}`,
+            swatch: h.highlights < 0 ? undefined : HAIR_COLORS[h.highlights] ?? HAIR_COLORS[0]!,
+            cycle: d => {
+              const next = h.highlights + d;
+              if (next < -1) h.highlights = HAIR_COLORS.length - 1;
+              else if (next >= HAIR_COLORS.length) h.highlights = -1;
+              else h.highlights = next;
+            } },
+          { label: 'Length',      value: GameEngine.LENGTH_LABELS[h.length] ?? '?',
+            cycle: d => { h.length = ci(h.length, d, 0, 3) as 0|1|2|3; } },
+          { label: 'Fade',        value: GameEngine.FADE_LABELS[h.fade] ?? '?',
+            cycle: d => { h.fade = ci(h.fade, d, 0, 3) as 0|1|2|3; } },
+          { label: 'Curl Pattern', value: GameEngine.CURL_LABELS[h.curlPattern] ?? '?',
+            cycle: d => { h.curlPattern = ci(h.curlPattern, d, 0, 4) as 0|1|2|3|4; } },
+          { label: 'Hairline',    value: GameEngine.HAIRLINE_LABELS[h.hairlineShape] ?? '?',
+            cycle: d => { h.hairlineShape = ci(h.hairlineShape, d, 0, 3) as 0|1|2|3; } },
+          { label: 'Balding',     value: GameEngine.INTENSITY_LABELS[h.balding] ?? '?',
+            cycle: d => { h.balding = ci(h.balding, d, 0, 3) as 0|1|2|3; } },
+          { label: 'Facial Hair', value: FACIAL_HAIR_STYLES[fh.style] ?? '?',
+            cycle: d => { fh.style = cx(fh.style, d, FACIAL_HAIR_STYLES.length); } },
+          { label: 'Beard Density', value: GameEngine.INTENSITY_LABELS[fh.density] ?? '?',
+            cycle: d => { fh.density = ci(fh.density, d, 0, 3) as 0|1|2|3; } },
+          { label: 'Beard Color', value: `#${fh.color+1}`, swatch: HAIR_COLORS[fh.color] ?? HAIR_COLORS[0]!,
+            cycle: d => { fh.color = cx(fh.color, d, HAIR_COLORS.length); } },
+          { label: 'Sideburns',   value: GameEngine.LENGTH_LABELS[fh.sideburns] ?? '?',
+            cycle: d => { fh.sideburns = ci(fh.sideburns, d, 0, 3) as 0|1|2|3; } },
+        ];
+      }
+      case 'body': {
+        const b = a.body;
+        const typeIdx = BODY_TYPES.indexOf(b.type);
+        return [
+          { label: 'Body Type',      value: b.type.toUpperCase(),
+            cycle: d => { const n = cx(typeIdx < 0 ? 0 : typeIdx, d, BODY_TYPES.length); b.type = BODY_TYPES[n]!; } },
+          { label: 'Shoulder Width', value: sliderText(b.shoulderWidth),
+            cycle: d => { b.shoulderWidth = ci(b.shoulderWidth, d, -3, 3); } },
+          { label: 'Arm Size',       value: sliderText(b.armSize),
+            cycle: d => { b.armSize = ci(b.armSize, d, -3, 3); } },
+          { label: 'Chest Size',     value: sliderText(b.chestSize),
+            cycle: d => { b.chestSize = ci(b.chestSize, d, -3, 3); } },
+          { label: 'Waist Size',     value: sliderText(b.waistSize),
+            cycle: d => { b.waistSize = ci(b.waistSize, d, -3, 3); } },
+          { label: 'Leg Size',       value: sliderText(b.legSize),
+            cycle: d => { b.legSize = ci(b.legSize, d, -3, 3); } },
+          { label: 'Calf Size',      value: sliderText(b.calfSize),
+            cycle: d => { b.calfSize = ci(b.calfSize, d, -3, 3); } },
+          { label: 'Neck Thickness', value: sliderText(b.neckThickness),
+            cycle: d => { b.neckThickness = ci(b.neckThickness, d, -3, 3); } },
+          { label: 'Hand Size',      value: sliderText(b.handSize),
+            cycle: d => { b.handSize = ci(b.handSize, d, -3, 3); } },
+        ];
+      }
+      case 'tattoos': {
+        const t = a.tattoos;
+        const styleIdx = TATTOO_STYLES.indexOf(t.style);
+        const ctls: { label: string; value: string; swatch?: string; cycle: (d: 1|-1) => void }[] = [
+          { label: 'Coverage',  value: GameEngine.INTENSITY_LABELS[t.coverage] ?? '?',
+            cycle: d => { t.coverage = ci(t.coverage, d, 0, 3) as 0|1|2|3; } },
+          { label: 'Style',     value: t.style.toUpperCase(),
+            cycle: d => { const n = cx(styleIdx < 0 ? 0 : styleIdx, d, TATTOO_STYLES.length); t.style = TATTOO_STYLES[n]!; } },
+          { label: 'Ink Color', value: `#${t.primaryColor+1}`,
+            swatch: HAIR_COLORS[t.primaryColor] ?? HAIR_COLORS[0]!,
+            cycle: d => { t.primaryColor = cx(t.primaryColor, d, HAIR_COLORS.length); } },
+          { label: 'Opacity',   value: ['faded','medium','dark','jet'][t.opacity] ?? '?',
+            cycle: d => { t.opacity = ci(t.opacity, d, 0, 3) as 0|1|2|3; } },
+        ];
+        // One toggle per body location
+        TATTOO_LOCATIONS.forEach(loc => {
+          ctls.push({
+            label: `Tattoo: ${loc[0]!.toUpperCase() + loc.slice(1)}`,
+            value: t.locations.includes(loc) ? 'ON' : 'OFF',
+            cycle: () => {
+              const has = t.locations.includes(loc);
+              t.locations = has ? t.locations.filter(x => x !== loc) : [...t.locations, loc];
+            },
+          });
+        });
+        return ctls;
+      }
+      case 'accessories': {
+        const ac = a.accessories;
+        const cyclePick = <T extends string>(cur: T, list: readonly T[], d: 1|-1): T => {
+          const i = Math.max(0, list.indexOf(cur));
+          return list[cx(i, d, list.length)]!;
+        };
+        return [
+          { label: 'Visor',      value: ac.visor,
+            cycle: d => { ac.visor = cyclePick(ac.visor, ['none','clear','dark','mirror','amber'] as const, d); } },
+          { label: 'Headband',   value: ac.headband,
+            cycle: d => { ac.headband = cyclePick(ac.headband, ['none','thin','wide','sweatband'] as const, d); } },
+          { label: 'Eye Black',  value: GameEngine.EYEBLACK_LABELS[ac.eyeBlack] ?? '?',
+            cycle: d => { ac.eyeBlack = ci(ac.eyeBlack, d, 0, 2) as 0|1|2; } },
+          { label: 'Mouthpiece', value: ac.mouthpiece,
+            cycle: d => { ac.mouthpiece = cyclePick(ac.mouthpiece, ['none','colored','fang','gold'] as const, d); } },
+          { label: 'Chin Strap', value: ac.chinStrap,
+            cycle: d => { ac.chinStrap = cyclePick(ac.chinStrap, ['standard','low','big'] as const, d); } },
+          { label: 'Gloves',     value: ac.gloves,
+            cycle: d => { ac.gloves = cyclePick(ac.gloves, ['none','standard','tacky','leather','lineman'] as const, d); } },
+          { label: 'Wristbands', value: ac.wristbands,
+            cycle: d => { ac.wristbands = cyclePick(ac.wristbands, ['none','left','right','both'] as const, d); } },
+          { label: 'Arm Sleeves', value: ac.armSleeves,
+            cycle: d => { ac.armSleeves = cyclePick(ac.armSleeves, ['none','left','right','both'] as const, d); } },
+          { label: 'Leg Sleeves', value: ac.legSleeves,
+            cycle: d => { ac.legSleeves = cyclePick(ac.legSleeves, ['none','left','right','both'] as const, d); } },
+          { label: 'Socks',      value: ac.socks,
+            cycle: d => { ac.socks = cyclePick(ac.socks, ['low','mid','high','tall'] as const, d); } },
+          { label: 'Cleats',     value: ac.cleats,
+            cycle: d => { ac.cleats = cyclePick(ac.cleats, ['low','mid','high'] as const, d); } },
+          { label: 'Cleat Color', value: `#${ac.cleatColor+1}`,
+            swatch: HAIR_COLORS[ac.cleatColor] ?? HAIR_COLORS[0]!,
+            cycle: d => { ac.cleatColor = cx(ac.cleatColor, d, HAIR_COLORS.length); } },
+          { label: 'Towel',      value: ac.towel ? 'ON' : 'OFF',
+            cycle: () => { ac.towel = !ac.towel; } },
+          { label: 'Hand Warmer', value: ac.handWarmer ? 'ON' : 'OFF',
+            cycle: () => { ac.handWarmer = !ac.handWarmer; } },
+        ];
+      }
+    }
+    return [];
+  }
+
+  // Build the biography page controls
+  private _buildBiographyCtls(): { label: string; value: string; cycle: (d: 1|-1) => void }[] {
+    const s = this.state;
+    const b = s.careerBiographyDraft!;
+    if (!b) return [];
+    const cx = (cur: number, d: 1|-1, len: number) => this._cycIdx(cur, d, len);
+    const cyclePicker = <T extends string>(cur: T, list: readonly { v: T; label: string }[], d: 1|-1): T => {
+      const i = Math.max(0, list.findIndex(x => x.v === cur));
+      return list[cx(i, d, list.length)]!.v;
+    };
+    const labelOf = <T extends string>(cur: T, list: readonly { v: T; label: string }[]): string =>
+      list.find(x => x.v === cur)?.label ?? cur;
+    const bpIdx = Math.max(0, GameEngine.HOMETOWN_CITIES.indexOf(b.birthplace || '(unspecified)'));
+    const fpIdx = Math.max(0, GameEngine.FAVORITE_PLAYERS.indexOf(b.favoritePlayer || '(none)'));
+    const teamIdx = Math.max(0, TEAMS.findIndex(t => t.abbr === b.favoriteTeam));
+    return [
+      { label: 'Birthplace', value: b.birthplace || '(unspecified)',
+        cycle: d => { const n = cx(bpIdx, d, GameEngine.HOMETOWN_CITIES.length);
+          b.birthplace = GameEngine.HOMETOWN_CITIES[n] === '(unspecified)' ? '' : GameEngine.HOMETOWN_CITIES[n]!; } },
+      { label: 'Family',         value: labelOf(b.family,         BIO_FAMILY),
+        cycle: d => { b.family = cyclePicker(b.family, BIO_FAMILY, d); } },
+      { label: 'Personality',    value: labelOf(b.personality,    BIO_PERSONALITY),
+        cycle: d => { b.personality = cyclePicker(b.personality, BIO_PERSONALITY, d); } },
+      { label: 'Motivation',     value: labelOf(b.motivation,     BIO_MOTIVATION),
+        cycle: d => { b.motivation = cyclePicker(b.motivation, BIO_MOTIVATION, d); } },
+      { label: 'Favorite Team',  value: TEAMS[teamIdx]?.abbr ?? '???',
+        cycle: d => { const n = cx(teamIdx, d, TEAMS.length); b.favoriteTeam = TEAMS[n]!.abbr; } },
+      { label: 'Favorite Player', value: b.favoritePlayer || '(none)',
+        cycle: d => { const n = cx(fpIdx, d, GameEngine.FAVORITE_PLAYERS.length);
+          b.favoritePlayer = GameEngine.FAVORITE_PLAYERS[n] === '(none)' ? '' : GameEngine.FAVORITE_PLAYERS[n]!; } },
+      { label: 'Academic',       value: labelOf(b.academicStrength, BIO_ACADEMIC),
+        cycle: d => { b.academicStrength = cyclePicker(b.academicStrength, BIO_ACADEMIC, d); } },
+      { label: 'Leadership',     value: labelOf(b.leadershipStyle,  BIO_LEADERSHIP),
+        cycle: d => { b.leadershipStyle = cyclePicker(b.leadershipStyle, BIO_LEADERSHIP, d); } },
+      { label: 'Media Persona',  value: labelOf(b.mediaPersona,     BIO_MEDIA),
+        cycle: d => { b.mediaPersona = cyclePicker(b.mediaPersona, BIO_MEDIA, d); } },
+    ];
+  }
+
+  // ── STEP 3: Appearance ────────────────────────────────────────────────────
+  private _rCareerCreateStep3() {
+    const ctx = this.ctx, s = this.state;
+    const a = s.careerAppearanceDraft;
+    if (!a) {
+      // Defensive: shouldn't happen, but recover gracefully
+      s.careerAppearanceDraft = defaultAppearance(s.careerCreatePos, s.careerCreateName);
+      return;
+    }
+    const editing = s.careerEditingExisting;
+    this._rWizardHeader('BUILD YOUR PLAYER', editing ? 'EDITING APPEARANCE' : 'STEP 4 OF 5  ·  APPEARANCE');
+    if (!editing) this._rWizardDots(3);
+
+    // ── Sidebar tabs (left) ──
+    const tabX = 10, tabY0 = 58, tabW = 100, tabH = 38, gap = 4;
+    APPEARANCE_TAB_LABELS.forEach((t, i) => {
+      const y = tabY0 + i * (tabH + gap);
+      const active = s.careerAppearanceTab === t.key;
+      ctx.fillStyle = active ? "rgba(212,175,55,0.22)" : "rgba(255,255,255,0.05)";
+      ctx.beginPath(); ctx.roundRect(tabX, y, tabW, tabH, 6); ctx.fill();
+      if (active) {
+        ctx.strokeStyle = "#d4af37"; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.roundRect(tabX, y, tabW, tabH, 6); ctx.stroke();
+      }
+      ctx.fillStyle = active ? "#fff" : "rgba(255,255,255,0.65)";
+      ctx.font = active ? 'bold 12px "Arial Black"' : 'bold 11px Arial';
+      ctx.textAlign = 'center';
+      ctx.fillText(t.label, tabX + tabW / 2, y + 24);
+    });
+
+    // ── Editor pane (middle) ──
+    const epX = 120, epY = 58, epW = 420, epH = 400;
+    ctx.fillStyle = "rgba(20,30,55,0.45)";
+    ctx.beginPath(); ctx.roundRect(epX, epY, epW, epH, 8); ctx.fill();
+    ctx.strokeStyle = "rgba(255,255,255,0.10)"; ctx.lineWidth = 1; ctx.stroke();
+
+    const tabLabel = APPEARANCE_TAB_LABELS.find(t => t.key === s.careerAppearanceTab)?.label ?? '';
+    ctx.fillStyle = "#d4af37"; ctx.font = 'bold 16px "Arial Black"'; ctx.textAlign = 'left';
+    ctx.fillText(tabLabel, epX + 12, epY + 24);
+
+    const ctls = this._buildAppearanceCtls();
+    const rowH = 28, rowW = epW - 20;
+    let rowY = epY + 38;
+    for (const c of ctls) {
+      if (rowY + rowH > epY + epH - 4) break;
+      this._drawAppRow(epX + 10, rowY, rowW, c.label, c.value, c.swatch);
+      rowY += rowH;
+    }
+
+    // ── Preview pane (right) ──
+    this._rAppearancePreview(560, 58, 390, 400);
+
+    // ── Footer buttons ──
+    const fY = CH - 50;
+    if (editing) {
+      // Cancel  |  Save
+      ctx.fillStyle = "rgba(255,255,255,0.08)";
+      ctx.beginPath(); ctx.roundRect(18, fY, 150, 38, 6); ctx.fill();
+      ctx.fillStyle = "rgba(255,255,255,0.55)"; ctx.font = 'bold 13px "Arial Black"';
+      ctx.textAlign = 'center'; ctx.fillText("◄ CANCEL", 93, fY + 25);
+
+      ctx.fillStyle = "#1e8c42";
+      ctx.beginPath(); ctx.roundRect(CW - 248, fY, 230, 38, 6); ctx.fill();
+      ctx.strokeStyle = "#40e060"; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = "#fff"; ctx.font = 'bold 14px "Arial Black"';
+      ctx.fillText("✓ SAVE CHANGES", CW - 133, fY + 25);
+
+      // Bio shortcut
+      ctx.fillStyle = "rgba(80,120,200,0.32)";
+      ctx.beginPath(); ctx.roundRect(CW - 420, fY, 160, 38, 6); ctx.fill();
+      ctx.fillStyle = "#fff"; ctx.font = 'bold 12px "Arial Black"';
+      ctx.fillText("EDIT BIOGRAPHY ▶", CW - 340, fY + 25);
+    } else {
+      ctx.fillStyle = "rgba(255,255,255,0.08)";
+      ctx.beginPath(); ctx.roundRect(18, fY, 150, 38, 6); ctx.fill();
+      ctx.fillStyle = "rgba(255,255,255,0.55)"; ctx.font = 'bold 13px "Arial Black"';
+      ctx.textAlign = 'center'; ctx.fillText("◄ BACK", 93, fY + 25);
+
+      ctx.fillStyle = "#1e8c42";
+      ctx.beginPath(); ctx.roundRect(CW - 268, fY, 250, 38, 6); ctx.fill();
+      ctx.strokeStyle = "#40e060"; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = "#fff"; ctx.font = 'bold 14px "Arial Black"';
+      ctx.fillText("NEXT: BIOGRAPHY  ▶", CW - 143, fY + 25);
+    }
+  }
+
+  // ── Player preview (right pane) — stylized helmet + jersey ───────────────
+  private _rAppearancePreview(x: number, y: number, w: number, h: number) {
+    const ctx = this.ctx, s = this.state;
+    const a = s.careerAppearanceDraft!;
+    const team = TEAMS[s.careerCreateTeamIdx] ?? TEAMS[0]!;
+    // Frame
+    ctx.fillStyle = "rgba(20,30,55,0.45)";
+    ctx.beginPath(); ctx.roundRect(x, y, w, h, 8); ctx.fill();
+    ctx.strokeStyle = "rgba(255,255,255,0.10)"; ctx.lineWidth = 1; ctx.stroke();
+
+    // Title
+    ctx.fillStyle = "#d4af37"; ctx.font = 'bold 13px "Arial Black"'; ctx.textAlign = 'center';
+    ctx.fillText("PREVIEW", x + w / 2, y + 22);
+
+    // Helmet (top)
+    const cx = x + w / 2, hY = y + 70;
+    // Skin showing under face mask
+    ctx.fillStyle = SKIN_TONES[a.skin.tone] ?? SKIN_TONES[4]!;
+    ctx.beginPath(); ctx.arc(cx, hY + 24, 28, 0, Math.PI * 2); ctx.fill();
+    // Helmet shell (team primary)
+    ctx.fillStyle = team.primary;
+    ctx.beginPath(); ctx.arc(cx, hY, 46, Math.PI, 0); ctx.fill();
+    ctx.fillRect(cx - 46, hY, 92, 24);
+    // Helmet stripe (team secondary)
+    ctx.fillStyle = team.secondary;
+    ctx.fillRect(cx - 4, hY - 46, 8, 70);
+    // Face mask
+    ctx.strokeStyle = "rgba(40,40,40,0.92)"; ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(cx - 22, hY + 14); ctx.lineTo(cx + 22, hY + 14);
+    ctx.moveTo(cx - 26, hY + 26); ctx.lineTo(cx + 26, hY + 26);
+    ctx.moveTo(cx - 24, hY + 38); ctx.lineTo(cx + 24, hY + 38);
+    ctx.stroke();
+    // Eye black
+    if (a.accessories.eyeBlack > 0) {
+      ctx.fillStyle = "rgba(0,0,0,0.85)";
+      ctx.fillRect(cx - 16, hY + 18, 8, 4);
+      ctx.fillRect(cx + 8,  hY + 18, 8, 4);
+    }
+    // Visor tint (overlay on face)
+    if (a.accessories.visor !== 'none') {
+      const vc = a.accessories.visor === 'dark' ? 'rgba(0,0,0,0.55)'
+        : a.accessories.visor === 'mirror' ? 'rgba(180,200,255,0.55)'
+        : a.accessories.visor === 'amber'  ? 'rgba(220,160,40,0.45)'
+        : 'rgba(180,200,255,0.20)';
+      ctx.fillStyle = vc;
+      ctx.fillRect(cx - 26, hY + 14, 52, 16);
+    }
+
+    // Jersey (middle)
+    const jY = hY + 80, jW = 160, jH = 110;
+    ctx.fillStyle = team.primary;
+    ctx.beginPath(); ctx.roundRect(cx - jW / 2, jY, jW, jH, 6); ctx.fill();
+    // Jersey stripe
+    ctx.fillStyle = team.secondary;
+    ctx.fillRect(cx - jW / 2, jY + jH - 14, jW, 6);
+    // Jersey number
+    ctx.fillStyle = team.textColor || '#fff';
+    ctx.font = 'bold 56px "Arial Black"'; ctx.textAlign = 'center';
+    ctx.fillText(`${a.identity.jerseyNumber}`, cx, jY + 72);
+    // Jersey name (back-strip rendering across the top as a label)
+    ctx.font = 'bold 12px "Arial Black"';
+    ctx.fillText(a.identity.jerseyName || '—', cx, jY + 18);
+
+    // Body type tag (under jersey)
+    ctx.fillStyle = "rgba(255,255,255,0.85)"; ctx.font = '11px Arial';
+    ctx.fillText(`${a.body.type.toUpperCase()} BUILD`, cx, jY + jH + 18);
+
+    // Stats row
+    const sY = jY + jH + 38;
+    ctx.fillStyle = "rgba(255,255,255,0.55)"; ctx.font = '10px Arial';
+    ctx.fillText(`${s.careerCreatePos}  ·  ${s.careerCreateName.trim() || 'PLAYER'}`, cx, sY);
+    ctx.fillText(`${formatHeight(s.careerCreateHeight)}  ·  ${s.careerCreateWeight} lbs`, cx, sY + 16);
+    if (a.identity.nickname) {
+      ctx.fillStyle = "#d4af37";
+      ctx.fillText(`"${a.identity.nickname}"`, cx, sY + 32);
+    }
+
+    // Tattoo dot strip (bottom)
+    if (a.tattoos.locations.length > 0) {
+      ctx.fillStyle = HAIR_COLORS[a.tattoos.primaryColor] ?? '#222';
+      const sx = cx - (a.tattoos.locations.length * 10) / 2;
+      a.tattoos.locations.forEach((_, i) => {
+        ctx.beginPath(); ctx.arc(sx + i * 10 + 5, y + h - 14, 3, 0, Math.PI * 2); ctx.fill();
+      });
+      ctx.fillStyle = "rgba(255,255,255,0.4)"; ctx.font = '9px Arial';
+      ctx.fillText("INK", cx, y + h - 26);
+    }
+  }
+
+  // ── CLICK: Step 3 ─────────────────────────────────────────────────────────
+  private _checkCareerCreateStep3(mx: number, my: number) {
+    const s = this.state;
+    if (!s.careerAppearanceDraft) return;
+
+    // Header BACK
+    if (mx > 14 && mx < 94 && my > 12 && my < 40) {
+      if (s.careerEditingExisting) { this._cancelAppearanceEdit(); return; }
+      s.careerCreateStep = 2; return;
+    }
+
+    // Sidebar tabs
+    const tabX = 10, tabY0 = 58, tabW = 100, tabH = 38, gap = 4;
+    for (let i = 0; i < APPEARANCE_TAB_LABELS.length; i++) {
+      const y = tabY0 + i * (tabH + gap);
+      if (mx >= tabX && mx <= tabX + tabW && my >= y && my <= y + tabH) {
+        s.careerAppearanceTab = APPEARANCE_TAB_LABELS[i]!.key;
+        return;
+      }
+    }
+
+    // Editor rows
+    const epX = 120, epY = 58, epW = 420, epH = 400;
+    const ctls = this._buildAppearanceCtls();
+    const rowH = 28, rowW = epW - 20;
+    let rowY = epY + 38;
+    for (const c of ctls) {
+      if (rowY + rowH > epY + epH - 4) break;
+      const hit = this._hitAppRow(mx, my, epX + 10, rowY, rowW);
+      if (hit === 'left')  { c.cycle(-1); return; }
+      if (hit === 'right') { c.cycle( 1); return; }
+      rowY += rowH;
+    }
+
+    // Footer buttons
+    const fY = CH - 50;
+    if (s.careerEditingExisting) {
+      // Cancel
+      if (mx > 18 && mx < 168 && my > fY && my < fY + 38) {
+        this._cancelAppearanceEdit(); return;
+      }
+      // Edit Biography
+      if (mx > CW - 420 && mx < CW - 260 && my > fY && my < fY + 38) {
+        s.careerCreateStep = 4; return;
+      }
+      // Save Changes
+      if (mx > CW - 248 && mx < CW - 18 && my > fY && my < fY + 38) {
+        this._commitAppearanceEdit(); return;
+      }
+    } else {
+      // BACK
+      if (mx > 18 && mx < 168 && my > fY && my < fY + 38) {
+        s.careerCreateStep = 2; return;
+      }
+      // NEXT BIO
+      if (mx > CW - 268 && mx < CW - 18 && my > fY && my < fY + 38) {
+        s.careerCreateStep = 4;
+        return;
+      }
+    }
+  }
+
+  // ── STEP 4: Biography ─────────────────────────────────────────────────────
+  private _rCareerCreateStep4() {
+    const ctx = this.ctx, s = this.state, cx = CW / 2;
+    if (!s.careerBiographyDraft) {
+      const team = TEAMS[s.careerCreateTeamIdx]!;
+      s.careerBiographyDraft = defaultBiography(team.abbr);
+      return;
+    }
+    const editing = s.careerEditingExisting;
+    this._rWizardHeader('BUILD YOUR PLAYER', editing ? 'EDITING BIOGRAPHY' : 'STEP 5 OF 5  ·  BIOGRAPHY');
+    if (!editing) this._rWizardDots(4);
+
+    // Editor pane (centered)
+    const epW = 580, epH = 380, epX = (CW - epW) / 2, epY = 60;
+    ctx.fillStyle = "rgba(20,30,55,0.45)";
+    ctx.beginPath(); ctx.roundRect(epX, epY, epW, epH, 8); ctx.fill();
+    ctx.strokeStyle = "rgba(255,255,255,0.10)"; ctx.lineWidth = 1; ctx.stroke();
+
+    ctx.fillStyle = "#d4af37"; ctx.font = 'bold 16px "Arial Black"'; ctx.textAlign = 'left';
+    ctx.fillText('BIOGRAPHY  ·  who is this player?', epX + 14, epY + 24);
+
+    const ctls = this._buildBiographyCtls();
+    const rowH = 36, rowW = epW - 28;
+    let rowY = epY + 40;
+    for (const c of ctls) {
+      if (rowY + rowH > epY + epH - 8) break;
+      this._drawAppRow(epX + 14, rowY, rowW, c.label, c.value);
+      rowY += rowH;
+    }
+
+    // Footer
+    const fY = CH - 50;
+    ctx.fillStyle = "rgba(255,255,255,0.08)";
+    ctx.beginPath(); ctx.roundRect(18, fY, 180, 38, 6); ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,0.55)"; ctx.font = 'bold 13px "Arial Black"';
+    ctx.textAlign = 'center'; ctx.fillText("◄ APPEARANCE", 108, fY + 25);
+
+    if (editing) {
+      ctx.fillStyle = "#1e8c42";
+      ctx.beginPath(); ctx.roundRect(CW - 248, fY, 230, 38, 6); ctx.fill();
+      ctx.strokeStyle = "#40e060"; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = "#fff"; ctx.font = 'bold 14px "Arial Black"';
+      ctx.textAlign = 'center'; ctx.fillText("✓ SAVE CHANGES", CW - 133, fY + 25);
+    } else {
+      ctx.fillStyle = "#1e8c42";
+      ctx.beginPath(); ctx.roundRect(CW - 268, fY, 250, 38, 6); ctx.fill();
+      ctx.strokeStyle = "#40e060"; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = "#fff"; ctx.font = 'bold 14px "Arial Black"';
+      ctx.textAlign = 'center';
+      const lbl = s.careerCreateTwoWay
+        ? `⚡ CREATE TWO-WAY (${s.careerCreatePos}/${s.careerCreatePos2})`
+        : `✓ CREATE ${(s.careerCreateName.trim() || 'PLAYER').toUpperCase()}`;
+      ctx.fillText(lbl, CW - 143, fY + 25);
+    }
+    void cx;
+  }
+
+  // ── CLICK: Step 4 ─────────────────────────────────────────────────────────
+  private _checkCareerCreateStep4(mx: number, my: number) {
+    const s = this.state;
+    if (!s.careerBiographyDraft) return;
+
+    // Header BACK — always returns to Step 3 (in edit mode, use footer CANCEL to abort)
+    if (mx > 14 && mx < 94 && my > 12 && my < 40) {
+      s.careerCreateStep = 3; return;
+    }
+
+    // Editor rows
+    const epW = 580, epH = 380, epX = (CW - epW) / 2, epY = 60;
+    const ctls = this._buildBiographyCtls();
+    const rowH = 36, rowW = epW - 28;
+    let rowY = epY + 40;
+    for (const c of ctls) {
+      if (rowY + rowH > epY + epH - 8) break;
+      const hit = this._hitAppRow(mx, my, epX + 14, rowY, rowW);
+      if (hit === 'left')  { c.cycle(-1); return; }
+      if (hit === 'right') { c.cycle( 1); return; }
+      rowY += rowH;
+    }
+
+    // Footer
+    const fY = CH - 50;
+    // BACK to APPEARANCE
+    if (mx > 18 && mx < 198 && my > fY && my < fY + 38) {
+      s.careerCreateStep = 3; return;
+    }
+    if (s.careerEditingExisting) {
+      if (mx > CW - 248 && mx < CW - 18 && my > fY && my < fY + 38) {
+        this._commitAppearanceEdit(); return;
+      }
+    } else {
+      // CREATE PLAYER
+      if (mx > CW - 268 && mx < CW - 18 && my > fY && my < fY + 38) {
+        this._finalizeCareerCreate();
+        return;
+      }
+    }
+  }
+
+  // ── Helpers: commit / cancel / finalize ──────────────────────────────────
+  private _finalizeCareerCreate() {
+    const s = this.state;
+    if (s.careerCreateName.trim().length < 2) return;
+    const team = TEAMS[s.careerCreateTeamIdx]!;
+    const opts: CreateCareerOpts = {
+      height: s.careerCreateHeight,
+      weight: s.careerCreateWeight,
+      isTwoWay: s.careerCreateTwoWay,
+      position2: s.careerCreateTwoWay ? s.careerCreatePos2 : undefined,
+      archetype2: s.careerCreateTwoWay ? s.careerCreateArch2 : undefined,
+      appearance: s.careerAppearanceDraft ?? undefined,
+      biography: s.careerBiographyDraft ?? undefined,
+      jerseyNumber: s.careerAppearanceDraft?.identity.jerseyNumber,
+    };
+    const newSlot = createCareerSlot(
+      this._careerActiveSlotIdx + 1,
+      s.careerCreateName.trim(),
+      s.careerCreatePos,
+      s.careerCreateArch,
+      team.abbr,
+      opts,
+    );
+    this._careerSlots = writeCareerSlot(this._careerActiveSlotIdx, newSlot);
+    s.activeCareer = newSlot;
+    s.careerCreateStep = 0;
+    s.careerAppearanceDraft = null;
+    s.careerBiographyDraft  = null;
+    s.careerEditingExisting = false;
+    s.phase = "career_home";
+  }
+
+  private _commitAppearanceEdit() {
+    const s = this.state;
+    if (!s.activeCareer) return;
+    if (s.careerAppearanceDraft) {
+      // Sync derived fields back to the slot
+      s.activeCareer.appearance = cloneAppearance(s.careerAppearanceDraft);
+    }
+    if (s.careerBiographyDraft) {
+      s.activeCareer.biography = cloneBiography(s.careerBiographyDraft);
+    }
+    s.activeCareer.version = 2;
+    s.activeCareer.lastPlayed = new Date().toISOString();
+    this._careerSlots = writeCareerSlot(this._careerActiveSlotIdx, s.activeCareer);
+    s.careerAppearanceDraft = null;
+    s.careerBiographyDraft  = null;
+    s.careerEditingExisting = false;
+    s.careerCreateStep = 0;
+    s.phase = "career_home";
+  }
+
+  private _cancelAppearanceEdit() {
+    const s = this.state;
+    s.careerAppearanceDraft = null;
+    s.careerBiographyDraft  = null;
+    s.careerEditingExisting = false;
+    s.careerCreateStep = 0;
+    s.phase = "career_home";
+  }
 
   // ── RENDER: Career Home (dashboard) ─────────────────────────────────────
   private rCareerHome() {
@@ -13650,9 +14430,10 @@ export class GameEngine {
     // ── Action buttons ────────────────────────────────────────────────────────
     const btnY2 = c3Y + c3H + 14;
     const btns = [
-      { label: "▶  PLAY NEXT GAME", bg: "#1a4099",                                fg: "#fff",                        w: 220 },
-      { label: "🏋  PRACTICE",       bg: "#0d3320",                                fg: "#44ff88",                     w: 160 },
-      { label: "◄  EXIT TO HUB",    bg: "rgba(255,255,255,0.08)",                 fg: "rgba(255,255,255,0.72)",      w: 160 },
+      { label: "▶  PLAY NEXT GAME", bg: "#1a4099",                                fg: "#fff",                        w: 200 },
+      { label: "🏋  PRACTICE",       bg: "#0d3320",                                fg: "#44ff88",                     w: 130 },
+      { label: "✎  EDIT LOOK",      bg: "rgba(110,80,160,0.32)",                  fg: "#d4afff",                     w: 140 },
+      { label: "◄  HUB",            bg: "rgba(255,255,255,0.08)",                 fg: "rgba(255,255,255,0.72)",      w: 110 },
     ];
     let bX = 14;
     btns.forEach(b => {
@@ -13737,6 +14518,12 @@ export class GameEngine {
         this.state.careerCreateTwoWay = false;
         this.state.careerCreatePos2 = 'CB';
         this.state.careerCreateArch2 = CAREER_ARCHETYPES['CB']![0]!;
+        // Reset Phase 2 drafts so they're built fresh from STEP 3
+        this.state.careerAppearanceDraft = null;
+        this.state.careerBiographyDraft  = null;
+        this.state.careerEditingExisting = false;
+        this.state.careerEditingField    = '';
+        this.state.careerAppearanceTab   = 'identity';
         this.state.phase = "career_create"; return;
       }
       // CANCEL — by = mY + 138
@@ -13770,8 +14557,8 @@ export class GameEngine {
       s.phase = "career_hub"; return;
     }
 
-    // PLAY NEXT GAME  (x=14, w=220)
-    if (mx > 14 && mx < 234 && my > btnY2 && my < btnY2 + 42) {
+    // PLAY NEXT GAME  (x=14, w=200)
+    if (mx > 14 && mx < 214 && my > btnY2 && my < btnY2 + 42) {
       const teamIdx = TEAMS.findIndex(t => t.abbr === career.teamAbbr);
       if (teamIdx >= 0) {
         s.selectedTeam1 = teamIdx;
@@ -13784,8 +14571,9 @@ export class GameEngine {
       return;
     }
 
-    // PRACTICE  (x=246, w=160)
-    if (mx > 246 && mx < 406 && my > btnY2 && my < btnY2 + 42) {
+    // PLAY NEXT GAME width updated to 200, so PRACTICE shifts to x=226
+    // PRACTICE  (x=226, w=130)
+    if (mx > 226 && mx < 356 && my > btnY2 && my < btnY2 + 42) {
       const teamIdx = TEAMS.findIndex(t => t.abbr === career.teamAbbr);
       if (teamIdx >= 0) {
         s.selectedTeam1 = teamIdx;
@@ -13797,8 +14585,29 @@ export class GameEngine {
       return;
     }
 
-    // EXIT TO HUB  (x=418, w=160)
-    if (mx > 418 && mx < 578 && my > btnY2 && my < btnY2 + 42) {
+    // EDIT LOOK  (x=368, w=140) — re-open appearance editor in edit mode
+    if (mx > 368 && mx < 508 && my > btnY2 && my < btnY2 + 42) {
+      const apr = career.appearance ?? defaultAppearance(career.position, career.playerName);
+      const bio = career.biography  ?? defaultBiography(career.teamAbbr);
+      s.careerAppearanceDraft = cloneAppearance(apr);
+      s.careerBiographyDraft  = cloneBiography(bio);
+      s.careerEditingExisting = true;
+      s.careerAppearanceTab   = 'identity';
+      s.careerEditingField    = '';
+      // Mirror creation-time fields so the editor's "preview" panel works
+      s.careerCreateName    = career.playerName;
+      s.careerCreatePos     = career.position;
+      s.careerCreateArch    = career.archetype;
+      s.careerCreateHeight  = career.height ?? POSITION_BODY_LIMITS[career.position]?.defH ?? 73;
+      s.careerCreateWeight  = career.weight ?? POSITION_BODY_LIMITS[career.position]?.defW ?? 215;
+      s.careerCreateTeamIdx = Math.max(0, TEAMS.findIndex(t => t.abbr === career.teamAbbr));
+      s.careerCreateStep    = 3;
+      s.phase = "career_create";
+      return;
+    }
+
+    // HUB  (x=520, w=110)
+    if (mx > 520 && mx < 630 && my > btnY2 && my < btnY2 + 42) {
       s.phase = "career_hub"; return;
     }
   }

@@ -311,4 +311,17 @@ export interface GameState {
   careerCreatePos2: string;
   /** Secondary archetype for two-way players. */
   careerCreateArch2: string;
+  // ── Phase 2 Appearance + Biography editor ──
+  /** Current sub-tab in the Step 3 appearance editor. */
+  careerAppearanceTab: import('./career').AppearanceTab;
+  /** Live appearance draft (mutated by the editor; copied to slot on save). */
+  careerAppearanceDraft: import('./career').AppearanceData | null;
+  /** Live biography draft. */
+  careerBiographyDraft: import('./career').BiographyData | null;
+  /** True when re-entering the editor from the Career Hub to edit an existing slot
+   *  (locks height + birthplace per spec; "SAVE" instead of "NEXT"). */
+  careerEditingExisting: boolean;
+  /** Index of the focused text input on Identity / Biography pages
+   *  (so keyboard input goes into the right field). 0 = none/blurred. */
+  careerEditingField: string;
 }

@@ -153,6 +153,22 @@ All 6 era descriptions updated with historically accurate Super Bowl champions a
 - **Settings Menu** (`settings_menu` phase): Commentary volume slider, enabled toggle, default difficulty, game speed, AI pass rush, QB accuracy, controls reference.
 - **Viewport**: `min(95vw, calc(95vh × 960/540))` — fills screen, locked 16:9
 
+## Career Creation Wizard (5-step v2)
+
+`career_create` phase routes by `careerCreateStep`:
+
+1. **Step 0** — Name + Position (offense/defense/special groups)
+2. **Step 1** — Physique (height/weight sliders) + Archetype + optional two-way
+3. **Step 2** — Team Select + adjusted-rating preview
+4. **Step 3** — **Appearance** (NBA-2K-tier; 7 sub-tabs: Identity / Skin / Face / Hair / Body / Tattoos / Gear) with live helmet+jersey preview pane
+5. **Step 4** — **Biography** (9 cyclers: birthplace, family, personality, motivation, fav team, fav player, academic, leadership, media) → CREATE PLAYER
+
+Editor uses generic `_drawAppRow` / `_hitAppRow` widgets fed by `_buildAppearanceCtls()` / `_buildBiographyCtls()` — same control list drives both renderer and click handler so layout = hit test (no orphan handlers).
+
+**Edit-from-hub**: `career_home → ✎ EDIT LOOK` clones slot into draft, re-enters Step 3 with `careerEditingExisting=true`. Footer shows CANCEL / SAVE CHANGES; switch to bio via "EDIT BIOGRAPHY ▶".
+
+Slot data (`career.ts` v2): `appearance: AppearanceData` (12 sub-interfaces) + `biography: BiographyData`. v1 saves auto-migrate on load via `defaultAppearance(pos, name)` + `defaultBiography(teamAbbr)`.
+
 ## Product Flow
 
 `Landing → Log In / Create Account / Guest → Favorite Team → Tutorial → Main Menu`
