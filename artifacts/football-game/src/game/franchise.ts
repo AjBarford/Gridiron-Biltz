@@ -297,56 +297,120 @@ function addStat(fr: FranchiseState, abbr: string, p: RatedPlayer, partial: Part
 const rnd = (lo: number, hi: number) => lo + Math.random() * (hi - lo);
 const ri  = (lo: number, hi: number) => Math.floor(rnd(lo, hi + 1));
 
+// ── Madden-style realism caps ───────────────────────────────────────────────
+// Per-game ceilings — even an outlier monster game can't exceed these.
+const PG_CAP = {
+  passYds: 480, passTD: 6, passInt: 4,
+  rushYds: 220, rushTD: 4,
+  recYds:  230, recTD: 4, rec: 14,
+};
+// Season totals — match historical NFL outlier maxes (Manning '13, Dickerson '84, Calvin '12).
+const SEASON_CAP = {
+  passYds: 6800, passTD: 60, passInt: 30,
+  rushYds: 2200, rushTD: 28,
+  recYds:  2300, recTD: 22,
+};
+
+/** Soft-cap add: never exceeds per-game cap, never pushes season total above cap.
+ *  Within the last 20% of the season cap, output is gently scaled (1.0× → 0.5×)
+ *  so credits taper smoothly instead of slamming into the ceiling. The final
+ *  `room` clamp guarantees the season total can't exceed seasonCap. */
+function capAdd(cur: number, add: number, perGame: number, seasonCap: number): number {
+  if (add <= 0) return 0;
+  const capped = Math.min(add, perGame);
+  const room = Math.max(0, seasonCap - cur);
+  if (room <= 0) return 0;
+  const softZone = seasonCap * 0.20;
+  if (room < softZone) {
+    // Smooth 1.0× (at edge of soft zone) → 0.5× (at the cap itself)
+    const factor = 0.5 + 0.5 * (room / softZone);
+    return Math.min(capped, room, Math.round(capped * factor));
+  }
+  return Math.min(capped, room);
+}
+
+/** Rating-driven multiplier — ovr 99 ≈ 1.20× baseline, ovr 70 ≈ 0.80×, ovr 60 ≈ 0.70×. */
+function ratingMult(ovr: number): number {
+  return 0.70 + Math.max(0, Math.min(40, ovr - 60)) * 0.0125;
+}
+
+/** Game-script variance: ~70% normal, ~20% off day (floor), ~10% breakout (ceiling). */
+function gameScriptMult(): number {
+  const r = Math.random();
+  if (r < 0.20) return 0.55 + Math.random() * 0.25;   // off day  (0.55-0.80)
+  if (r < 0.90) return 0.85 + Math.random() * 0.30;   // average  (0.85-1.15)
+  return 1.20 + Math.random() * 0.25;                 // breakout (1.20-1.45)
+}
+
 /** Distribute a team's per-game offensive output to its skill-position stars.
- *  scored = team points, opp = opponent points (used to scale yardage). */
+ *  scored = team points, opp = opponent points (used to scale yardage).
+ *  Applies per-game ceilings, season caps, rating-driven means, and game-script
+ *  variance so league leaders end up in real NFL ranges (4500-5800 typical, 6800 max). */
 function creditOffense(fr: FranchiseState, abbr: string, scored: number, opp: number) {
-  const qb = topAt(abbr, 'QB');
-  const rb = topAt(abbr, 'RB');
+  const qb  = topAt(abbr, 'QB');
+  const rb  = topAt(abbr, 'RB');
   const wrs = topNAt(abbr, 'WR', 3);
-  const te = topAt(abbr, 'TE');
-  // Yardage scales with points and is flavoured by opponent strength
-  const passVol = clampN(180 + scored * 7 + opp * 2 + rnd(-60, 70), 90, 480);
-  const rushVol = clampN(60 + scored * 3 + rnd(-30, 50), 30, 220);
+  const te  = topAt(abbr, 'TE');
+  // Lower base means than before; rating + variance push elites up but cap holds.
+  // Average passVol ~250/game → ~4250/season baseline; rating-mult & breakouts lift elites to 5500+.
+  const basePass = 130 + scored * 4.2 + opp * 1.3 + rnd(-40, 50);
+  const baseRush = 55  + scored * 2.4 + rnd(-25, 35);
+
   // QB
   if (qb) {
+    const rm = ratingMult(qb.ovr);
+    const gs = gameScriptMult();
+    const rawPass = Math.max(40, basePass * rm * gs);
+    const rawTD   = Math.max(0, scored / 11) * rm * gs + rnd(-0.6, 1.2);
+    const rawInt  = ri(0, 2) + (gs < 0.85 ? 1 : 0); // off-day → more INTs
+    const cur = fr.seasonStats[playerKey(abbr, qb)] ?? emptyStat();
     addStat(fr, abbr, qb, {
       games: 1,
-      passYds: Math.round(passVol),
-      passTD: Math.max(0, Math.round(scored / 10) + ri(-1, 2)),
-      passInt: ri(0, 2),
+      passYds: capAdd(cur.passYds, Math.round(rawPass), PG_CAP.passYds, SEASON_CAP.passYds),
+      passTD:  capAdd(cur.passTD,  Math.round(rawTD),   PG_CAP.passTD,  SEASON_CAP.passTD),
+      passInt: capAdd(cur.passInt, rawInt,              PG_CAP.passInt, SEASON_CAP.passInt),
     });
   }
   // RB
   if (rb) {
+    const rm = ratingMult(rb.ovr);
+    const gs = gameScriptMult();
+    const rawRush = Math.max(15, baseRush * rm * gs);
+    const rawTD   = Math.max(0, scored / 24) * rm * gs + rnd(-0.4, 0.8);
+    const cur = fr.seasonStats[playerKey(abbr, rb)] ?? emptyStat();
     addStat(fr, abbr, rb, {
       games: 1,
-      rushYds: Math.round(rushVol),
-      rushTD: Math.max(0, Math.round(scored / 22) + ri(0, 1)),
+      rushYds: capAdd(cur.rushYds, Math.round(rawRush), PG_CAP.rushYds, SEASON_CAP.rushYds),
+      rushTD:  capAdd(cur.rushTD,  Math.round(rawTD),   PG_CAP.rushTD,  SEASON_CAP.rushTD),
     });
   }
-  // WRs (split passVol roughly 45/30/15)
-  if (wrs[0]) {
-    addStat(fr, abbr, wrs[0], {
+  // WRs (45/28/15 split of pass volume — rating + variance applied per-receiver)
+  const splits = [0.45, 0.28, 0.15];
+  for (let i = 0; i < wrs.length && i < 3; i++) {
+    const w = wrs[i]!;
+    const rm = ratingMult(w.ovr);
+    const gs = gameScriptMult();
+    const rawRec  = Math.max(8, basePass * splits[i]! * rm * gs);
+    const rawCnt  = Math.max(0, Math.round(rawRec / 14) + ri(-1, 2));
+    const rawTD   = Math.max(0, scored / 28) * rm * gs + rnd(-0.4, 0.7);
+    const cur = fr.seasonStats[playerKey(abbr, w)] ?? emptyStat();
+    addStat(fr, abbr, w, {
       games: 1,
-      rec: ri(4, 9),
-      recYds: Math.round(passVol * 0.45 + rnd(-20, 30)),
-      recTD: Math.max(0, Math.round(scored / 24) + ri(0, 1)),
-    });
-  }
-  if (wrs[1]) {
-    addStat(fr, abbr, wrs[1], {
-      games: 1,
-      rec: ri(2, 6),
-      recYds: Math.round(passVol * 0.28 + rnd(-15, 20)),
-      recTD: ri(0, 1),
+      rec:    capAdd(cur.rec,    rawCnt,              PG_CAP.rec,   400),
+      recYds: capAdd(cur.recYds, Math.round(rawRec),  PG_CAP.recYds, SEASON_CAP.recYds),
+      recTD:  capAdd(cur.recTD,  Math.round(rawTD),   PG_CAP.recTD,  SEASON_CAP.recTD),
     });
   }
   if (te) {
+    const rm = ratingMult(te.ovr);
+    const gs = gameScriptMult();
+    const rawRec = Math.max(5, basePass * 0.16 * rm * gs);
+    const cur = fr.seasonStats[playerKey(abbr, te)] ?? emptyStat();
     addStat(fr, abbr, te, {
       games: 1,
-      rec: ri(2, 5),
-      recYds: Math.round(passVol * 0.18 + rnd(-10, 18)),
-      recTD: ri(0, 1),
+      rec:    capAdd(cur.rec,    ri(2, 5),                  PG_CAP.rec,   220),
+      recYds: capAdd(cur.recYds, Math.round(rawRec),        PG_CAP.recYds, 1600),
+      recTD:  capAdd(cur.recTD,  ri(0, 1),                  PG_CAP.recTD, 14),
     });
   }
 }
@@ -1113,10 +1177,37 @@ export function computeDraftOrder(fr: FranchiseState): number[] {
   return out;
 }
 
+/** Canon rookie prospects — real-world names anchored at known board slots.
+ *  Seeded into every generated draft class so users see familiar names. */
+const CANON_PROSPECTS: Array<{ name: string; pos: Position; arch: Archetype; trueOvr: number; college: string; age: number }> = [
+  { name: 'Jeremiah Love',  pos: 'RB', arch: 'Elusive',           trueOvr: 88, college: 'Notre Dame', age: 21 },
+  { name: 'Drew Allar',     pos: 'QB', arch: 'Gunslinger',        trueOvr: 84, college: 'Penn State', age: 22 },
+  { name: 'Caleb Downs',    pos: 'FS', arch: 'Ball Hawk',         trueOvr: 90, college: 'Ohio State', age: 21 },
+  { name: 'Ryan Williams',  pos: 'WR', arch: 'Deep Threat',       trueOvr: 86, college: 'Alabama',    age: 20 },
+];
+
 /** Generate a fresh 224-prospect class for the given draft year. */
 export function generateDraftClass(year: number): DraftClass {
   const prospects: Prospect[] = [];
-  for (let i = 0; i < 224; i++) prospects.push(makeProspect(i));
+  // Seed canon names first (locked into the top of the board)
+  for (const c of CANON_PROSPECTS) {
+    _prospectCounter++;
+    const noise = ri(-4, 4);
+    prospects.push({
+      id: `p${_prospectCounter}_${Date.now() % 100000}`,
+      name: c.name,
+      pos: c.pos,
+      age: c.age,
+      college: c.college,
+      hometown: HOMETOWNS[ri(0, HOMETOWNS.length - 1)]!,
+      arch: c.arch,
+      trueOvr: c.trueOvr,
+      scoutedOvr: clampN(c.trueOvr + noise, 50, 99),
+      scoutGrade: 0,
+      trueRatings: rollTrueRatings(c.pos, c.trueOvr),
+    });
+  }
+  for (let i = CANON_PROSPECTS.length; i < 224; i++) prospects.push(makeProspect(i));
   // Sort by true OVR descending so the natural order roughly matches "consensus board"
   prospects.sort((a, b) => b.trueOvr - a.trueOvr);
   return {

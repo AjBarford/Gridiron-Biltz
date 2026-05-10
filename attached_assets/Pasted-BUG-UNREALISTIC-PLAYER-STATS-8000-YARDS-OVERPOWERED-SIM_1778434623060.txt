@@ -1,0 +1,88 @@
+BUG: UNREALISTIC PLAYER STATS (8000 YARDS, OVERPOWERED SIM)
+Problem
+
+CPU simulation generates unrealistic NFL stats (e.g., 8000-yard seasons, broken overpowered players).
+
+CORE GOAL
+
+Make franchise mode feel like:
+
+Real NFL statistical ranges
+Madden-style simulation logic
+Balanced player progression
+Rare but possible “superstar outliers”
+FIX 1: STATISTIC CAPS (REALISM BOUNDS)
+QB Passing Yards
+Elite season: 4,500–5,800 yards
+Historical outlier max: ~6,500 yards
+HARD CAP: 6,800 yards
+RB Rushing Yards
+Elite: 1,200–1,800 yards
+Outlier max: 2,200 yards
+WR Receiving Yards
+Elite: 1,200–1,800 yards
+Outlier max: 2,100–2,300 yards
+Touchdowns
+QB: max ~60
+RB: max ~25
+WR: max ~20–25
+FIX 2: SIMULATION LOGIC TUNING
+Add League Balance System:
+
+Each season must include:
+
+Injuries (realistic frequency)
+Defensive adjustments
+Game script variance
+Weather impact
+QB regression years
+Breakout seasons (rare)
+Player Performance Formula (concept):
+Skill rating
+Team scheme fit
+O-line / defense strength
+Game difficulty
+Random variance factor (small)
+FIX 3: PLAYER ATTRIBUTE OVERPOWERING CONTROL
+Problem
+
+Created players can break realism too easily.
+
+FIX
+
+Add a "Superstar Ceiling System"
+
+Each player has:
+
+Floor performance (bad games)
+Average expected performance
+Ceiling (rare peak games)
+
+Even 99 OVR players:
+
+Do NOT dominate every game
+Have variance like real athletes
+FIX 4: REAL PLAYER ROSTER ACCURACY
+
+Update roster data:
+
+Jaylen Waddle → NOT a rookie (established NFL WR)
+Jakobi Meyers → NOT a rookie (veteran WR)
+Tua Tagovailoa → assigned to Falcons (per your custom universe rules)
+David Montgomery → assigned to Texans
+Jeremiah Love → rookie
+Rule:
+Maintain a dynamic roster database that supports:
+Trades
+Custom universe edits
+Locked historical accuracy toggles
+FINAL QUALITY GOALS
+
+After fixes:
+
+PC keyboard always works regardless of settings
+On-screen keyboard appears/disappears correctly
+Mobile and PC input never conflict
+Franchise stats look like real NFL seasons
+Superstars exist but don’t break the game
+Simulation feels like Madden-level realism, not arcade chaos

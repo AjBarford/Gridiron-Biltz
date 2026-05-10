@@ -53,7 +53,8 @@ Current phases (abridged): `landing → guest_warning / favorite_team → tutori
 
 **2026 Canon overrides** (custom universe):
 - NYG: QB J. Dart, RB C. Skattebo | TEN: QB C. Ward, HC Robert Saleh, OC Brian Daboll
-- LVR: QB F. Mendoza, QB2 K. Cousins | ATL: QB T. Tagovailoa | MIA: QB M. Willis
+- LVR: QB F. Mendoza, QB2 K. Cousins | ATL: QB T. Tagovailoa | MIA: QB M. Willis (Tua removed from MIA)
+- HOU: RB2 D. Montgomery (added) | LVR WR J. Meyers (established veteran) | DEN WR J. Waddle (established)
 - NOS: QB T. Shough, RB T. Etienne | IND: QB D. Jones | DEN: WR J. Waddle
 - LAR: WR D. Adams | CIN: DL D. Lawrence | BAL: RB T. Hickerson #33
 - Tyreek Hill: free agent (removed from all rosters)
@@ -77,6 +78,19 @@ Three CPU branches read `ROSTER_DB_2026[abbr].coaching`:
 ## Franchise Mode
 
 Single-season sim. State in `FranchiseState` → `localStorage` (`gridiron_franchise_v1` v:2).
+
+### Sim Realism (Madden-style caps + variance)
+
+`creditOffense()` applies four layers so league leaders land in real NFL ranges:
+1. **Per-game ceilings** — `PG_CAP = { passYds:480, passTD:6, rushYds:220, rushTD:4, recYds:230, recTD:4 }`
+2. **Season caps** — `SEASON_CAP = { passYds:6800, passTD:60, rushYds:2200, rushTD:28, recYds:2300, recTD:22 }`. Targets historical outlier maxes (Manning '13, Dickerson '84, Calvin '12).
+3. **Rating multiplier** — `ratingMult(ovr)`: 0.70× at 60 OVR, 1.20× at 99 OVR. Elite QBs trend toward 5500+, average toward 4200.
+4. **Game-script variance** — `gameScriptMult()`: 20% off-day (0.55-0.80×), 70% normal (0.85-1.15×), 10% breakout (1.20-1.45×). Even 99 OVR players have bad games.
+5. **Soft taper** — `capAdd()` shrinks credits in the last 20% of the season cap, so totals approach the ceiling smoothly instead of slamming into it mid-game.
+
+### Canon rookie prospects
+
+`CANON_PROSPECTS[]` (top of `generateDraftClass`) seeds real-world names into every draft class. Currently: Jeremiah Love (RB, Notre Dame, 88), Drew Allar (QB, Penn State, 84), Caleb Downs (FS, Ohio State, 90), Ryan Williams (WR, Alabama, 86). Add new entries here to expand the rookie canon.
 
 - **Slots** (6 save slots) → Era label (Classic/Modern/Expansion) → Role (Coach/GM/Owner/Legend) → Team
 - **Schedule**: 17 weeks (15 in-conference round-robin + 2 cross-conf). `simGame()` = top-22 OVR avg ± home field ± random spread.

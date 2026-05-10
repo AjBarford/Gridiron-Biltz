@@ -10,7 +10,7 @@ export const TEAMS: NFLTeam[] = [
       WR: [{ num:14, name:'K. Coleman' }, { num:11, name:'C. Samuel' }],
     } },
   { name: 'Miami D',         city: 'Miami',         abbr: 'MIA', primary: '#008E97', secondary: '#FC4C02', textColor: '#ffffff',
-    roster: { QB:[{num:7,name:'M. Willis',style:'Scrambler'},{num:1,name:'T. Tagovailoa'}], RB:[{num:2,name:'D. Achane'}], WR:[{num:11,name:'O. Beckham Jr.'}] } },
+    roster: { QB:[{num:7,name:'M. Willis',style:'Scrambler'}], RB:[{num:2,name:'D. Achane'}], WR:[{num:11,name:'O. Beckham Jr.'},{num:17,name:'J. Waddle'}] } },
   { name: 'New England P',   city: 'New England',   abbr: 'NEP', primary: '#002244', secondary: '#C60C30', textColor: '#ffffff',
     roster: { QB:[{num:10,name:'D. Maye'}], RB:[{num:38,name:'R. Stevenson'}] } },
   { name: 'New York J',      city: 'New York',      abbr: 'NYJ', primary: '#125740', secondary: '#ffffff', textColor: '#ffffff',
@@ -40,7 +40,7 @@ export const TEAMS: NFLTeam[] = [
     } },
   // AFC South
   { name: 'Houston T',       city: 'Houston',       abbr: 'HOU', primary: '#03202F', secondary: '#A71930', textColor: '#ffffff',
-    roster: { QB:[{num:7,name:'C. Stroud',style:'Cannon Arm'}], WR:[{num:3,name:'N. Collins'}] } },
+    roster: { QB:[{num:7,name:'C. Stroud',style:'Cannon Arm'}], RB:[{num:25,name:'J. Mixon'},{num:26,name:'D. Montgomery',style:'Tank'}], WR:[{num:3,name:'N. Collins'}] } },
   { name: 'Indianapolis C',  city: 'Indianapolis',  abbr: 'IND', primary: '#002C5F', secondary: '#A2AAAD', textColor: '#ffffff',
     roster: {
       QB:[{num:8,name:'D. Jones'}],
@@ -83,7 +83,7 @@ export const TEAMS: NFLTeam[] = [
   { name: 'Chicago B',       city: 'Chicago',       abbr: 'CHI', primary: '#0B162A', secondary: '#C83803', textColor: '#ffffff',
     roster: { QB:[{num:18,name:'C. Williams'}], WR:[{num:10,name:'D.J. Moore'}] } },
   { name: 'Detroit L',       city: 'Detroit',       abbr: 'DET', primary: '#0076B6', secondary: '#B0B7BC', textColor: '#ffffff',
-    roster: { QB:[{num:16,name:'J. Goff'}], RB:[{num:0,name:'J. Gibbs'},{num:26,name:'D. Montgomery',style:'Tank'}] } },
+    roster: { QB:[{num:16,name:'J. Goff'}], RB:[{num:0,name:'J. Gibbs'},{num:35,name:'C. Reynolds',style:'Tank'}] } },
   { name: 'Green Bay P',     city: 'Green Bay',     abbr: 'GBP', primary: '#203731', secondary: '#FFB612', textColor: '#ffffff',
     roster: {
       QB:[{num:10,name:'J. Love',style:'Cannon Arm'}],
