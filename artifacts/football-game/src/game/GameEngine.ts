@@ -589,6 +589,7 @@ export class GameEngine {
             "settings_menu",
             "practice_setup",
             "practice_eval",
+            "minigames_menu",
             "player_profile",
             "career_hub",
             "career_slot_menu",
@@ -792,6 +793,7 @@ export class GameEngine {
         "settings_menu",
         "practice_setup",
         "practice_eval",
+        "minigames_menu",
         "player_profile",
         "career_hub",
         "career_slot_menu",
@@ -915,8 +917,9 @@ export class GameEngine {
     if (ph === "franchise_boxscores")   { this.checkFranchiseBoxScoresClick(x, y); return; }
     if (ph === "franchise_depthchart")  { this.checkFranchiseDepthChartClick(x, y); return; }
     if (ph === "franchise_coaching_carousel") { this.checkFranchiseCoachingCarouselClick(x, y); return; }
-    if (ph === "practice_setup") { this.checkPracticeSetupClick(x, y); return; }
-    if (ph === "practice_eval")  { this.checkPracticeEvalClick(x, y);  return; }
+    if (ph === "practice_setup")  { this.checkPracticeSetupClick(x, y);  return; }
+    if (ph === "practice_eval")   { this.checkPracticeEvalClick(x, y);   return; }
+    if (ph === "minigames_menu")  { this.checkMinigamesMenuClick(x, y);  return; }
     if (ph === "franchise_stats") { this.checkFranchiseStatsClick(x, y); return; }
     if (ph === "player_profile")  { this.checkPlayerProfileClick(x, y); return; }
     if (ph === "career_hub")       { this.checkCareerHubClick(x, y); return; }
@@ -1144,6 +1147,8 @@ export class GameEngine {
       celebrationTimer: 0,
       practiceMode: false,
       practiceDrill: 'scrimmage',
+      practiceSituation: 'third_long',
+      practiceLabMode: false,
       practiceEvalResult: null,
       profilePlayer: null,
       activeCareer: null,
@@ -3768,6 +3773,8 @@ export class GameEngine {
 
   // ─── AI ──────────────────────────────────────────────
   private doAI(dt: number, ballInAir: boolean) {
+    // Playbook Lab: defense stands back so user can freely test routes and plays
+    if (this.state.practiceLabMode) return;
     const ds = DIFF[this.state.difficulty];
     const carrier = this.players.find((p) => p.isCarrier && !p.isTackled);
     const defFormation = this.state.selectedDefPlay?.id ?? "man_coverage";
@@ -4657,6 +4664,7 @@ export class GameEngine {
     else if (ph === "franchise_coaching_carousel") this.rFranchiseCoachingCarousel();
     else if (ph === "practice_setup") this.rPracticeSetup();
     else if (ph === "practice_eval")  this.rPracticeEval();
+    else if (ph === "minigames_menu") this.rMinigamesMenu();
     else if (ph === "career_hub")       this.rCareerHub();
     else if (ph === "career_slot_menu") this.rCareerSlotMenu();
     else if (ph === "career_create")    this.rCareerCreate();
@@ -11447,7 +11455,7 @@ export class GameEngine {
     // Header
     ctx.fillStyle = "rgba(255,255,255,0.06)"; ctx.fillRect(0, 0, CW, 52);
     ctx.fillStyle = "#40e060"; ctx.font = 'bold 22px "Arial Black",sans-serif';
-    ctx.textAlign = "center"; ctx.fillText("PRACTICE MODE", cx, 34);
+    ctx.textAlign = "center"; ctx.fillText("PRACTICE HUB", cx, 34);
     ctx.fillStyle = "rgba(255,255,255,0.35)"; ctx.font = "11px Arial";
     ctx.fillText("Sharpen your skills — no Franchise impact", cx, 48);
     ctx.fillStyle = "rgba(255,255,255,0.12)"; ctx.beginPath();
@@ -11455,8 +11463,12 @@ export class GameEngine {
     ctx.fillStyle = "#aac8ff"; ctx.font = 'bold 12px Arial'; ctx.textAlign = "left";
     ctx.fillText("\u25c4 BACK", 30, 30);
 
+    // Divider
+    ctx.fillStyle = "rgba(255,255,255,0.07)";
+    ctx.fillRect(372, 58, 1, CH - 68);
+
     // ── Left: Team pickers ─────────────────────────────────────────────────
-    const LX = 52, LW = 370;
+    const LX = 18, LW = 350;
     const drawTeamCard = (label: string, teamIdx: number, cardY: number) => {
       const tm = TEAMS[teamIdx]!;
       ctx.fillStyle = "rgba(255,255,255,0.45)"; ctx.font = 'bold 10px "Arial Black"';
@@ -11464,8 +11476,7 @@ export class GameEngine {
       ctx.fillStyle = tm.primary;
       ctx.beginPath(); ctx.roundRect(LX, cardY + 6, LW, 82, 8); ctx.fill();
       ctx.fillStyle = tm.secondary;
-      ctx.fillRect(LX, cardY + 6, 6, 82);
-      ctx.beginPath(); ctx.roundRect(LX, cardY + 6, 6, 82, [8,0,0,8]); ctx.fill();
+      ctx.beginPath(); ctx.roundRect(LX, cardY + 6, 6, 82, [8, 0, 0, 8]); ctx.fill();
       ctx.fillStyle = tm.textColor;
       ctx.font = 'bold 34px "Arial Black",sans-serif'; ctx.textAlign = "center";
       ctx.fillText(tm.abbr, LX + LW / 2, cardY + 58);
@@ -11480,35 +11491,83 @@ export class GameEngine {
       ctx.fillText("►", LX + LW - 21, ay + 20);
     };
     drawTeamCard("YOUR TEAM", s.selectedTeam1, 60);
-    drawTeamCard("OPPONENT", s.selectedTeam2, 166);
+    drawTeamCard("OPPONENT",  s.selectedTeam2, 162);
 
-    // ── Right: Drill picker ────────────────────────────────────────────────
-    const RX = LX + LW + 20, RW = CW - RX - 14, DY = 60;
+    // Minigames button (left panel, below team cards)
+    const mgY = 264;
+    ctx.fillStyle = "rgba(255,200,50,0.08)"; ctx.beginPath();
+    ctx.roundRect(LX, mgY, LW, 36, 8); ctx.fill();
+    ctx.strokeStyle = "rgba(255,200,50,0.30)"; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = "#ffc840"; ctx.font = 'bold 13px "Arial Black"'; ctx.textAlign = "center";
+    ctx.fillText("MINIGAMES", LX + LW / 2, mgY + 24);
+    ctx.fillStyle = "rgba(255,200,50,0.55)"; ctx.font = "10px Arial";
+    ctx.fillText("QB Accuracy · WR Catch Lab · 2-Min Challenge", LX + LW / 2, mgY + 40);
+
+    // ── Right: Drill picker (2-col × 3-row grid) ───────────────────────────
+    const RX = 382, RW = CW - RX - 14;
+    const colW = (RW - 10) / 2, cardH = 62, DY = 70;
     ctx.fillStyle = "rgba(255,255,255,0.45)"; ctx.font = 'bold 10px "Arial Black"';
-    ctx.textAlign = "left"; ctx.fillText("DRILL TYPE", RX, DY);
+    ctx.textAlign = "left"; ctx.fillText("DRILL TYPE", RX, 58);
 
-    const drills: { id: typeof s.practiceDrill; label: string; desc: string }[] = [
-      { id: "scrimmage",    label: "Full Scrimmage",   desc: "Normal game from kickoff, no stakes" },
-      { id: "2min",         label: "2-Minute Drill",   desc: "2:00 left, own 20, game on the line" },
-      { id: "redzone",      label: "Red Zone",         desc: "1st & 10 from opponent 15-yard line" },
-      { id: "special_teams",label: "Special Teams",    desc: "Kickoff, punts, and field goals" },
+    const drills: { id: typeof s.practiceDrill; label: string; desc: string; tag?: string }[] = [
+      { id: "scrimmage",     label: "Full Scrimmage",  desc: "Normal game from kickoff" },
+      { id: "2min",          label: "2-Minute Drill",  desc: "Down 3, own 25, 2:00 left" },
+      { id: "redzone",       label: "Red Zone",        desc: "1st & 10 from opp. 15-yard line" },
+      { id: "situational",   label: "Situational",     desc: "Choose your scenario", tag: "NEW" },
+      { id: "lab",           label: "Playbook Lab",    desc: "No defense — run routes freely", tag: "NEW" },
+      { id: "special_teams", label: "Special Teams",   desc: "Kickoff, punts, field goals" },
     ];
+
     drills.forEach((d, i) => {
-      const dy = DY + 8 + i * 70;
+      const col = i % 2, row = Math.floor(i / 2);
+      const dx = RX + col * (colW + 10);
+      const dy = DY + row * (cardH + 8);
       const sel = s.practiceDrill === d.id;
       ctx.fillStyle = sel ? "rgba(64,224,96,0.12)" : "rgba(255,255,255,0.04)";
-      ctx.beginPath(); ctx.roundRect(RX, dy, RW, 58, 8); ctx.fill();
+      ctx.beginPath(); ctx.roundRect(dx, dy, colW, cardH, 8); ctx.fill();
       ctx.strokeStyle = sel ? "#40e060" : "rgba(255,255,255,0.08)";
       ctx.lineWidth = sel ? 2 : 1; ctx.stroke();
-      ctx.fillStyle = sel ? "#40e060" : "#fff"; ctx.font = 'bold 13px "Arial Black"';
-      ctx.textAlign = "left"; ctx.fillText(d.label, RX + 12, dy + 24);
-      ctx.fillStyle = "rgba(255,255,255,0.40)"; ctx.font = "11px Arial";
-      ctx.fillText(d.desc, RX + 12, dy + 42);
+      ctx.fillStyle = sel ? "#40e060" : "#e0e8ff"; ctx.font = 'bold 12px "Arial Black"';
+      ctx.textAlign = "left"; ctx.fillText(d.label, dx + 12, dy + 24);
+      ctx.fillStyle = "rgba(255,255,255,0.38)"; ctx.font = "10px Arial";
+      ctx.fillText(d.desc, dx + 12, dy + 42);
       if (sel) {
         ctx.fillStyle = "#40e060"; ctx.textAlign = "right";
-        ctx.fillText("✓", RX + RW - 12, dy + 24);
+        ctx.fillText("✓", dx + colW - 10, dy + 24);
+      }
+      if (d.tag) {
+        ctx.fillStyle = "rgba(255,160,50,0.18)";
+        ctx.beginPath(); ctx.roundRect(dx + colW - 42, dy + 8, 32, 16, 4); ctx.fill();
+        ctx.fillStyle = "#ffaa33"; ctx.font = 'bold 9px "Arial Black"'; ctx.textAlign = "center";
+        ctx.fillText(d.tag, dx + colW - 26, dy + 20);
       }
     });
+
+    // ── Situational sub-picker (visible when situational drill selected) ────
+    if (s.practiceDrill === "situational") {
+      const sY = DY + 3 * (cardH + 8) + 6;
+      ctx.fillStyle = "rgba(255,255,255,0.35)"; ctx.font = 'bold 9px "Arial Black"';
+      ctx.textAlign = "left"; ctx.fillText("SELECT SCENARIO:", RX, sY);
+      const situations: { id: typeof s.practiceSituation; label: string }[] = [
+        { id: "third_long",   label: "3rd & Long" },
+        { id: "redzone",      label: "Red Zone" },
+        { id: "goal_line",    label: "Goal Line" },
+        { id: "2min_warning", label: "2-Min Warning" },
+      ];
+      const pillW = (RW - 18) / 4;
+      situations.forEach((sit, i) => {
+        const px = RX + i * (pillW + 6);
+        const py = sY + 10;
+        const selSit = s.practiceSituation === sit.id;
+        ctx.fillStyle = selSit ? "rgba(64,224,96,0.18)" : "rgba(255,255,255,0.05)";
+        ctx.beginPath(); ctx.roundRect(px, py, pillW, 28, 6); ctx.fill();
+        ctx.strokeStyle = selSit ? "#40e060" : "rgba(255,255,255,0.12)";
+        ctx.lineWidth = 1; ctx.stroke();
+        ctx.fillStyle = selSit ? "#40e060" : "#b0c4de";
+        ctx.font = 'bold 10px "Arial Black"'; ctx.textAlign = "center";
+        ctx.fillText(sit.label, px + pillW / 2, py + 18);
+      });
+    }
 
     // ── Start button ──────────────────────────────────────────────────────
     const btnY = CH - 54, btnW = 280;
@@ -11522,12 +11581,14 @@ export class GameEngine {
 
   private checkPracticeSetupClick(mx: number, my: number) {
     const s = this.state, cx = CW / 2;
-    const LX = 52, LW = 370;
-    const RX = LX + LW + 20, RW = CW - RX - 14, DY = 60;
+    const LX = 18, LW = 350;
+    const RX = 382, RW = CW - RX - 14;
+    const colW = (RW - 10) / 2, cardH = 62, DY = 70;
 
+    // Back button
     if (mx > 14 && mx < 102 && my > 12 && my < 40) { s.phase = "main_menu"; return; }
 
-    // Your team arrows (card at cardY=60, arrows at cardY+30=90)
+    // Your team arrows (card at y=60, arrows at cardY+30=90)
     const ay1 = 60 + 30;
     if (my > ay1 && my < ay1 + 30) {
       if (mx > LX + 8 && mx < LX + 34) {
@@ -11538,8 +11599,8 @@ export class GameEngine {
       }
     }
 
-    // Opponent arrows (card at cardY=166, arrows at cardY+30=196)
-    const ay2 = 166 + 30;
+    // Opponent arrows (card at y=162, arrows at cardY+30=192)
+    const ay2 = 162 + 30;
     if (my > ay2 && my < ay2 + 30) {
       if (mx > LX + 8 && mx < LX + 34) {
         s.selectedTeam2 = (s.selectedTeam2 - 1 + TEAMS.length) % TEAMS.length; return;
@@ -11549,22 +11610,200 @@ export class GameEngine {
       }
     }
 
-    // Drill selection
-    const drillIds: (typeof s.practiceDrill)[] = ["scrimmage", "2min", "redzone", "special_teams"];
+    // Minigames button (y=264, h=36)
+    if (mx > LX && mx < LX + LW && my > 264 && my < 300) {
+      s.phase = "minigames_menu"; return;
+    }
+
+    // Drill cards (2 cols × 3 rows)
+    const drillIds: (typeof s.practiceDrill)[] = [
+      "scrimmage", "2min", "redzone", "situational", "lab", "special_teams",
+    ];
     for (let i = 0; i < drillIds.length; i++) {
-      const dy = DY + 8 + i * 70;
-      if (mx > RX && mx < RX + RW && my > dy && my < dy + 58) {
+      const col = i % 2, row = Math.floor(i / 2);
+      const dx = RX + col * (colW + 10);
+      const dy = DY + row * (cardH + 8);
+      if (mx > dx && mx < dx + colW && my > dy && my < dy + cardH) {
         s.practiceDrill = drillIds[i]!; return;
       }
     }
 
-    // Start button — skip match_prep, go straight to game
+    // Situational sub-picker pills
+    if (s.practiceDrill === "situational") {
+      const sY = DY + 3 * (cardH + 8) + 16; // pill row y
+      const pillW = (RW - 18) / 4;
+      const situations: (typeof s.practiceSituation)[] = [
+        "third_long", "redzone", "goal_line", "2min_warning",
+      ];
+      for (let i = 0; i < situations.length; i++) {
+        const px = RX + i * (pillW + 6);
+        if (mx > px && mx < px + pillW && my > sY && my < sY + 28) {
+          s.practiceSituation = situations[i]!; return;
+        }
+      }
+    }
+
+    // Start button
     const btnY = CH - 54, btnW = 280;
     if (mx > cx - btnW / 2 && mx < cx + btnW / 2 && my > btnY && my < btnY + 40) {
       s.practiceMode = true;
       s.controlledTeam = "home";
-      this.startGame();
+      if (s.practiceDrill === "scrimmage" || s.practiceDrill === "special_teams") {
+        this.startGame(); // full broadcast intro + kickoff
+      } else {
+        this.startPracticeDrillDirect(); // skip to play_call immediately
+      }
     }
+  }
+
+  // ── Direct practice drill start: bypasses broadcast intro, jumps to play_call ──
+  private startPracticeDrillDirect() {
+    const s = this.state;
+    s.homeTeam  = TEAMS[s.selectedTeam1]!;
+    s.awayTeam  = TEAMS[s.selectedTeam2]!;
+    s.homeScore = 0; s.awayScore = 0;
+    s.quarter   = 1; s.timeRemaining = 900;
+    s.possession = s.controlledTeam;
+    s.fieldPosition = 20;
+    s.down = 1; s.distance = 10;
+    s.coinTossWinner = null;
+    s.kickingTeam = "away";
+    s.phaseTimer  = 0;
+    s.selectedPlay    = null;
+    s.selectedDefPlay = null;
+    s.practiceLabMode = false;
+    s.gameStats = {};
+    this.particles = [];
+    this.commentaryText  = "";
+    this.commentaryTimer = 0;
+    this.camera.x = FW / 2;
+    this.camera.y = FH / 2;
+    this.camera.zoom = 1.0;
+    this.camera.targetZoom = 1.0;
+    const isHome = s.controlledTeam === "home";
+
+    switch (s.practiceDrill) {
+      case "2min":
+        s.quarter = 4; s.timeRemaining = 120; s.fieldPosition = 25;
+        s.homeScore = isHome ? 0 : 3; s.awayScore = isHome ? 3 : 0;
+        break;
+      case "redzone":
+        s.quarter = 3; s.timeRemaining = 180; s.fieldPosition = 85;
+        break;
+      case "lab":
+        s.practiceLabMode = true; s.fieldPosition = 40;
+        break;
+      case "situational":
+        s.quarter = 4;
+        switch (s.practiceSituation) {
+          case "third_long":
+            s.fieldPosition = 35; s.down = 3; s.distance = 14; s.timeRemaining = 120; break;
+          case "redzone":
+            s.fieldPosition = 85; s.timeRemaining = 120; break;
+          case "goal_line":
+            s.fieldPosition = 97; s.distance = 3; s.timeRemaining = 60; break;
+          case "2min_warning":
+            s.fieldPosition = 25; s.timeRemaining = 120;
+            s.homeScore = isHome ? 0 : 7; s.awayScore = isHome ? 7 : 0; break;
+        }
+        break;
+    }
+
+    s.firstDownMarker = Math.min(s.fieldPosition + s.distance, 100);
+    s.phase = "play_call";
+  }
+
+  // ── Minigames menu render ─────────────────────────────────────────────────
+  private rMinigamesMenu() {
+    const ctx = this.ctx, cx = CW / 2;
+    const grd = ctx.createLinearGradient(0, 0, 0, CH);
+    grd.addColorStop(0, "#0a0a18"); grd.addColorStop(1, "#0f0f25");
+    ctx.fillStyle = grd; ctx.fillRect(0, 0, CW, CH);
+
+    // Header
+    ctx.fillStyle = "rgba(255,255,255,0.06)"; ctx.fillRect(0, 0, CW, 52);
+    ctx.fillStyle = "#ffc840"; ctx.font = 'bold 22px "Arial Black",sans-serif';
+    ctx.textAlign = "center"; ctx.fillText("MINIGAMES", cx, 34);
+    ctx.fillStyle = "rgba(255,255,255,0.35)"; ctx.font = "11px Arial";
+    ctx.fillText("Quick skill challenges — no team or franchise required", cx, 48);
+    ctx.fillStyle = "rgba(255,255,255,0.12)"; ctx.beginPath();
+    ctx.roundRect(14, 12, 88, 28, 5); ctx.fill();
+    ctx.fillStyle = "#aac8ff"; ctx.font = 'bold 12px Arial'; ctx.textAlign = "left";
+    ctx.fillText("\u25c4 BACK", 30, 30);
+
+    // Game cards
+    const games: { id: string; label: string; desc: string; icon: string; color: string; avail: boolean }[] = [
+      { id: "qb_accuracy",    label: "QB Accuracy",      desc: "Hit moving targets before time runs out",      icon: "🎯", color: "#4488ff", avail: false },
+      { id: "2min_challenge", label: "2-Min Challenge",  desc: "Score before the clock hits zero",             icon: "⏱", color: "#ff6644", avail: true  },
+      { id: "wr_catch_lab",   label: "WR Catch Lab",     desc: "Run routes and make contested catches",        icon: "🏈", color: "#44cc88", avail: false },
+    ];
+    const cardW = 256, cardH = 190, gap = 24;
+    const totalW = games.length * cardW + (games.length - 1) * gap;
+    const startX = cx - totalW / 2;
+    games.forEach((g, i) => {
+      const gx = startX + i * (cardW + gap);
+      const gy = CH / 2 - cardH / 2 - 8;
+      ctx.fillStyle = g.avail ? "rgba(255,255,255,0.05)" : "rgba(255,255,255,0.03)";
+      ctx.beginPath(); ctx.roundRect(gx, gy, cardW, cardH, 12); ctx.fill();
+      ctx.strokeStyle = g.avail ? g.color + "66" : "rgba(255,255,255,0.08)";
+      ctx.lineWidth = g.avail ? 2 : 1; ctx.stroke();
+      // Top accent
+      ctx.fillStyle = g.avail ? g.color : "#333344";
+      ctx.beginPath(); ctx.roundRect(gx, gy, cardW, 4, [12, 12, 0, 0]); ctx.fill();
+      // Icon
+      ctx.font = "36px Arial"; ctx.textAlign = "center";
+      ctx.fillText(g.icon, gx + cardW / 2, gy + 58);
+      // Title
+      ctx.fillStyle = g.avail ? "#ffffff" : "#666677";
+      ctx.font = 'bold 15px "Arial Black",sans-serif';
+      ctx.fillText(g.label, gx + cardW / 2, gy + 92);
+      // Desc
+      ctx.fillStyle = "rgba(255,255,255,0.35)"; ctx.font = "10px Arial";
+      ctx.fillText(g.desc, gx + cardW / 2, gy + 112);
+      // Status badge
+      if (g.avail) {
+        ctx.fillStyle = g.color; ctx.beginPath();
+        ctx.roundRect(gx + cardW / 2 - 52, gy + cardH - 42, 104, 28, 6); ctx.fill();
+        ctx.fillStyle = "#000"; ctx.font = 'bold 12px "Arial Black"';
+        ctx.fillText("\u25b6  PLAY", gx + cardW / 2, gy + cardH - 22);
+      } else {
+        ctx.fillStyle = "rgba(255,255,255,0.07)"; ctx.beginPath();
+        ctx.roundRect(gx + cardW / 2 - 56, gy + cardH - 42, 112, 28, 6); ctx.fill();
+        ctx.fillStyle = "#555566"; ctx.font = 'bold 10px "Arial Black"';
+        ctx.fillText("COMING SOON", gx + cardW / 2, gy + cardH - 22);
+      }
+    });
+
+    ctx.fillStyle = "rgba(255,255,255,0.18)"; ctx.font = "11px Arial";
+    ctx.textAlign = "center";
+    ctx.fillText("More minigames coming with future updates!", cx, CH - 18);
+  }
+
+  // ── Minigames menu click handler ──────────────────────────────────────────
+  private checkMinigamesMenuClick(mx: number, my: number) {
+    const s = this.state, cx = CW / 2;
+    // Back to Practice Hub
+    if (mx > 14 && mx < 102 && my > 12 && my < 40) { s.phase = "practice_setup"; return; }
+
+    const cardW = 256, cardH = 190, gap = 24;
+    const games = ["qb_accuracy", "2min_challenge", "wr_catch_lab"];
+    const totalW = games.length * cardW + (games.length - 1) * gap;
+    const startX = cx - totalW / 2;
+    const gy = CH / 2 - cardH / 2 - 8;
+
+    games.forEach((g, i) => {
+      const gx = startX + i * (cardW + gap);
+      if (mx > gx && mx < gx + cardW && my > gy && my < gy + cardH) {
+        if (g === "2min_challenge") {
+          // Wire to the 2-min practice drill directly
+          s.practiceMode = true;
+          s.controlledTeam = "home";
+          s.practiceDrill = "2min";
+          this.startPracticeDrillDirect();
+        }
+        // qb_accuracy / wr_catch_lab: coming soon — no action yet
+      }
+    });
   }
 
   // ── Franchise stats dedicated click handler ────────────────────────────
@@ -12812,7 +13051,9 @@ export class GameEngine {
     // Drill XP multiplier
     const drillMult =
       drillType === '2min'          ? 1.6 :
+      drillType === 'situational'   ? 1.5 :
       drillType === 'redzone'       ? 1.4 :
+      drillType === 'lab'           ? 1.3 :
       drillType === 'special_teams' ? 1.2 : 1.0;
 
     // Difficulty XP multiplier
@@ -12825,6 +13066,7 @@ export class GameEngine {
     // Drill display name
     const drillLabel: Record<string, string> = {
       scrimmage: 'Full Scrimmage', '2min': '2-Minute Drill',
+      situational: 'Situational Play', lab: 'Playbook Lab',
       redzone: 'Red Zone Drill', special_teams: 'Special Teams',
     };
     const drillName = drillLabel[drillType] ?? 'Practice';

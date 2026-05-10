@@ -117,6 +117,8 @@ export type GamePhase =
   | 'franchise_coaching_carousel'
   // Practice Mode
   | 'practice_setup' | 'practice' | 'practice_eval'
+  // Minigames
+  | 'minigames_menu'
   // Player profile overlay
   | 'player_profile'
   // Career Mode phases
@@ -222,7 +224,9 @@ export interface GameState {
   celebrationName: '' | 'Rakai Dance' | 'Backflip Surf' | 'Zombieland' | 'Generic';
   celebrationTimer: number;
   practiceMode: boolean;
-  practiceDrill: 'scrimmage' | '2min' | 'redzone' | 'special_teams';
+  practiceDrill: 'scrimmage' | '2min' | 'redzone' | 'special_teams' | 'situational' | 'lab';
+  practiceSituation: 'third_long' | 'redzone' | 'goal_line' | '2min_warning';
+  practiceLabMode: boolean;
   // Play clock — counts down between snaps; 0 → delay of game penalty
   playClock: number;
   delayOfGameFlag: boolean;

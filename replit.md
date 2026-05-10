@@ -84,12 +84,24 @@ Single-season sim. State in `FranchiseState` → `localStorage` (`gridiron_franc
 - **Rookie Draft**: 7 rounds, 224 picks. Scout prospects (5 pts/week, cap 120). CPU picks using 0.7×trueOvr + 0.3×scoutedOvr.
 - **Phases**: `franchise_hub | franchise_standings | franchise_schedule | franchise_results | franchise_playoffs | franchise_champion | franchise_draft_lobby | franchise_draft | franchise_draft_class_edit | franchise_slot_select | franchise_new_era | franchise_new_role | franchise_new_team | franchise_owner | franchise_gm | franchise_coach | franchise_gameplan`
 
-## Practice Mode
+## Practice Hub
 
-Accessible from Main Menu → Practice. Phases: `practice_setup` → `match_prep` → game.
-- Pick your team (left/right arrows) and drill type: Full Scrimmage | 2-Min Drill | Red Zone | Special Teams
+Accessible from Main Menu → Practice. Phases: `practice_setup` → game (or `minigames_menu`).
+- Pick your team (left/right arrows) and one of **6 drill types** in a 2-col × 3-row grid:
+  - **Full Scrimmage** — normal game from kickoff (full broadcast intro)
+  - **2-Minute Drill** — own 25, down 3, 2:00 left, Q4 (direct to `play_call`)
+  - **Red Zone** — 1st & 10 from opp. 15-yard line, Q3 (direct to `play_call`)
+  - **Situational** — choose scenario: 3rd & Long | Red Zone | Goal Line | 2-Min Warning (direct to `play_call`)
+  - **Playbook Lab** — no defense AI (`practiceLabMode=true`), free route-running (direct to `play_call`)
+  - **Special Teams** — full kickoff sequence
+- Scrimmage / Special Teams → `startGame()` (full broadcast intro); all others → `startPracticeDrillDirect()` (skip to `play_call`)
 - `s.practiceMode = true` flag set on game start; game_over returns to `practice_setup`
-- Back button from `match_prep` returns to `practice_setup` (not `team_select`)
+- `s.practiceLabMode = true` disables all defensive AI via early-return in `doAI()`
+- `s.practiceSituation` holds the selected sub-scenario for Situational drill
+- **Minigames** button on left panel → `minigames_menu` phase (3 cards: QB Accuracy, WR Catch Lab, 2-Min Challenge)
+  - 2-Min Challenge: wired (calls `startPracticeDrillDirect()` with `practiceDrill = '2min'`)
+  - QB Accuracy + WR Catch Lab: COMING SOON
+- XP multipliers: 2min×1.6 | situational×1.5 | redzone×1.4 | lab×1.3 | special_teams×1.2 | scrimmage×1.0
 - Never affects Franchise season records
 
 ## Hot Seat Mode (Settings)
