@@ -210,6 +210,24 @@ export default function MobileControls({ engine, canvasRef, isTouchDevice }: Pro
   }, [engine]);
 
   // ── SPRINT ───────────────────────────────────────────────────────────────
+  const [boostReady, setBoostReady] = useState(true);
+  const [boostActive, setBoostActive] = useState(false);
+  const onBoostTap = useCallback((e: React.TouchEvent) => {
+    e.preventDefault();
+    engine?.touchPressBoost();
+  }, [engine]);
+  // Poll boost state for cooldown UI
+  useEffect(() => {
+    let raf: number;
+    function tick() {
+      const b = engine?.getBoostState();
+      if (b) { setBoostReady(b.ready); setBoostActive(b.active); }
+      raf = requestAnimationFrame(tick);
+    }
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [engine]);
+
   const [sprintActive, setSprintActive] = useState(false);
   const onSprintStart = useCallback((e: React.TouchEvent) => {
     e.preventDefault(); e.stopPropagation();
@@ -373,6 +391,29 @@ export default function MobileControls({ engine, canvasRef, isTouchDevice }: Pro
                 color: 'rgba(255,255,255,0.45)',
                 fontFamily: '"Courier New",monospace', whiteSpace: 'nowrap',
               }}>SHIFT</div>
+            )}
+          </div>
+
+          {/* BOOST — power burst (R) — speed + block-shed for 0.7s, 3s cooldown */}
+          <div
+            onTouchStart={isTouchDevice ? onBoostTap : undefined}
+            style={{
+              ...btnBase, width: 54, height: 54,
+              background: boostActive ? 'rgba(255,80,40,0.92)' : boostReady ? 'rgba(200,50,30,0.60)' : 'rgba(60,60,70,0.55)',
+              border: `2px solid ${boostActive ? 'rgba(255,180,120,1)' : boostReady ? 'rgba(255,120,80,0.85)' : 'rgba(120,120,130,0.70)'}`,
+              boxShadow: boostActive ? '0 0 22px rgba(255,100,40,0.85)' : '0 2px 12px rgba(0,0,0,0.55)',
+              transform: boostActive ? 'scale(0.92)' : 'scale(1)',
+              opacity: boostReady || boostActive ? 1 : 0.6,
+              fontSize: 11,
+            }}
+          >
+            BOOST
+            {!isTouchDevice && (
+              <div style={{
+                position: 'absolute', bottom: -18, fontSize: 8,
+                color: 'rgba(255,255,255,0.45)',
+                fontFamily: '"Courier New",monospace', whiteSpace: 'nowrap',
+              }}>R KEY</div>
             )}
           </div>
 

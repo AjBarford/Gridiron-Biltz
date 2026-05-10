@@ -38,6 +38,14 @@ export interface Player {
   stiffArmTimer: number;  // seconds remaining of stiff-arm "stunned" state for defenders hit
   wrJamTimer?: number;    // seconds WR is slowed by press jam at LOS
   isSpy?: boolean;        // defensive LB assigned to shadow the QB this play
+  // ── Power Boost (R key / mobile BOOST) ──────────────────────────
+  boostTimer: number;     // seconds of active speed/shed boost remaining
+  boostCooldown: number;  // seconds until boost is usable again
+  // ── Hit Stick (defender SPACE near carrier) ─────────────────────
+  hitStickTimer: number;  // seconds remaining in hit-stick attempt window
+  // ── Named state machines (cosmetic — drives debug/replay labels) ─
+  blockerState?: 'idle' | 'engaged' | 'holding' | 'losing' | 'resetting';
+  rushState?: 'stance' | 'engage' | 'shear' | 'break' | 'sack';
   // Optional 2026 roster DB snapshot — undefined for players w/o a DB match.
   // Read by AI for situational decisions (QB pressure response, target choice, accuracy).
   ratings?: RatedPlayer;
@@ -227,6 +235,9 @@ export interface GameState {
   // CPU coaching warning — pulses when the CPU coordinator adjusts to a run-stop call
   cpuAdjustWarning: boolean;
   cpuAdjustTimer: number;
+  // Last completed tackle classification — drives HUD chip + box score flavor
+  lastTackleType?: 'wrap' | 'hitstick' | 'dive' | 'shoulder';
+  lastTackleHudTimer: number;  // seconds remaining to show the chip
   // Active offensive playbook tab in the play-call screen
   playCallTab: PlayTab;
   /** IDs of plays favorited by the user — persisted to localStorage. */

@@ -1026,6 +1026,22 @@ export class GameEngine {
     this.keysJP.add(key);
   }
 
+  /** Mobile BOOST button — fires the R-key power-boost on the user-controlled player. */
+  public touchPressBoost() {
+    this.keysJP.add('r');
+  }
+
+  /** Returns the user-controlled player's boost state (for mobile overlay UI). */
+  public getBoostState(): { active: boolean; cooldown: number; ready: boolean } {
+    const p = this.players.find(pl => pl.isUserControlled);
+    if (!p) return { active: false, cooldown: 0, ready: false };
+    return {
+      active: p.boostTimer > 0,
+      cooldown: p.boostCooldown,
+      ready: p.boostCooldown <= 0 && p.stamina > 30,
+    };
+  }
+
   /** Return the current game phase so the overlay can show/hide controls. */
   public getPhase(): GamePhase {
     return this.state.phase;
@@ -1284,6 +1300,7 @@ export class GameEngine {
       franchiseSimResults: [],
       cpuAdjustWarning: false,
       cpuAdjustTimer: 0,
+      lastTackleHudTimer: 0,
       playCallTab: "run",
       playbookFavorites: [],
       playbookRecent: [],
@@ -1575,6 +1592,11 @@ export class GameEngine {
         jukeCooldown: 0,
         hurdleTimer: 0,
         stiffArmTimer: 0,
+        boostTimer: 0,
+        boostCooldown: 0,
+        hitStickTimer: 0,
+        blockerState: isOff && (role === 'C' || role === 'LG' || role === 'RG' || role === 'LT' || role === 'RT' || role === 'TE') ? 'idle' : undefined,
+        rushState: !isOff && (role === 'DL' || role === 'LB') ? 'stance' : undefined,
         ratings,
         coachOff: role === "QB" ? dbCoach?.off : undefined,
         coachTempo: role === "QB" ? dbCoach?.tempo : undefined,
@@ -4184,7 +4206,32 @@ export class GameEngine {
         this.keys.has("ShiftRight")) &&
       p.stamina > 5;
     const sprintBoost = p.style === "Scrambler" ? 1.45 : 1.25;
-    const effectiveMax = isSprinting ? p.maxSpeed * sprintBoost : p.maxSpeed;
+    // Power Boost (R) — hold-momentary burst on top of sprint, costs 25 stamina + 3s CD
+    if ((this.keysJP.has('r') || this.keysJP.has('R')) && p.boostCooldown <= 0 && p.stamina > 30) {
+      p.boostTimer = 0.7;
+      p.boostCooldown = 3.0;
+      p.stamina = Math.max(0, p.stamina - 25);
+      this.spawnParts(p.x, p.y, 8, '#ff6644', 'hit');
+      this.spawnParts(p.x, p.y, 4, '#ffffff', 'star');
+    }
+    const boostMult = p.boostTimer > 0 ? 1.45 : 1.0;
+    const effectiveMax = (isSprinting ? p.maxSpeed * sprintBoost : p.maxSpeed) * boostMult;
+    // Hit-Stick attempt: defender controlled, presses Space when carrier within 38px
+    if (!p.isOffense && (this.keysJP.has(' ') || this.keysJP.has('Space')) && p.hitStickTimer <= 0) {
+      const carrier = this.players.find(c => c.isCarrier && !c.isTackled);
+      if (carrier) {
+        const dx = carrier.x - p.x, dy = carrier.y - p.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist < 38) {
+          p.hitStickTimer = 0.22;
+          // Lunge toward the carrier — commits the defender (risk if they miss)
+          if (dist > 0.01) {
+            p.vx += (dx / dist) * 90;
+            p.vy += (dy / dist) * 90;
+          }
+        }
+      }
+    }
     if (isSprinting && (ax !== 0 || ay !== 0))
       p.stamina = Math.max(0, p.stamina - 18 * dt);
     else p.stamina = Math.min(100, p.stamina + 8 * dt);
@@ -4202,6 +4249,13 @@ export class GameEngine {
   private doPhysics(dt: number) {
     const fr = this.getFriction();
     for (const p of this.players) {
+      // Tick all timers FIRST so cooldowns continue ticking even on tackled players
+      if (p.jukeCooldown  > 0) p.jukeCooldown  = Math.max(0, p.jukeCooldown  - dt);
+      if (p.hurdleTimer   > 0) p.hurdleTimer   = Math.max(0, p.hurdleTimer   - dt);
+      if (p.stiffArmTimer > 0) p.stiffArmTimer = Math.max(0, p.stiffArmTimer - dt);
+      if (p.boostTimer    > 0) p.boostTimer    = Math.max(0, p.boostTimer    - dt);
+      if (p.boostCooldown > 0) p.boostCooldown = Math.max(0, p.boostCooldown - dt);
+      if (p.hitStickTimer > 0) p.hitStickTimer = Math.max(0, p.hitStickTimer - dt);
       if (p.isTackled) continue;
       p.vx *= fr;
       p.vy *= fr;
@@ -4209,10 +4263,11 @@ export class GameEngine {
       p.y += p.vy * dt;
       p.x = clamp(p.x, 8, FW - 8);
       p.y = clamp(p.y, 26, FH - 26);
-      // Tick down carrier-move timers every frame (stiff-arm stun applies to defenders)
-      if (p.jukeCooldown  > 0) p.jukeCooldown  = Math.max(0, p.jukeCooldown  - dt);
-      if (p.hurdleTimer   > 0) p.hurdleTimer   = Math.max(0, p.hurdleTimer   - dt);
-      if (p.stiffArmTimer > 0) p.stiffArmTimer = Math.max(0, p.stiffArmTimer - dt);
+    }
+    // Tick down the last-tackle HUD chip
+    if (this.state.lastTackleHudTimer > 0) {
+      this.state.lastTackleHudTimer = Math.max(0, this.state.lastTackleHudTimer - dt);
+      if (this.state.lastTackleHudTimer === 0) this.state.lastTackleType = undefined;
     }
     // Tick down the CPU adjustment warning banner
     if (this.state.cpuAdjustTimer > 0) {
@@ -4677,11 +4732,16 @@ export class GameEngine {
         const blockScore = (olStr * 0.60 + olAwr * 0.40)
                          - (dlPsr * 0.50 + dlStr2 * 0.30 + dlSpd2 * 0.20);
         // resistFactor: 0.12 = OL dominant (rusher nearly stopped), 0.70 = DL dominant (barely slowed)
-        const resistFactor = clamp(0.45 - blockScore / 70, 0.12, 0.70);
+        let resistFactor = clamp(0.45 - blockScore / 70, 0.12, 0.70);
+        // Power-Boost shed: defender pushes through the block — mostly ignores OL
+        if (def.boostTimer > 0) resistFactor = Math.max(resistFactor, 0.85);
         def.vx *= resistFactor;
         def.vy *= resistFactor;
         ol.engaged = true;
         ol.engagedTimer = blockTime;
+        // State-machine label: blocker engaged; rusher engaged or shedding
+        ol.blockerState = blockScore > 8 ? 'holding' : blockScore < -6 ? 'losing' : 'engaged';
+        def.rushState   = def.boostTimer > 0 ? 'shear' : 'engage';
         if (olRoles.has(ol.role)) this.hadEngagedBlock = true; // OL holding penalty only
         const ref = carrier ?? QB;
         if (ref) {
@@ -4909,16 +4969,57 @@ export class GameEngine {
       }
       // Stiff-armed defenders are stunned and can't make a tackle
       if (def.stiffArmTimer > 0) continue;
-      if (tackle > 0.38) {
+      // Power-Boost makes the tackle threshold easier to clear (extra force)
+      const boostBonus = def.boostTimer > 0 ? 0.10 : 0;
+      // Hit-Stick: active timing window guarantees the tackle attempt clears the threshold
+      const isHitStick = def.hitStickTimer > 0;
+      if (tackle + boostBonus > 0.38 || isHitStick) {
+        // Classify the tackle type (wrap=default, hitstick/dive/shoulder = special)
+        let tackleType: 'wrap' | 'hitstick' | 'dive' | 'shoulder' = 'wrap';
+        if (isHitStick) tackleType = 'hitstick';
+        else if (def.boostTimer > 0) tackleType = 'dive';
+        else if (defSpd < 80) tackleType = 'shoulder';
+        // Hit-Stick fumble chance (~22%) — clean turnover, defender recovers on the spot
+        if (tackleType === 'hitstick' && Math.random() < 0.22) {
+          carrier.isTackled = true;
+          carrier.vx = 0; carrier.vy = 0;
+          carrier.isCarrier = false;
+          // Defender immediately recovers the loose ball at the contact point
+          this.ball.x = carrier.x;
+          this.ball.y = carrier.y;
+          this.ball.inFlight = false;
+          this.ball.landed = false;
+          this.ball.vx = 0; this.ball.vy = 0;
+          this.ball.carrier = def;
+          this.spawnParts(carrier.x, carrier.y, 18, "#ff4444", "hit");
+          this.spawnParts(carrier.x, carrier.y, 12, "#ffe066", "star");
+          this.camera.shakeMag = 16;
+          this.showCommentary(getCommentary("interception"));
+          this.state.turnoverText = "💥 FUMBLE — RECOVERED!";
+          this.state.resultText = "Forced fumble!";
+          this.switchPossession();
+          this.state.lastTackleType = 'hitstick';
+          this.state.lastTackleHudTimer = 2.4;
+          def.hitStickTimer = 0;
+          this.state.phase = "turnover";
+          this.state.phaseTimer = 0;
+          break;
+        }
         carrier.isTackled = true;
         carrier.vx = 0;
         carrier.vy = 0;
         this.ball.x = carrier.x;
         this.ball.y = carrier.y;
         this.ball.carrier = carrier;
-        this.camera.shakeMag = 5 + Math.min(7, defSpd / 42);
+        // Hit-stick + dive shake harder than a wrap
+        const shakeBase = tackleType === 'hitstick' ? 11 : tackleType === 'dive' ? 8 : 5;
+        this.camera.shakeMag = shakeBase + Math.min(7, defSpd / 42);
         this.spawnParts(carrier.x, carrier.y, 14, "#7ec850", "turf");
-        this.spawnParts(carrier.x, carrier.y, 8, "#ffcc88", "hit");
+        this.spawnParts(carrier.x, carrier.y, tackleType === 'hitstick' ? 14 : 8, "#ffcc88", "hit");
+        this.state.lastTackleType = tackleType;
+        this.state.lastTackleHudTimer = 2.0;
+        // Clear hit-stick window so it can't double-fire
+        def.hitStickTimer = 0;
         this.state.phase = "tackle_anim";
         this.state.phaseTimer = 0;
         break;
@@ -5743,6 +5844,56 @@ export class GameEngine {
     const home = s.homeTeam,
       away = s.awayTeam;
     const userOnOffense = s.possession === s.controlledTeam;
+
+    // ── Last tackle type chip + Boost cooldown ring ────────────────────────
+    if (s.lastTackleType && s.lastTackleHudTimer > 0) {
+      const t = s.lastTackleHudTimer;
+      const fade = clamp(t / 0.4, 0, 1);
+      const labels: Record<string, { txt: string; color: string }> = {
+        hitstick: { txt: 'HIT STICK!',  color: '#ff3344' },
+        dive:     { txt: 'DIVE TACKLE', color: '#ff9933' },
+        wrap:     { txt: 'WRAP UP',     color: '#88ddff' },
+        shoulder: { txt: 'SHOULDER HIT', color: '#ffcc44' },
+      };
+      const lbl = labels[s.lastTackleType];
+      if (lbl) {
+        ctx.save();
+        ctx.globalAlpha = fade;
+        ctx.fillStyle = 'rgba(0,0,0,0.78)';
+        ctx.fillRect(CW / 2 - 70, 56, 140, 22);
+        ctx.strokeStyle = lbl.color;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(CW / 2 - 70, 56, 140, 22);
+        ctx.fillStyle = lbl.color;
+        ctx.font = 'bold 12px "Courier New",monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(lbl.txt, CW / 2, 67);
+        ctx.restore();
+      }
+    }
+    // Boost cooldown ring on the user-controlled player (live phase only)
+    if (s.phase === 'live' || s.phase === 'pass_mode' || s.phase === 'ball_in_air') {
+      const up = this.players.find(pl => pl.isUserControlled && !pl.isTackled);
+      if (up && (up.boostTimer > 0 || up.boostCooldown > 0)) {
+        const cx = 14, cy = 64, w = 72;
+        ctx.save();
+        ctx.fillStyle = 'rgba(0,0,0,0.65)';
+        ctx.fillRect(cx, cy, w, 14);
+        const ratio = up.boostTimer > 0 ? 1 : 1 - up.boostCooldown / 3.0;
+        ctx.fillStyle = up.boostTimer > 0 ? '#ff5533' : '#33aaff';
+        ctx.fillRect(cx + 1, cy + 1, (w - 2) * ratio, 12);
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(cx, cy, w, 14);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 9px "Courier New",monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(up.boostTimer > 0 ? 'BOOST!' : 'BOOST [R]', cx + w / 2, cy + 7);
+        ctx.restore();
+      }
+    }
 
     // Scoreboard bar — full-width dark strip
     ctx.fillStyle = "rgba(8,10,20,0.95)";
