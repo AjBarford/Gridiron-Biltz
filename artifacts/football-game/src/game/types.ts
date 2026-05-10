@@ -157,7 +157,11 @@ export interface GameSliders {
   commentaryVolume: number;
   hotSeatMode: boolean;
   commentaryEnabled: boolean;
+  onScreenKeyboard: 'auto' | 'on' | 'off';
 }
+
+/** Universal text-input field IDs (Career Mode name entry, etc.) */
+export type TextFieldId = '' | 'first' | 'last' | 'nick' | 'pron';
 
 export interface GameSettings {
   weather: Weather;
@@ -288,8 +292,20 @@ export interface GameState {
   } | null;
   /** Active career save slot loaded into memory, or null when not in Career Mode. */
   activeCareer: import('./career').CareerSaveSlot | null;
-  /** Keyboard-typed name being built in career_create. */
+  /** Combined / legacy player name (auto-derived = `${first} ${last}`.trim()). */
   careerCreateName: string;
+  /** Player first name (universal name input). */
+  careerCreateFirstName: string;
+  /** Player last name (universal name input). */
+  careerCreateLastName: string;
+  /** Optional player nickname. */
+  careerCreateNickname: string;
+  /** Optional pronunciation guide for commentary. */
+  careerCreatePronunciation: string;
+  /** Currently focused text-input field id ('' = none). */
+  activeTextField: TextFieldId;
+  /** Whether a hardware keyboard has been detected (drives Auto on-screen kbd mode). */
+  hasHardwareKeyboard: boolean;
   /** Position selected in career_create (string so no circular-import issues). */
   careerCreatePos: string;
   /** Archetype selected in career_create. */

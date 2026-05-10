@@ -222,6 +222,13 @@ export interface CareerSaveSlot {
   // ── Phase 2: Appearance + Biography (v2) ──
   appearance?: AppearanceData;
   biography?: BiographyData;
+  // ── Phase 3: Universal name input ──
+  firstName?: string;
+  lastName?: string;
+  nickname?: string;
+  pronunciation?: string;
+  /** Auto-derived speakable name for commentary (`pron` || `${F}. ${Last}` || full). */
+  commentaryName?: string;
 }
 
 // ── Base attributes by position ──────────────────────────────────────────────
@@ -425,6 +432,13 @@ export interface CreateCareerOpts {
   appearance?: AppearanceData;
   biography?: BiographyData;
   jerseyNumber?: number;
+  // ── Universal name input (Phase 3) ──
+  firstName?: string;
+  lastName?: string;
+  nickname?: string;
+  pronunciation?: string;
+  /** What commentary engine speaks (defaults to `${first[0]}. ${last}` or pronunciation). */
+  commentaryName?: string;
 }
 
 export function createCareerSlot(
@@ -477,6 +491,13 @@ export function createCareerSlot(
     isTwoWay: opts.isTwoWay ?? false,
     position2: opts.position2,
     archetype2: opts.archetype2,
+    firstName: opts.firstName,
+    lastName: opts.lastName,
+    nickname: opts.nickname,
+    pronunciation: opts.pronunciation,
+    commentaryName: opts.commentaryName
+      ?? opts.pronunciation
+      ?? (opts.firstName && opts.lastName ? `${opts.firstName[0]}. ${opts.lastName}` : playerName),
     appearance,
     biography,
   };

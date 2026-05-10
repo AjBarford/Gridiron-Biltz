@@ -8,6 +8,8 @@ export const CANVAS_H = 540;
 export default function Game() {
   const canvasRef  = useRef<HTMLCanvasElement>(null);
   const engineRef  = useRef<GameEngine | null>(null);
+  const inputRef   = useRef<HTMLInputElement>(null);
+  const lastFieldId = useRef<string>('');
   const [engineReady, setEngineReady] = useState(false);
 
   // Start with static detection; upgrades to true on first real touch event.
@@ -17,6 +19,28 @@ export default function Game() {
   // Swipe tracking (for team gallery + franchise screens)
   const swipeStartX = useRef(0);
   const swipeStartY = useRef(0);
+
+  // Sync hidden HTML input with engine's active text field.
+  // Called after every render frame AND after every user gesture so iOS
+  // can pop the native virtual keyboard within the gesture window.
+  const syncTextField = useCallback(() => {
+    const engine = engineRef.current;
+    const input = inputRef.current;
+    if (!engine || !input) return;
+    const af = engine.getActiveTextField();
+    if (af) {
+      if (input.maxLength !== af.max) input.maxLength = af.max;
+      if (input.value !== af.value) input.value = af.value;
+      if (lastFieldId.current !== af.id) {
+        lastFieldId.current = af.id;
+        // Focus must happen inside a user gesture for iOS to show the keyboard.
+        try { input.focus({ preventScroll: true }); } catch { input.focus(); }
+      }
+    } else if (lastFieldId.current !== '') {
+      lastFieldId.current = '';
+      input.blur();
+    }
+  }, []);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -28,6 +52,16 @@ export default function Game() {
     engineRef.current = engine;
     setEngineReady(true);
 
+    // Detect hardware keyboard on first real alphanumeric/typing keydown
+    // (ignore modifier-only / volume keys from mobile peripherals).
+    const onFirstKey = (e: KeyboardEvent) => {
+      if (!e.isTrusted) return;
+      const k = e.key;
+      const isTyping = k.length === 1 || k === 'Tab' || k === 'Enter' || k === 'Backspace' || k === 'Escape';
+      if (isTyping) engine.setHasHardwareKeyboard(true);
+    };
+    window.addEventListener('keydown', onFirstKey);
+
     let animId: number;
     let lastTime = 0;
     function loop(time: number) {
@@ -35,11 +69,16 @@ export default function Game() {
       lastTime = time;
       engine.update(dt);
       engine.render();
+      syncTextField();
       animId = requestAnimationFrame(loop);
     }
     animId = requestAnimationFrame(loop);
-    return () => { cancelAnimationFrame(animId); engine.destroy(); };
-  }, []);
+    return () => {
+      cancelAnimationFrame(animId);
+      window.removeEventListener('keydown', onFirstKey);
+      engine.destroy();
+    };
+  }, [syncTextField]);
 
   // ── Coordinate helpers ──────────────────────────────────────────────────
   function canvasCoords(clientX: number, clientY: number) {
@@ -58,6 +97,9 @@ export default function Game() {
   function handleCanvasMouseDown(e: React.MouseEvent<HTMLCanvasElement>) {
     const { cx, cy } = canvasCoords(e.clientX, e.clientY);
     engineRef.current?.onMouseDown(cx, cy, e.button);
+    // Sync hidden input focus immediately within the click gesture so
+    // iOS / Android pop their native keyboard.
+    syncTextField();
   }
   function handleCanvasMouseUp(e: React.MouseEvent<HTMLCanvasElement>) {
     const { cx, cy } = canvasCoords(e.clientX, e.clientY);
@@ -80,7 +122,8 @@ export default function Game() {
     const { cx, cy } = coordsFromTouch(t);
     if (!engine.tryTapPlayer(cx, cy)) engine.onMouseDown(cx, cy, 0);
     engine.onMouseMove(cx, cy);
-  }, []);
+    syncTextField();
+  }, [syncTextField]);
 
   const handleTouchMove = useCallback((e: React.TouchEvent<HTMLCanvasElement>) => {
     e.preventDefault();
@@ -138,6 +181,37 @@ export default function Game() {
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
+      />
+
+      {/* Hidden text input — bridges native virtual keyboards to the canvas.
+          Always mounted so engine can focus it within a user gesture. */}
+      <input
+        ref={inputRef}
+        type="text"
+        inputMode="text"
+        autoComplete="off"
+        autoCorrect="off"
+        autoCapitalize="words"
+        spellCheck={false}
+        aria-label="Player name input"
+        onInput={(e) => engineRef.current?.setActiveTextFieldText(e.currentTarget.value)}
+        onBlur={() => engineRef.current?.clearActiveTextField()}
+        style={{
+          position: 'absolute',
+          top: '50%',
+          left: '50%',
+          transform: 'translate(-50%, -50%)',
+          width: '40%',
+          height: '32px',
+          opacity: 0,
+          pointerEvents: 'none',
+          fontSize: '16px',  // prevent iOS auto-zoom on focus
+          border: 0,
+          padding: 0,
+          background: 'transparent',
+          color: 'transparent',
+          caretColor: 'transparent',
+        }}
       />
 
       {engineReady && (

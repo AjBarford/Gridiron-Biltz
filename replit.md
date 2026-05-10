@@ -153,11 +153,30 @@ All 6 era descriptions updated with historically accurate Super Bowl champions a
 - **Settings Menu** (`settings_menu` phase): Commentary volume slider, enabled toggle, default difficulty, game speed, AI pass rush, QB accuracy, controls reference.
 - **Viewport**: `min(95vw, calc(95vh × 960/540))` — fills screen, locked 16:9
 
+## Universal Text Input System
+
+A reusable canvas-text-input bridge that works on PC, mobile, and tablet.
+
+- **Engine API** (`GameEngine.ts` ~line 994):
+  - `getActiveTextField()` — returns `{ id, value, max } | null` for the currently focused field
+  - `setActiveTextField(id)` / `clearActiveTextField()` — focus management
+  - `setActiveTextFieldText(raw)` — push HTML `<input>.value` into engine (sanitizes letters/space/`'`/`-`/`.`)
+  - `setHasHardwareKeyboard(b)` — auto-detected on first trusted keydown
+  - `shouldShowOnScreenKeyboard()` — drives canvas OSK overlay (Auto/On/Off)
+- **`TextFieldId`** union (`types.ts`): `'' | 'first' | 'last' | 'nick' | 'pron'`
+- **State fields** on `GameState`: `careerCreateFirstName/LastName/Nickname/Pronunciation`, `activeTextField`, `hasHardwareKeyboard`. `careerCreateName` is now a derived field = `${first} ${last}`.trim() (kept synced via `_syncCareerName()` for backward compat).
+- **Hidden HTML `<input>`** (`Game.tsx`): mounted absolute-positioned, `opacity:0`, `pointerEvents:none`, `fontSize:16px` (prevents iOS auto-zoom). `syncTextField()` runs every frame AND inside every `mousedown`/`touchstart` so iOS pops the native virtual keyboard within the user gesture. `onInput` → `setActiveTextFieldText`, `onBlur` → `clearActiveTextField`.
+- **On-screen retro keyboard** — full QWERTY drawn on canvas as bottom overlay (y=318..540), rows: `qwertyuiop` / `asdfghjkl` / `⇧zxcvbnm⌫` / `' . SPACE - DONE`. Shift caps next letter; DONE clears focus.
+- **Settings toggle** — Settings menu, left column y=320..352, cycles AUTO / ON / OFF (`s.sliders.onScreenKeyboard`).
+- **Field max lengths**: first/last/nick = 25, pron = 32.
+- **Sanitization** strips everything except letters, space, `'`, `-`, `.`
+- **Persistence** — `CareerSaveSlot` extended with optional `firstName`, `lastName`, `nickname`, `pronunciation`, and auto-derived `commentaryName` (= `pron` || `${F}. ${Last}` || `playerName`).
+
 ## Career Creation Wizard (5-step v2)
 
 `career_create` phase routes by `careerCreateStep`:
 
-1. **Step 0** — Name + Position (offense/defense/special groups)
+1. **Step 0** — Name (4 inputs: First/Last/Nickname/Pronunciation in 2x2 grid + live-preview panel showing Full / Jersey / Voice / Social) + Position (offense/defense/special groups). NEXT requires both first and last.
 2. **Step 1** — Physique (height/weight sliders) + Archetype + optional two-way
 3. **Step 2** — Team Select + adjusted-rating preview
 4. **Step 3** — **Appearance** (NBA-2K-tier; 7 sub-tabs: Identity / Skin / Face / Hair / Body / Tattoos / Gear) with live helmet+jersey preview pane

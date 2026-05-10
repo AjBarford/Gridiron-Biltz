@@ -14,6 +14,7 @@ import type {
   PlayerRole,
   PlayerStatLine,
   PlayerStyle,
+  TextFieldId,
   Vec2,
 } from "./types";
 import { TEAMS } from "./teams";
@@ -987,6 +988,76 @@ export class GameEngine {
     return this.state.phase;
   }
 
+  // ─── UNIVERSAL TEXT INPUT (hidden HTML <input> bridge) ────────────────────
+
+  /** Returns currently focused text field info, or null if none focused. */
+  public getActiveTextField(): { id: TextFieldId; value: string; max: number } | null {
+    const id = this.state.activeTextField;
+    if (!id) return null;
+    return { id, value: this._readTextField(id), max: this._fieldMaxLen(id) };
+  }
+
+  /** Set focus to a specific text field (or '' to clear focus). */
+  public setActiveTextField(id: TextFieldId): void {
+    this.state.activeTextField = id;
+  }
+
+  /** Clear text-field focus (called on input blur). */
+  public clearActiveTextField(): void {
+    this.state.activeTextField = '';
+  }
+
+  /** Push a new value into the focused text field (called from HTML input.onInput). */
+  public setActiveTextFieldText(raw: string): void {
+    const id = this.state.activeTextField;
+    if (!id) return;
+    let clean = raw.replace(/[^a-zA-Z'\-. ]/g, '');
+    const max = this._fieldMaxLen(id);
+    if (clean.length > max) clean = clean.slice(0, max);
+    this._writeTextField(id, clean);
+    this._syncCareerName();
+  }
+
+  /** Tell the engine a hardware keyboard exists (drives Auto on-screen kbd). */
+  public setHasHardwareKeyboard(b: boolean): void {
+    this.state.hasHardwareKeyboard = b;
+  }
+
+  /** Whether the on-screen retro keyboard should currently render. */
+  public shouldShowOnScreenKeyboard(): boolean {
+    const m = this.state.sliders.onScreenKeyboard;
+    if (m === 'on')  return true;
+    if (m === 'off') return false;
+    return !this.state.hasHardwareKeyboard;
+  }
+
+  private _fieldMaxLen(id: TextFieldId): number {
+    return id === 'pron' ? 32 : 25;
+  }
+  private _readTextField(id: TextFieldId): string {
+    const s = this.state;
+    switch (id) {
+      case 'first': return s.careerCreateFirstName;
+      case 'last':  return s.careerCreateLastName;
+      case 'nick':  return s.careerCreateNickname;
+      case 'pron':  return s.careerCreatePronunciation;
+      default:      return '';
+    }
+  }
+  private _writeTextField(id: TextFieldId, val: string): void {
+    const s = this.state;
+    switch (id) {
+      case 'first': s.careerCreateFirstName = val; break;
+      case 'last':  s.careerCreateLastName  = val; break;
+      case 'nick':  s.careerCreateNickname  = val; break;
+      case 'pron':  s.careerCreatePronunciation = val; break;
+    }
+  }
+  private _syncCareerName(): void {
+    const s = this.state;
+    s.careerCreateName = `${s.careerCreateFirstName} ${s.careerCreateLastName}`.trim();
+  }
+
   /**
    * Handle a horizontal swipe gesture from the touch layer.
    * dx < 0 = swipe left (advance to next team/option)
@@ -1116,6 +1187,7 @@ export class GameEngine {
         commentaryVolume: 80,
         commentaryEnabled: true,
         hotSeatMode: false,
+        onScreenKeyboard: 'auto',
       },
       homeJersey: "Home",
       awayJersey: "Away",
@@ -1176,6 +1248,12 @@ export class GameEngine {
       profilePlayer: null,
       activeCareer: null,
       careerCreateName: '',
+      careerCreateFirstName: '',
+      careerCreateLastName: '',
+      careerCreateNickname: '',
+      careerCreatePronunciation: '',
+      activeTextField: '',
+      hasHardwareKeyboard: false,
       careerCreatePos: 'QB',
       careerCreateArch: 'Gunslinger',
       careerCreateTeamIdx: 0,
@@ -2404,6 +2482,23 @@ export class GameEngine {
     ctx.font = "11px Arial"; ctx.fillStyle = "rgba(255,255,255,0.55)";
     hints.forEach((h, i) => ctx.fillText("\u2022 " + h, RX + 12, 200 + i * 20));
 
+    // ── Left column: On-Screen Keyboard mode (y=320..352) ──
+    {
+      const ty = 320, tw = PW, mode = s.sliders.onScreenKeyboard;
+      ctx.fillStyle = "rgba(255,255,255,0.06)";
+      ctx.beginPath(); ctx.roundRect(LX, ty, tw, 32, 6); ctx.fill();
+      ctx.strokeStyle = "rgba(255,255,255,0.10)"; ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = "rgba(255,255,255,0.80)"; ctx.font = 'bold 11px Arial'; ctx.textAlign = "left";
+      ctx.fillText("On-Screen Keyboard", LX + 10, ty + 14);
+      ctx.font = "10px Arial"; ctx.fillStyle = "rgba(255,255,255,0.40)";
+      ctx.fillText("Show retro keyboard during text entry", LX + 10, ty + 26);
+      const bw = 64, bh = 22, bx = LX + tw - bw - 8, by = ty + 5;
+      ctx.fillStyle = mode === 'on' ? "#40c870" : mode === 'off' ? "rgba(255,255,255,0.18)" : "#FFE500";
+      ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, 5); ctx.fill();
+      ctx.fillStyle = mode === 'auto' ? "#000" : "#fff"; ctx.font = 'bold 11px "Arial Black"'; ctx.textAlign = "center";
+      ctx.fillText(mode.toUpperCase(), bx + bw / 2, by + 16); ctx.textAlign = "left";
+    }
+
     // ── Left column: Hot Seat Mode toggle (y=280..312) ──
     {
       const ty = 280, tw = PW, act = s.sliders.hotSeatMode;
@@ -2470,6 +2565,13 @@ export class GameEngine {
     // Hot Seat Mode toggle (left, y=280..312)
     if (my > 280 && my < 312 && mx >= LX && mx <= LX + PW) {
       s.sliders.hotSeatMode = !s.sliders.hotSeatMode; return;
+    }
+    // On-Screen Keyboard cycle (left, y=320..352)
+    if (my > 320 && my < 352 && mx >= LX && mx <= LX + PW) {
+      const order: ('auto'|'on'|'off')[] = ['auto', 'on', 'off'];
+      const i = order.indexOf(s.sliders.onScreenKeyboard);
+      s.sliders.onScreenKeyboard = order[(i + 1) % 3]!;
+      return;
     }
   }
 
@@ -12777,18 +12879,210 @@ export class GameEngine {
   private doCareerCreate(_dt: number) {
     const s = this.state;
     if (this.keysJP.has("Escape")) {
+      if (s.activeTextField) { s.activeTextField = ''; this.keysJP.delete("Escape"); return; }
       if (s.careerCreateStep === 0) s.phase = "career_slot_menu";
       else s.careerCreateStep--;
       return;
     }
-    // Only capture keyboard on step 0 (name entry)
     if (s.careerCreateStep !== 0) return;
-    if (this.keysJP.has("Backspace")) { s.careerCreateName = s.careerCreateName.slice(0, -1); return; }
+
+    // Auto-focus first field if none focused (so PC users can type immediately)
+    if (!s.activeTextField) s.activeTextField = 'first';
+
+    // Tab / Enter cycles fields. Enter on the last field submits if valid.
+    if (this.keysJP.has("Tab") || this.keysJP.has("Enter")) {
+      const order: TextFieldId[] = ['first', 'last', 'nick', 'pron'];
+      const i = Math.max(0, order.indexOf(s.activeTextField));
+      const isEnter = this.keysJP.has("Enter");
+      const onLast = i === order.length - 1;
+      const canNext = s.careerCreateFirstName.trim().length >= 1 && s.careerCreateLastName.trim().length >= 1;
+      this.keysJP.delete("Tab"); this.keysJP.delete("Enter");
+      if (isEnter && onLast && canNext) {
+        s.activeTextField = ''; s.careerCreateStep = 1;
+      } else {
+        s.activeTextField = order[(i + 1) % order.length]!;
+      }
+      return;
+    }
+
+    const id = s.activeTextField;
+    if (this.keysJP.has("Backspace")) {
+      const cur = this._readTextField(id);
+      this._writeTextField(id, cur.slice(0, -1));
+      this._syncCareerName();
+      return;
+    }
     for (const key of this.keysJP) {
-      if (key.length === 1 && /[a-zA-Z0-9'. ]/.test(key) && s.careerCreateName.length < 16) {
-        s.careerCreateName += key; break;
+      if (key.length === 1 && /[a-zA-Z'\-. ]/.test(key)) {
+        const cur = this._readTextField(id);
+        const max = this._fieldMaxLen(id);
+        if (cur.length < max) {
+          this._writeTextField(id, cur + key);
+          this._syncCareerName();
+        }
+        break;
       }
     }
+  }
+
+  // ── On-screen retro keyboard ──────────────────────────────────────────────
+  private _oskShift = false;
+  private _oskRows(): { label: string; key: string; w?: number; accent?: boolean }[][] {
+    const L = (c: string) => ({ label: this._oskShift ? c : c.toLowerCase(), key: c });
+    return [
+      [..."QWERTYUIOP"].map(L),
+      [..."ASDFGHJKL"].map(L),
+      [
+        { label: this._oskShift ? "⇧" : "⇧", key: "SHIFT", accent: this._oskShift },
+        ...[..."ZXCVBNM"].map(L),
+        { label: "⌫", key: "BACK", accent: true },
+      ],
+      [
+        { label: "'",     key: "'" },
+        { label: ".",     key: "." },
+        { label: "SPACE", key: " ", w: 6 },
+        { label: "-",     key: "-" },
+        { label: "DONE",  key: "DONE", w: 2, accent: true },
+      ],
+    ];
+  }
+  private _drawOSK(): void {
+    const ctx = this.ctx;
+    ctx.fillStyle = "rgba(8,12,24,0.94)"; ctx.fillRect(0, 318, CW, CH - 318);
+    ctx.strokeStyle = "rgba(212,175,55,0.45)"; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(0, 318.5); ctx.lineTo(CW, 318.5); ctx.stroke();
+    ctx.fillStyle = "#FFE500"; ctx.font = 'bold 10px "Arial Black"'; ctx.textAlign = "center";
+    ctx.fillText("ON-SCREEN KEYBOARD  ·  Tap keys to type  ·  DONE to hide", CW / 2, 332);
+
+    const rows = this._oskRows();
+    const keyW = 38, keyH = 36, gap = 4;
+    let ky = 344;
+    for (const row of rows) {
+      const totalUnits = row.reduce((acc, k) => acc + (k.w ?? 1), 0);
+      const rowW = totalUnits * keyW + (row.length - 1) * gap;
+      let kx = (CW - rowW) / 2;
+      for (const k of row) {
+        const w = (k.w ?? 1) * keyW + ((k.w ?? 1) - 1) * gap;
+        ctx.fillStyle = k.accent ? "rgba(255,229,0,0.18)" : "rgba(255,255,255,0.08)";
+        ctx.beginPath(); ctx.roundRect(kx, ky, w, keyH, 5); ctx.fill();
+        ctx.strokeStyle = k.accent ? "#FFE500" : "rgba(255,255,255,0.18)";
+        ctx.lineWidth = 1; ctx.stroke();
+        ctx.fillStyle = k.accent ? "#FFE500" : "#fff";
+        ctx.font = k.label.length > 2 ? 'bold 10px "Arial Black"' : 'bold 14px Arial';
+        ctx.textAlign = "center";
+        ctx.fillText(k.label, kx + w / 2, ky + keyH / 2 + 5);
+        kx += w + gap;
+      }
+      ky += keyH + gap;
+    }
+  }
+  /** Returns true if click landed inside OSK panel (consumes click). */
+  private _hitOSK(mx: number, my: number): boolean {
+    if (my < 318) return false;
+    const rows = this._oskRows();
+    const keyW = 38, keyH = 36, gap = 4;
+    let ky = 344;
+    for (const row of rows) {
+      const totalUnits = row.reduce((acc, k) => acc + (k.w ?? 1), 0);
+      const rowW = totalUnits * keyW + (row.length - 1) * gap;
+      let kx = (CW - rowW) / 2;
+      for (const k of row) {
+        const w = (k.w ?? 1) * keyW + ((k.w ?? 1) - 1) * gap;
+        if (mx >= kx && mx <= kx + w && my >= ky && my <= ky + keyH) {
+          this._handleOSKKey(k.key); return true;
+        }
+        kx += w + gap;
+      }
+      ky += keyH + gap;
+    }
+    return true;
+  }
+  private _handleOSKKey(key: string): void {
+    const s = this.state;
+    if (key === 'DONE')  { s.activeTextField = ''; return; }
+    if (key === 'SHIFT') { this._oskShift = !this._oskShift; return; }
+    const id = s.activeTextField; if (!id) return;
+    if (key === 'BACK') {
+      const cur = this._readTextField(id);
+      this._writeTextField(id, cur.slice(0, -1));
+      this._syncCareerName(); return;
+    }
+    const cur = this._readTextField(id);
+    const max = this._fieldMaxLen(id);
+    if (cur.length >= max) return;
+    let ch = key;
+    if (key.length === 1 && /[A-Z]/.test(key)) {
+      ch = this._oskShift ? key : key.toLowerCase();
+    }
+    this._writeTextField(id, cur + ch);
+    this._syncCareerName();
+    this._oskShift = false;
+  }
+
+  // ── Reusable canvas text-input + name preview widgets ─────────────────────
+  private _drawTextInput(x: number, y: number, w: number, h: number, id: TextFieldId, label: string, placeholder: string, optional: boolean): void {
+    const ctx = this.ctx, s = this.state;
+    const focused = s.activeTextField === id;
+    const val = this._readTextField(id);
+    ctx.fillStyle = focused ? "#FFE500" : "rgba(255,255,255,0.45)";
+    ctx.font = 'bold 9px "Arial Black"'; ctx.textAlign = "left";
+    ctx.fillText(label + (optional ? "  (OPT)" : ""), x, y - 3);
+    ctx.fillStyle = focused ? "rgba(255,229,0,0.10)" : "rgba(255,255,255,0.06)";
+    ctx.beginPath(); ctx.roundRect(x, y, w, h, 5); ctx.fill();
+    ctx.strokeStyle = focused ? "#FFE500" : "rgba(212,175,55,0.40)";
+    ctx.lineWidth = focused ? 1.8 : 1.2; ctx.stroke();
+    ctx.font = "bold 13px Arial"; ctx.textAlign = "left";
+    ctx.fillStyle = val ? "#fff" : "rgba(255,255,255,0.30)";
+    let txt = val || placeholder;
+    while (txt.length > 4 && ctx.measureText(txt).width > w - 18) txt = txt.slice(1);
+    if (val && txt !== val) txt = '…' + txt.slice(1);
+    ctx.fillText(txt, x + 8, y + h / 2 + 5);
+    if (focused && Math.floor(Date.now() / 520) % 2 === 0) {
+      const tw = ctx.measureText(val ? txt : '').width;
+      ctx.fillStyle = "#FFE500";
+      ctx.fillRect(x + 8 + Math.min(tw, w - 16), y + 6, 2, h - 12);
+    }
+    if (focused) {
+      const max = this._fieldMaxLen(id);
+      ctx.font = "8px Arial"; ctx.fillStyle = "rgba(255,255,255,0.40)";
+      ctx.textAlign = "right";
+      ctx.fillText(`${val.length}/${max}`, x + w - 4, y + h + 9);
+    }
+  }
+  private _drawNamePreview(x: number, y: number, w: number, h: number): void {
+    const ctx = this.ctx, s = this.state;
+    ctx.fillStyle = "rgba(255,255,255,0.04)";
+    ctx.beginPath(); ctx.roundRect(x, y, w, h, 6); ctx.fill();
+    ctx.strokeStyle = "rgba(255,229,0,0.22)"; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = "#FFE500"; ctx.font = 'bold 9px "Arial Black"'; ctx.textAlign = "left";
+    ctx.fillText("LIVE PREVIEW", x + 8, y + 12);
+
+    const first = s.careerCreateFirstName.trim();
+    const last  = s.careerCreateLastName.trim();
+    const nick  = s.careerCreateNickname.trim();
+    const pron  = s.careerCreatePronunciation.trim();
+    const fullName   = (first + " " + last).trim() || '—';
+    const jerseyName = ((last || first).toUpperCase().slice(0, 12)) || '—';
+    const cmntName   = pron || (last ? `${(first[0] ?? '')}. ${last}` : (first || '—'));
+    const handleRaw  = (first + last).toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 14);
+    const handle     = '@' + (handleRaw || 'player');
+
+    const rows: [string, string][] = [
+      ['FULL',    fullName + (nick ? `  "${nick}"` : '')],
+      ['JERSEY',  jerseyName],
+      ['VOICE',   cmntName],
+      ['SOCIAL',  handle],
+    ];
+    let ly = y + 28;
+    rows.forEach(([k, v]) => {
+      ctx.font = "9px Arial"; ctx.fillStyle = "rgba(255,255,255,0.45)"; ctx.textAlign = "left";
+      ctx.fillText(k, x + 8, ly);
+      ctx.font = 'bold 11px Arial'; ctx.fillStyle = "#fff";
+      let dv = v; while (ctx.measureText(dv).width > w - 60) dv = dv.slice(0, -1);
+      if (dv !== v) dv = dv.slice(0, -1) + '…';
+      ctx.fillText(dv, x + 56, ly);
+      ly += 16;
+    });
   }
 
   // ── RENDER: Career Hub (6 save slots) ────────────────────────────────────
@@ -12999,37 +13293,42 @@ export class GameEngine {
     else this._rCareerCreateStep4();
   }
 
-  // ── STEP 0: Name + Position ───────────────────────────────────────────────
+  // ── STEP 0: Name + Position (universal text input) ───────────────────────
   private _rCareerCreateStep0() {
     const ctx = this.ctx, s = this.state, cx = CW / 2;
     this._rWizardHeader("BUILD YOUR PLAYER", "STEP 1 OF 5  ·  NAME & POSITION");
     this._rWizardDots(0);
 
-    // Name input
-    const nW = 440, nH = 36, nX = cx - nW / 2, nY = 62;
-    ctx.fillStyle = "rgba(255,255,255,0.06)";
-    ctx.beginPath(); ctx.roundRect(nX, nY, nW, nH, 6); ctx.fill();
-    ctx.strokeStyle = "rgba(212,175,55,0.55)"; ctx.lineWidth = 1.5; ctx.stroke();
-    ctx.font = "bold 15px Arial"; ctx.textAlign = "left";
-    ctx.fillStyle = s.careerCreateName ? "#fff" : "rgba(255,255,255,0.28)";
-    ctx.fillText(s.careerCreateName || "Type your player name…", nX + 12, nY + 24);
-    if (s.careerCreateName.length < 16 && Math.floor(Date.now() / 520) % 2 === 0) {
-      const tw = ctx.measureText(s.careerCreateName).width;
-      ctx.fillStyle = "#d4af37"; ctx.fillRect(nX + 12 + tw, nY + 7, 2, 20);
-    }
-    ctx.fillStyle = "rgba(255,255,255,0.28)"; ctx.font = "9px Arial"; ctx.textAlign = "right";
-    ctx.fillText(`${s.careerCreateName.length}/16`, nX + nW - 6, nY + nH + 12);
+    // ── Name input fields (2x2 grid, left half) ──
+    const FIELDS: { id: TextFieldId; label: string; placeholder: string; opt: boolean }[] = [
+      { id: 'first', label: 'FIRST NAME',    placeholder: 'e.g. Jordan',  opt: false },
+      { id: 'last',  label: 'LAST NAME',     placeholder: 'e.g. Vega',    opt: false },
+      { id: 'nick',  label: 'NICKNAME',      placeholder: 'optional',     opt: true  },
+      { id: 'pron',  label: 'PRONUNCIATION', placeholder: 'how to say it',opt: true  },
+    ];
+    const fieldW = 224, fieldH = 28, gapX = 8, gapY = 14;
+    const fX0 = 18, fY0 = 60;
+    FIELDS.forEach((f, i) => {
+      const col = i % 2, row = Math.floor(i / 2);
+      const x = fX0 + col * (fieldW + gapX);
+      const y = fY0 + row * (fieldH + 12 + gapY);
+      this._drawTextInput(x, y, fieldW, fieldH, f.id, f.label, f.placeholder, f.opt);
+    });
+    // Live preview panel (right half)
+    const ppX = fX0 + 2 * (fieldW + gapX) + 12;
+    const ppY = fY0, ppW = CW - 18 - ppX, ppH = 2 * (fieldH + 12) + gapY;
+    this._drawNamePreview(ppX, ppY, ppW, ppH);
 
     // Position section label
     ctx.fillStyle = "rgba(255,255,255,0.38)"; ctx.font = 'bold 10px "Arial Black"';
-    ctx.textAlign = "left"; ctx.fillText("POSITION", 18, 113);
+    ctx.textAlign = "left"; ctx.fillText("POSITION", 18, 142);
 
     // Group tabs
     const GRP: ('offense' | 'defense' | 'special')[] = ['offense', 'defense', 'special'];
     const GRP_LBL = ['OFFENSE', 'DEFENSE', 'SPECIAL TEAMS'];
-    const tabW = 136, tabH = 28, tabGap = 8;
+    const tabW = 136, tabH = 26, tabGap = 8;
     const tabsW = GRP.length * tabW + (GRP.length - 1) * tabGap;
-    const tabX0 = cx - tabsW / 2, tabY = 118;
+    const tabX0 = cx - tabsW / 2, tabY = 148;
     GRP.forEach((g, i) => {
       const tx = tabX0 + i * (tabW + tabGap);
       const sel = s.careerCreatePosGroup === g;
@@ -13039,7 +13338,7 @@ export class GameEngine {
       ctx.lineWidth = 1; ctx.stroke();
       ctx.fillStyle = sel ? "#000" : "rgba(255,255,255,0.62)";
       ctx.font = 'bold 10px "Arial Black"'; ctx.textAlign = "center";
-      ctx.fillText(GRP_LBL[i]!, tx + tabW / 2, tabY + 18);
+      ctx.fillText(GRP_LBL[i]!, tx + tabW / 2, tabY + 17);
     });
     ctx.fillStyle = "#d4af37"; ctx.fillRect(tabX0, tabY + tabH, tabsW, 2);
 
@@ -13050,8 +13349,8 @@ export class GameEngine {
       special: ['K', 'P'],
     };
     const posList = GP[s.careerCreatePosGroup] ?? [];
-    const PBW = 106, PBH = 36, PBgap = 8, COLS = 4;
-    let pgY = tabY + tabH + 10;
+    const PBW = 100, PBH = 32, PBgap = 8, COLS = 4;
+    let pgY = tabY + tabH + 8;
     for (let r = 0; r < posList.length; r += COLS) {
       const row = posList.slice(r, r + COLS);
       const rowW = row.length * PBW + (row.length - 1) * PBgap;
@@ -13113,17 +13412,22 @@ export class GameEngine {
     }
 
     // NEXT button
-    const canNext = s.careerCreateName.trim().length >= 2;
-    const nextW = 224, nextH = 40, nextX = CW - 18 - nextW, nextY = CH - 18 - nextH;
+    const canNext = s.careerCreateFirstName.trim().length >= 1 && s.careerCreateLastName.trim().length >= 1;
+    const nextW = 224, nextH = 36, nextX = CW - 18 - nextW, nextY = CH - 14 - nextH;
     ctx.fillStyle = canNext ? "#1e8c42" : "rgba(30,140,66,0.22)";
     ctx.beginPath(); ctx.roundRect(nextX, nextY, nextW, nextH, 8); ctx.fill();
     if (canNext) { ctx.strokeStyle = "#40e060"; ctx.lineWidth = 1.5; ctx.stroke(); }
     ctx.fillStyle = canNext ? "#fff" : "rgba(255,255,255,0.28)";
     ctx.font = 'bold 12px "Arial Black"'; ctx.textAlign = "center";
-    ctx.fillText("NEXT: PHYSIQUE & ARCH  ▶", nextX + nextW / 2, nextY + 26);
+    ctx.fillText("NEXT: PHYSIQUE & ARCH  ▶", nextX + nextW / 2, nextY + 24);
     if (!canNext) {
       ctx.fillStyle = "rgba(255,165,0,0.75)"; ctx.font = "9px Arial";
-      ctx.fillText("Enter a name first", nextX + nextW / 2, nextY + nextH + 12);
+      ctx.fillText("Enter first + last name", nextX + nextW / 2, nextY - 6);
+    }
+
+    // ── On-screen retro keyboard overlay (drawn last) ──
+    if (s.activeTextField && this.shouldShowOnScreenKeyboard()) {
+      this._drawOSK();
     }
   }
 
@@ -13386,7 +13690,28 @@ export class GameEngine {
 
   private _checkCareerCreateStep0(mx: number, my: number) {
     const s = this.state, cx = CW / 2;
-    if (mx > 14 && mx < 94 && my > 12 && my < 40) { s.phase = "career_slot_menu"; return; }
+    if (mx > 14 && mx < 94 && my > 12 && my < 40) {
+      s.activeTextField = ''; s.phase = "career_slot_menu"; return;
+    }
+
+    // ── On-screen keyboard takes priority when visible ──
+    if (s.activeTextField && this.shouldShowOnScreenKeyboard() && my >= 318) {
+      this._hitOSK(mx, my); return;
+    }
+
+    // ── Click on a name input field ──
+    const FIELD_IDS: TextFieldId[] = ['first', 'last', 'nick', 'pron'];
+    const fieldW = 224, fieldH = 28, gapX = 8, gapY = 14;
+    const fX0 = 18, fY0 = 60;
+    for (let i = 0; i < FIELD_IDS.length; i++) {
+      const col = i % 2, row = Math.floor(i / 2);
+      const x = fX0 + col * (fieldW + gapX);
+      const y = fY0 + row * (fieldH + 12 + gapY);
+      if (mx >= x && mx <= x + fieldW && my >= y && my <= y + fieldH) {
+        s.activeTextField = FIELD_IDS[i]!;
+        return;
+      }
+    }
 
     const GP: Record<string, string[]> = {
       offense: ['QB', 'RB', 'WR', 'TE', 'OT', 'G', 'C'],
@@ -13395,8 +13720,8 @@ export class GameEngine {
     };
 
     // Group tabs
-    const tabW = 136, tabH = 28, tabGap = 8;
-    const tabsW = 3 * tabW + 2 * tabGap, tabX0 = cx - tabsW / 2, tabY = 118;
+    const tabW = 136, tabH = 26, tabGap = 8;
+    const tabsW = 3 * tabW + 2 * tabGap, tabX0 = cx - tabsW / 2, tabY = 148;
     const GRP: ('offense' | 'defense' | 'special')[] = ['offense', 'defense', 'special'];
     GRP.forEach((g, i) => {
       const tx = tabX0 + i * (tabW + tabGap);
@@ -13413,8 +13738,8 @@ export class GameEngine {
 
     // Position buttons
     const posList = GP[s.careerCreatePosGroup] ?? [];
-    const PBW = 106, PBH = 36, PBgap = 8, COLS = 4;
-    let pgY = tabY + tabH + 10;
+    const PBW = 100, PBH = 32, PBgap = 8, COLS = 4;
+    let pgY = tabY + tabH + 8;
     for (let r = 0; r < posList.length; r += COLS) {
       const row = posList.slice(r, r + COLS);
       const rowW = row.length * PBW + (row.length - 1) * PBgap, rowX = cx - rowW / 2;
@@ -13460,9 +13785,12 @@ export class GameEngine {
     }
 
     // NEXT button
-    const nextW = 224, nextH = 40, nextX = CW - 18 - nextW, nextY = CH - 18 - nextH;
+    const nextW = 224, nextH = 36, nextX = CW - 18 - nextW, nextY = CH - 14 - nextH;
     if (mx > nextX && mx < nextX + nextW && my > nextY && my < nextY + nextH) {
-      if (s.careerCreateName.trim().length >= 2) s.careerCreateStep = 1;
+      if (s.careerCreateFirstName.trim().length >= 1 && s.careerCreateLastName.trim().length >= 1) {
+        s.activeTextField = '';
+        s.careerCreateStep = 1;
+      }
     }
   }
 
@@ -14267,6 +14595,10 @@ export class GameEngine {
       appearance: s.careerAppearanceDraft ?? undefined,
       biography: s.careerBiographyDraft ?? undefined,
       jerseyNumber: s.careerAppearanceDraft?.identity.jerseyNumber,
+      firstName: s.careerCreateFirstName.trim() || undefined,
+      lastName:  s.careerCreateLastName.trim()  || undefined,
+      nickname:  s.careerCreateNickname.trim()  || undefined,
+      pronunciation: s.careerCreatePronunciation.trim() || undefined,
     };
     const newSlot = createCareerSlot(
       this._careerActiveSlotIdx + 1,
