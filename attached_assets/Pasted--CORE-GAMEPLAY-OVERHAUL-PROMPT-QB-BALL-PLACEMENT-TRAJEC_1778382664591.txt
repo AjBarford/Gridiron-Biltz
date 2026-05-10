@@ -1,0 +1,262 @@
+🏈 CORE GAMEPLAY OVERHAUL PROMPT: QB BALL PLACEMENT, TRAJECTORY, AND BLOCKING AI
+
+Use this prompt to redesign the core football gameplay engine for all modes of the game, including:
+
+* Play Now
+* Season Mode
+* Franchise Mode
+* Career Mode
+* Practice Mode
+* Online Multiplayer
+
+The goal is to create realistic, skill-based passing and intelligent trench play where attributes, timing, and physics determine outcomes.
+
+⸻
+
+🎯 PRIMARY GOALS
+
+1. Give both user and CPU quarterbacks precise control over ball placement.
+2. Eliminate broken overthrows and passes going to unintended locations.
+3. Simulate realistic football trajectories and catch windows.
+4. Build smart offensive line AI that understands assignments and protection.
+5. Make offensive and defensive line attributes meaningfully affect every play.
+6. Ensure all systems apply consistently across every game mode.
+
+⸻
+
+🏈 1. ELITE QB BALL PLACEMENT SYSTEM
+
+Quarterbacks should throw to a specific point in space rather than merely targeting a receiver object.
+
+Inspired by elite passers such as:
+
+* Patrick Mahomes
+* Josh Allen
+* Joe Burrow
+* Lamar Jackson
+
+The user controls:
+
+* Receiver selection
+* Throw type (bullet, touch, lob)
+* Power
+* Directional lead
+* High/low placement
+* Back shoulder placement
+* Throw timing
+
+The CPU uses the same mechanics based on ratings and decision logic.
+
+⸻
+
+⚙️ BALL TARGETING MODEL
+
+The final target point is calculated from:
+
+TargetPoint = ReceiverPosition + LeadVector + PlacementOffset + TimingAdjustment
+
+Where:
+
+* LeadVector = user stick input or CPU anticipation
+* PlacementOffset = high, low, inside, outside, back shoulder
+* TimingAdjustment = early or late release effects
+
+This ensures the ball goes where the player intends.
+
+⸻
+
+🏈 2. REALISTIC TRAJECTORY AND PHYSICS
+
+The ball follows a true projectile path with velocity, gravity, spin, and environmental modifiers.
+
+Features:
+
+* Bullet passes
+* Touch throws
+* Lob throws
+* Back-shoulder fades
+* Deep rainbow throws
+* Rollout throws
+* Off-platform throws
+
+Key influences:
+
+* Arm strength
+* Throw accuracy
+* Throw on the run
+* Pressure
+* Weather
+* Fatigue
+
+⸻
+
+🎯 3. ACCURACY CONE SYSTEM
+
+Attributes determine how tightly the ball lands around the intended target.
+
+High-Rated QB
+
+* Small error radius
+* Better off-platform correction
+* Consistent deep accuracy
+
+Low-Rated QB
+
+* Larger miss radius
+* More pressure-induced inaccuracy
+* Reduced velocity on deep throws
+
+⸻
+
+🧠 4. THROW TIMING WINDOWS
+
+Timing matters on every route.
+
+* Early throw → safer against coverage
+* Perfect timing → ideal placement
+* Late throw → tighter windows, more interceptions
+
+Practice Mode improves timing mastery and grants XP, but the physics engine is identical in all modes.
+
+⸻
+
+🛡️ 5. INTELLIGENT OFFENSIVE LINE AI
+
+Each blocker has a true assignment and decision engine.
+
+Responsibilities:
+
+* Identify pass-rush threats
+* Slide protection
+* Pick up stunts and twists
+* Help teammates after securing assignments
+* Create combo blocks in the run game
+
+⸻
+
+⚙️ BLOCKING WIN MODEL
+
+Blocking outcomes depend on both players’ ratings and situational factors.
+
+BlockWin = Strength + Technique + Awareness + Leverage - PassRushSkill - Fatigue
+
+Higher values increase the chance of sustaining blocks.
+
+⸻
+
+🏈 TEAM IDENTITY EXAMPLES
+
+Detroit Lions
+
+Strong offensive line:
+
+* Longer pockets
+* Better stunt recognition
+* More consistent run lanes
+
+Las Vegas Raiders
+
+Weaker offensive line:
+
+* Faster pocket collapse
+* More assignment errors
+* Less push in short yardage
+
+These effects are driven by actual player attributes, not hard-coded team bonuses.
+
+⸻
+
+🧱 6. DEFENSIVE FRONT AI
+
+Defenders use ratings such as:
+
+* Strength
+* Power moves
+* Finesse moves
+* Block shedding
+* Awareness
+* Pursuit
+
+Rushers execute:
+
+* Bull rushes
+* Swim moves
+* Rip moves
+* Spin moves
+* Stunts and games
+
+⸻
+
+🏃 7. RUN BLOCKING SYSTEM
+
+Offensive linemen:
+
+* Climb to linebackers
+* Seal edges
+* Double-team interior defenders
+* Adjust to defensive fronts
+
+Defenders:
+
+* Stack and shed
+* Maintain gap discipline
+* Penetrate based on ratings
+
+⸻
+
+🎮 8. USER AND CPU FAIRNESS
+
+Both sides use the exact same systems.
+
+* No hidden “rubber band” logic
+* No scripted overthrows
+* No artificial blocking boosts
+* Outcomes are driven by ratings, inputs, and context
+
+⸻
+
+📈 9. PRACTICE MODE CONNECTION
+
+Practice Mode is primarily for:
+
+* XP gains
+* Timing improvement
+* Attribute growth
+* Skill mastery
+
+The same passing and blocking engines are used in every mode.
+
+⸻
+
+🔁 10. PLAY FLOW
+
+Pre-snap reads
+    ↓
+Protection assignments
+    ↓
+Snap
+    ↓
+Pass rush and pocket formation
+    ↓
+User or CPU selects target point
+    ↓
+Trajectory generated
+    ↓
+Receiver and defenders attack catch point
+    ↓
+Outcome resolved
+
+⸻
+
+🏆 FINAL DESIGN GOAL
+
+The game should feel like:
+
+* “I can place the football exactly where I want.”
+* “Elite quarterbacks make elite throws.”
+* “Bad quarterbacks miss in believable ways.”
+* “Strong offensive lines create real advantages.”
+* “Weak offensive lines get exposed.”
+* “Both user and CPU play by the same football rules.”
+
+This overhaul turns passing and trench play into the foundation of a realistic, skill-based football simulation.

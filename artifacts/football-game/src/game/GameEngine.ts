@@ -489,6 +489,8 @@ export class GameEngine {
   private sidelineAnimT = 0;
   // Penalty tracking
   private hadEngagedBlock = false;
+  /** Pass rush move type per defender id — assigned fresh each play at setupPlay() */
+  private rushMoves = new Map<number, 'bull' | 'swim' | 'rip' | 'spin'>();
 
   // Slider positions (y relative to CH/2)
   private readonly SLIDERS: SliderDef[] = [
@@ -1162,6 +1164,7 @@ export class GameEngine {
       practiceLabMode: false,
       practiceFieldPos: 20,
       minigamesTab: 'qb',
+      throwHeight: 'normal',
       practiceEvalResult: null,
       profilePlayer: null,
       activeCareer: null,
@@ -1254,6 +1257,7 @@ export class GameEngine {
                       s.settings.weather === 'Thin Air' ? 4 : 8;
     s.windX = rnd(-_windBase, _windBase);
     s.throwType = 'touch';
+    s.throwHeight = 'normal';
     s.passAimTimer = 0;
     this.commentaryText = "";
     this.commentaryTimer = 0;
@@ -1658,6 +1662,20 @@ export class GameEngine {
     if (needsSpy && s.possession !== s.controlledTeam) {
       const spyCand = this.players.find((p) => !p.isOffense && p.role === 'LB' && !p.isTackled);
       if (spyCand) spyCand.isSpy = true;
+    }
+    // ── RUSH MOVE ASSIGNMENT: each DL gets a signature pass rush move based on ratings ──
+    // Assigned fresh each play; used in doAI() to vary lateral trajectories on pass plays.
+    this.rushMoves.clear();
+    for (const p of this.players.filter(pl => !pl.isOffense && (pl.role === 'DL' || pl.role === 'LB'))) {
+      const psr = rate(p, 'psr', 70), str = rate(p, 'str', 70);
+      const spd = rate(p, 'spd', 70), awr = rate(p, 'awr', 70);
+      let move: 'bull' | 'swim' | 'rip' | 'spin';
+      if (str >= 80)                   move = 'bull';   // power rusher — straight-on bull
+      else if (spd >= 78 && psr >= 75) move = 'swim';   // speed/finesse — swim around
+      else if (psr >= 80)              move = 'rip';    // pure edge rusher — rip under
+      else if (awr >= 75 && psr >= 70) move = 'spin';   // quick thinker — spin move
+      else move = (['bull', 'swim', 'rip', 'spin'] as const)[p.id % 4];
+      this.rushMoves.set(p.id, move);
     }
     s.phase = "pre_snap";
     s.phaseTimer = 0;
@@ -3289,6 +3307,14 @@ export class GameEngine {
       const idx = types.indexOf(s.throwType);
       s.throwType = types[(idx + 1) % 3]!;
     }
+    // E key cycles throw height: normal → high → low → normal
+    // High ball: 40% taller arc → jump-ball / high-point opportunity
+    // Low ball: 40% flatter arc → back-shoulder / diving catch
+    if (this.keysJP.has('KeyE') || this.keysJP.has('e')) {
+      const heights: Array<GameState['throwHeight']> = ['normal', 'high', 'low'];
+      const idx = heights.indexOf(s.throwHeight);
+      s.throwHeight = heights[(idx + 1) % 3]!;
+    }
     if (s.possession !== s.controlledTeam) {
       s.phase = "live";
       return;
@@ -3368,9 +3394,25 @@ export class GameEngine {
     const t = dist_ / baseSpd;
     this.ball.vx = (dx + jx) / t;
     this.ball.vy = (dy + jy) / t;
-    this.ball.vz = (GRAVITY * t) / 2 * arcMult;
+    // ── THROW HEIGHT modifier (E key) ──
+    const heightMult = s.throwHeight === 'high' ? 1.40 : s.throwHeight === 'low' ? 0.60 : 1.0;
+    this.ball.vz = (GRAVITY * t) / 2 * arcMult * heightMult;
     this.ball.spin = s.throwType === 'bullet' ? 22 : s.throwType === 'lob' ? 10 : 18;
     this.ball.spinDir = dx > 0 ? 1 : -1;
+    // ── BACK-SHOULDER detection ──
+    // When the user deliberately aims behind the receiver (target.x < receiver.x for a route running right)
+    // the throw becomes a back-shoulder fade — label it for the catch window overlay.
+    const primaryTarget = this.passTarget; // capture before null
+    const nearReceiver = primaryTarget
+      ? this.players
+          .filter(p => p.isOffense && !p.isTackled && (p.role === 'WR' || p.role === 'TE'))
+          .sort((a, b) => d2(a.x, a.y, primaryTarget.x, primaryTarget.y)
+                        - d2(b.x, b.y, primaryTarget.x, primaryTarget.y))[0]
+      : null;
+    if (nearReceiver && primaryTarget && primaryTarget.x < nearReceiver.x - 20 && nearReceiver.vx > 15) {
+      s.catchWindowText = 'BACK SHOULDER!';
+      s.catchWindowTimer = 1.8;
+    }
     this.passTarget = null;
     s.phase = "ball_in_air";
     s.phaseTimer = 0;
@@ -4217,15 +4259,30 @@ export class GameEngine {
       if (p.role === "DL") {
         const tgt = carrier ?? this.players.find((q) => q.role === "QB");
         if (!tgt) continue;
-        // Approach from angle on run plays (not a direct beeline)
+        const ip = this.intercept(p, tgt, spd, ds.pursuit);
+        let targetX = ip.x, targetY = ip.y;
         if (isRunPlay && !runDelay) {
-          const angleBias = p.id % 2 === 0 ? -35 : 35;
-          const ip = this.intercept(p, tgt, spd, ds.pursuit);
-          this.moveToward(p, ip.x, ip.y + angleBias, spd, dt);
-        } else {
-          const ip = this.intercept(p, tgt, spd, ds.pursuit);
-          this.moveToward(p, ip.x, ip.y, spd, dt);
+          // Run defense: gap angle approach
+          targetY += p.id % 2 === 0 ? -35 : 35;
+        } else if (!isRunPlay) {
+          // ── Pass Rush Move trajectories ──
+          const t = this.state.phaseTimer;
+          const rm = this.rushMoves.get(p.id) ?? 'bull';
+          const sideDir = p.y < FH / 2 ? -1 : 1;
+          if (rm === 'swim' && t > 0.30) {
+            // Swim move: dip around blocker with a lateral wave
+            targetY += sideDir * 34 * Math.sin(Math.max(0, t - 0.30) * 2.4);
+          } else if (rm === 'rip') {
+            // Rip: tight low-angle rush from outside shoulder
+            targetY += sideDir * 24;
+          } else if (rm === 'spin' && t > 0.55) {
+            // Spin: burst lateral then reversal toward inside gap
+            const spinDir = t < 0.90 ? -sideDir : sideDir;
+            targetY += spinDir * 28;
+          }
+          // bull: straight line — no modifier
         }
+        this.moveToward(p, targetX, targetY, spd, dt);
       } else if (p.role === "LB") {
         if (carrier) {
           const ip = this.intercept(p, carrier, spd * 0.9, ds.pursuit);
@@ -4402,9 +4459,17 @@ export class GameEngine {
       const approachSpeed = ol.role === 'RB' ? 160 : 90;
 
       if (dist_ < engageRange && blockEffective) {
-        // Engaged: strongly slow the pass rusher and pin them
-        def.vx *= 0.48;
-        def.vy *= 0.48;
+        // ── BlockWin formula: OL (str/blk/awr) vs DL (prs/str/spd) ──
+        // Positive blockScore = OL winning, negative = DL winning
+        const olStr = rate(ol, 'str', 70), olAwr = rate(ol, 'awr', 70);
+        const dlPsr = rate(def, 'psr', 70), dlStr2 = rate(def, 'str', 70), dlSpd2 = rate(def, 'spd', 70);
+        // OL: str × 0.60 + awr × 0.40  vs  DL: psr × 0.50 + str × 0.30 + spd × 0.20
+        const blockScore = (olStr * 0.60 + olAwr * 0.40)
+                         - (dlPsr * 0.50 + dlStr2 * 0.30 + dlSpd2 * 0.20);
+        // resistFactor: 0.12 = OL dominant (rusher nearly stopped), 0.70 = DL dominant (barely slowed)
+        const resistFactor = clamp(0.45 - blockScore / 70, 0.12, 0.70);
+        def.vx *= resistFactor;
+        def.vy *= resistFactor;
         ol.engaged = true;
         ol.engagedTimer = blockTime;
         if (olRoles.has(ol.role)) this.hadEngagedBlock = true; // OL holding penalty only
@@ -5902,44 +5967,73 @@ export class GameEngine {
     const s = this.state;
     if (QB && this.passTarget) this.rTrajectory(QB, this.passTarget);
     const ctx = this.ctx;
-    ctx.fillStyle = "rgba(0,0,0,0.72)";
-    ctx.fillRect(0, CH - 50, CW, 50);
-    // ── Throw type pills ──
+    ctx.fillStyle = "rgba(0,0,0,0.78)";
+    ctx.fillRect(0, CH - 56, CW, 56);
+
+    // ── ROW 1: Throw type pills (Q key) ──
     const types: Array<GameState['throwType']> = ['bullet', 'touch', 'lob'];
     const typeLabels: Record<GameState['throwType'], string> = {
       bullet: '▶ BULLET', touch: '◎ TOUCH', lob: '↑ LOB',
     };
     const typeDescs: Record<GameState['throwType'], string> = {
-      bullet: 'FAST · FLAT ARC', touch: 'BALANCED', lob: 'HIGH ARC · SLOW',
+      bullet: 'FAST · FLAT', touch: 'BALANCED', lob: 'HIGH · SLOW',
     };
     const typeColors: Record<GameState['throwType'], string> = {
       bullet: '#ff6644', touch: '#ffe066', lob: '#44aaff',
     };
-    const pilW = 78, pilH = 20, pilGap = 6;
-    const totalW = types.length * pilW + (types.length - 1) * pilGap;
+    const pilW = 74, pilH = 18, pilGap = 5;
     const pilX0 = 14;
-    const pilY = CH - 44;
+    const row1Y = CH - 52;
     types.forEach((tt, i) => {
       const active = tt === s.throwType;
       const px = pilX0 + i * (pilW + pilGap);
-      ctx.fillStyle = active ? typeColors[tt] : 'rgba(255,255,255,0.10)';
-      ctx.fillRect(px, pilY, pilW, pilH);
-      ctx.fillStyle = active ? '#000' : (typeColors[tt] + '99');
+      ctx.fillStyle = active ? typeColors[tt] : 'rgba(255,255,255,0.09)';
+      ctx.fillRect(px, row1Y, pilW, pilH);
+      ctx.fillStyle = active ? '#000' : (typeColors[tt] + 'aa');
       ctx.font = `${active ? 'bold ' : ''}8px "Courier New",monospace`;
       ctx.textAlign = 'center';
-      ctx.fillText(typeLabels[tt], px + pilW / 2, pilY + 13);
+      ctx.fillText(typeLabels[tt], px + pilW / 2, row1Y + 12);
     });
-    // Desc + [Q] hint
-    const col = typeColors[s.throwType];
-    ctx.fillStyle = col;
+    // [Q] hint + desc
+    ctx.fillStyle = typeColors[s.throwType];
     ctx.font = 'bold 8px "Courier New",monospace';
     ctx.textAlign = 'left';
-    ctx.fillText(`[Q] CYCLE  ·  ${typeDescs[s.throwType]}`, pilX0, CH - 8);
-    // Main throw hint — centered on remaining width
+    ctx.fillText(`[Q] ${typeDescs[s.throwType]}`, pilX0 + types.length * (pilW + pilGap) + 4, row1Y + 12);
+
+    // ── ROW 2: Throw height pills (E key) ──
+    const heights: Array<GameState['throwHeight']> = ['high', 'normal', 'low'];
+    const heightLabels: Record<GameState['throwHeight'], string> = {
+      high: '↑ HIGH', normal: '◎ NORMAL', low: '↓ LOW',
+    };
+    const heightDescs: Record<GameState['throwHeight'], string> = {
+      high: 'JUMP BALL', normal: 'STANDARD', low: 'BACK SHOULDER',
+    };
+    const heightColors: Record<GameState['throwHeight'], string> = {
+      high: '#cc88ff', normal: '#aaaaaa', low: '#55dd88',
+    };
+    const row2Y = CH - 30;
+    heights.forEach((hh, i) => {
+      const active = hh === s.throwHeight;
+      const px = pilX0 + i * (pilW + pilGap);
+      ctx.fillStyle = active ? heightColors[hh] : 'rgba(255,255,255,0.09)';
+      ctx.fillRect(px, row2Y, pilW, pilH);
+      ctx.fillStyle = active ? '#000' : (heightColors[hh] + 'aa');
+      ctx.font = `${active ? 'bold ' : ''}8px "Courier New",monospace`;
+      ctx.textAlign = 'center';
+      ctx.fillText(heightLabels[hh], px + pilW / 2, row2Y + 12);
+    });
+    // [E] hint + desc
+    ctx.fillStyle = heightColors[s.throwHeight];
+    ctx.font = 'bold 8px "Courier New",monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText(`[E] ${heightDescs[s.throwHeight]}`, pilX0 + heights.length * (pilW + pilGap) + 4, row2Y + 12);
+
+    // Main throw hint — right-side centered
+    const leftUsed = pilX0 + types.length * (pilW + pilGap) + 80;
     ctx.fillStyle = '#ff9933';
     ctx.font = 'bold 11px "Courier New",monospace';
     ctx.textAlign = 'center';
-    ctx.fillText('AIM WITH MOUSE — RELEASE TO THROW', pilX0 + totalW + 40 + (CW - pilX0 - totalW - 40) / 2, CH - 14);
+    ctx.fillText('AIM WITH MOUSE — RELEASE TO THROW', leftUsed + (CW - leftUsed) / 2, CH - 38);
   }
   private rTrajectory(QB: ColoredPlayer, target: Vec2) {
     const ctx = this.ctx,

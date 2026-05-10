@@ -244,6 +244,8 @@ export interface GameState {
   practiceLabMode: boolean;
   /** Starting field position for the Playbook Lab drill (user-configurable) */
   practiceFieldPos: number;
+  /** Throw height override — shifts ball arc up/down for high-points and low balls */
+  throwHeight: 'high' | 'normal' | 'low';
   /** Active category tab on the Minigames menu */
   minigamesTab: 'qb' | 'wr' | 'rb' | 'def' | 'st';
   // Play clock — counts down between snaps; 0 → delay of game penalty
