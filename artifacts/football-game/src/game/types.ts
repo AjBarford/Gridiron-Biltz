@@ -340,4 +340,11 @@ export interface GameState {
   /** Index of the focused text input on Identity / Biography pages
    *  (so keyboard input goes into the right field). 0 = none/blurred. */
   careerEditingField: string;
+  // ── Phase 3 Gridiron DNA wizard step (step 2) ──
+  /** PRESETS vs CUSTOM tab in the DNA step. */
+  careerDNATab: 'presets' | 'custom';
+  /** Index into the position-filtered preset list (PRESETS tab). */
+  careerDNAPresetIdx: number;
+  /** Live DNA draft mutated by both PRESETS and CUSTOM tabs; copied to slot on finalize. */
+  careerDNADraft: import('./dna').GridironDNA | null;
 }

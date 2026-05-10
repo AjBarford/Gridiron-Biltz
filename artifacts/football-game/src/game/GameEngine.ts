@@ -83,6 +83,12 @@ import {
   APPEARANCE_TAB_LABELS,
   BIO_FAMILY, BIO_PERSONALITY, BIO_MOTIVATION, BIO_ACADEMIC, BIO_LEADERSHIP, BIO_MEDIA,
 } from "./career";
+// Phase 3 — Gridiron DNA Builder™
+import {
+  type GridironDNA, type DNAPreset, type DevelopmentTrait, type DNATendency,
+  presetsForPosition, dnaFromPreset, defaultDNA, tendenciesForPosition,
+  TENDENCY_LABELS, DEV_TRAITS, DEV_XP_MULT, tierLabel,
+} from "./dna";
 
 // ═══════════════════════════════════════════════════════
 //  CONSTANTS
@@ -1286,6 +1292,10 @@ export class GameEngine {
       careerBiographyDraft: null,
       careerEditingExisting: false,
       careerEditingField: '',
+      // Phase 3 Gridiron DNA wizard
+      careerDNATab: 'presets',
+      careerDNAPresetIdx: 0,
+      careerDNADraft: null,
       playClock: 25,
       delayOfGameFlag: false,
       broadcastScene: 0,
@@ -13354,9 +13364,9 @@ export class GameEngine {
 
   private _rWizardDots(step: number) {
     const ctx = this.ctx;
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 6; i++) {
       ctx.fillStyle = i === step ? "#d4af37" : i < step ? "rgba(212,175,55,0.55)" : "rgba(255,255,255,0.22)";
-      ctx.beginPath(); ctx.arc(CW - 92 + i * 16, 28, i === step ? 5 : 3.5, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(CW - 108 + i * 16, 28, i === step ? 5 : 3.5, 0, Math.PI * 2); ctx.fill();
     }
   }
 
@@ -13364,15 +13374,16 @@ export class GameEngine {
     const step = this.state.careerCreateStep;
     if (step === 0) this._rCareerCreateStep0();
     else if (step === 1) this._rCareerCreateStep1();
-    else if (step === 2) this._rCareerCreateStep2();
-    else if (step === 3) this._rCareerCreateStep3();
-    else this._rCareerCreateStep4();
+    else if (step === 2) this._rCareerCreateStepDNA();    // NEW: Gridiron DNA Builder™
+    else if (step === 3) this._rCareerCreateStep2();      // Team Select
+    else if (step === 4) this._rCareerCreateStep3();      // Appearance
+    else this._rCareerCreateStep4();                       // Biography
   }
 
   // ── STEP 0: Name + Position (universal text input) ───────────────────────
   private _rCareerCreateStep0() {
     const ctx = this.ctx, s = this.state, cx = CW / 2;
-    this._rWizardHeader("BUILD YOUR PLAYER", "STEP 1 OF 5  ·  NAME & POSITION");
+    this._rWizardHeader("BUILD YOUR PLAYER", "STEP 1 OF 6  ·  NAME & POSITION");
     this._rWizardDots(0);
 
     // ── Name input fields (2x2 grid, left half) ──
@@ -13510,7 +13521,7 @@ export class GameEngine {
   // ── STEP 1: Physique + Archetype ──────────────────────────────────────────
   private _rCareerCreateStep1() {
     const ctx = this.ctx, s = this.state;
-    this._rWizardHeader("BUILD YOUR PLAYER", "STEP 2 OF 5  ·  PHYSIQUE & ARCHETYPE");
+    this._rWizardHeader("BUILD YOUR PLAYER", "STEP 2 OF 6  ·  PHYSIQUE & ARCHETYPE");
     this._rWizardDots(1);
 
     const pos = s.careerCreatePos;
@@ -13645,14 +13656,368 @@ export class GameEngine {
     ctx.beginPath(); ctx.roundRect(CW - 218, btnY2, 200, btnH2, 8); ctx.fill();
     ctx.strokeStyle = "#4488ee"; ctx.lineWidth = 1.5; ctx.stroke();
     ctx.fillStyle = "#fff"; ctx.font = 'bold 12px "Arial Black"';
-    ctx.fillText("NEXT: PICK TEAM  ▶", CW - 118, btnY2 + 26);
+    ctx.fillText("NEXT: GRIDIRON DNA  ▶", CW - 118, btnY2 + 26);
+  }
+
+  // ═════════════════════════════════════════════════════════════════════════
+  //  STEP 2 — GRIDIRON DNA BUILDER™  (presets · custom)
+  // ═════════════════════════════════════════════════════════════════════════
+  private _rCareerCreateStepDNA() {
+    const ctx = this.ctx, s = this.state;
+    this._rWizardHeader("BUILD YOUR PLAYER", "STEP 3 OF 6  ·  GRIDIRON DNA");
+    this._rWizardDots(2);
+
+    if (!s.careerDNADraft) {
+      const presets = presetsForPosition(s.careerCreatePos);
+      s.careerDNADraft = presets.length > 0 ? dnaFromPreset(presets[0]!.id) : defaultDNA(s.careerCreatePos);
+      s.careerDNAPresetIdx = 0;
+    }
+    const dna = s.careerDNADraft;
+
+    // Tabs
+    const tabW = 120, tabH = 30, tabY = 56;
+    const drawTab = (x: number, label: string, active: boolean) => {
+      ctx.fillStyle = active ? "#d4af37" : "rgba(255,255,255,0.07)";
+      ctx.beginPath(); ctx.roundRect(x, tabY, tabW, tabH, 6); ctx.fill();
+      ctx.strokeStyle = active ? "#fff" : "rgba(255,255,255,0.18)";
+      ctx.lineWidth = active ? 2 : 1; ctx.stroke();
+      ctx.fillStyle = active ? "#0a1428" : "#cdd"; ctx.font = 'bold 11px "Arial Black"';
+      ctx.textAlign = "center"; ctx.fillText(label, x + tabW / 2, tabY + 19);
+    };
+    drawTab(18, "PRESETS", s.careerDNATab === 'presets');
+    drawTab(18 + tabW + 8, "CUSTOM", s.careerDNATab === 'custom');
+
+    // Floor reminder pill (right side of tabs)
+    ctx.fillStyle = "rgba(64,224,96,0.14)";
+    ctx.beginPath(); ctx.roundRect(CW - 320, tabY + 2, 302, 26, 5); ctx.fill();
+    ctx.strokeStyle = "rgba(64,224,96,0.55)"; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = "#40e060"; ctx.font = 'bold 10px "Arial Black"'; ctx.textAlign = "left";
+    ctx.fillText("◆ STARTS AT 65 OVR · GROWTH EARNED IN GAME ·", CW - 312, tabY + 19);
+
+    if (s.careerDNATab === 'presets') {
+      this._rDNAPresetsTab(dna);
+    } else {
+      this._rDNACustomTab(dna);
+    }
+
+    // Footer BACK + NEXT
+    const fY = CH - 50;
+    ctx.fillStyle = "rgba(255,255,255,0.07)";
+    ctx.beginPath(); ctx.roundRect(18, fY, 160, 38, 6); ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,0.55)"; ctx.font = 'bold 12px "Arial Black"';
+    ctx.textAlign = "center"; ctx.fillText("◄ BACK", 98, fY + 25);
+    ctx.fillStyle = "#1a4099";
+    ctx.beginPath(); ctx.roundRect(CW - 218, fY, 200, 38, 6); ctx.fill();
+    ctx.strokeStyle = "#4488ee"; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.fillStyle = "#fff"; ctx.font = 'bold 12px "Arial Black"';
+    ctx.fillText("NEXT: PICK TEAM  ▶", CW - 118, fY + 25);
+  }
+
+  // ── PRESETS tab ───────────────────────────────────────────────────────────
+  private _rDNAPresetsTab(dna: GridironDNA) {
+    const ctx = this.ctx, s = this.state;
+    const presets = presetsForPosition(s.careerCreatePos);
+    if (presets.length === 0) {
+      ctx.fillStyle = "rgba(255,255,255,0.4)"; ctx.font = "12px Arial"; ctx.textAlign = "center";
+      ctx.fillText("No presets for this position — use CUSTOM tab.", CW / 2, 220);
+      return;
+    }
+
+    // Left column: preset cards
+    const lpX = 18, lpY = 96, lpW = 320, cardH = 56, gap = 6;
+    presets.forEach((p, i) => {
+      const y = lpY + i * (cardH + gap);
+      const sel = s.careerDNAPresetIdx === i;
+      ctx.fillStyle = sel ? "rgba(64,224,96,0.18)" : "rgba(255,255,255,0.05)";
+      ctx.beginPath(); ctx.roundRect(lpX, y, lpW, cardH, 6); ctx.fill();
+      ctx.strokeStyle = sel ? "#40e060" : "rgba(255,255,255,0.10)";
+      ctx.lineWidth = sel ? 2 : 1; ctx.stroke();
+      ctx.fillStyle = sel ? "#40e060" : "#fff"; ctx.font = 'bold 13px "Arial Black"';
+      ctx.textAlign = "left"; ctx.fillText(p.name, lpX + 12, y + 20);
+      ctx.fillStyle = "rgba(255,255,255,0.45)"; ctx.font = "9px Arial";
+      ctx.fillText(p.inspiredBy, lpX + 12, y + 36);
+      ctx.fillStyle = "rgba(212,175,55,0.85)"; ctx.font = "bold 9px Arial";
+      ctx.fillText(`DEV: ${p.build.development.toUpperCase()}`, lpX + 12, y + 50);
+    });
+
+    // Right panel: selected preset details
+    const rpX = lpX + lpW + 16, rpY = 96, rpW = CW - rpX - 18, rpH = 360;
+    ctx.fillStyle = "rgba(20,30,55,0.45)";
+    ctx.beginPath(); ctx.roundRect(rpX, rpY, rpW, rpH, 8); ctx.fill();
+    ctx.strokeStyle = "rgba(255,255,255,0.10)"; ctx.lineWidth = 1; ctx.stroke();
+
+    const p = presets[s.careerDNAPresetIdx] ?? presets[0]!;
+    ctx.fillStyle = "#d4af37"; ctx.font = 'bold 18px "Arial Black"'; ctx.textAlign = "left";
+    ctx.fillText(p.name.toUpperCase(), rpX + 14, rpY + 26);
+    ctx.fillStyle = "rgba(255,255,255,0.55)"; ctx.font = 'italic 10px Arial';
+    ctx.fillText(p.inspiredBy, rpX + 14, rpY + 44);
+
+    ctx.fillStyle = "#cde"; ctx.font = "11px Arial";
+    this._wrapText(p.playStyle, rpX + 14, rpY + 66, rpW - 28, 14);
+    ctx.fillStyle = "rgba(255,255,255,0.48)"; ctx.font = "10px Arial";
+    this._wrapText(p.blurb, rpX + 14, rpY + 100, rpW - 28, 13);
+
+    // Pillar quick-look (rows of tier bars)
+    const py = rpY + 144;
+    const pillars: { label: string; tier: number }[] = [
+      { label: 'SPEED',     tier: p.build.physical.speedTier },
+      { label: 'STRENGTH',  tier: p.build.physical.strengthTier },
+      { label: 'AGILITY',   tier: p.build.physical.agilityTier },
+      { label: 'AWARENESS', tier: p.build.mental.awareness },
+      { label: 'COMPOSURE', tier: p.build.mental.composure },
+      { label: 'CLUTCH',    tier: p.build.mental.clutch },
+    ];
+    pillars.forEach((q, i) => {
+      const yy = py + i * 18;
+      ctx.fillStyle = "rgba(255,255,255,0.45)"; ctx.font = 'bold 9px "Arial Black"';
+      ctx.textAlign = "left"; ctx.fillText(q.label, rpX + 14, yy + 10);
+      const barX = rpX + 110, barW = rpW - 130;
+      for (let k = 0; k < 5; k++) {
+        const filled = (6 - q.tier) > k;
+        ctx.fillStyle = filled ? (q.tier === 1 ? "#40e060" : q.tier === 2 ? "#88ee88" : q.tier === 3 ? "#88aaff" : "#9988cc") : "rgba(255,255,255,0.10)";
+        ctx.fillRect(barX + k * (barW / 5) + 2, yy, (barW / 5) - 4, 12);
+      }
+      ctx.fillStyle = "#fff"; ctx.font = "9px Arial"; ctx.textAlign = "right";
+      ctx.fillText(tierLabel(q.tier as 1|2|3|4|5), rpX + rpW - 14, yy + 10);
+    });
+
+    // Tendencies
+    const tY = py + 6 * 18 + 8;
+    ctx.fillStyle = "rgba(255,255,255,0.45)"; ctx.font = 'bold 9px "Arial Black"';
+    ctx.textAlign = "left"; ctx.fillText("SIGNATURE TENDENCIES", rpX + 14, tY);
+    let tx = rpX + 14;
+    p.build.tendencies.forEach(t => {
+      const lbl = TENDENCY_LABELS[t] ?? t;
+      const w = ctx.measureText(lbl).width + 16;
+      ctx.fillStyle = "rgba(212,175,55,0.18)";
+      ctx.beginPath(); ctx.roundRect(tx, tY + 6, w, 18, 4); ctx.fill();
+      ctx.strokeStyle = "rgba(212,175,55,0.55)"; ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = "#d4af37"; ctx.font = 'bold 9px Arial'; ctx.textAlign = "left";
+      ctx.fillText(lbl, tx + 8, tY + 19);
+      tx += w + 6;
+    });
+
+    // Dev trait + animation pack pill (bottom row)
+    const bY = rpY + rpH - 30;
+    ctx.fillStyle = "rgba(255,90,160,0.18)";
+    ctx.beginPath(); ctx.roundRect(rpX + 14, bY, 144, 22, 5); ctx.fill();
+    ctx.strokeStyle = "rgba(255,90,160,0.55)"; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = "#ff5aa0"; ctx.font = 'bold 10px "Arial Black"'; ctx.textAlign = "center";
+    ctx.fillText(`◆ ${p.build.development.toUpperCase()} (×${DEV_XP_MULT[p.build.development].toFixed(2)} XP)`, rpX + 86, bY + 15);
+
+    void dna;
+  }
+
+  // ── CUSTOM tab — pillar editors ───────────────────────────────────────────
+  private _rDNACustomTab(dna: GridironDNA) {
+    const ctx = this.ctx, s = this.state;
+
+    // 5 pillar panels in 2 columns
+    const ctls = this._buildDNACustomCtls(dna);
+    const colW = (CW - 36 - 16) / 2;
+    const rowH = 22;
+    let curCol = 0, curY = 96;
+    const colStartY = 96;
+    const colMaxY = CH - 100;
+
+    for (const grp of ctls) {
+      const x = 18 + curCol * (colW + 16);
+      // Group header
+      ctx.fillStyle = "rgba(212,175,55,0.10)";
+      ctx.beginPath(); ctx.roundRect(x, curY, colW, 22, 4); ctx.fill();
+      ctx.fillStyle = "#d4af37"; ctx.font = 'bold 11px "Arial Black"'; ctx.textAlign = "left";
+      ctx.fillText(grp.title, x + 10, curY + 16);
+      curY += 26;
+      for (const row of grp.rows) {
+        this._drawAppRow(x, curY, colW, row.label, row.value);
+        curY += rowH;
+      }
+      curY += 10;
+      if (curY > colMaxY && curCol === 0) {
+        curCol = 1;
+        curY = colStartY;
+      }
+    }
+
+    // OVR floor reminder strip (bottom)
+    const fy = CH - 90;
+    ctx.fillStyle = "rgba(255,255,255,0.05)";
+    ctx.beginPath(); ctx.roundRect(18, fy, CW - 36, 32, 5); ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,0.55)"; ctx.font = "10px Arial"; ctx.textAlign = "left";
+    ctx.fillText("All built players start at 65 OVR — your DNA picks shape WHERE the points land. Develop further through practice, games, achievements.", 28, fy + 20);
+  }
+
+  /** Build the pillar editor groups for the CUSTOM tab. Each row's `cycle()`
+   *  mutates the DNA draft directly. Hit-testing reuses `_hitAppRow`. */
+  private _buildDNACustomCtls(dna: GridironDNA): Array<{ title: string; rows: { label: string; value: string; cycle: (dir: number) => void }[] }> {
+    const s = this.state;
+    const cycT = (cur: number, dir: number) => Math.max(1, Math.min(5, cur + dir)) as 1|2|3|4|5;
+    const FRAMES: GridironDNA['physical']['frame'][] = ['Lean', 'Athletic', 'Muscular', 'Powerful', 'Heavy'];
+    const cycFrame = (dir: number) => {
+      const i = FRAMES.indexOf(dna.physical.frame);
+      dna.physical.frame = FRAMES[(i + dir + FRAMES.length) % FRAMES.length]!;
+      dna.isCustom = true; dna.preset = null; dna.inspiredBy = 'Custom build';
+    };
+    const setCustom = () => { dna.isCustom = true; dna.preset = null; dna.inspiredBy = 'Custom build'; };
+    const cycPos = (cur: 1|2|3|4|5, dir: number, set: (v: 1|2|3|4|5) => void) => {
+      set(cycT(cur, dir)); setCustom();
+    };
+    const cycDev = (dir: number) => {
+      const i = DEV_TRAITS.indexOf(dna.development);
+      dna.development = DEV_TRAITS[(i + dir + DEV_TRAITS.length) % DEV_TRAITS.length]!;
+      setCustom();
+    };
+
+    const techRows: { label: string; value: string; cycle: (dir: number) => void }[] = [];
+    const tt = dna.technical;
+    const techField = (key: keyof typeof tt, label: string) => {
+      const v = tt[key];
+      if (v === undefined) return;
+      techRows.push({
+        label, value: tierLabel(v),
+        cycle: (dir: number) => { tt[key] = cycT(v, dir); setCustom(); },
+      });
+    };
+    techField('throwing',     'Throwing');
+    techField('catching',     'Catching');
+    techField('routeRunning', 'Route Run');
+    techField('ballCarrying', 'Ball Carry');
+    techField('blocking',     'Blocking');
+    techField('tackling',     'Tackling');
+    techField('coverage',     'Coverage');
+    techField('passRush',     'Pass Rush');
+    techField('kicking',      'Kicking');
+
+    // Tendencies — show all eligible as toggle rows
+    const pool = tendenciesForPosition(s.careerCreatePos);
+    const tendRows = pool.map(tnd => ({
+      label: TENDENCY_LABELS[tnd] ?? tnd,
+      value: dna.tendencies.includes(tnd) ? '✓ ON' : '— off',
+      cycle: () => {
+        const i = dna.tendencies.indexOf(tnd);
+        if (i >= 0) dna.tendencies.splice(i, 1);
+        else if (dna.tendencies.length < 3) dna.tendencies.push(tnd);
+        setCustom();
+      },
+    }));
+
+    return [
+      {
+        title: 'PHYSICAL',
+        rows: [
+          { label: 'Frame',    value: dna.physical.frame,                              cycle: cycFrame },
+          { label: 'Speed',    value: tierLabel(dna.physical.speedTier),    cycle: d => cycPos(dna.physical.speedTier,    d, v => dna.physical.speedTier    = v) },
+          { label: 'Strength', value: tierLabel(dna.physical.strengthTier), cycle: d => cycPos(dna.physical.strengthTier, d, v => dna.physical.strengthTier = v) },
+          { label: 'Agility',  value: tierLabel(dna.physical.agilityTier),  cycle: d => cycPos(dna.physical.agilityTier,  d, v => dna.physical.agilityTier  = v) },
+          { label: 'Stamina',  value: tierLabel(dna.physical.staminaTier),  cycle: d => cycPos(dna.physical.staminaTier,  d, v => dna.physical.staminaTier  = v) },
+        ],
+      },
+      {
+        title: 'MENTAL',
+        rows: [
+          { label: 'Awareness',  value: tierLabel(dna.mental.awareness),  cycle: d => cycPos(dna.mental.awareness,  d, v => dna.mental.awareness  = v) },
+          { label: 'Composure',  value: tierLabel(dna.mental.composure),  cycle: d => cycPos(dna.mental.composure,  d, v => dna.mental.composure  = v) },
+          { label: 'Leadership', value: tierLabel(dna.mental.leadership), cycle: d => cycPos(dna.mental.leadership, d, v => dna.mental.leadership = v) },
+          { label: 'Football IQ',value: tierLabel(dna.mental.footballIQ), cycle: d => cycPos(dna.mental.footballIQ, d, v => dna.mental.footballIQ = v) },
+          { label: 'Clutch',     value: tierLabel(dna.mental.clutch),     cycle: d => cycPos(dna.mental.clutch,     d, v => dna.mental.clutch     = v) },
+        ],
+      },
+      ...(techRows.length > 0 ? [{ title: 'TECHNICAL', rows: techRows }] : []),
+      {
+        title: `TENDENCIES (${dna.tendencies.length}/3)`,
+        rows: tendRows,
+      },
+      {
+        title: 'DEVELOPMENT',
+        rows: [{
+          label: 'Dev Trait',
+          value: `${dna.development}  (×${DEV_XP_MULT[dna.development].toFixed(2)} XP)`,
+          cycle: cycDev,
+        }],
+      },
+    ];
+  }
+
+  // ── CLICK: Step DNA ───────────────────────────────────────────────────────
+  private _checkCareerCreateStepDNA(mx: number, my: number) {
+    const s = this.state;
+
+    // Header BACK
+    if (mx > 14 && mx < 94 && my > 12 && my < 40) { s.careerCreateStep = 1; return; }
+
+    // Tabs
+    const tabW = 120, tabH = 30, tabY = 56;
+    if (my >= tabY && my <= tabY + tabH) {
+      if (mx >= 18 && mx < 18 + tabW)              { s.careerDNATab = 'presets'; return; }
+      if (mx >= 18 + tabW + 8 && mx < 18 + 2 * tabW + 8) { s.careerDNATab = 'custom';  return; }
+    }
+
+    if (s.careerDNATab === 'presets') {
+      // Preset list left column
+      const presets = presetsForPosition(s.careerCreatePos);
+      const lpX = 18, lpY = 96, lpW = 320, cardH = 56, gap = 6;
+      for (let i = 0; i < presets.length; i++) {
+        const y = lpY + i * (cardH + gap);
+        if (mx >= lpX && mx <= lpX + lpW && my >= y && my <= y + cardH) {
+          s.careerDNAPresetIdx = i;
+          s.careerDNADraft = dnaFromPreset(presets[i]!.id);
+          return;
+        }
+      }
+    } else {
+      // CUSTOM rows
+      if (!s.careerDNADraft) s.careerDNADraft = defaultDNA(s.careerCreatePos);
+      const ctls = this._buildDNACustomCtls(s.careerDNADraft);
+      const colW = (CW - 36 - 16) / 2;
+      const rowH = 22;
+      let curCol = 0, curY = 96;
+      const colStartY = 96, colMaxY = CH - 100;
+      for (const grp of ctls) {
+        const x = 18 + curCol * (colW + 16);
+        curY += 26;     // header eaten
+        for (const row of grp.rows) {
+          const hit = this._hitAppRow(mx, my, x, curY, colW);
+          if (hit === 'left')  { row.cycle(-1); return; }
+          if (hit === 'right') { row.cycle( 1); return; }
+          curY += rowH;
+        }
+        curY += 10;
+        if (curY > colMaxY && curCol === 0) { curCol = 1; curY = colStartY; }
+      }
+    }
+
+    // Footer BACK + NEXT
+    const fY = CH - 50;
+    if (mx > 18 && mx < 178 && my > fY && my < fY + 38) { s.careerCreateStep = 1; return; }
+    if (mx > CW - 218 && mx < CW - 18 && my > fY && my < fY + 38) {
+      s.careerCreateStep = 3;     // → Team Select
+    }
+  }
+
+  /** Tiny word-wrap helper for DNA blurbs (canvas fillText). */
+  private _wrapText(text: string, x: number, y: number, maxW: number, lineH: number) {
+    const ctx = this.ctx;
+    const words = text.split(/\s+/);
+    let line = '';
+    let yy = y;
+    for (const w of words) {
+      const test = line ? `${line} ${w}` : w;
+      if (ctx.measureText(test).width > maxW && line) {
+        ctx.fillText(line, x, yy);
+        line = w;
+        yy += lineH;
+      } else {
+        line = test;
+      }
+    }
+    if (line) ctx.fillText(line, x, yy);
   }
 
   // ── STEP 2: Team + Confirm ────────────────────────────────────────────────
   private _rCareerCreateStep2() {
     const ctx = this.ctx, s = this.state, cx = CW / 2;
-    this._rWizardHeader("BUILD YOUR PLAYER", "STEP 3 OF 5  ·  TEAM SELECT");
-    this._rWizardDots(2);
+    this._rWizardHeader("BUILD YOUR PLAYER", "STEP 4 OF 6  ·  TEAM SELECT");
+    this._rWizardDots(3);
 
     const pos = s.careerCreatePos;
     const baseA = baseAttrForPos(pos);
@@ -13759,9 +14124,10 @@ export class GameEngine {
     const step = this.state.careerCreateStep;
     if (step === 0) { this._checkCareerCreateStep0(mx, my); return; }
     if (step === 1) { this._checkCareerCreateStep1(mx, my); return; }
-    if (step === 2) { this._checkCareerCreateStep2(mx, my); return; }
-    if (step === 3) { this._checkCareerCreateStep3(mx, my); return; }
-    this._checkCareerCreateStep4(mx, my);
+    if (step === 2) { this._checkCareerCreateStepDNA(mx, my); return; }   // NEW
+    if (step === 3) { this._checkCareerCreateStep2(mx, my); return; }     // Team
+    if (step === 4) { this._checkCareerCreateStep3(mx, my); return; }     // Appearance
+    this._checkCareerCreateStep4(mx, my);                                  // Biography
   }
 
   private _checkCareerCreateStep0(mx: number, my: number) {
@@ -13906,13 +14272,22 @@ export class GameEngine {
     // Back + Next buttons
     const btnH2 = 40, btnY2 = CH - 18 - btnH2;
     if (mx > 18 && mx < 178 && my > btnY2 && my < btnY2 + btnH2) { s.careerCreateStep = 0; return; }
-    if (mx > CW - 218 && mx < CW - 18 && my > btnY2 && my < btnY2 + btnH2) { s.careerCreateStep = 2; }
+    if (mx > CW - 218 && mx < CW - 18 && my > btnY2 && my < btnY2 + btnH2) {
+      // Initialize DNA draft if not yet set (or if position changed since last seed)
+      if (!s.careerDNADraft || s.careerDNADraft.preset && !presetsForPosition(s.careerCreatePos).some(p => p.id === s.careerDNADraft!.preset)) {
+        const presets = presetsForPosition(s.careerCreatePos);
+        s.careerDNADraft = presets.length > 0 ? dnaFromPreset(presets[0]!.id) : defaultDNA(s.careerCreatePos);
+        s.careerDNAPresetIdx = 0;
+        s.careerDNATab = 'presets';
+      }
+      s.careerCreateStep = 2;
+    }
   }
 
   private _checkCareerCreateStep2(mx: number, my: number) {
     const s = this.state, cx = CW / 2;
-    if (mx > 14 && mx < 94 && my > 12 && my < 40) { s.careerCreateStep = 1; return; }
-    if (mx > 18 && mx < 168 && my > CH - 62 && my < CH - 16) { s.careerCreateStep = 1; return; }
+    if (mx > 14 && mx < 94 && my > 12 && my < 40) { s.careerCreateStep = 2; return; }
+    if (mx > 18 && mx < 168 && my > CH - 62 && my < CH - 16) { s.careerCreateStep = 2; return; }
 
     // Team arrows
     const tcW = 370, tcX = 18, tcY = 78;
@@ -13940,7 +14315,7 @@ export class GameEngine {
       s.careerBiographyDraft.favoriteTeam = team.abbr;
       s.careerAppearanceTab = 'identity';
       s.careerEditingField = '';
-      s.careerCreateStep = 3;
+      s.careerCreateStep = 4;
     }
   }
 
@@ -14330,8 +14705,8 @@ export class GameEngine {
       return;
     }
     const editing = s.careerEditingExisting;
-    this._rWizardHeader('BUILD YOUR PLAYER', editing ? 'EDITING APPEARANCE' : 'STEP 4 OF 5  ·  APPEARANCE');
-    if (!editing) this._rWizardDots(3);
+    this._rWizardHeader('BUILD YOUR PLAYER', editing ? 'EDITING APPEARANCE' : 'STEP 5 OF 6  ·  APPEARANCE');
+    if (!editing) this._rWizardDots(4);
 
     // ── Sidebar tabs (left) ──
     const tabX = 10, tabY0 = 58, tabW = 100, tabH = 38, gap = 4;
@@ -14504,7 +14879,7 @@ export class GameEngine {
     // Header BACK
     if (mx > 14 && mx < 94 && my > 12 && my < 40) {
       if (s.careerEditingExisting) { this._cancelAppearanceEdit(); return; }
-      s.careerCreateStep = 2; return;
+      s.careerCreateStep = 3; return;
     }
 
     // Sidebar tabs
@@ -14539,7 +14914,7 @@ export class GameEngine {
       }
       // Edit Biography
       if (mx > CW - 420 && mx < CW - 260 && my > fY && my < fY + 38) {
-        s.careerCreateStep = 4; return;
+        s.careerCreateStep = 5; return;
       }
       // Save Changes
       if (mx > CW - 248 && mx < CW - 18 && my > fY && my < fY + 38) {
@@ -14548,11 +14923,11 @@ export class GameEngine {
     } else {
       // BACK
       if (mx > 18 && mx < 168 && my > fY && my < fY + 38) {
-        s.careerCreateStep = 2; return;
+        s.careerCreateStep = 3; return;
       }
       // NEXT BIO
       if (mx > CW - 268 && mx < CW - 18 && my > fY && my < fY + 38) {
-        s.careerCreateStep = 4;
+        s.careerCreateStep = 5;
         return;
       }
     }
@@ -14567,8 +14942,8 @@ export class GameEngine {
       return;
     }
     const editing = s.careerEditingExisting;
-    this._rWizardHeader('BUILD YOUR PLAYER', editing ? 'EDITING BIOGRAPHY' : 'STEP 5 OF 5  ·  BIOGRAPHY');
-    if (!editing) this._rWizardDots(4);
+    this._rWizardHeader('BUILD YOUR PLAYER', editing ? 'EDITING BIOGRAPHY' : 'STEP 6 OF 6  ·  BIOGRAPHY');
+    if (!editing) this._rWizardDots(5);
 
     // Editor pane (centered)
     const epW = 580, epH = 380, epX = (CW - epW) / 2, epY = 60;
@@ -14620,9 +14995,9 @@ export class GameEngine {
     const s = this.state;
     if (!s.careerBiographyDraft) return;
 
-    // Header BACK — always returns to Step 3 (in edit mode, use footer CANCEL to abort)
+    // Header BACK — always returns to Appearance (in edit mode, use footer CANCEL to abort)
     if (mx > 14 && mx < 94 && my > 12 && my < 40) {
-      s.careerCreateStep = 3; return;
+      s.careerCreateStep = 4; return;
     }
 
     // Editor rows
@@ -14642,7 +15017,7 @@ export class GameEngine {
     const fY = CH - 50;
     // BACK to APPEARANCE
     if (mx > 18 && mx < 198 && my > fY && my < fY + 38) {
-      s.careerCreateStep = 3; return;
+      s.careerCreateStep = 4; return;
     }
     if (s.careerEditingExisting) {
       if (mx > CW - 248 && mx < CW - 18 && my > fY && my < fY + 38) {
@@ -14675,6 +15050,7 @@ export class GameEngine {
       lastName:  s.careerCreateLastName.trim()  || undefined,
       nickname:  s.careerCreateNickname.trim()  || undefined,
       pronunciation: s.careerCreatePronunciation.trim() || undefined,
+      dna: s.careerDNADraft ?? undefined,
     };
     const newSlot = createCareerSlot(
       this._careerActiveSlotIdx + 1,
@@ -15009,7 +15385,7 @@ export class GameEngine {
       s.careerCreateHeight  = career.height ?? POSITION_BODY_LIMITS[career.position]?.defH ?? 73;
       s.careerCreateWeight  = career.weight ?? POSITION_BODY_LIMITS[career.position]?.defW ?? 215;
       s.careerCreateTeamIdx = Math.max(0, TEAMS.findIndex(t => t.abbr === career.teamAbbr));
-      s.careerCreateStep    = 3;
+      s.careerCreateStep    = 4;
       s.phase = "career_create";
       return;
     }

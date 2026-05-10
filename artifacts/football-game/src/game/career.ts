@@ -6,6 +6,8 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { TEAMS } from './teams';
+import type { GridironDNA } from './dna';
+import { applyDNAToAttributes, normalizeAttrsToOvr, CAREER_START_OVR, defaultDNA } from './dna';
 export const CAREER_STORAGE_KEY = 'gridiron_career_v1';
 export const CAREER_SLOT_COUNT = 6;
 
@@ -229,6 +231,9 @@ export interface CareerSaveSlot {
   pronunciation?: string;
   /** Auto-derived speakable name for commentary (`pron` || `${F}. ${Last}` || full). */
   commentaryName?: string;
+  // ── Phase 3: Gridiron DNA Builder™ ──
+  /** Full DNA blueprint chosen at creation (preset or custom). */
+  dna?: GridironDNA;
 }
 
 // ── Base attributes by position ──────────────────────────────────────────────
@@ -439,6 +444,8 @@ export interface CreateCareerOpts {
   pronunciation?: string;
   /** What commentary engine speaks (defaults to `${first[0]}. ${last}` or pronunciation). */
   commentaryName?: string;
+  /** Full Gridiron DNA blueprint — applied to attributes then normalized to 65 OVR. */
+  dna?: GridironDNA;
 }
 
 export function createCareerSlot(
@@ -454,7 +461,13 @@ export function createCareerSlot(
   const height = opts.height ?? limits?.defH ?? 73;
   const weight = opts.weight ?? limits?.defW ?? 215;
   const baseAttrs = baseAttrForPos(position);
-  const attributes = bodyAttrAdjust(position, height, weight, baseAttrs);
+  const bodyAttrs = bodyAttrAdjust(position, height, weight, baseAttrs);
+  // Apply Gridiron DNA shape, then normalize to the universal career floor (65 OVR).
+  // Every created player starts here regardless of build — preset choice biases
+  // the *shape* of the rating distribution, not the ceiling.
+  const dna = opts.dna ?? defaultDNA(position);
+  const dnaShaped = applyDNAToAttributes(bodyAttrs, dna);
+  const attributes = normalizeAttrsToOvr(dnaShaped, CAREER_START_OVR);
   // If caller provided appearance/biography drafts, sync identity name/jersey
   // and biography favoriteTeam to the actual selections.
   let appearance = opts.appearance ?? defaultAppearance(position, playerName);
@@ -500,6 +513,7 @@ export function createCareerSlot(
       ?? (opts.firstName && opts.lastName ? `${opts.firstName[0]}. ${opts.lastName}` : playerName),
     appearance,
     biography,
+    dna,
   };
 }
 
