@@ -23,6 +23,12 @@ export default function Game() {
   // Sync hidden HTML input with engine's active text field.
   // Called after every render frame AND after every user gesture so iOS
   // can pop the native virtual keyboard within the gesture window.
+  //
+  // Defensive re-focus: if the engine has an active field but the hidden
+  // input isn't the document's active element (e.g. focus was stolen by a
+  // canvas tap, page click, or another widget), we re-focus it. This keeps
+  // PC physical keyboard input flowing into the focused field even when
+  // AUTO mode hides the on-screen keyboard.
   const syncTextField = useCallback(() => {
     const engine = engineRef.current;
     const input = inputRef.current;
@@ -31,7 +37,9 @@ export default function Game() {
     if (af) {
       if (input.maxLength !== af.max) input.maxLength = af.max;
       if (input.value !== af.value) input.value = af.value;
-      if (lastFieldId.current !== af.id) {
+      const fieldChanged = lastFieldId.current !== af.id;
+      const lostFocus = document.activeElement !== input;
+      if (fieldChanged || lostFocus) {
         lastFieldId.current = af.id;
         // Focus must happen inside a user gesture for iOS to show the keyboard.
         try { input.focus({ preventScroll: true }); } catch { input.focus(); }

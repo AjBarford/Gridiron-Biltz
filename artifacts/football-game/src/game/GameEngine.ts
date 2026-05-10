@@ -1028,11 +1028,22 @@ export class GameEngine {
     this.state.hasHardwareKeyboard = b;
   }
 
-  /** Whether the on-screen retro keyboard should currently render. */
+  /**
+   * SOLE source of truth for whether the on-screen retro keyboard is visible.
+   *
+   *   ON   → always shows
+   *   OFF  → never shows
+   *   AUTO → shows only when no hardware keyboard has been detected
+   *
+   * IMPORTANT: This setting ONLY governs the on-screen keyboard UI overlay.
+   * It must NEVER affect physical-keyboard or native-mobile-keyboard text input,
+   * which always flow through the hidden HTML <input> bridge in Game.tsx.
+   */
   public shouldShowOnScreenKeyboard(): boolean {
     const m = this.state.sliders.onScreenKeyboard;
-    if (m === 'on')  return true;
     if (m === 'off') return false;
+    if (m === 'on')  return true;
+    // AUTO
     return !this.state.hasHardwareKeyboard;
   }
 
@@ -13006,6 +13017,10 @@ export class GameEngine {
     ];
   }
   private _drawOSK(): void {
+    // Hard guard — even if a caller forgets to gate on shouldShowOnScreenKeyboard(),
+    // this method will refuse to render when the setting is OFF or when AUTO has
+    // detected a hardware keyboard. Single source of truth = shouldShowOnScreenKeyboard().
+    if (!this.shouldShowOnScreenKeyboard()) return;
     const ctx = this.ctx;
     ctx.fillStyle = "rgba(8,12,24,0.94)"; ctx.fillRect(0, 318, CW, CH - 318);
     ctx.strokeStyle = "rgba(212,175,55,0.45)"; ctx.lineWidth = 1;
@@ -13037,6 +13052,8 @@ export class GameEngine {
   }
   /** Returns true if click landed inside OSK panel (consumes click). */
   private _hitOSK(mx: number, my: number): boolean {
+    // Same hard guard as render — if OSK isn't visible, it can't consume clicks.
+    if (!this.shouldShowOnScreenKeyboard()) return false;
     if (my < 318) return false;
     const rows = this._oskRows();
     const keyW = 38, keyH = 36, gap = 4;
