@@ -727,6 +727,9 @@ export class GameEngine {
   onMouseDown(x: number, y: number, btn: number) {
     if (btn !== 0) return;
     this.mouse = { x, y, down: true };
+    // Universal Settings gear (top-right) — saves phase to prevModalPhase
+    // and returns to it on close. Skipped on gameplay phases via the eligibility check.
+    if (this._checkGlobalSettingsClick(x, y)) { this.playClick(false); return; }
     const ph = this.state.phase;
     const userOnOffense = this.state.possession === this.state.controlledTeam;
 
@@ -2111,6 +2114,7 @@ export class GameEngine {
           this.enterFranchiseMode();
           this.menuAnimT = 0;
         } else if (id === "settings") {
+          this.prevModalPhase = "main_menu";
           this.state.phase = "settings_menu";
           this.menuAnimT = 0;
         } else if (id === "practice") {
@@ -2526,9 +2530,10 @@ export class GameEngine {
     const s = this.state;
     const LX = 60, PW = CW / 2 - 80, RX = CW / 2 + 20;
 
-    // BACK button
+    // BACK button — restore the exact phase the user was on (any menu phase)
     if (mx > 14 && mx < 102 && my > 12 && my < 40) {
-      s.phase = this.prevModalPhase === "match_prep" ? "match_prep" : "main_menu"; return;
+      s.phase = (this.prevModalPhase as GamePhase) || "main_menu";
+      return;
     }
     // Commentary Volume (track y=96..106)
     if (my > 88 && my < 114 && mx >= LX && mx <= LX + PW) {
@@ -4986,6 +4991,64 @@ export class GameEngine {
   //  RENDER — MAIN DISPATCH
   // ═══════════════════════════════════════════════════════
   render() {
+    this._renderPhase();
+    // Universal Settings gear button (drawn on top of all menu/UI screens)
+    this._drawGlobalSettingsButton();
+  }
+
+  /** Returns true for phases where the universal Settings gear is shown / clickable. */
+  private _settingsAccessiblePhase(ph: GamePhase): boolean {
+    const ok: GamePhase[] = [
+      'main_menu', 'play_now_sub', 'team_select',
+      'favorite_team', 'tutorial', 'guest_warning',
+      'sliders', 'player_customize',
+      'career_hub', 'career_slot_menu', 'career_create', 'career_home',
+      'player_profile', 'practice_setup', 'practice_eval', 'minigames_menu',
+      'coming_soon',
+      'franchise_hub', 'franchise_standings', 'franchise_schedule',
+      'franchise_results', 'franchise_playoffs', 'franchise_champion',
+      'franchise_stats', 'franchise_freeagency',
+      'franchise_draft_lobby', 'franchise_draft', 'franchise_draft_class_edit',
+      'franchise_slot_select', 'franchise_new_era', 'franchise_new_role',
+      'franchise_new_team', 'franchise_owner', 'franchise_gm',
+      'franchise_coach', 'franchise_gameplan',
+      'franchise_roster', 'franchise_boxscores', 'franchise_depthchart',
+      'franchise_coaching_carousel',
+    ] as GamePhase[];
+    return ok.includes(ph);
+  }
+
+  private _drawGlobalSettingsButton(): void {
+    const ph = this.state.phase;
+    if (!this._settingsAccessiblePhase(ph)) return;
+    const ctx = this.ctx;
+    const x = CW - 42, y = 8, w = 30, h = 28;
+    // Background pill
+    ctx.fillStyle = 'rgba(8,12,24,0.82)';
+    ctx.beginPath(); ctx.roundRect(x, y, w, h, 6); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,229,0,0.55)'; ctx.lineWidth = 1.2; ctx.stroke();
+    // Gear glyph
+    ctx.fillStyle = '#FFE500';
+    ctx.font = 'bold 18px Arial';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('\u2699', x + w / 2, y + h / 2 + 1);
+    ctx.textBaseline = 'alphabetic';
+  }
+
+  /** Click intercept for the universal Settings gear. Returns true if consumed. */
+  private _checkGlobalSettingsClick(mx: number, my: number): boolean {
+    const ph = this.state.phase;
+    if (!this._settingsAccessiblePhase(ph)) return false;
+    if (mx >= CW - 42 && mx <= CW - 12 && my >= 8 && my <= 36) {
+      this.prevModalPhase = ph;
+      this.state.activeTextField = '';
+      this.state.phase = 'settings_menu';
+      return true;
+    }
+    return false;
+  }
+
+  private _renderPhase() {
     const ctx = this.ctx;
     ctx.fillStyle = "#0a0e18";
     ctx.fillRect(0, 0, CW, CH);

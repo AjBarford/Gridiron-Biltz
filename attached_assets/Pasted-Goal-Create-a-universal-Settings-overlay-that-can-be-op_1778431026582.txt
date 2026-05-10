@@ -1,0 +1,153 @@
+Goal
+
+Create a universal Settings overlay that can be opened from any screen in the game, including Career Mode, Player Creation, Franchise, Practice Mode, and all other menus. When the user exits Settings, they must return exactly to the screen they were on before opening it.
+
+⸻
+
+Global Settings Button Placement
+
+Add a Settings button at the top-right corner of all menu screens, including:
+
+* Main Menu
+* Career Mode Save Select
+* Player Creation
+* Name Entry Screen
+* Position Selection
+* Appearance Customization
+* Attribute Builder
+* Archetype Selection
+* Career Hub
+* Franchise Mode
+* Practice Mode
+* Team Select
+* Options Menus
+
+The button should always be visible and accessible on:
+
+* PC
+* Mobile
+* Tablet
+
+⸻
+
+Return-To-Previous-Screen Logic
+
+When the player opens Settings:
+
+1. Save the current screen identifier and UI state.
+2. Open the Settings overlay.
+3. Allow the player to change any options.
+4. When the player presses Back, Close, or Save & Exit:
+    * Close Settings.
+    * Restore the exact screen they were previously using.
+    * Preserve all entered data and cursor positions.
+
+Examples
+
+* If the player is typing their first name in Career Mode and opens Settings, returning should restore the same name entry screen with all typed text intact.
+* If the player is selecting a position and opens Settings, returning should restore the position selection screen.
+* If the player is editing appearance sliders, returning should restore the exact customization screen and current values.
+* If the player is in Practice Mode or Franchise Mode, returning should restore those modes without losing progress.
+
+⸻
+
+Keyboard Settings Options
+
+In the main Settings menu, add a section called Text Input Settings.
+
+Show On-Screen Keyboard
+
+Options:
+
+* On
+* Off
+* Auto (Default)
+
+Behavior
+
+* On: Always display the custom on-screen keyboard.
+* Off: Never display the custom keyboard.
+* Auto: Show the custom keyboard on touch devices and controller-based devices, while allowing direct typing on PC.
+
+Native Keyboard Support
+
+Regardless of the setting:
+
+* PC users can always type with a physical keyboard.
+* Mobile users always receive the device’s native iOS or Android keyboard when a text field is selected.
+
+⸻
+
+Player Creation Integration
+
+During Career Mode creation, the following screens must include the top-right Settings button:
+
+* First Name Entry
+* Last Name Entry
+* Nickname Entry
+* Position Selection
+* Two-Way Player Selection
+* Appearance Customization
+* Height and Weight Setup
+* Archetype Builder
+* Attribute Allocation
+* Tendencies Setup
+* Career Starting Point Selection
+
+Opening Settings from any of these screens must return to the same screen when closed.
+
+⸻
+
+Technical Implementation Requirements
+
+Navigation Context Stack
+
+Implement a global navigation stack:
+
+* Save currentScreen
+* Save relevant UI state
+* Push the current context before opening Settings
+* Pop and restore the context when Settings closes
+
+State Preservation
+
+Preserve:
+
+* Text field values
+* Cursor position
+* Scroll position
+* Selected tabs
+* Slider values
+* Unsaved customization changes
+
+Responsive UI
+
+The Settings overlay must:
+
+* Work on desktop and mobile
+* Support touch, mouse, keyboard, and controllers
+* Scale to different screen sizes
+
+⸻
+
+Additional Settings Categories
+
+The global Settings overlay should eventually include:
+
+* Audio
+* Graphics
+* Controls
+* Gameplay
+* Accessibility
+* Text Input Settings
+* Save Management
+
+⸻
+
+User Experience Goals
+
+* Settings can be accessed from anywhere in the game.
+* Returning from Settings always restores the exact previous screen.
+* No entered data is lost.
+* Keyboard preferences are controlled globally.
+* The experience is seamless on both mobile and PC.

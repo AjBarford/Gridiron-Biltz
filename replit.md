@@ -153,6 +153,16 @@ All 6 era descriptions updated with historically accurate Super Bowl champions a
 - **Settings Menu** (`settings_menu` phase): Commentary volume slider, enabled toggle, default difficulty, game speed, AI pass rush, QB accuracy, controls reference.
 - **Viewport**: `min(95vw, calc(95vh × 960/540))` — fills screen, locked 16:9
 
+## Universal Settings Overlay (Global Gear Button)
+
+A persistent ⚙ gear icon at top-right (x=CW-42..CW-12, y=8..36, 30×28 px) that opens the Settings menu from any menu/UI phase and returns to the exact previous screen on close.
+
+- **Eligibility** — `_settingsAccessiblePhase(ph)` lists all menu phases (main_menu, play_now_sub, team_select, favorite_team, tutorial, guest_warning, sliders, player_customize, all `career_*` phases, all `franchise_*` phases including stats/freeagency/roster/boxscores/depthchart/coaching_carousel, practice_setup, practice_eval, minigames_menu, player_profile, coming_soon). Hidden during gameplay (live, kickoff, intro, play_call, etc.) and on landing/settings_menu/pause to avoid double-buttons. All entry points (gear button + main_menu Settings card + match_prep SETTINGS pill) set `prevModalPhase` before switching, so BACK always returns to the correct origin.
+- **Render** — `render()` is now a wrapper that calls `_renderPhase()` (the original phase dispatcher) then `_drawGlobalSettingsButton()`, so the gear sits on top of all menu UI. Match-prep keeps its own dedicated SETTINGS pill (the gear is suppressed there since match_prep isn't in the eligibility list).
+- **Click intercept** — `_checkGlobalSettingsClick(mx, my)` runs at the top of `onMouseDown`. On hit it stores `prevModalPhase = currentPhase`, clears `activeTextField` (so a focused name input doesn't bleed into Settings), and switches to `settings_menu`.
+- **Return-to-previous** — `checkSettingsMenuClick` BACK button now restores `prevModalPhase` (any phase) instead of falling back to main_menu / match_prep only.
+- **State preservation** — Automatic. All UI state (typed names, position selection, sliders, scroll offsets, draft scouting, etc.) lives on `s.*` fields in `GameState`, so changing only `s.phase` preserves everything across the open/close cycle.
+
 ## Universal Text Input System
 
 A reusable canvas-text-input bridge that works on PC, mobile, and tablet.
