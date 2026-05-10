@@ -1,0 +1,253 @@
+🏈 QB THROWING PHYSICS SYSTEM (FULL ENGINE DESIGN)
+
+🎯 CORE IDEA
+
+Every throw is a physics-driven trajectory + timing-based interaction system, where:
+
+* Ball flight is simulated (arc, spin, velocity, gravity, wind)
+* Receiver timing windows determine catch success
+* QB attributes modify the throw shape and accuracy
+* Difficulty modifies reaction time, AI coverage, and forgiveness
+
+This is NOT RNG — it’s a predictable but skill-based system.
+
+⸻
+
+⚙️ 1. THROW GENERATION SYSTEM (PHYSICS CORE)
+
+Each pass is calculated as a 3D projectile with spin and correction factors.
+
+🧠 BASE EQUATION (CONCEPTUAL)
+
+\vec{P}(t) = \vec{P_0} + \vec{V_0}t + \tfrac{1}{2}\vec{g}t^2 + \vec{W}(t) + \vec{S}(t)
+
+Where:
+
+* P₀ = release position
+* V₀ = throw velocity (QB arm strength + input power)
+* g = gravity
+* W(t) = wind / environmental drift
+* S(t) = spin stabilization curve
+
+⸻
+
+🏈 2. QB INPUT SYSTEM (WHAT PLAYER CONTROLS)
+
+🎮 PLAYER INPUT VARIABLES:
+
+* Throw power (0–100%)
+* Throw type:
+    * Bullet pass (fast, low arc)
+    * Touch pass (balanced arc)
+    * Lob pass (high arc, slow)
+* Lead stick input (receiver direction bias)
+* Pressure state (clean pocket vs hit incoming)
+
+⸻
+
+🎯 RELEASE TIMING WINDOW
+
+Every throw has a release quality score:
+
+* Perfect release → tight spiral + accurate arc
+* Early release → underthrown ball
+* Late release → overthrown / floated ball
+
+⸻
+
+🧠 3. QB ATTRIBUTE INFLUENCE SYSTEM
+
+Each QB stat directly changes physics behavior:
+
+🏈 KEY ATTRIBUTES:
+
+🎯 THROW ACCURACY
+
+* Reduces horizontal/vertical deviation cone
+* Tightens landing zone radius
+
+💪 ARM STRENGTH
+
+* Increases velocity (V₀)
+* Enables deeper throws without arc penalty
+
+🧠 AWARENESS
+
+* Improves auto-lead correction
+* Reduces bad throws under pressure
+
+🧊 COMPOSURE
+
+* Reduces penalty under blitz/hit pressure
+* Stabilizes release timing window
+
+⸻
+
+📉 ATTRIBUTE IMPACT MODEL
+
+Accuracy_{final} = Accuracy_{base} \times (1 - PressurePenalty) \times ComposureFactor
+
+⸻
+
+🕒 4. RECEIVER TIMING WINDOW SYSTEM
+
+This is where gameplay becomes skill-based.
+
+🎯 EVERY THROW CREATES 3 ZONES:
+
+🟢 PERFECT WINDOW (Green Zone)
+
+* Ideal timing catch
+* Boosted catch success rate
+* Extra YAC potential
+
+🟡 VALID WINDOW (Yellow Zone)
+
+* Catch possible but contested
+* Higher drop / deflection chance
+
+🔴 BAD WINDOW (Red Zone)
+
+* Late/early arrival
+* High interception or drop risk
+
+⸻
+
+🧠 WINDOW DYNAMICS
+
+Timing depends on:
+
+* Throw arc height
+* Receiver speed
+* Defensive proximity
+* QB release timing
+* Weather conditions
+
+⸻
+
+🏈 5. DEFENSIVE INTERFERENCE LAYER
+
+Defenders actively disrupt timing windows:
+
+* Underneath defenders shrink green zone
+* Safety over top shifts arc requirement
+* Pressure shortens QB release window
+
+⸻
+
+⚙️ 6. DIFFICULTY SCALING SYSTEM
+
+This system changes EVERYTHING between modes.
+
+⸻
+
+🟢 PRACTICE MODE
+
+* Full visual arc indicators
+* Expanded timing windows
+* Slower defensive reaction
+* No interception “hard punishment”
+* XP-focused feedback
+
+👉 Purpose: learning + stat progression
+
+⸻
+
+🟡 PLAY NOW MODE
+
+* Standard timing windows
+* Realistic defensive AI
+* Minimal visual aids
+* Full physics simulation
+
+👉 Purpose: balanced skill gameplay
+
+⸻
+
+🔴 FRANCHISE / CAREER MODE
+
+* Dynamic difficulty scaling (hidden)
+* Opponent-specific defense behavior
+* Adaptive AI learns your throw habits
+* Weather + fatigue fully active
+* Pressure impacts physics more strongly
+
+👉 Purpose: realism + progression consequence
+
+⸻
+
+🧠 7. PRESSURE SYSTEM (CRITICAL FEATURE)
+
+When QB is pressured:
+
+* Throw arc destabilizes slightly
+* Release window shrinks
+* Accuracy cone expands
+
+⸻
+
+💥 PRESSURE IMPACT MODEL
+
+ThrowError = BaseError + PressureFactor - ComposureReduction
+
+⸻
+
+🏈 8. CATCHING INTERACTION SYSTEM (LINKED TO QB THROWS)
+
+Receiver behavior depends on:
+
+* Ball arrival timing
+* Route precision
+* Separation from defender
+* Reaction rating
+
+Catch outcomes:
+
+* Clean catch
+* Contested catch
+* Tip catch
+* Drop
+* Interception
+
+⸻
+
+🔁 9. PRACTICE → GAME TRANSFER SYSTEM
+
+This is where your earlier system connects.
+
+🧠 WHAT PRACTICE CHANGES:
+
+* Better timing = wider green zone in real games
+* Accuracy drills = tighter landing cone
+* Deep ball drills = improved arc control
+* Pressure drills = reduced penalty under blitz
+
+⸻
+
+📊 SKILL TRANSFER MODEL
+
+GameSkill = BaseAttributes + PracticeMultiplier \times ConsistencyScore
+
+⸻
+
+🎮 10. FULL THROW FLOW (IN-GAME)
+
+1. QB reads defense
+2. Player selects receiver + throw type
+3. Power + timing input applied
+4. Physics engine generates arc
+5. Receiver timing window activates
+6. Defense reacts dynamically
+7. Catch resolution calculated
+
+⸻
+
+🧩 FINAL DESIGN GOAL
+
+This system makes QB gameplay feel like:
+
+* “Every throw is physics-based, not scripted”
+* “Timing actually matters”
+* “Practice makes my throws better in real games”
+* “Defense adapts to my habits”
+* “No two passes feel identical”

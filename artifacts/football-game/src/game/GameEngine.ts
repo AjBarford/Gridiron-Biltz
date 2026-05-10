@@ -943,6 +943,7 @@ export class GameEngine {
     }
     if (ph === "live" && userOnOffense) {
       this.state.phase = "pass_mode";
+      this.state.passAimTimer = 0;
     }
   }
 
@@ -1014,6 +1015,7 @@ export class GameEngine {
     if (this.state.phase === "live" &&
         this.state.possession === this.state.controlledTeam) {
       this.state.phase = "pass_mode";
+      this.state.passAimTimer = 0;
     }
     this.mouse = { x: cx, y: cy, down: true };
   }
@@ -1185,6 +1187,9 @@ export class GameEngine {
       },
       catchWindowText: '',
       catchWindowTimer: 0,
+      throwType: 'touch',
+      windX: 0,
+      passAimTimer: 0,
     };
     this.camera = {
       x: FW / 2,
@@ -1242,6 +1247,12 @@ export class GameEngine {
     this.camera.zoom = 1.0;
     this.camera.targetZoom = 1.0;
     this.particles = [];
+    // ── Wind: randomized at game start based on weather ──
+    const _windBase = s.settings.weather === 'Snow' ? 26 : s.settings.weather === 'Rain' ? 18 :
+                      s.settings.weather === 'Thin Air' ? 4 : 8;
+    s.windX = rnd(-_windBase, _windBase);
+    s.throwType = 'touch';
+    s.passAimTimer = 0;
     this.commentaryText = "";
     this.commentaryTimer = 0;
   }
@@ -2916,6 +2927,7 @@ export class GameEngine {
       if (this.mouse.down) {
         this.snapBall();
         s.phase = "pass_mode";
+        s.passAimTimer = 0;
         return;
       }
       // Mobile-friendly auto-snap: after picking a play in the playbook the
@@ -3209,10 +3221,16 @@ export class GameEngine {
     const dx = target.x - QB.x;
     const dy = target.y - QB.y;
     const dist_ = bestPick.dist;
+    // ── CPU auto-selects throw type based on situation ──
+    s.throwType = dist_ > 230 || preferredDepth === 'deep' ? 'bullet'
+               : bestPick.score < -60 ? 'lob'   // low score = contested/off-depth → lob
+               : 'touch';
+    const cpuArcMult = s.throwType === 'bullet' ? 0.44 : s.throwType === 'lob' ? 2.3 : 1.0;
+    const cpuSpdMult = s.throwType === 'bullet' ? 1.28 : s.throwType === 'lob' ? 0.68 : 1.0;
     // ─── Throw power: scales with thp ───
     const thp = rate(QB, "thp", 70);
     const cannonBoost = QB.style === "Cannon Arm" ? 0.10 : 0;
-    const throwSpd = PASS_SPD * (0.85 + (thp - 70) / 180 + cannonBoost);
+    const throwSpd = PASS_SPD * (0.85 + (thp - 70) / 180 + cannonBoost) * cpuSpdMult;
     // ─── Accuracy: depth-scaled jitter, modified by pressure & awareness ───
     const tha = rate(QB, "tha", 70);
     const sliderInacc = (100 - s.sliders.qbAccuracy) * 0.6;
@@ -3244,8 +3262,8 @@ export class GameEngine {
     const t = dist_ / throwSpd;
     this.ball.vx = (dx + jx) / t + offPlatformVx;
     this.ball.vy = (dy + jy) / t;
-    this.ball.vz = (GRAVITY * t) / 2;
-    this.ball.spin = 18;
+    this.ball.vz = (GRAVITY * t) / 2 * cpuArcMult;
+    this.ball.spin = s.throwType === 'bullet' ? 22 : s.throwType === 'lob' ? 10 : 18;
     this.ball.spinDir = dx > 0 ? 1 : -1;
     // Track QB tendency for mid-game defensive adaptations
     if (dist_ > 200) s.qbTendency[s.possession].deepThrows++;
@@ -3262,6 +3280,13 @@ export class GameEngine {
   private doPassMode(dt: number) {
     const s = this.state;
     s.phaseTimer += dt;
+    s.passAimTimer += dt; // tracks how long QB has been aiming (release timing quality)
+    // Q key cycles throw type: Touch (balanced) → Bullet (flat, fast) → Lob (high arc, slow)
+    if (this.keysJP.has('KeyQ') || this.keysJP.has('q')) {
+      const types: Array<GameState['throwType']> = ['touch', 'bullet', 'lob'];
+      const idx = types.indexOf(s.throwType);
+      s.throwType = types[(idx + 1) % 3]!;
+    }
     if (s.possession !== s.controlledTeam) {
       s.phase = "live";
       return;
@@ -3298,29 +3323,55 @@ export class GameEngine {
   private throwBall() {
     const QB = this.players.find((p) => p.role === "QB" && p.isCarrier);
     if (!QB || QB.isTackled) return;
+    const s = this.state;
     const target = this.passTarget ?? this.s2w(this.mouse.x, this.mouse.y);
     const dx = target.x - QB.x,
       dy = target.y - QB.y,
       dist_ = Math.sqrt(dx * dx + dy * dy) || 1;
+    // ── THROW TYPE modifiers ──
+    // Bullet: flat arc, 28% faster — best for quick slants and post routes.
+    // Lob:    high arc, 32% slower — creates jump-ball opportunities vs zone.
+    // Touch:  balanced default.
+    const arcMult = s.throwType === 'bullet' ? 0.44 : s.throwType === 'lob' ? 2.3 : 1.0;
+    const spdMult = s.throwType === 'bullet' ? 1.28 : s.throwType === 'lob' ? 0.68 : 1.0;
     // User throw: thp scales speed; Cannon Arm style stacks on top
     const thp = rate(QB, "thp", 70);
+    const tha = rate(QB, "tha", 70);
     const cannon = QB.style === "Cannon Arm" ? 0.10 : 0;
-    const spd = PASS_SPD * (0.85 + (thp - 70) / 180 + cannon);
+    const baseSpd = PASS_SPD * (0.85 + (thp - 70) / 180 + cannon) * spdMult;
+    // ── RELEASE TIMING QUALITY ──
+    // Perfect window: 0.35–1.5s of aiming → tightest cone.
+    // Quick release (<0.35s): faster but wilder.
+    // Holding too long (>2.5s): ball wobbles from pressure buildup.
+    const aimTime = s.passAimTimer;
+    let timingAccMult = 1.0;
+    let releaseLabel = '';
+    if      (aimTime < 0.22) { timingAccMult = 1.20; releaseLabel = 'QUICK RELEASE'; }
+    else if (aimTime < 0.45) { timingAccMult = 0.80; releaseLabel = 'PERFECT RELEASE!'; }
+    else if (aimTime < 1.5)  { timingAccMult = 1.0; }
+    else if (aimTime < 2.8)  { timingAccMult = 1.12; releaseLabel = 'LATE THROW'; }
+    else                     { timingAccMult = 1.35; releaseLabel = 'PRESSURE!'; }
+    if (releaseLabel) { s.catchWindowText = releaseLabel; s.catchWindowTimer = 1.5; }
+    s.passAimTimer = 0;
+    // Accuracy jitter: tha rating + timing quality modifier
+    const baseJitter = (100 - tha) * 0.22 * timingAccMult;
+    const jx = rnd(-baseJitter, baseJitter);
+    const jy = rnd(-baseJitter, baseJitter);
     QB.isCarrier = false;
     this.ball.carrier = null;
     this.ball.inFlight = true;
     this.ball.x = QB.x;
     this.ball.y = QB.y;
     this.ball.z = 12;
-    const t = dist_ / spd;
-    this.ball.vx = dx / t;
-    this.ball.vy = dy / t;
-    this.ball.vz = (GRAVITY * t) / 2;
-    this.ball.spin = 18;
+    const t = dist_ / baseSpd;
+    this.ball.vx = (dx + jx) / t;
+    this.ball.vy = (dy + jy) / t;
+    this.ball.vz = (GRAVITY * t) / 2 * arcMult;
+    this.ball.spin = s.throwType === 'bullet' ? 22 : s.throwType === 'lob' ? 10 : 18;
     this.ball.spinDir = dx > 0 ? 1 : -1;
     this.passTarget = null;
-    this.state.phase = "ball_in_air";
-    this.state.phaseTimer = 0;
+    s.phase = "ball_in_air";
+    s.phaseTimer = 0;
     if (dist_ > 280) {
       this.camera.targetZoom = 0.8;
       this.showCommentary(getCommentary("big_pass"));
@@ -3963,6 +4014,8 @@ export class GameEngine {
   private doBallPhysics(dt: number) {
     if (!this.ball.inFlight) return;
     this.ball.x += this.ball.vx * dt;
+    // Wind drift — subtle lateral push on passes. Grows on long throws.
+    this.ball.vx += this.state.windX * 0.004 * dt;
     this.ball.y += this.ball.vy * dt;
     this.ball.vz -= GRAVITY * dt;
     this.ball.z += this.ball.vz * dt;
@@ -4846,6 +4899,7 @@ export class GameEngine {
       return;
     }
     this.rHUD();
+    this.rWindIndicator();
     this.rCommentaryOverlay();
     this.rSidelineReactions();
     this.rPlayClock();
@@ -5793,30 +5847,64 @@ export class GameEngine {
 
   private rPassMode() {
     const QB = this.players.find((p) => p.role === "QB");
+    const s = this.state;
     if (QB && this.passTarget) this.rTrajectory(QB, this.passTarget);
     const ctx = this.ctx;
-    ctx.fillStyle = "rgba(0,0,0,0.65)";
-    ctx.fillRect(0, CH - 38, CW, 38);
-    ctx.fillStyle = "#ff9933";
-    ctx.font = 'bold 13px "Courier New",monospace';
-    ctx.textAlign = "center";
-    ctx.fillText(
-      "AIM WITH MOUSE — RELEASE LEFT CLICK TO THROW",
-      CW / 2,
-      CH - 14,
-    );
+    ctx.fillStyle = "rgba(0,0,0,0.72)";
+    ctx.fillRect(0, CH - 50, CW, 50);
+    // ── Throw type pills ──
+    const types: Array<GameState['throwType']> = ['bullet', 'touch', 'lob'];
+    const typeLabels: Record<GameState['throwType'], string> = {
+      bullet: '▶ BULLET', touch: '◎ TOUCH', lob: '↑ LOB',
+    };
+    const typeDescs: Record<GameState['throwType'], string> = {
+      bullet: 'FAST · FLAT ARC', touch: 'BALANCED', lob: 'HIGH ARC · SLOW',
+    };
+    const typeColors: Record<GameState['throwType'], string> = {
+      bullet: '#ff6644', touch: '#ffe066', lob: '#44aaff',
+    };
+    const pilW = 78, pilH = 20, pilGap = 6;
+    const totalW = types.length * pilW + (types.length - 1) * pilGap;
+    const pilX0 = 14;
+    const pilY = CH - 44;
+    types.forEach((tt, i) => {
+      const active = tt === s.throwType;
+      const px = pilX0 + i * (pilW + pilGap);
+      ctx.fillStyle = active ? typeColors[tt] : 'rgba(255,255,255,0.10)';
+      ctx.fillRect(px, pilY, pilW, pilH);
+      ctx.fillStyle = active ? '#000' : (typeColors[tt] + '99');
+      ctx.font = `${active ? 'bold ' : ''}8px "Courier New",monospace`;
+      ctx.textAlign = 'center';
+      ctx.fillText(typeLabels[tt], px + pilW / 2, pilY + 13);
+    });
+    // Desc + [Q] hint
+    const col = typeColors[s.throwType];
+    ctx.fillStyle = col;
+    ctx.font = 'bold 8px "Courier New",monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText(`[Q] CYCLE  ·  ${typeDescs[s.throwType]}`, pilX0, CH - 8);
+    // Main throw hint — centered on remaining width
+    ctx.fillStyle = '#ff9933';
+    ctx.font = 'bold 11px "Courier New",monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('AIM WITH MOUSE — RELEASE TO THROW', pilX0 + totalW + 40 + (CW - pilX0 - totalW - 40) / 2, CH - 14);
   }
   private rTrajectory(QB: ColoredPlayer, target: Vec2) {
     const ctx = this.ctx,
+      s = this.state,
       start = this.w2s(QB.x, QB.y),
       end = this.w2s(target.x, target.y);
     const dx = end.x - start.x,
-      dy = end.y - start.y,
-      arcH = Math.min(90, Math.sqrt(dx ** 2 + dy ** 2) * 0.28);
+      dy = end.y - start.y;
+    // Arc height varies by throw type — visual preview matches physics
+    const arcTypeMult = s.throwType === 'bullet' ? 0.44 : s.throwType === 'lob' ? 2.3 : 1.0;
+    const arcH = Math.min(90, Math.sqrt(dx ** 2 + dy ** 2) * 0.28) * arcTypeMult;
+    // Tint the trajectory line by throw type
+    const arcColor = s.throwType === 'bullet' ? '#ff6644' : s.throwType === 'lob' ? '#44aaff' : '#ffe066';
     for (let i = 0; i <= 22; i++) {
       const t = i / 22;
       ctx.globalAlpha = (1 - t * 0.55) * 0.88;
-      ctx.fillStyle = "#ffe066";
+      ctx.fillStyle = arcColor;
       ctx.beginPath();
       ctx.arc(
         start.x + dx * t,
@@ -5828,7 +5916,7 @@ export class GameEngine {
       ctx.fill();
     }
     ctx.globalAlpha = 1;
-    ctx.strokeStyle = "rgba(255,224,102,0.75)";
+    ctx.strokeStyle = arcColor + 'bb';
     ctx.lineWidth = 1.5;
     ctx.setLineDash([4, 3]);
     ctx.beginPath();
@@ -5874,6 +5962,41 @@ export class GameEngine {
         CH - 10,
       );
     }
+  }
+
+  private rWindIndicator() {
+    const s = this.state;
+    if (Math.abs(s.windX) < 3) return;
+    const ctx = this.ctx;
+    const strength = Math.abs(s.windX);
+    const blowRight = s.windX > 0;
+    const label = strength >= 22 ? 'STRONG WIND' : strength >= 12 ? 'WIND' : 'BREEZE';
+    const color = strength >= 22 ? '#ff6644' : strength >= 12 ? '#ffcc44' : '#aaddff';
+    // Positioned top-right, just inside the HUD score area
+    const wx = CW - 110, wy = 42;
+    ctx.fillStyle = 'rgba(0,0,0,0.60)';
+    ctx.fillRect(wx - 6, wy - 14, 104, 22);
+    ctx.fillStyle = color;
+    ctx.font = 'bold 8px "Courier New",monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText(label, wx, wy - 2);
+    // Wind arrow ticks — more ticks = stronger wind
+    const nTicks = strength >= 22 ? 3 : strength >= 12 ? 2 : 1;
+    const dir = blowRight ? 1 : -1;
+    for (let i = 0; i < nTicks; i++) {
+      const ax = blowRight ? wx + 2 + i * 18 : wx + 70 - i * 18;
+      ctx.globalAlpha = 0.45 + (i / nTicks) * 0.55;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(ax, wy + 5);
+      ctx.lineTo(ax + dir * 11, wy + 5);
+      ctx.lineTo(ax + dir * 7, wy + 1);
+      ctx.moveTo(ax + dir * 11, wy + 5);
+      ctx.lineTo(ax + dir * 7, wy + 9);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
   }
 
   private rCatchWindow() {

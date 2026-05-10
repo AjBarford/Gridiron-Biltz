@@ -263,6 +263,13 @@ export interface GameState {
   // Catch window flash text (PERFECT CATCH!, DIVING GRAB!, etc.) + countdown
   catchWindowText: string;
   catchWindowTimer: number;
+  // ── QB Throwing Physics System ──
+  /** Active throw type selected by player (Q key cycles). Drives arc height + speed. */
+  throwType: 'bullet' | 'touch' | 'lob';
+  /** Lateral wind drift (px/s). Negative = blowing left, positive = right. Set at game start. */
+  windX: number;
+  /** Seconds QB has been in pass_mode aiming — drives release timing quality bonus/penalty. */
+  passAimTimer: number;
   // Player profile screen — set before navigating to 'player_profile' phase
   profilePlayer: { name: string; abbr: string; pos: string; num: number; ovr: number } | null;
   // ── Career Mode ──
