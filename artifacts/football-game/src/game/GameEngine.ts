@@ -14175,6 +14175,8 @@ export class GameEngine {
         const lm = POSITION_BODY_LIMITS[fp];
         if (lm) { s.careerCreateHeight = lm.defH; s.careerCreateWeight = lm.defW; }
         s.careerCreateTwoWay = false;
+        // Position changed → discard any stale DNA so Step 2 reseeds for the new pos
+        s.careerDNADraft = null; s.careerDNAPresetIdx = 0; s.careerDNATab = 'presets';
       }
     });
 
@@ -14188,6 +14190,9 @@ export class GameEngine {
       row.forEach((pos, j) => {
         const px = rowX + j * (PBW + PBgap);
         if (mx > px && mx < px + PBW && my > pgY && my < pgY + PBH) {
+          if (s.careerCreatePos !== pos) {
+            s.careerDNADraft = null; s.careerDNAPresetIdx = 0; s.careerDNATab = 'presets';
+          }
           s.careerCreatePos = pos;
           s.careerCreateArch = CAREER_ARCHETYPES[pos]?.[0] ?? 'Gunslinger';
           const lm = POSITION_BODY_LIMITS[pos];
@@ -15296,6 +15301,10 @@ export class GameEngine {
         this.state.careerCreateTeamIdx = this.state.favoriteTeamIdx;
         this.state.careerCreateStep = 0;
         this.state.careerCreatePosGroup = 'offense';
+        // Reset Gridiron DNA wizard state for a fresh build
+        this.state.careerDNADraft = null;
+        this.state.careerDNAPresetIdx = 0;
+        this.state.careerDNATab = 'presets';
         const _qbLimits = POSITION_BODY_LIMITS['QB']!;
         this.state.careerCreateHeight = _qbLimits.defH;
         this.state.careerCreateWeight = _qbLimits.defW;

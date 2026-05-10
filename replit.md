@@ -201,15 +201,30 @@ A reusable canvas-text-input bridge that works on PC, mobile, and tablet.
 - **Sanitization** strips everything except letters, space, `'`, `-`, `.`
 - **Persistence** — `CareerSaveSlot` extended with optional `firstName`, `lastName`, `nickname`, `pronunciation`, and auto-derived `commentaryName` (= `pron` || `${F}. ${Last}` || `playerName`).
 
-## Career Creation Wizard (5-step v2)
+## Career Creation Wizard (6-step v3)
 
-`career_create` phase routes by `careerCreateStep`:
+`career_create` phase routes by `careerCreateStep`. Render + click routers map step → method:
 
-1. **Step 0** — Name (4 inputs: First/Last/Nickname/Pronunciation in 2x2 grid + live-preview panel showing Full / Jersey / Voice / Social) + Position (offense/defense/special groups). NEXT requires both first and last.
-2. **Step 1** — Physique (height/weight sliders) + Archetype + optional two-way
-3. **Step 2** — Team Select + adjusted-rating preview
-4. **Step 3** — **Appearance** (NBA-2K-tier; 7 sub-tabs: Identity / Skin / Face / Hair / Body / Tattoos / Gear) with live helmet+jersey preview pane
-5. **Step 4** — **Biography** (9 cyclers: birthplace, family, personality, motivation, fav team, fav player, academic, leadership, media) → CREATE PLAYER
+1. **Step 0** — Name (First/Last/Nick/Pron 2x2 + live preview) + Position. NEXT requires first+last.
+2. **Step 1** — Physique (h/w sliders) + Archetype + optional two-way
+3. **Step 2** — **Gridiron DNA Builder™** (PRESETS / CUSTOM tabs) — see section below
+4. **Step 3** — Team Select + adjusted-rating preview
+5. **Step 4** — Appearance (7 tabs: Identity/Skin/Face/Hair/Body/Tattoos/Gear)
+6. **Step 5** — Biography (9 cyclers) → CREATE PLAYER
+
+Edit-from-hub jumps directly to Step 4 (Appearance) with `careerEditingExisting=true`.
+
+## Gridiron DNA Builder™ (Phase 3, original system)
+
+Original archetype/attribute/progression system in `dna.ts` — no third-party IP, "inspired by" language only.
+
+- **5 pillars**: Physical (frame/speed/strength/agility/stamina) · Technical (per-position skills) · Mental (awareness/composure/leadership/IQ/clutch) · Tendencies (max 3 from position pool) · Development (Slow/Normal/Star/Superstar/X-Factor with XP multipliers)
+- **14 presets** filtered by position: dual_threat_qb, pocket_surgeon, field_general, improviser, power_runner, home_run_threat, route_technician, deep_threat, shutdown_corner, ball_hawk, pass_rush_monster, run_stuffing_nose, lockdown_safety, accurate_kicker
+- **CUSTOM tab**: cyclers for frame, all pillar tiers, tendencies (toggle, cap 3), dev trait
+- **Universal 65 OVR floor** — `createCareerSlot` calls `applyDNAToAttributes(bodyAttrs, dna)` then `normalizeAttrsToOvr(_, CAREER_START_OVR=65)`. DNA shapes WHERE the rating points sit, not the ceiling. **No microtransactions** — growth is earned in gameplay only via dev trait XP multipliers.
+- **State**: `careerDNATab`, `careerDNAPresetIdx`, `careerDNADraft: GridironDNA | null` on `GameState`. Persisted on slot as `dna?: GridironDNA`.
+- **Stale-DNA guard**: any position change (group tab, position button, or new-create entry) clears `careerDNADraft = null` so Step 2 reseeds for the new position. Prevents a custom-built QB DNA from leaking onto a DE/CB/etc.
+- **Rendering helpers**: `_drawAppRow`/`_hitAppRow` reused for CUSTOM cyclers; `_wrapText` added for blurb text.
 
 Editor uses generic `_drawAppRow` / `_hitAppRow` widgets fed by `_buildAppearanceCtls()` / `_buildBiographyCtls()` — same control list drives both renderer and click handler so layout = hit test (no orphan handlers).
 
