@@ -1,0 +1,302 @@
+Extend the Player Creation and Build System with a deep appearance editor that allows users to fully design every aspect of their athlete. This system should be comparable to and more detailed than:
+
+* NBA 2K MyPlayer Appearance Creator
+* Madden Superstar Face of the Franchise
+* WWE 2K Creation Suite
+* RPG character creators
+
+All appearance settings must save permanently to the selected Career Mode save file and be editable later from the Career Hub.
+
+⸻
+
+STEP 3: FULL APPEARANCE CUSTOMIZATION
+
+Basic Identity
+
+* First Name
+* Last Name
+* Nickname
+* Jersey Name Display
+* Pronunciation Name (optional)
+* Hometown City
+* Home State/Province
+* Home Country
+* Birth Date
+* Dominant Hand (Right/Left)
+* Dominant Foot (Right/Left)
+* Preferred Jersey Number (1–99)
+
+⸻
+
+Skin and Complexion
+
+* Skin Tone Slider
+* Undertone Selection
+* Freckles
+* Moles
+* Birthmarks
+* Scars
+* Acne Detail
+* Wrinkles
+* Sun Exposure
+* Sweat Shine Intensity
+
+⸻
+
+Head Presets
+
+* Large library of editable head presets
+* Ability to start from a preset and fully customize each facial feature
+
+⸻
+
+Facial Structure
+
+* Head Width
+* Head Height
+* Jaw Width
+* Jaw Shape
+* Chin Height
+* Chin Width
+* Cheekbone Height
+* Cheek Fullness
+* Face Length
+* Forehead Height
+* Forehead Width
+
+⸻
+
+Eyes
+
+* Eye Color
+* Heterochromia (optional)
+* Eye Size
+* Eye Shape
+* Eye Spacing
+* Eyelid Type
+* Eyebrow Shape
+* Eyebrow Thickness
+* Eyebrow Color
+
+⸻
+
+Nose
+
+* Nose Length
+* Nose Width
+* Bridge Height
+* Bridge Width
+* Nostril Width
+* Tip Shape
+* Tip Projection
+
+⸻
+
+Mouth and Lips
+
+* Mouth Width
+* Lip Thickness
+* Upper Lip Shape
+* Lower Lip Shape
+* Smile Style
+* Teeth Visibility
+
+⸻
+
+Ears
+
+* Ear Size
+* Ear Angle
+* Earlobe Type
+
+⸻
+
+Hair System
+
+* Dozens of hairstyles
+* Hair Length
+* Hair Color
+* Highlights
+* Fade Options
+* Curl Pattern
+* Hairline Shape
+* Balding Options
+
+⸻
+
+Facial Hair
+
+* Clean Shaven
+* Mustache Styles
+* Goatee Styles
+* Full Beard Styles
+* Stubble
+* Sideburns
+* Facial Hair Density
+* Facial Hair Color
+
+⸻
+
+Body Customization
+
+* Height (within position limits)
+* Weight (within position limits)
+* Body Type
+* Shoulder Width
+* Arm Size
+* Chest Size
+* Waist Size
+* Leg Size
+* Calf Size
+* Neck Thickness
+* Hand Size
+
+⸻
+
+Tattoos
+
+Support tattoos on:
+
+* Arms
+* Forearms
+* Hands
+* Chest
+* Back
+* Neck
+* Legs
+
+Tattoo options:
+
+* Pre-made designs
+* Layering
+* Scaling
+* Rotation
+* Placement controls
+* Opacity
+* Color options
+
+⸻
+
+Accessories (Creation Stage)
+
+* Headbands
+* Arm Sleeves
+* Gloves
+* Wristbands
+* Leg Sleeves
+* Socks
+* Cleats
+* Mouthpieces
+* Visors
+* Towel
+* Hand Warmers
+
+⸻
+
+STEP 4: BIOGRAPHY AND PERSONAL BACKGROUND
+
+Allow the user to define personal story details:
+
+* Birthplace
+* Hometown
+* Family Background
+* Personality Type
+* Motivations
+* Favorite Team
+* Favorite Player
+* Academic Strength
+* Leadership Style
+* Media Persona
+
+These variables influence:
+
+* Commentary mentions
+* Recruiting interest
+* Fan popularity
+* Endorsements
+* Storylines
+* Relationship outcomes
+
+⸻
+
+STEP 5: EDIT PLAYER AFTER CREATION
+
+Users can revisit the appearance editor later to change:
+
+* Haircuts
+* Facial hair
+* Tattoos
+* Accessories
+* Body weight
+* Cosmetic details
+
+Restrictions:
+
+* Height cannot change after the career begins.
+* Birthplace and birth date remain locked unless using an edit override.
+
+⸻
+
+STEP 6: DATA MODEL
+
+Store all appearance data in a dedicated object:
+
+{
+  "appearance": {
+    "identity": {},
+    "skin": {},
+    "face": {},
+    "eyes": {},
+    "nose": {},
+    "mouth": {},
+    "ears": {},
+    "hair": {},
+    "facialHair": {},
+    "body": {},
+    "tattoos": [],
+    "accessories": {}
+  },
+  "biography": {}
+}
+
+⸻
+
+STEP 7: USER EXPERIENCE FLOW
+
+1. Select Position
+2. Set Body Size
+3. Create Face and Appearance
+4. Add Tattoos and Accessories
+5. Enter Biography and Background
+6. Save Character
+7. Proceed to Attribute Builder (next phase)
+
+⸻
+
+STEP 8: PERFORMANCE REQUIREMENTS
+
+To stay within the $3 Replit AI budget:
+
+* Use reusable UI components
+* Store data as compact JSON
+* Use layered sprite assembly for 2-D graphics
+* Reuse hair and face assets across all players
+* Load assets only when needed
+
+⸻
+
+PHASE 2 COMPLETION CHECKLIST
+
+* Position Selection
+* Two-Way Player Support
+* Body Limits by Position
+* Advanced Face Editor
+* Skin Tone and Complexion
+* Hair and Facial Hair
+* Tattoos
+* Accessories
+* Biography System
+* Persistent Save Support
+* Post-Creation Editing
+
+Once this phase is complete, the player will have a fully customized athlete ready for the next stage
