@@ -1,0 +1,340 @@
+🏈 2D RETRO FOOTBALL ENGINE (FULL ARCHITECTURE)
+
+🎮 CORE DESIGN RULES
+
+* 2D top-down or side-scroll football field
+* Pixel / sprite-based movement (retro feel)
+* Modern AI + physics logic hidden under simplicity
+* Fast inputs, immediate response
+* No complex animations needed — state-driven sprites
+
+⸻
+
+🧠 GLOBAL SYSTEM ARCHITECTURE
+
+┌──────────────────────────────┐
+│ INPUT SYSTEM (PC + MOBILE)   │
+└──────────────┬───────────────┘
+               ↓
+┌──────────────────────────────┐
+│ GAME STATE ENGINE (2D FIELD) │
+│ Down, Score, Clock, Drive    │
+└──────────────┬───────────────┘
+               ↓
+┌──────────────────────────────┐
+│ AI LOGIC LAYER              │
+│ QB / WR / DEF / BLOCKERS     │
+└──────────────┬───────────────┘
+               ↓
+┌──────────────────────────────┐
+│ 2D PHYSICS & COLLISION       │
+│ Simple momentum + hit boxes   │
+└──────────────┬───────────────┘
+               ↓
+┌──────────────────────────────┐
+│ SPRITE ANIMATION SYSTEM      │
+│ Directional frames + states   │
+└──────────────┬───────────────┘
+               ↓
+┌──────────────────────────────┐
+│ CROWD + MOMENTUM SYSTEM      │
+│ Simple audio + game modifiers │
+└──────────────────────────────┘
+
+⸻
+
+🎮 1. INPUT SYSTEM (WORKS ON ALL DEVICES)
+
+🖥️ PC CONTROLS
+
+OFFENSE:
+
+* WASD → movement
+* SPACE → pass / catch / snap action
+* SHIFT → sprint boost
+* E → juke / cut
+* Q → stiff arm
+* R → BREAK BLOCK / POWER PUSH (NEW)
+
+DEFENSE:
+
+* WASD → control defender
+* SPACE → HIT STICK / TACKLE
+* SHIFT → speed burst
+* R → “PASS RUSH BOOST”
+
+⸻
+
+📱 MOBILE CONTROLS (ALWAYS ENABLED)
+
+LEFT SIDE:
+
+* Virtual joystick (movement)
+
+RIGHT SIDE BUTTONS:
+
+[ PASS / ACTION ]
+[ HIT STICK / TACKLE ]
+[ SPRINT ]
+[ JUKE ]
+[ BOOST BREAK BLOCK ]
+
+IMPORTANT:
+
+* Buttons always visible
+* Touch input overrides keyboard/controller cleanly
+* No input conflict (priority system exists)
+
+⸻
+
+⚙️ 2. INPUT PRIORITY SYSTEM (CRITICAL)
+
+Ensures buttons ALWAYS work:
+
+if mobile_touch_active:
+    ignore_keyboard_movement
+if keyboard_pressed:
+    override_idle_touch_state
+if controller_connected:
+    merge_inputs_without_conflict
+
+⸻
+
+🏟️ 3. 2D GAME STATE ENGINE
+
+Tracks:
+
+* Down & distance
+* Field position (grid-based)
+* Drive momentum
+* Crowd intensity
+* Fatigue
+* AI aggression level
+
+⸻
+
+🧠 4. BLOCKING + DEFENSIVE LINE AI (CORE SYSTEM)
+
+This is your most important gameplay system.
+
+⸻
+
+🧱 OFFENSIVE LINE AI
+
+🎯 GOAL:
+
+Create realistic protection like real football but simplified for 2D.
+
+⸻
+
+🧠 BLOCKING LOGIC:
+
+Each blocker:
+
+blocker_state =
+  IDLE
+  ENGAGED
+  HOLDING
+  LOSING
+  RESETTING
+
+⸻
+
+🧠 DECISION SYSTEM:
+
+if defender_in_range:
+    engage_block()
+if defender_strength > blocker_strength:
+    push_back_state()
+if double_team_needed:
+    assist_nearest_blocker()
+
+⸻
+
+⚠️ TEAM DIFFERENCE (REALISM)
+
+* Strong OL teams → stable pocket
+* Weak OL teams (e.g., Raiders-style) → faster collapse
+* Injuries → reduced block time
+* Fatigue → slower reaction
+
+⸻
+
+🛡️ DEFENSIVE LINE AI
+
+🎯 GOAL:
+
+Push pocket collapse + pressure QB
+
+⸻
+
+🧠 PASS RUSH STATES:
+
+STANCE → ENGAGE → SHEAR → BREAK → SACK ATTEMPT
+
+⸻
+
+🧠 BEHAVIOR:
+
+* Edge rushers → speed outside pressure
+* Interior DL → pocket collapse
+* Blitz triggers → coordinated rush
+
+⸻
+
+💥 5. HIT STICK + TACKLE SYSTEM (2D VERSION)
+
+🎮 SIMPLE BUT RESPONSIVE
+
+BUTTON:
+
+* SPACE (defense)
+* Mobile: HIT button
+
+⸻
+
+🧠 LOGIC:
+
+impact = speed + angle + timing
+if perfect_timing:
+    tackle = clean_stop
+if late:
+    tackle = stumble_or_miss
+if high_force:
+    fumble_chance = true
+
+⸻
+
+🎯 TACKLE TYPES:
+
+* Wrap tackle (safe)
+* Hit stick (high risk/high reward)
+* Dive tackle
+* Shoulder bump stop
+* Miss → broken play
+
+⸻
+
+⚡ 6. BREAK BLOCK / POWER BOOST SYSTEM
+
+🎮 BUTTON:
+
+* PC: R
+* Mobile: “BOOST” button
+
+⸻
+
+🧠 EFFECT:
+
+* Temporary speed burst
+* Block shedding increase
+* Tackle resistance boost
+
+⸻
+
+⚠️ BALANCE:
+
+* Cooldown timer
+* Stamina drain
+* Can fail vs strong OL
+
+⸻
+
+🎮 7. CROWD + MOMENTUM SYSTEM (2D VERSION)
+
+Simplified but impactful.
+
+⸻
+
+🔊 CROWD STATES:
+
+🟢 NORMAL
+
+* Background noise
+
+🔥 BIG PLAY
+
+* Cheer spike sound
+* Speed boost for home team AI
+
+😡 RIVALRY MODE
+
+* Booing former players
+* Defensive aggression increases
+
+💥 MOMENTUM SHIFT
+
+* Turnover or TD
+* AI becomes more extreme
+
+⸻
+
+🎧 SOUND DESIGN (RETRO STYLE)
+
+Use simple layered sounds:
+
+* crowd_low.wav
+* crowd_cheer_short.wav
+* crowd_boo.wav
+* tackle_hit.wav
+* sprint_loop.wav
+* whistle.wav
+
+⸻
+
+FREE SOUND SOURCES:
+
+* https://freesound.org
+* https://pixabay.com/sound-effects/
+* https://mixkit.co/free-sound-effects/
+
+Search:
+
+* “stadium crowd 8-bit”
+* “football tackle hit”
+* “arcade crowd cheer”
+
+⸻
+
+🧠 8. AI FLOW (FULL GAME LOOP)
+
+snap →
+blockers engage →
+QB decision →
+throw/run →
+WR movement →
+defense reaction →
+hit/tackle →
+momentum update →
+crowd reacts →
+repeat
+
+⸻
+
+🎮 FINAL PLAYER EXPERIENCE
+
+You now get:
+
+🏈 OFFENSE:
+
+* Real blocking pocket feel (even in 2D)
+* Risk/reward running lanes
+* QB scrambling logic
+
+🛡️ DEFENSE:
+
+* Hit stick timing skill
+* Defensive line pressure system
+* Boost-based pass rush mechanics
+
+🎮 CONTROLS:
+
+* Fully functional keyboard + mobile system
+* No broken inputs
+* Always responsive button system
+
+🔊 ATMOSPHERE:
+
+* Crowd reacts to gameplay instantly
+* Rivalries feel different
+* Big plays change momentum
