@@ -159,6 +159,35 @@ All 6 era descriptions updated with historically accurate Super Bowl champions a
 
 **Main Menu** (8 buttons): Play Now (→ team_select → match_prep → game) | Franchise Mode | Career Mode (coming soon) | Customization | Gridiron Legends (coming soon) | Playoff Mode (coming soon) | Practice (coming soon) | **Settings** (→ settings_menu, fully wired)
 
+## Playbook System (offense)
+
+Redesigned `play_call` UI in `rPlayCall` + `checkPlayCallClick` with a shared `playCallGeom()` helper.
+
+- **8 tabs**: RUN | SHORT | MEDIUM | DEEP | SCREEN | OPTION | ★ FAV | ↻ RECENT (65×22 px each, top of panel)
+- **Scrollable list**: 4 visible rows × 46 px, ▲▼ arrow buttons + position indicator (`1-4/9`) on right edge of list. Activate only when `tabPlays.length > VISIBLE`.
+- **Mini diagram preview**: 308 × 184 panel right of list — `drawPlayDiagram(play, x, y, w, h)` draws stylized field + dots (QB/RB/WR/TE) + colored route arrows. Concept varies by `play.category` (run_inside, run_outside, short, medium, deep, screen, option). Title banner top-center.
+- **★ favorite toggle**: leftmost ~24 px of each row toggles `playbookFavorites[]` and persists.
+- **Recent**: pushed to `playbookRecent[]` (cap 10, dedupe) when user actually calls a play in `checkPlayCallClick` (not on CPU plays).
+
+### Persistence
+- Key: `gridiron_playbook_prefs_v1` (localStorage)
+- Shape: `{ favorites: PlayId[], recent: PlayId[] }`
+- Validated on load against current `PLAYS` IDs (stale entries dropped)
+- Methods: `loadPlaybookPrefs()` (called in constructor after `initState`), `savePlaybookPrefs()`, `togglePlayFavorite(id)`, `pushPlayToRecent(id)`
+
+### Plays expanded (13 → 22)
+**RUN (9)**: HB Dive · Inside Zone · Power · Draw · Counter · Outside Zone · Toss Sweep · Jet Sweep · Stretch
+**SHORT (4)**: Slant · Hitch · Quick Out · Checkdown
+**MEDIUM (2)**: Crossing · Post
+**DEEP (4)**: Corner · 4 Verts · Go Route · Hail Mary
+**SCREEN (1)**: HB Screen
+**OPTION (2)**: Read Option · RPO
+
+`PlayCategory` (`types.ts`) extended with `medium_pass`, `screen`, `option`. New `PlayTab` union adds `'run' | 'favorites' | 'recent'`. CPU `selectCPUPlay` continues to filter by underlying `category` (run_inside/run_outside/short_pass/deep_pass) — coach style biases unchanged.
+
+### Defensive playbook
+Still uses the original flat 8-row list inside the new wider panel (580×318). Tabbed redesign for defense is a planned follow-up (categorize as MAN | ZONE | BLITZ | RUN STOP | PREVENT).
+
 ## Gotchas
 
 - `team.primary / team.secondary / team.textColor` — NOT `color1/color2`

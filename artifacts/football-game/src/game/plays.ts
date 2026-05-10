@@ -1,32 +1,48 @@
 import type { Play, DefPlay } from './types';
 
-// Organized 4-tab playbook
-//   run_inside  — between-the-tackles power
-//   run_outside — perimeter speed runs
-//   short_pass  — quick rhythm throws
-//   deep_pass   — shot plays downfield
+// ── Organized 7-category playbook (22 plays) ──
+//   RUN     : run_inside + run_outside (combined under one "RUN" UI tab)
+//   SHORT   : short_pass — quick rhythm throws
+//   MEDIUM  : medium_pass — intermediate concepts
+//   DEEP    : deep_pass — shot plays downfield
+//   SCREEN  : screen — RB/WR/TE screens
+//   OPTION  : option — read option, RPO, triple
 export const PLAYS: Play[] = [
   // ── RUN (Inside) ───────────────────────────────────────
   { id: 'hb_dive',     name: 'HB Dive',         isRun: true,  category: 'run_inside',  description: 'Power run up the middle' },
   { id: 'inside_zone', name: 'Inside Zone',     isRun: true,  category: 'run_inside',  description: 'Read the A-gap, cut to daylight' },
   { id: 'power',       name: 'Power',           isRun: true,  category: 'run_inside',  description: 'Pulling guard, smash mouth' },
   { id: 'draw',        name: 'Draw',            isRun: true,  category: 'run_inside',  description: 'Fake the pass, hand off late' },
+  { id: 'counter',     name: 'Counter',         isRun: true,  category: 'run_inside',  description: 'Misdirection — pulling lineman leads' },
 
   // ── RUN (Outside) ──────────────────────────────────────
   { id: 'outside_zone', name: 'Outside Zone',   isRun: true,  category: 'run_outside', description: 'Stretch the edge, find the cutback' },
   { id: 'toss_sweep',   name: 'Toss Sweep',     isRun: true,  category: 'run_outside', description: 'Pitch wide, get to the corner' },
   { id: 'jet_sweep',    name: 'Jet Sweep',      isRun: true,  category: 'run_outside', description: 'WR in motion takes the edge' },
+  { id: 'stretch',      name: 'Stretch',        isRun: true,  category: 'run_outside', description: 'Wide zone — flow to the perimeter' },
 
   // ── SHORT PASS ─────────────────────────────────────────
   { id: 'slant',             name: 'Slant',           isRun: false, category: 'short_pass',  description: 'Diagonal slant inside' },
   { id: 'hitch',             name: 'Hitch',           isRun: false, category: 'short_pass',  description: 'WR plants and turns back' },
-  { id: 'checkdown_screen',  name: 'Checkdown Screen',isRun: false, category: 'short_pass',  description: 'Quick dump-off behind the line' },
-  { id: 'rpo',               name: 'RPO',             isRun: false, category: 'short_pass',  description: 'Run-Pass Option, read & react' },
+  { id: 'short_out',         name: 'Quick Out',       isRun: false, category: 'short_pass',  description: '5-yd out cut to the sideline' },
+  { id: 'checkdown_screen',  name: 'Checkdown',       isRun: false, category: 'short_pass',  description: 'Quick dump-off behind the line' },
+
+  // ── MEDIUM PASS ────────────────────────────────────────
+  { id: 'crossing',  name: 'Crossing',  isRun: false, category: 'medium_pass', description: 'WR crosses the middle, finds soft spot' },
+  { id: 'post',      name: 'Post',      isRun: false, category: 'medium_pass', description: 'Up then break to the post' },
 
   // ── DEEP PASS ──────────────────────────────────────────
-  { id: 'post',        name: 'Post',            isRun: false, category: 'deep_pass',   description: 'Up then break to the post' },
-  { id: 'corner',      name: 'Corner',          isRun: false, category: 'deep_pass',   description: 'Up then break to the corner' },
-  { id: 'four_verts',  name: '4 Verts',         isRun: false, category: 'deep_pass',   description: 'Four receivers stretch the field' },
+  { id: 'corner',    name: 'Corner',    isRun: false, category: 'deep_pass', description: 'Up then break to the corner' },
+  { id: 'four_verts',name: '4 Verts',   isRun: false, category: 'deep_pass', description: 'Four receivers stretch the field' },
+  { id: 'go_route',  name: 'Go Route',  isRun: false, category: 'deep_pass', description: 'Straight bomb downfield' },
+  { id: 'hail_mary', name: 'Hail Mary', isRun: false, category: 'deep_pass', description: 'Heave it up — pray for the catch' },
+
+  // ── SCREEN ─────────────────────────────────────────────
+  { id: 'screen',    name: 'HB Screen', isRun: false, category: 'screen',  description: 'Linemen release, dump to the RB' },
+
+  // ── OPTION ─────────────────────────────────────────────
+  { id: 'option',    name: 'Read Option', isRun: true,  category: 'option', description: 'QB reads the edge — keep or pitch' },
+  { id: 'rpo',       name: 'RPO',         isRun: false, category: 'option', description: 'Run-Pass Option — read & react' },
 ];
 
 export const DEF_PLAYS: DefPlay[] = [

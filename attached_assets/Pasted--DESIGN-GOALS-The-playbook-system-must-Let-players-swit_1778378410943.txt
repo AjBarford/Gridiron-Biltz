@@ -1,0 +1,238 @@
+🎯 DESIGN GOALS
+
+The playbook system must:
+
+* Let players switch between categories instantly
+* Display all plays in a clean, scrollable layout
+* Work perfectly on both PC and mobile
+* Avoid nested menus that trap the user
+* Support large playbooks with hundreds of plays
+* Reflect each head coach and coordinator’s philosophy
+* Load the selected play immediately
+
+⸻
+
+🧭 PLAY SELECTION FLOW
+
+Choose Play Category
+      ↓
+View Scrollable Play List
+      ↓
+Select Play
+      ↓
+Optional Formation Preview
+      ↓
+Play Locks In Instantly
+
+No extra confirmation screens are required unless the user enables them.
+
+⸻
+
+🏈 OFFENSIVE PLAYBOOK CATEGORIES
+
+Top category tabs:
+
+RUN | SHORT PASS | MEDIUM PASS | DEEP PASS | PLAY ACTION | SCREEN | OPTION | SPECIAL TEAMS | FAVORITES | RECENT
+
+Example Contents
+
+* RUN: Inside Zone, Counter, Toss, Draw
+* SHORT PASS: Slants, Stick, Quick Outs
+* MEDIUM PASS: Dagger, Flood, Mesh
+* DEEP PASS: Four Verticals, Post, Fade
+* PLAY ACTION: PA Boot, PA Crossers
+* SCREEN: HB Screen, WR Bubble
+* OPTION: Read Option, Triple Option
+
+⸻
+
+🛡️ DEFENSIVE PLAYBOOK CATEGORIES
+
+MAN | ZONE | BLITZ | RUN STOP | QB CONTAIN | GOAL LINE | PREVENT | SPECIAL TEAMS | FAVORITES | RECENT
+
+Example Contents
+
+* MAN: Cover 1, Cover 2 Man
+* ZONE: Cover 2, Cover 3, Cover 4
+* BLITZ: Nickel Blitz, Double A Gap
+* RUN STOP: 46 Bear, Goal Line Stack
+* QB CONTAIN: Spy, Edge Contain
+* PREVENT: Cover 4 Deep, 3-Man Rush
+
+⸻
+
+🖥️ PC UI LAYOUT
+
+┌───────────────────────────────────────────────────────────┐
+│ RUN | SHORT | MEDIUM | DEEP | PLAY ACTION | SCREEN | ...  │
+├───────────────────────────────────────────────────────────┤
+│ > Slants                     ★ Favorite                   │
+│   Stick                      Last Used: 3 plays ago       │
+│   Quick Outs                 Success Rate: 68%            │
+│   Mesh                                                  │
+│   Drag Under                                            │
+│   Scroll ↑ ↓                                            │
+├───────────────────────────────────────────────────────────┤
+│ Mini Field Diagram of Selected Play                      │
+│ WR routes and assignments                                │
+├───────────────────────────────────────────────────────────┤
+│ [SELECT] [ADD FAVORITE] [BACK]                           │
+└───────────────────────────────────────────────────────────┘
+
+⸻
+
+📱 MOBILE UI LAYOUT
+
+┌───────────────────────────────┐
+│ RUN SHORT DEEP PA SCREEN ☰    │ ← swipe horizontally
+├───────────────────────────────┤
+│ Slants                        │
+│ Stick                         │
+│ Quick Outs                    │
+│ Mesh                          │
+│ Drag Under                    │
+│                               │
+│ ↑ Scroll List ↓               │
+├───────────────────────────────┤
+│ Mini Play Diagram             │
+├───────────────────────────────┤
+│ [CALL PLAY]                   │
+└───────────────────────────────┘
+
+Mobile Fixes
+
+* Tapping a category immediately opens its play list
+* Play list scrolls smoothly with touch
+* Selecting a play instantly updates the preview
+* CALL PLAY button confirms selection
+* Optional “Tap Once to Call Play” setting
+
+⸻
+
+🔧 IMPORTANT BUG FIXES
+
+1. Category Switch Issue
+
+When switching from RUN to SHORT PASS, the play list must refresh immediately.
+
+on_category_selected(category):
+    current_category = category
+    visible_plays = playbook.get(category)
+    scroll_position = 0
+    highlight_play(0)
+
+⸻
+
+2. Scroll Arrow Issue
+
+Arrow buttons and mouse wheel must both update the list.
+
+scroll_up()
+scroll_down()
+on_mouse_wheel(delta)
+on_touch_drag(delta_y)
+
+⸻
+
+3. Mobile Tap Issue
+
+If the user taps “SHORT PASS,” the system should go directly to that category without extra taps.
+
+⸻
+
+4. Large Playbook Support
+
+The list uses virtualization so only visible rows are rendered, allowing hundreds of plays without lag.
+
+⸻
+
+⭐ FAVORITES AND RECENT PLAYS
+
+Players can mark frequently used plays for quick access.
+
+* Favorites tab stores custom selections
+* Recent tab tracks the last 10–20 plays used
+
+⸻
+
+🧠 COACH AND COORDINATOR PLAYBOOK SYSTEM
+
+Every coach and coordinator has unique tendencies.
+
+Head Coach Influences
+
+* Aggressiveness
+* Clock management
+* 4th-down decisions
+
+Offensive Coordinator Influences
+
+* West Coast offense
+* Air Raid
+* Power Run
+* Spread Option
+
+Defensive Coordinator Influences
+
+* Blitz frequency
+* Coverage style
+* Run commitment
+
+⸻
+
+📘 PLAYBOOK EXAMPLES
+
+Andy Reid–Style System
+
+* Motion-heavy offense
+* Creative screens
+* Play-action crossers
+
+Kyle Shanahan–Style System
+
+* Outside zone
+* Bootlegs
+* YAC-focused passing
+
+Aggressive Defensive Coordinator
+
+* Sim pressures
+* Late blitz disguises
+* Frequent man coverage
+
+⸻
+
+🎮 QUALITY-OF-LIFE FEATURES
+
+* Search by play name
+* Filter by down and distance
+* Recommended plays based on situation
+* Success percentages from previous games
+* Custom play creation
+* Random play option
+
+⸻
+
+⚙️ DATA STRUCTURE
+
+Play {
+    name
+    category
+    formation
+    routes
+    coach_tags
+    difficulty
+    situation_weights
+}
+
+⸻
+
+🏈 FINAL USER EXPERIENCE
+
+Players should be able to:
+
+1. Open the playbook
+2. Tap or click any category instantly
+3. Scroll through all available plays
+4. View a mini diagram
+5. Call the play immediately

@@ -81,7 +81,15 @@ export type PlayId =
   | 'hitch'|'checkdown_screen'
   | 'corner'|'four_verts';
 
-export type PlayCategory = 'run_inside' | 'run_outside' | 'short_pass' | 'deep_pass';
+export type PlayCategory =
+  | 'run_inside' | 'run_outside'
+  | 'short_pass' | 'medium_pass' | 'deep_pass'
+  | 'screen' | 'option';
+
+/** UI tab id — broader than PlayCategory: groups runs and adds favorites/recent. */
+export type PlayTab =
+  | 'run' | 'short_pass' | 'medium_pass' | 'deep_pass'
+  | 'screen' | 'option' | 'favorites' | 'recent';
 
 export interface Play {
   id: PlayId; name: string; isRun: boolean; description: string;
@@ -211,7 +219,13 @@ export interface GameState {
   cpuAdjustWarning: boolean;
   cpuAdjustTimer: number;
   // Active offensive playbook tab in the play-call screen
-  playCallTab: 'run_inside' | 'run_outside' | 'short_pass' | 'deep_pass';
+  playCallTab: PlayTab;
+  /** IDs of plays favorited by the user — persisted to localStorage. */
+  playbookFavorites: PlayId[];
+  /** Last 10 plays the user actually called — persisted to localStorage. */
+  playbookRecent: PlayId[];
+  /** Vertical scroll offset (rows) within the active tab's play list. */
+  playbookScrollOffset: number;
   // Sideline atmosphere
   sidelineReaction: 'none' | 'cheer' | 'frustration' | 'celebrate' | 'groan';
   sidelineTimer: number;

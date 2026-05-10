@@ -7,6 +7,9 @@ import type {
   JerseyType,
   NFLTeam,
   Particle,
+  Play,
+  PlayId,
+  PlayTab,
   Player,
   PlayerRole,
   PlayerStatLine,
@@ -518,6 +521,7 @@ export class GameEngine {
     this.ctx = ctx;
     this.loadPlayerEdits();
     this.initState();
+    this.loadPlaybookPrefs();
     this.setupListeners();
   }
 
@@ -1136,7 +1140,10 @@ export class GameEngine {
       franchiseSimResults: [],
       cpuAdjustWarning: false,
       cpuAdjustTimer: 0,
-      playCallTab: "run_inside",
+      playCallTab: "run",
+      playbookFavorites: [],
+      playbookRecent: [],
+      playbookScrollOffset: 0,
       sidelineReaction: "none",
       sidelineTimer: 0,
       momentumHome: 0,
@@ -2657,88 +2664,179 @@ export class GameEngine {
       }
     }
   }
+  // ─── Playbook tab helpers ─────────────────────────────
+  private static PLAYBOOK_PREFS_KEY = 'gridiron_playbook_prefs_v1';
+
+  private playsForTab(tab: PlayTab): Play[] {
+    const s = this.state;
+    if (tab === 'favorites') return PLAYS.filter(p => s.playbookFavorites.includes(p.id));
+    if (tab === 'recent') {
+      return s.playbookRecent
+        .map(id => PLAYS.find(p => p.id === id))
+        .filter((p): p is Play => p != null);
+    }
+    if (tab === 'run') return PLAYS.filter(p => p.category === 'run_inside' || p.category === 'run_outside');
+    return PLAYS.filter(p => p.category === tab);
+  }
+
+  private loadPlaybookPrefs() {
+    try {
+      const raw = typeof localStorage !== 'undefined'
+        ? localStorage.getItem(GameEngine.PLAYBOOK_PREFS_KEY) : null;
+      if (!raw) return;
+      const data = JSON.parse(raw);
+      const validIds = new Set(PLAYS.map(p => p.id));
+      if (Array.isArray(data.favorites)) {
+        this.state.playbookFavorites = data.favorites.filter((id: string) => validIds.has(id as PlayId));
+      }
+      if (Array.isArray(data.recent)) {
+        this.state.playbookRecent = data.recent
+          .filter((id: string) => validIds.has(id as PlayId))
+          .slice(0, 10);
+      }
+    } catch { /* ignore corrupt localStorage */ }
+  }
+
+  private savePlaybookPrefs() {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(GameEngine.PLAYBOOK_PREFS_KEY, JSON.stringify({
+          favorites: this.state.playbookFavorites,
+          recent: this.state.playbookRecent,
+        }));
+      }
+    } catch { /* ignore quota errors */ }
+  }
+
+  private togglePlayFavorite(id: PlayId) {
+    const fav = this.state.playbookFavorites;
+    const idx = fav.indexOf(id);
+    if (idx >= 0) fav.splice(idx, 1);
+    else fav.push(id);
+    this.savePlaybookPrefs();
+  }
+
+  private pushPlayToRecent(id: PlayId) {
+    const recent = this.state.playbookRecent;
+    const idx = recent.indexOf(id);
+    if (idx >= 0) recent.splice(idx, 1);
+    recent.unshift(id);
+    if (recent.length > 10) recent.length = 10;
+    this.savePlaybookPrefs();
+  }
+
+  /** Geometry shared between rPlayCall and checkPlayCallClick. */
+  private playCallGeom() {
+    const cx = CW / 2, cy = CH / 2;
+    const s = this.state;
+    const userOnOffense = s.possession === s.controlledTeam;
+    const panW = 580;
+    const panH = userOnOffense && s.down === 4 ? 332 : 318;
+    const panX = cx - panW / 2;
+    const panY = cy - 142;
+    const tabY = panY + 36, tabW = 65, tabH = 22, tabGap = 4;
+    const tabIds: PlayTab[] = ['run', 'short_pass', 'medium_pass', 'deep_pass', 'screen', 'option', 'favorites', 'recent'];
+    const tabsTotalW = tabIds.length * tabW + (tabIds.length - 1) * tabGap;
+    const tabsX0 = cx - tabsTotalW / 2;
+    const ROW_H = 46, VISIBLE = 4;
+    const listX = panX + 12;
+    const listY = tabY + tabH + 12;
+    const listW = 248;
+    const listH = VISIBLE * ROW_H;
+    const diagX = listX + listW + 12;
+    const diagW = panW - 24 - listW - 12;
+    return {
+      cx, cy, panX, panY, panW, panH,
+      tabIds, tabY, tabW, tabH, tabGap, tabsX0,
+      ROW_H, VISIBLE, listX, listY, listW, listH,
+      diagX, diagY: listY, diagW, diagH: listH,
+    };
+  }
+
   private checkPlayCallClick(mx: number, my: number) {
-    const cx = CW / 2,
-      cy = CH / 2,
-      s = this.state,
-      userOnOffense = s.possession === s.controlledTeam;
+    const s = this.state;
+    const userOnOffense = s.possession === s.controlledTeam;
+    const g = this.playCallGeom();
+
     if (userOnOffense) {
-      // 4th down special teams buttons
+      // ── 4th-down kick buttons (above hint line) ──
       if (s.down === 4) {
-        // PUNT button: cx-220 to cx-20, cy+145 to cy+183
-        if (mx > cx - 220 && mx < cx - 20 && my > cy + 145 && my < cy + 183) {
-          s.kickMeterType = "punt";
-          s.kickMeterPhase = 0;
-          s.kickMeterAccuracy = 50;
-          s.kickMeterPower = 0;
-          this.kickMeterNeedle = 50;
-          this.kickMeterFill = 0;
-          this.kickMeterDir = 1;
-          s.phase = "kick_meter";
-          s.phaseTimer = 0;
-          this.players = [];
-          return;
+        const btnY = g.listY + g.listH + 18;
+        if (mx > g.cx - 220 && mx < g.cx - 30 && my > btnY && my < btnY + 32) {
+          s.kickMeterType = "punt"; s.kickMeterPhase = 0;
+          s.kickMeterAccuracy = 50; s.kickMeterPower = 0;
+          this.kickMeterNeedle = 50; this.kickMeterFill = 0; this.kickMeterDir = 1;
+          s.phase = "kick_meter"; s.phaseTimer = 0;
+          this.players = []; return;
         }
-        // FG button: cx+20 to cx+220
-        const isDenver =
-          s.homeTeam.city === "Denver" || s.awayTeam.city === "Denver";
-        if (
-          s.fieldPosition >= (isDenver ? 50 : 57) &&
-          mx > cx + 20 &&
-          mx < cx + 220 &&
-          my > cy + 145 &&
-          my < cy + 183
-        ) {
-          s.kickMeterType = "fg";
-          s.kickMeterPhase = 0;
-          s.kickMeterAccuracy = 50;
-          s.kickMeterPower = 0;
-          this.kickMeterNeedle = 50;
-          this.kickMeterFill = 0;
-          this.kickMeterDir = 1;
-          s.phase = "kick_meter";
-          s.phaseTimer = 0;
-          this.players = [];
+        const isDenver = s.homeTeam.city === "Denver" || s.awayTeam.city === "Denver";
+        if (s.fieldPosition >= (isDenver ? 50 : 57) &&
+            mx > g.cx + 30 && mx < g.cx + 220 && my > btnY && my < btnY + 32) {
+          s.kickMeterType = "fg"; s.kickMeterPhase = 0;
+          s.kickMeterAccuracy = 50; s.kickMeterPower = 0;
+          this.kickMeterNeedle = 50; this.kickMeterFill = 0; this.kickMeterDir = 1;
+          s.phase = "kick_meter"; s.phaseTimer = 0;
+          this.players = []; return;
+        }
+      }
+
+      // ── Tab strip ──
+      for (let i = 0; i < g.tabIds.length; i++) {
+        const tx = g.tabsX0 + i * (g.tabW + g.tabGap);
+        if (mx >= tx && mx <= tx + g.tabW && my >= g.tabY && my <= g.tabY + g.tabH) {
+          s.playCallTab = g.tabIds[i]!;
+          s.playbookScrollOffset = 0;
           return;
         }
       }
-      // ── Tab strip click detection (matches rPlayCall layout) ──
-      const tabIds: Array<typeof s.playCallTab> = [
-        "run_inside", "run_outside", "short_pass", "deep_pass",
-      ];
-      const tabW = 118, tabH = 24, tabY = cy - 92;
-      const tabsTotalW = tabW * tabIds.length + 6 * (tabIds.length - 1);
-      const tabsX0 = cx - tabsTotalW / 2;
-      for (let t = 0; t < tabIds.length; t++) {
-        const tx = tabsX0 + t * (tabW + 6);
-        if (mx >= tx && mx <= tx + tabW && my >= tabY && my <= tabY + tabH) {
-          s.playCallTab = tabIds[t];
-          return;
+
+      const tabPlays = this.playsForTab(s.playCallTab);
+      const maxScroll = Math.max(0, tabPlays.length - g.VISIBLE);
+
+      // ── Scroll arrows ──
+      if (maxScroll > 0) {
+        const arrW = 22, arrH = 18;
+        const arrX = g.listX + g.listW - arrW - 4;
+        const upY = g.listY + 4;
+        const downY = g.listY + g.listH - arrH - 4;
+        if (mx >= arrX && mx <= arrX + arrW) {
+          if (my >= upY && my <= upY + arrH && s.playbookScrollOffset > 0) {
+            s.playbookScrollOffset--; return;
+          }
+          if (my >= downY && my <= downY + arrH && s.playbookScrollOffset < maxScroll) {
+            s.playbookScrollOffset++; return;
+          }
         }
       }
-      // ── Plays in the active tab (single full-width column) ──
-      const tabPlays = PLAYS.filter((p) => p.category === s.playCallTab);
-      const ROW_H = 50;
-      const listX = cx - 230, listW = 460;
-      for (let i = 0; i < tabPlays.length; i++) {
-        const by = cy - 56 + i * ROW_H;
-        if (mx >= listX && mx <= listX + listW && my >= by && my <= by + ROW_H - 6) {
-          const idx = PLAYS.indexOf(tabPlays[i]);
+
+      // ── Play row click (with star toggle on left edge) ──
+      const startIdx = s.playbookScrollOffset;
+      const endIdx = Math.min(tabPlays.length, startIdx + g.VISIBLE);
+      for (let i = startIdx; i < endIdx; i++) {
+        const pl = tabPlays[i]!;
+        const rowY = g.listY + (i - startIdx) * g.ROW_H;
+        if (my >= rowY && my <= rowY + g.ROW_H - 4 && mx >= g.listX && mx <= g.listX + g.listW) {
+          // Star hit-zone: leftmost ~24px
+          if (mx <= g.listX + 24) {
+            this.togglePlayFavorite(pl.id);
+            return;
+          }
+          const idx = PLAYS.indexOf(pl);
           s.menuCursor = idx;
-          s.selectedPlay = PLAYS[idx];
+          s.selectedPlay = pl;
+          this.pushPlayToRecent(pl.id);
           this.setupPlay();
           return;
         }
       }
     } else {
-      const top = cy - 80;
+      // ── Defense: vertical list of 8 plays ──
       for (let i = 0; i < DEF_PLAYS.length; i++) {
-        const y0 = top + 50 + i * 56;
-        if (my > y0 && my < y0 + 50 && mx > cx - 228 && mx < cx + 228) {
-          this.state.menuCursor = i;
-          this.state.selectedDefPlay = DEF_PLAYS[i];
-          if (!this.state.selectedPlay)
-            this.state.selectedPlay = this.selectCPUPlay();
+        const by = g.panY + 54 + i * 32;
+        if (my > by && my < by + 28 && mx > g.panX + 22 && mx < g.panX + g.panW - 22) {
+          s.menuCursor = i;
+          s.selectedDefPlay = DEF_PLAYS[i];
+          if (!s.selectedPlay) s.selectedPlay = this.selectCPUPlay();
           this.setupPlay();
           return;
         }
@@ -5256,151 +5354,282 @@ export class GameEngine {
 
   // ─── PLAY CALL ───────────────────────────────────────
   private rPlayCall() {
-    const ctx = this.ctx,
-      s = this.state,
-      cx = CW / 2,
-      cy = CH / 2,
-      userOnOffense = s.possession === s.controlledTeam;
+    const ctx = this.ctx, s = this.state;
+    const userOnOffense = s.possession === s.controlledTeam;
+    const g = this.playCallGeom();
     ctx.fillStyle = "rgba(0,0,0,0.88)";
     ctx.fillRect(0, 72, CW, CH - 72);
-    // Larger panel for 5-run/8-pass layout
-    const panH = s.down === 4 ? 310 : 290;
     ctx.fillStyle = "#0d1322";
-    ctx.fillRect(cx - 250, cy - 130, 500, panH);
-    ctx.strokeStyle = "#2a3a5e";
-    ctx.lineWidth = 2;
-    ctx.strokeRect(cx - 250, cy - 130, 500, panH);
+    ctx.fillRect(g.panX, g.panY, g.panW, g.panH);
+    ctx.strokeStyle = "#2a3a5e"; ctx.lineWidth = 2;
+    ctx.strokeRect(g.panX, g.panY, g.panW, g.panH);
+
     if (userOnOffense) {
+      // ── Title ──
       ctx.fillStyle = "#fff";
       ctx.font = 'bold 14px "Courier New",monospace';
       ctx.textAlign = "center";
-      ctx.fillText("◀  OFFENSIVE PLAYBOOK  ▶", cx, cy - 107);
+      ctx.fillText("◀  OFFENSIVE PLAYBOOK  ▶", g.cx, g.panY + 22);
 
-      // ── 4-tab strip across the top of the panel ─────────────
-      const tabs: Array<{ id: typeof s.playCallTab; label: string; tint: string }> = [
-        { id: "run_inside",  label: "RUN INSIDE",  tint: "#4488ee" },
-        { id: "run_outside", label: "RUN OUTSIDE", tint: "#22aa66" },
-        { id: "short_pass",  label: "SHORT PASS",  tint: "#ee9933" },
-        { id: "deep_pass",   label: "DEEP PASS",   tint: "#ee4444" },
-      ];
-      const tabW = 118, tabH = 24, tabY = cy - 92;
-      const tabsTotalW = tabW * tabs.length + 6 * (tabs.length - 1);
-      const tabsX0 = cx - tabsTotalW / 2;
-      for (let t = 0; t < tabs.length; t++) {
-        const tx = tabsX0 + t * (tabW + 6);
-        const active = s.playCallTab === tabs[t].id;
-        ctx.fillStyle = active ? tabs[t].tint : "#131824";
-        ctx.fillRect(tx, tabY, tabW, tabH);
+      // ── 8-tab strip ──
+      const tabMeta: Record<PlayTab, { label: string; tint: string }> = {
+        run:         { label: "RUN",     tint: "#4488ee" },
+        short_pass:  { label: "SHORT",   tint: "#22aa66" },
+        medium_pass: { label: "MEDIUM",  tint: "#ee9933" },
+        deep_pass:   { label: "DEEP",    tint: "#ee4444" },
+        screen:      { label: "SCREEN",  tint: "#aa66cc" },
+        option:      { label: "OPTION",  tint: "#66ccaa" },
+        favorites:   { label: "★",       tint: "#ffcc44" },
+        recent:      { label: "↻",       tint: "#888aaa" },
+      };
+      g.tabIds.forEach((id, i) => {
+        const tx = g.tabsX0 + i * (g.tabW + g.tabGap);
+        const meta = tabMeta[id];
+        const active = s.playCallTab === id;
+        ctx.fillStyle = active ? meta.tint : "#131824";
+        ctx.fillRect(tx, g.tabY, g.tabW, g.tabH);
         ctx.strokeStyle = active ? "#fff" : "#2a3a5e";
         ctx.lineWidth = active ? 2 : 1;
-        ctx.strokeRect(tx, tabY, tabW, tabH);
+        ctx.strokeRect(tx, g.tabY, g.tabW, g.tabH);
         ctx.fillStyle = active ? "#fff" : "#99a";
-        ctx.font = 'bold 10px "Courier New",monospace';
+        ctx.font = id === 'favorites' || id === 'recent' ? 'bold 14px Arial' : 'bold 11px "Courier New",monospace';
         ctx.textAlign = "center";
-        ctx.fillText(tabs[t].label, tx + tabW / 2, tabY + 16);
-      }
+        ctx.fillText(meta.label, tx + g.tabW / 2, g.tabY + (id === 'favorites' || id === 'recent' ? 16 : 15));
+      });
 
-      // ── Plays in the active tab (single column, full width) ──
-      const tabPlays = PLAYS.filter((p) => p.category === s.playCallTab);
-      const ROW_H = 50;
-      const listX = cx - 230, listW = 460;
-      for (let i = 0; i < tabPlays.length; i++) {
-        const pl = tabPlays[i],
-          idx = PLAYS.indexOf(pl),
-          sel = s.menuCursor === idx;
-        const by = cy - 56 + i * ROW_H;
-        ctx.fillStyle = sel ? "#1a3060" : "#131824";
-        ctx.fillRect(listX, by, listW, ROW_H - 6);
-        if (sel) {
-          ctx.strokeStyle = "#4488ee";
-          ctx.lineWidth = 2;
-          ctx.strokeRect(listX, by, listW, ROW_H - 6);
+      // ── Play list ──
+      const tabPlays = this.playsForTab(s.playCallTab);
+      const maxScroll = Math.max(0, tabPlays.length - g.VISIBLE);
+      if (s.playbookScrollOffset > maxScroll) s.playbookScrollOffset = maxScroll;
+
+      ctx.fillStyle = "#0a0e1a";
+      ctx.fillRect(g.listX, g.listY, g.listW, g.listH);
+
+      if (tabPlays.length === 0) {
+        ctx.fillStyle = "#556";
+        ctx.font = '11px "Courier New",monospace';
+        ctx.textAlign = "center";
+        const msg = s.playCallTab === 'favorites'
+          ? "No favorites yet — tap ★ on a play"
+          : s.playCallTab === 'recent'
+          ? "No recent plays yet"
+          : "No plays in this category";
+        ctx.fillText(msg, g.listX + g.listW / 2, g.listY + g.listH / 2 + 4);
+      } else {
+        const startIdx = s.playbookScrollOffset;
+        const endIdx = Math.min(tabPlays.length, startIdx + g.VISIBLE);
+        for (let i = startIdx; i < endIdx; i++) {
+          const pl = tabPlays[i]!;
+          const idx = PLAYS.indexOf(pl);
+          const sel = s.menuCursor === idx;
+          const rowY = g.listY + (i - startIdx) * g.ROW_H;
+          ctx.fillStyle = sel ? "#1a3060" : "#131824";
+          ctx.fillRect(g.listX, rowY, g.listW, g.ROW_H - 4);
+          if (sel) {
+            ctx.strokeStyle = "#4488ee"; ctx.lineWidth = 2;
+            ctx.strokeRect(g.listX, rowY, g.listW, g.ROW_H - 4);
+          }
+          // ★ favorite indicator (clickable left zone)
+          const isFav = s.playbookFavorites.includes(pl.id);
+          ctx.fillStyle = isFav ? "#ffcc44" : "#3a3f55";
+          ctx.font = 'bold 14px Arial';
+          ctx.textAlign = "center";
+          ctx.fillText("★", g.listX + 14, rowY + 26);
+          // Name
+          ctx.fillStyle = sel ? "#fff" : "#bbb";
+          ctx.font = 'bold 12px "Courier New",monospace';
+          ctx.textAlign = "left";
+          ctx.fillText(`${pl.isRun ? "🏃" : "🏈"}  ${pl.name}`, g.listX + 28, rowY + 18);
+          // Description
+          ctx.fillStyle = "#778";
+          ctx.font = '9px "Courier New",monospace';
+          const desc = pl.description.length > 32 ? pl.description.slice(0, 30) + '…' : pl.description;
+          ctx.fillText(desc, g.listX + 28, rowY + 32);
         }
-        ctx.fillStyle = sel ? "#fff" : "#bbb";
-        ctx.font = 'bold 12px "Courier New",monospace';
-        ctx.textAlign = "left";
-        ctx.fillText(`${pl.isRun ? "🏃" : "🏈"}  ${pl.name}`, listX + 14, by + 18);
-        ctx.fillStyle = "#778";
-        ctx.font = '9px "Courier New",monospace';
-        ctx.fillText(pl.description, listX + 14, by + 34);
       }
 
-      // 4th down special teams buttons
-      if (s.down === 4) {
-        const isDenver =
-          s.homeTeam.city === "Denver" || s.awayTeam.city === "Denver";
-        const inFGRange = s.fieldPosition >= (isDenver ? 50 : 57);
-        const btnY = cy + 148;
-        ctx.fillStyle = "#1a1a2a";
-        ctx.fillRect(cx - 220, btnY, 190, 32);
-        ctx.strokeStyle = "#ffcc00";
-        ctx.lineWidth = 2;
-        ctx.strokeRect(cx - 220, btnY, 190, 32);
-        ctx.fillStyle = "#ffcc00";
-        ctx.font = 'bold 12px "Courier New",monospace';
+      // ── Scroll arrows + position indicator ──
+      if (maxScroll > 0) {
+        const arrW = 22, arrH = 18;
+        const arrX = g.listX + g.listW - arrW - 4;
+        const upY = g.listY + 4;
+        const downY = g.listY + g.listH - arrH - 4;
+        const upActive = s.playbookScrollOffset > 0;
+        ctx.fillStyle = upActive ? "#2a3a5e" : "#1a1f2e";
+        ctx.fillRect(arrX, upY, arrW, arrH);
+        ctx.fillStyle = upActive ? "#fff" : "#445";
+        ctx.font = 'bold 12px Arial'; ctx.textAlign = "center";
+        ctx.fillText("▲", arrX + arrW / 2, upY + 13);
+        const downActive = s.playbookScrollOffset < maxScroll;
+        ctx.fillStyle = downActive ? "#2a3a5e" : "#1a1f2e";
+        ctx.fillRect(arrX, downY, arrW, arrH);
+        ctx.fillStyle = downActive ? "#fff" : "#445";
+        ctx.fillText("▼", arrX + arrW / 2, downY + 13);
+        ctx.fillStyle = "#667";
+        ctx.font = 'bold 8px "Courier New",monospace';
+        const total = tabPlays.length;
+        const lo = s.playbookScrollOffset + 1;
+        const hi = Math.min(s.playbookScrollOffset + g.VISIBLE, total);
+        ctx.fillText(`${lo}-${hi}/${total}`, arrX + arrW / 2, g.listY + g.listH / 2 + 3);
+      }
+
+      // ── Mini diagram preview ──
+      ctx.fillStyle = "#0a1814";
+      ctx.fillRect(g.diagX, g.diagY, g.diagW, g.diagH);
+      ctx.strokeStyle = "#1a3a2e"; ctx.lineWidth = 1;
+      ctx.strokeRect(g.diagX, g.diagY, g.diagW, g.diagH);
+      const cur = tabPlays.find(p => PLAYS.indexOf(p) === s.menuCursor) ?? tabPlays[0] ?? null;
+      if (cur) {
+        this.drawPlayDiagram(cur, g.diagX, g.diagY, g.diagW, g.diagH);
+      } else {
+        ctx.fillStyle = "#556";
+        ctx.font = '11px "Courier New",monospace';
         ctx.textAlign = "center";
-        ctx.fillText("⬆ PUNT", cx - 125, btnY + 20);
+        ctx.fillText("Select a play", g.diagX + g.diagW / 2, g.diagY + g.diagH / 2);
+      }
+
+      // ── 4th down kick buttons ──
+      if (s.down === 4) {
+        const isDenver = s.homeTeam.city === "Denver" || s.awayTeam.city === "Denver";
+        const inFGRange = s.fieldPosition >= (isDenver ? 50 : 57);
+        const btnY = g.listY + g.listH + 18;
+        ctx.fillStyle = "#1a1a2a";
+        ctx.fillRect(g.cx - 220, btnY, 190, 32);
+        ctx.strokeStyle = "#ffcc00"; ctx.lineWidth = 2;
+        ctx.strokeRect(g.cx - 220, btnY, 190, 32);
+        ctx.fillStyle = "#ffcc00";
+        ctx.font = 'bold 12px "Courier New",monospace'; ctx.textAlign = "center";
+        ctx.fillText("⬆ PUNT", g.cx - 125, btnY + 20);
         if (inFGRange) {
           ctx.fillStyle = "#1a2a1a";
-          ctx.fillRect(cx + 30, btnY, 190, 32);
-          ctx.strokeStyle = "#44ff88";
-          ctx.lineWidth = 2;
-          ctx.strokeRect(cx + 30, btnY, 190, 32);
+          ctx.fillRect(g.cx + 30, btnY, 190, 32);
+          ctx.strokeStyle = "#44ff88"; ctx.lineWidth = 2;
+          ctx.strokeRect(g.cx + 30, btnY, 190, 32);
           ctx.fillStyle = "#44ff88";
-          ctx.font = 'bold 12px "Courier New",monospace';
-          ctx.fillText(
-            `🏉 FIELD GOAL (${isDenver ? "50+" : "57+"}yd)`,
-            cx + 125,
-            btnY + 20,
-          );
+          ctx.fillText(`🏉 FIELD GOAL (${isDenver ? "50+" : "57+"}yd)`, g.cx + 125, btnY + 20);
         }
       }
+
+      // ── Hint ──
       ctx.fillStyle = "#4488ee";
       ctx.font = 'bold 10px "Courier New",monospace';
       ctx.textAlign = "center";
       ctx.fillText(
-        s.down === 4
-          ? "4TH DOWN — Go for it, Punt, or FG!"
-          : "⚔ YOUR OFFENSE  [SPACE to snap]",
-        cx,
-        cy + 140 + (s.down === 4 ? 20 : 0),
+        s.down === 4 ? "4TH DOWN — pick a play, Punt, or FG" : "TAP a play to call · ★ to favorite",
+        g.cx, g.panY + g.panH - 12,
       );
     } else {
+      // ── DEFENSE: keep flat 8-row list ──
       ctx.fillStyle = "#ee8844";
       ctx.font = 'bold 14px "Courier New",monospace';
       ctx.textAlign = "center";
-      ctx.fillText("🛡 PICK DEFENSIVE FORMATION", cx, cy - 107);
+      ctx.fillText("🛡  DEFENSIVE FORMATION", g.cx, g.panY + 22);
       ctx.fillStyle = "#556";
       ctx.font = '9px "Courier New",monospace';
-      ctx.fillText("[TAB] switch defender", cx, cy - 89);
+      ctx.fillText("[TAB] switch defender", g.cx, g.panY + 40);
       for (let i = 0; i < DEF_PLAYS.length; i++) {
-        const dp = DEF_PLAYS[i],
-          by = cy - 78 + i * 52,
-          sel = s.menuCursor === i;
+        const dp = DEF_PLAYS[i]!;
+        const by = g.panY + 54 + i * 32;
+        const sel = s.menuCursor === i;
         ctx.fillStyle = sel ? "#1a2540" : "#131824";
-        ctx.fillRect(cx - 218, by, 436, 45);
+        ctx.fillRect(g.panX + 22, by, g.panW - 44, 28);
         if (sel) {
-          ctx.strokeStyle = "#ee8844";
-          ctx.lineWidth = 2;
-          ctx.strokeRect(cx - 218, by, 436, 45);
+          ctx.strokeStyle = "#ee8844"; ctx.lineWidth = 2;
+          ctx.strokeRect(g.panX + 22, by, g.panW - 44, 28);
         }
         ctx.fillStyle = sel ? "#fff" : "#bbb";
         ctx.font = 'bold 11px "Courier New",monospace';
-        ctx.textAlign = "center";
-        ctx.fillText(`[${i + 1}] ${dp.name}`, cx, by + 16);
+        ctx.textAlign = "left";
+        ctx.fillText(`[${i + 1}] ${dp.name}`, g.panX + 36, by + 13);
         ctx.fillStyle = "#778";
         ctx.font = '9px "Courier New",monospace';
-        ctx.fillText(dp.description, cx, by + 32);
+        ctx.fillText(dp.description, g.panX + 36, by + 24);
       }
       ctx.fillStyle = "#ee8844";
       ctx.font = 'bold 10px "Courier New",monospace';
       ctx.textAlign = "center";
-      ctx.fillText(
-        "[SPACE] to confirm",
-        cx,
-        cy + 120 + (DEF_PLAYS.length - 4) * 52,
-      );
+      ctx.fillText("[SPACE] to confirm", g.cx, g.panY + g.panH - 12);
     }
+  }
+
+  /** Draw a stylized mini route concept for a play, scoped to (x,y,w,h). */
+  private drawPlayDiagram(play: Play, x: number, y: number, w: number, h: number) {
+    const ctx = this.ctx;
+    // Field background
+    ctx.fillStyle = "#1a3a24";
+    ctx.fillRect(x + 4, y + 4, w - 8, h - 8);
+    ctx.strokeStyle = "rgba(255,255,255,0.10)"; ctx.lineWidth = 1;
+    for (let i = 1; i < 4; i++) {
+      const ly = y + 4 + (h - 8) * i / 4;
+      ctx.beginPath(); ctx.moveTo(x + 4, ly); ctx.lineTo(x + w - 4, ly); ctx.stroke();
+    }
+    // LOS
+    const losY = y + h - 28;
+    ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(x + 4, losY); ctx.lineTo(x + w - 4, losY); ctx.stroke();
+    // Player layout
+    const cxd = x + w / 2;
+    const qb = { x: cxd, y: losY + 12 };
+    const rb = { x: cxd - 18, y: losY + 18 };
+    const wr1 = { x: x + 14, y: losY };
+    const wr2 = { x: x + w - 14, y: losY };
+    const te = { x: cxd + 30, y: losY };
+    const dot = (px: number, py: number, color: string, label?: string) => {
+      ctx.fillStyle = color;
+      ctx.beginPath(); ctx.arc(px, py, 4, 0, Math.PI * 2); ctx.fill();
+      if (label) {
+        ctx.fillStyle = "#fff"; ctx.font = 'bold 7px Arial'; ctx.textAlign = "center";
+        ctx.fillText(label, px, py - 6);
+      }
+    };
+    dot(qb.x, qb.y, "#fff", "QB");
+    dot(rb.x, rb.y, "#aacc77", "RB");
+    dot(wr1.x, wr1.y, "#88ccff");
+    dot(wr2.x, wr2.y, "#88ccff");
+    dot(te.x, te.y, "#ffaa66");
+    const arrow = (sx: number, sy: number, ex: number, ey: number, color: string) => {
+      ctx.strokeStyle = color; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(ex, ey); ctx.stroke();
+      const ang = Math.atan2(ey - sy, ex - sx);
+      ctx.beginPath();
+      ctx.moveTo(ex, ey);
+      ctx.lineTo(ex - 6 * Math.cos(ang - 0.4), ey - 6 * Math.sin(ang - 0.4));
+      ctx.lineTo(ex - 6 * Math.cos(ang + 0.4), ey - 6 * Math.sin(ang + 0.4));
+      ctx.closePath();
+      ctx.fillStyle = color; ctx.fill();
+    };
+    const cat = play.category;
+    if (cat === 'run_inside') {
+      arrow(rb.x, rb.y, cxd, y + 16, "#aacc77");
+    } else if (cat === 'run_outside') {
+      arrow(rb.x, rb.y, x + w - 18, losY - 12, "#aacc77");
+    } else if (cat === 'short_pass') {
+      arrow(wr1.x, wr1.y, wr1.x + 28, wr1.y - 22, "#88ccff");
+      arrow(wr2.x, wr2.y, wr2.x - 28, wr2.y - 22, "#88ccff");
+      arrow(te.x, te.y, te.x + 14, te.y - 18, "#ffaa66");
+    } else if (cat === 'medium_pass') {
+      arrow(wr1.x, wr1.y, wr2.x - 8, y + h / 2, "#88ccff");
+      arrow(wr2.x, wr2.y, wr1.x + 8, y + h / 2 + 10, "#88ccff");
+      arrow(te.x, te.y, te.x + 6, y + h / 2 - 6, "#ffaa66");
+    } else if (cat === 'deep_pass') {
+      arrow(wr1.x, wr1.y, wr1.x + 10, y + 14, "#88ccff");
+      arrow(wr2.x, wr2.y, wr2.x - 10, y + 14, "#88ccff");
+      arrow(te.x, te.y, te.x, y + 30, "#ffaa66");
+    } else if (cat === 'screen') {
+      arrow(qb.x, qb.y, wr1.x + 14, losY + 4, "#aacc77");
+      arrow(wr1.x, wr1.y, wr1.x + 6, losY + 8, "#88ccff");
+    } else if (cat === 'option') {
+      arrow(qb.x, qb.y, rb.x - 4, rb.y - 4, "#aacc77");
+      arrow(qb.x, qb.y, x + w - 22, losY - 6, "#fff");
+      arrow(wr2.x, wr2.y, wr2.x - 12, wr2.y - 18, "#88ccff");
+    }
+    // Title banner at top
+    ctx.fillStyle = "rgba(0,0,0,0.55)";
+    ctx.fillRect(x + 4, y + 4, w - 8, 18);
+    ctx.fillStyle = "#fff";
+    ctx.font = 'bold 11px "Courier New",monospace';
+    ctx.textAlign = "center";
+    ctx.fillText(play.name, x + w / 2, y + 17);
   }
 
   private rPreSnap() {
