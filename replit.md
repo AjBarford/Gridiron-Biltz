@@ -299,6 +299,21 @@ Wired now: closed-roof wind kill, attendance + atmosphere drive crowd band densi
 
 `pro: 32, college: 136, highschool: 40, practice: 5, total: 213`. Pro stadium names mirror the existing `getStadiumName` map. The retro pixel-art style is preserved — stadium "visuals" are crowd bands + lighting tint + wear overlay, not 3D models.
 
+## Pregame Tunnel Entrance (`src/game/tunnel/`)
+
+Cinematic walkout phase that plays after `broadcast_intro` and before the existing `intro`. Self-contained module — engine just calls `initTunnelScene`, `updateTunnelScene`, `renderTunnelScene`.
+
+- **New phase**: `tunnel_entrance` (added to `GamePhase` union, ESC pause-skip list, update router, render router, click router).
+- **Phase chain (updated)**: `commentary → broadcast_intro → tunnel_entrance → intro → coin_toss → kickoff`
+- **Sub-phases** (~6.5s total): `black (0-0.4)` → `light (0.4-1.2)` → `walk (1.2-3.2)` → `run (3.2-5.2)` → `field (5.2-6.5)` → `done`
+- **Rendering** (screen-space, no field camera): black canvas → stadium silhouette fade-in → tunnel mouth bloom → concrete tunnel floor + grass field → spotlight glow at exit (flickering) → fog particles → players (helmet-only when `x < 140`, full sprite when `x ≥ 140`) → stadium light cones → dust under running feet → vignette → team banner (slides in from right with `[CITY] / TAKES THE FIELD`) → skip prompt.
+- **Helmet-only render** — `drawHelmetOnly` draws a 14×8 retro pixel helmet (dome + center stripe + 3-bar facemask hint) when player is deep in the dark tunnel. Hard handoff to `drawFullBody` at `HELMET_THRESHOLD_X=140` (no alpha crossfade — fog/spotlight already softens the transition; preserves solid retro aesthetic).
+- **Player queue**: 11 home-team players (QB leads, then RB/WRs/TE, then OL chunks at the back). Each has `delay` (0.6s + 0.18s × index) so they emerge in formation. Animation derives from `speed` — idle below 12 px/s, run cycle above 60 px/s.
+- **Camera** — lerp follows lead player x with slight zoom-in (`1.0 → 1.18 → 1.06`), brief shake when lead crosses tunnel exit at `x=200`.
+- **Skippable** — SPACE / ENTER / ESC / click all advance to the next phase (existing `intro`).
+- **State** — engine field `private tunnelScene: TunnelSceneState | null`, cleared in `initState()` and `_endTunnelEntrance()` to prevent leaks across game restarts.
+- **Crowd roar** — single play at `_endTunnelEntrance()` (intentionally NOT at start, to keep the moment punchy and avoid overlap).
+
 ## 16-Bit Pixel-Art Player Sprites (`src/game/sprites/`)
 
 A procedural pixel-art sprite system that replaces the old shape-based player rendering with 24×24 16-bit Genesis/SNES-style sprites. **No external sprite-sheet files** — every frame is generated at runtime by drawing rectangles into an offscreen canvas, then cached.

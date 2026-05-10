@@ -1,0 +1,205 @@
+Build a complete 2D football game “pregame tunnel entrance system” with a cinematic camera for a retro early–mid 1990s style sports game (inspired by Sega Genesis / SNES era presentation like Madden NFL '94 and NFL Quarterback Club, but fully original).
+
+The system must work in JavaScript using HTML5 Canvas inside Replit. No external engines (no Phaser required unless optional). Everything should be modular and easy to plug into an existing football game.
+
+---
+
+# 🎮 CORE GOAL
+
+Create a cinematic sequence where:
+- Players emerge from a dark tunnel
+- Helmet becomes visible first (helmet-top layer effect)
+- Players walk → jog → run out onto the field
+- Camera follows lead player smoothly
+- Stadium lights fade in as players exit tunnel
+- Crowd appears gradually
+- Transition ends at kickoff formation
+
+---
+
+# 📁 REQUIRED FILE STRUCTURE
+
+text /index.html /style.css /main.js /engine/   camera.js   tunnelScene.js   player.js   renderer.js /assets/   sprites/     player_body.png     player_helmet_top.png   backgrounds/     tunnel.png     stadium.png 
+
+---
+
+# 🧠 SYSTEM ARCHITECTURE
+
+## 1. CAMERA SYSTEM (camera.js)
+
+Create a cinematic camera with:
+
+- Smooth follow (lerp-based movement)
+- Zoom control for cinematic effect
+- Shake effect on tunnel exit moment
+
+### Requirements:
+- camera.x, camera.y
+- camera.zoom
+- follow(target)
+- update()
+- shake(intensity, duration)
+
+---
+
+## 2. PLAYER STATE SYSTEM (player.js)
+
+Each player must use a state machine:
+
+js TUNNEL_WAIT TUNNEL_WALK TUNNEL_RUN FIELD_ENTRY READY 
+
+### Player properties:
+- x, y
+- speed
+- state
+- teamColor
+- helmetVisible (boolean)
+- animationFrame
+
+### Behavior:
+- Start off-screen in tunnel
+- Walk forward slowly
+- Transition to run near tunnel exit
+- Switch to full body sprite when entering field
+
+---
+
+## 3. TUNNEL SCENE SYSTEM (tunnelScene.js)
+
+Responsible for:
+- Drawing tunnel background
+- Handling lighting fade
+- Spawning players in queue
+- Triggering entrance sequence
+
+### Must include:
+- dark tunnel gradient
+- light bloom at exit
+- fog overlay (optional particle effect)
+- timed player release system
+
+---
+
+## 4. RENDERING SYSTEM (renderer.js)
+
+Must handle layered rendering:
+
+### Layers:
+1. Tunnel background
+2. Helmet-top sprites (early tunnel phase)
+3. Full player sprites (field phase)
+4. Lighting overlay
+5. Crowd fade-in
+6. UI overlay
+
+### Important rule:
+- If player is in tunnel → render helmet-top sprite only
+- If player exits tunnel → render full body sprite
+
+---
+
+## 5. MAIN ENGINE LOOP (main.js)
+
+Create game loop:
+
+js function gameLoop() {   update();   render();   requestAnimationFrame(gameLoop); } 
+
+### Must include:
+- update all players
+- update camera
+- update tunnel state
+- trigger transition to kickoff scene
+
+---
+
+# 🎥 CINEMATIC TUNNEL SEQUENCE FLOW
+
+## PHASE 1: START
+- Black screen
+- Stadium faintly visible
+
+## PHASE 2: TUNNEL LIGHT
+- Tunnel appears
+- First player spawns
+
+## PHASE 3: WALKOUT
+- Players walk in formation
+- Helmet tops visible
+
+## PHASE 4: RUNOUT
+- Players accelerate
+- Camera follows lead player
+
+## PHASE 5: FIELD ENTRY
+- Stadium lights fully on
+- Crowd fades in
+- Transition completes
+
+---
+
+# 🪖 HELMET TOP SYSTEM (IMPORTANT)
+
+Implement dual rendering:
+
+js if (player.x < tunnelExitX) {   draw(player_helmet_top.png); } else {   draw(player_body.png); } 
+
+Helmet-top sprite must:
+- show helmet shape only
+- include team stripe color
+- minimal pixels (retro style)
+
+---
+
+# 🎬 CAMERA SYSTEM REQUIREMENTS
+
+- Smooth follow using lerp:
+  - 0.05–0.1 smoothing factor
+- Slight zoom-in during entrance
+- Shake when players hit field
+- Focus on lead player (QB or captain)
+
+---
+
+# 🏟️ ATMOSPHERE EFFECTS
+
+Add:
+- fading crowd opacity
+- flickering stadium lights (subtle)
+- tunnel fog particles
+- spotlight glow at exit
+
+---
+
+# 🎨 RETRO STYLE RULES (IMPORTANT)
+
+- 24×24 sprites
+- pixel-perfect rendering
+- no smoothing:
+  js   ctx.imageSmoothingEnabled = false;   
+- bold colors like Sega Genesis era
+- exaggerated helmets and shoulders
+- limited animation frames (4–6 max per action)
+
+---
+
+# 🧩 OUTPUT REQUIREMENTS
+
+The final code must:
+- Run directly in Replit browser
+- Be modular (engine folder system)
+- Support multiple players
+- Allow easy integration into full football gameplay later
+- Include placeholder sprite rendering logic
+
+---
+
+# 🚀 BONUS FEATURE (if possible)
+
+Add:
+- “team entrance delay system” (defense enters later than offense)
+- spotlight effect on star player
+- name text pop-up during entrance
+
+---
+
+BUILD THIS AS A COMPLETE WORKING SYSTEM, NOT PSEUDOCODE

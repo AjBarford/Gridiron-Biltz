@@ -32,6 +32,10 @@ import {
   defaultSkinForPlayer, deriveSpriteAnim, deriveFacing,
 } from "./sprites/playerSprite";
 import {
+  initTunnelScene, updateTunnelScene, renderTunnelScene,
+  type TunnelSceneState,
+} from "./tunnel/tunnelScene";
+import {
   ROSTER_DB_2026,
   type RatedPlayer,
   type Position,
@@ -481,6 +485,8 @@ export class GameEngine {
   // Players run out of tunnels at each end zone with smoke particles before coin toss.
   private introT = 0;
   private introSmoke: { x: number; y: number; vx: number; vy: number; life: number; size: number }[] = [];
+  // Pregame cinematic tunnel walkout (precedes existing 'intro')
+  private tunnelScene: TunnelSceneState | null = null;
 
   // Set of injured players keyed `${'home'|'away'}|${role}|${num}` — they sit out the rest of the game.
   private injuredOut: Set<string> = new Set();
@@ -593,6 +599,7 @@ export class GameEngine {
             "player_customize",
             "commentary",
             "broadcast_intro",
+            "tunnel_entrance",
             "intro",
             "coin_toss",
             "replay",
@@ -900,18 +907,18 @@ export class GameEngine {
       this.state.broadcastScene = 0;
     }
     if (ph === "broadcast_intro") {
-      // Click advances to the next broadcast scene; final scene → tunnel intro
+      // Click advances to the next broadcast scene; final scene → tunnel walkout
       const s = this.state;
       if (s.broadcastScene >= 3) {
-        s.phase = "intro";
-        s.phaseTimer = 0;
-        this.introT = 0;
-        this.introSmoke = [];
-        this.playCrowdRoar(1.0);
+        this._startTunnelEntrance();
       } else {
         s.broadcastScene += 1;
         s.phaseTimer = 0;
       }
+    }
+    if (ph === "tunnel_entrance") {
+      // Any click in tunnel scene = skip
+      this._endTunnelEntrance();
     }
     if (ph === "coin_toss" && this.state.coinTossWinner) {
       this.state.phase = "kickoff";
@@ -1196,6 +1203,11 @@ export class GameEngine {
 
   // ─── STATE INIT ──────────────────────────────────────
   private initState() {
+    // Clear cinematic state — prevents stale tunnel scene leaking when user
+    // returns to main menu mid-game and starts a new one.
+    this.tunnelScene = null;
+    this.introSmoke = [];
+    this.introT = 0;
     this.state = {
       phase: "landing",
       down: 1,
@@ -1904,6 +1916,9 @@ export class GameEngine {
         break;
       case "broadcast_intro":
         this.doBroadcastIntro(dt);
+        break;
+      case "tunnel_entrance":
+        this.doTunnelEntrance(dt);
         break;
       case "intro":
         this.doIntro(dt);
@@ -5168,6 +5183,10 @@ export class GameEngine {
     }
     if (ph === "broadcast_intro") {
       this.rBroadcastIntro();
+      return;
+    }
+    if (ph === "tunnel_entrance") {
+      this.rTunnelEntrance();
       return;
     }
     if (ph === "intro") {
@@ -8663,11 +8682,7 @@ export class GameEngine {
     const sceneDur = [3.5, 3.0, 3.5, 4.5];
     if (s.phaseTimer > sceneDur[s.broadcastScene]) {
       if (s.broadcastScene >= 3) {
-        s.phase = "intro";
-        s.phaseTimer = 0;
-        this.introT = 0;
-        this.introSmoke = [];
-        this.playCrowdRoar(1.0);
+        this._startTunnelEntrance();
       } else {
         s.broadcastScene += 1;
         s.phaseTimer = 0;
@@ -8675,11 +8690,7 @@ export class GameEngine {
     }
     // Skip-all on key
     if (this.keysJP.has(" ") || this.keysJP.has("Enter")) {
-      s.phase = "intro";
-      s.phaseTimer = 0;
-      this.introT = 0;
-      this.introSmoke = [];
-      this.playCrowdRoar(1.0);
+      this._startTunnelEntrance();
     }
   }
 
@@ -9191,6 +9202,41 @@ export class GameEngine {
     }
   }
   private _introMouseConsumed = false;
+
+  // ─── PHASE: TUNNEL ENTRANCE (cinematic pregame walkout) ─────────
+  private _startTunnelEntrance() {
+    const s = this.state;
+    s.phase = "tunnel_entrance";
+    s.phaseTimer = 0;
+    this.tunnelScene = initTunnelScene(s.homeTeam);
+    // Single roar at the END of the cinematic (in _endTunnelEntrance) — keeps
+    // the moment punchy and avoids overlapping with the existing intro roar.
+  }
+  private _endTunnelEntrance() {
+    const s = this.state;
+    s.phase = "intro";
+    s.phaseTimer = 0;
+    this.introT = 0;
+    this.introSmoke = [];
+    this.tunnelScene = null;
+    this.playCrowdRoar(1.0);
+  }
+  private doTunnelEntrance(dt: number) {
+    const s = this.state;
+    s.phaseTimer += dt;
+    if (!this.tunnelScene) { this._startTunnelEntrance(); return; }
+    const done = updateTunnelScene(this.tunnelScene, dt, CW);
+    // Skip on key (mouse handled in onMouseDown router)
+    const skipKey = this.keysJP.has(" ") || this.keysJP.has("Enter") ||
+                    this.keysJP.has("Escape");
+    if (done || skipKey) {
+      this._endTunnelEntrance();
+    }
+  }
+  private rTunnelEntrance() {
+    if (!this.tunnelScene) return;
+    renderTunnelScene(this.ctx, CW, CH, this.tunnelScene);
+  }
 
   private rIntro() {
     const ctx = this.ctx,
