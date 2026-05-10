@@ -1194,6 +1194,7 @@ export class GameEngine {
     this.commentaryText = "";
     this.commentaryTimer = 0;
     this.activeSlider = null;
+    this.loadPlaybookPrefs();
   }
 
   private startGame() {
@@ -2591,21 +2592,50 @@ export class GameEngine {
     const s = this.state,
       userOnOffense = s.possession === s.controlledTeam;
     if (userOnOffense) {
-      // Key 1–9 for play selection
-      for (let i = 1; i <= PLAYS.length; i++)
+      const g = this.playCallGeom();
+      const tabPlays = this.playsForTab(s.playCallTab);
+      const maxScroll = Math.max(0, tabPlays.length - g.VISIBLE);
+      // Local index of currently selected play within the visible tab
+      let localIdx = tabPlays.findIndex(p => p === s.selectedPlay);
+      if (localIdx < 0) localIdx = s.playbookScrollOffset; // default to first visible
+
+      // 1–9: jump to nth play in the visible window
+      for (let i = 1; i <= 9; i++) {
         if (this.keysJP.has(String(i))) {
-          s.menuCursor = i - 1;
-          s.selectedPlay = PLAYS[i - 1];
+          const tIdx = s.playbookScrollOffset + (i - 1);
+          if (tIdx < tabPlays.length) localIdx = tIdx;
         }
-      if (this.keysJP.has("ArrowUp"))
-        s.menuCursor = Math.max(0, s.menuCursor - 1);
-      if (this.keysJP.has("ArrowDown"))
-        s.menuCursor = Math.min(PLAYS.length - 1, s.menuCursor + 1);
-      if (this.keysJP.has("ArrowLeft") || this.keysJP.has("ArrowRight"))
-        s.menuCursor = s.menuCursor < 5 ? s.menuCursor + 5 : s.menuCursor - 5;
-      s.selectedPlay = PLAYS[s.menuCursor];
+      }
+      // ArrowUp / ArrowDown: navigate within tab, scrolling viewport if needed
+      if (this.keysJP.has("ArrowUp") && localIdx > 0) {
+        localIdx--;
+        if (localIdx < s.playbookScrollOffset) s.playbookScrollOffset = localIdx;
+      }
+      if (this.keysJP.has("ArrowDown") && localIdx < tabPlays.length - 1) {
+        localIdx++;
+        if (localIdx >= s.playbookScrollOffset + g.VISIBLE)
+          s.playbookScrollOffset = Math.min(maxScroll, s.playbookScrollOffset + 1);
+      }
+      // ArrowLeft / ArrowRight: cycle tabs
+      if (this.keysJP.has("ArrowLeft") || this.keysJP.has("ArrowRight")) {
+        const dir = this.keysJP.has("ArrowLeft") ? -1 : 1;
+        const ci = g.tabIds.indexOf(s.playCallTab);
+        s.playCallTab = g.tabIds[(ci + dir + g.tabIds.length) % g.tabIds.length]!;
+        s.playbookScrollOffset = 0;
+        localIdx = 0;
+      }
+      // Sync menuCursor + selectedPlay from tab-local index
+      const selPlay = tabPlays[localIdx];
+      if (selPlay) {
+        s.selectedPlay = selPlay;
+        s.menuCursor = PLAYS.indexOf(selPlay);
+      }
+      // Enter / Space: confirm selected play
       if (this.keysJP.has("Enter") || this.keysJP.has(" ")) {
-        if (s.selectedPlay) this.setupPlay();
+        if (s.selectedPlay) {
+          this.pushPlayToRecent(s.selectedPlay.id);
+          this.setupPlay();
+        }
       }
     } else {
       // 4th down — CPU decides to punt/FG or go for it (coach-aware)
@@ -2800,12 +2830,15 @@ export class GameEngine {
         const upY = g.listY + 4;
         const downY = g.listY + g.listH - arrH - 4;
         if (mx >= arrX && mx <= arrX + arrW) {
-          if (my >= upY && my <= upY + arrH && s.playbookScrollOffset > 0) {
-            s.playbookScrollOffset--; return;
+          if (my >= upY && my <= upY + arrH) {
+            if (s.playbookScrollOffset > 0) s.playbookScrollOffset--;
+            return; // always consume — never fall through to row selection
           }
-          if (my >= downY && my <= downY + arrH && s.playbookScrollOffset < maxScroll) {
-            s.playbookScrollOffset++; return;
+          if (my >= downY && my <= downY + arrH) {
+            if (s.playbookScrollOffset < maxScroll) s.playbookScrollOffset++;
+            return; // always consume
           }
+          return; // clicked arrow column but between arrows — still consume
         }
       }
 
