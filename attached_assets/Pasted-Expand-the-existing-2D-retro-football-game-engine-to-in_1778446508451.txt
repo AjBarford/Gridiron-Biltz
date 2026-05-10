@@ -1,0 +1,233 @@
+Expand the existing 2D retro football game engine to include a full stadium, lighting, weather, and atmosphere simulation system.
+
+The game is still 2D pixel art (early–mid 1990s arcade style), but now must support dynamic stadium environments that affect visuals in Franchise Mode and Career Mode.
+
+DO NOT generate real NFL team stadium assets. Only system architecture and placeholders. College, high school, and practice stadiums ARE included.
+
+---
+
+🏟️ STADIUM SYSTEM REQUIREMENTS
+
+The game must support:
+
+- 136 college stadiums (data-driven templates)
+- 40 high school stadiums (simplified templates)
+- 5 practice fields (minimal environments)
+- NFL stadium system (already exists in game — ONLY rename and structure, do not recreate visuals)
+
+Each stadium is defined by a JSON-like structure:
+
+{
+  name,
+  type: "college | highschool | practice | pro",
+  capacity,
+  roofType: "open | closed | retractable",
+  fieldWearLevel,
+  atmosphereProfile,
+  lightingPreset
+}
+
+---
+
+🏟️ RETRACTABLE ROOF SYSTEM
+
+Stadiums can have 3 roof states:
+
+- open
+- closed
+- retractable (player selectable before game)
+
+Rules:
+- Roof affects lighting, crowd sound, and shadows
+- Closed roof = louder crowd + consistent lighting
+- Open roof = weather + natural lighting
+- Transition animation required when changing roof state
+
+---
+
+🌤️ LIGHTING SYSTEM (VERY IMPORTANT)
+
+Create a dynamic lighting engine based on:
+
+- time of day (morning, afternoon, evening, night)
+- stadium roof state
+- weather conditions
+
+Lighting must affect:
+- field brightness
+- player visibility
+- crowd lighting
+- shadow length
+
+Rules:
+
+- Afternoon = bright, short shadows
+- Evening = warm orange lighting
+- Night = dark with stadium lights on
+- Closed roof = evenly lit artificial lighting
+
+Ensure lighting matches kickoff time selection exactly.
+If user chooses “late game,” it must NEVER show daytime lighting.
+
+---
+
+🌱 FIELD WEAR SYSTEM
+
+Add realistic grass degradation:
+
+- grass starts fresh (bright green)
+- mid-game = slightly worn patches
+- late game = dirt patches + darker worn zones
+- heavy usage areas = hash marks, center field wear
+
+Wear increases based on:
+- number of plays in area
+- running plays vs passing plays
+- weather conditions (rain increases wear)
+
+This must visually update during gameplay in real time.
+
+---
+
+🏟️ DYNAMIC CROWD ATTENDANCE SYSTEM
+
+Attendance is NOT static.
+
+It must change based on:
+
+- team performance
+- rivalry level
+- weather
+- stadium size
+- time of day
+- franchise popularity
+
+Crowd rendering system:
+- low attendance = sparse crowd tiles
+- medium = partial filled stadium
+- high = fully packed stadium
+
+Crowd must be visual, not text-only.
+
+Add crowd animation:
+- waving patterns
+- color variation
+- subtle movement loops
+
+---
+
+🔥 GAME DAY ATMOSPHERE SYSTEM
+
+Each game generates a unique “energy profile” based on team identity and rivalry level.
+
+Examples:
+
+- Bills-style crowd energy (chaotic, high intensity)
+- Seahawks-style loud crowd
+- Eagles-style aggressive atmosphere
+- Cowboys-style spotlight energy
+- Giants-style balanced pressure atmosphere
+
+Atmosphere affects:
+- crowd sound intensity
+- screen shake on big plays
+- UI flashing intensity
+- home field advantage multiplier
+
+Each stadium has:
+atmosphereProfile = { noiseLevel, intensity, homeBoost }
+
+---
+
+🌡️ WEATHER + ENVIRONMENT INTEGRATION
+
+Support:
+- clear
+- cloudy
+- rain
+- snow (optional extension)
+
+Weather affects:
+- field slipperiness
+- player speed
+- ball trajectory visibility
+- crowd attendance reduction
+
+---
+
+🏗️ RENDERING LAYERS SYSTEM
+
+Render order:
+
+1. field tiles
+2. field wear overlay
+3. yard markers
+4. players
+5. ball
+6. shadows
+7. crowd
+8. stadium background
+9. lighting overlay
+10. UI layer
+
+Lighting must be applied as a final overlay filter.
+
+---
+
+📦 DATA STRUCTURE REQUIREMENTS
+
+All stadiums must be stored in structured JSON files:
+
+/data/stadiums/college.json
+/data/stadiums/highschool.json
+/data/stadiums/practice.json
+/data/stadiums/pro.json
+
+Each stadium must include:
+- size
+- roof type
+- crowd capacity
+- visual theme preset
+- lighting preset
+- atmosphere profile
+
+---
+
+🎮 FRANCHISE + CAREER MODE INTEGRATION
+
+These systems MUST persist in:
+
+- Franchise Mode
+- Career Mode
+
+Not just visual — they must affect gameplay:
+
+- crowd noise impacts audibles
+- atmosphere affects player stamina
+- weather affects passing accuracy
+- attendance affects home field advantage
+
+---
+
+⚙️ ENGINE RULES
+
+- Everything must be real-time rendered (not static images)
+- Use requestAnimationFrame loop
+- Separate logic vs rendering layers
+- Maintain pixel-perfect rendering
+
+ctx.imageSmoothingEnabled = false;
+
+---
+
+🏁 FINAL GOAL
+
+The result should feel like a living 1990s-style arcade football world where:
+
+- stadiums feel different every game
+- lighting matches kickoff time exactly
+- crowds react dynamically
+- field wears down realistically
+- atmosphere changes gameplay
+
+All while staying in a clean, modular, data-driven engine that can scale.
