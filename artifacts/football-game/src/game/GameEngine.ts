@@ -430,6 +430,8 @@ export class GameEngine {
   /** True once the CPU QB has scrambled this play — prevents double-counting tendency. */
   private _qbScramblingThisPlay = false;
   private prevModalPhase: GamePhase = "match_prep";
+  /** Saved focused text field when opening Settings — restored on BACK. */
+  private prevActiveTextField: TextFieldId = '';
   private hoveredMenuBtn: string | null = null;
   private menuAnimT = 0;
   // Matchup screen fade — when a team cycles, the panel fades from 0→1 over 0.25 s
@@ -2531,8 +2533,13 @@ export class GameEngine {
     const LX = 60, PW = CW / 2 - 80, RX = CW / 2 + 20;
 
     // BACK button — restore the exact phase the user was on (any menu phase)
+    // and re-focus the text field that was active before Settings was opened.
     if (mx > 14 && mx < 102 && my > 12 && my < 40) {
       s.phase = (this.prevModalPhase as GamePhase) || "main_menu";
+      if (this.prevActiveTextField) {
+        s.activeTextField = this.prevActiveTextField;
+        this.prevActiveTextField = '';
+      }
       return;
     }
     // Commentary Volume (track y=96..106)
@@ -5041,6 +5048,9 @@ export class GameEngine {
     if (!this._settingsAccessiblePhase(ph)) return false;
     if (mx >= CW - 42 && mx <= CW - 12 && my >= 8 && my <= 36) {
       this.prevModalPhase = ph;
+      // Save and clear the focused text field so OSK/native kbd doesn't bleed
+      // into Settings. Restored when BACK is clicked.
+      this.prevActiveTextField = this.state.activeTextField;
       this.state.activeTextField = '';
       this.state.phase = 'settings_menu';
       return true;
@@ -12968,24 +12978,10 @@ export class GameEngine {
       return;
     }
 
-    const id = s.activeTextField;
-    if (this.keysJP.has("Backspace")) {
-      const cur = this._readTextField(id);
-      this._writeTextField(id, cur.slice(0, -1));
-      this._syncCareerName();
-      return;
-    }
-    for (const key of this.keysJP) {
-      if (key.length === 1 && /[a-zA-Z'\-. ]/.test(key)) {
-        const cur = this._readTextField(id);
-        const max = this._fieldMaxLen(id);
-        if (cur.length < max) {
-          this._writeTextField(id, cur + key);
-          this._syncCareerName();
-        }
-        break;
-      }
-    }
+    // NOTE: Character + Backspace input is handled exclusively by the hidden
+    // HTML <input> in Game.tsx (its native onInput fires setActiveTextFieldText).
+    // Processing keysJP here as well caused double-character bugs (e.g. "A" → "AA").
+    // We only handle navigation keys (Tab/Enter/Escape) above.
   }
 
   // ── On-screen retro keyboard ──────────────────────────────────────────────

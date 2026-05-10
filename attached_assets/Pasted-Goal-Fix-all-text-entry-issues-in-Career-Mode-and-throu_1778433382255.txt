@@ -1,0 +1,117 @@
+Goal
+
+Fix all text-entry issues in Career Mode and throughout the game so that typing is smooth and reliable on PC, mobile, and tablet devices.
+
+⸻
+
+BUG 1: DOUBLE CHARACTER INPUT
+
+Problem
+
+When using a physical keyboard or the on-screen keyboard, entering a character such as A results in duplicate input (AA).
+
+Root Cause
+
+Both the native text field and the custom on-screen keyboard input handlers are processing the same key event, causing characters to be inserted twice.
+
+Required Fix
+
+Implement a single-input pipeline so each key press is handled only once.
+
+Rules
+
+1. Physical keyboard input should be processed only by the native HTML input field.
+2. The custom on-screen keyboard should insert characters only when its buttons are explicitly tapped or clicked.
+3. Prevent duplicate event listeners from being attached.
+4. Do not manually append characters in keydown handlers if the browser is already updating the input value.
+5. Ensure only one active input method writes to the field per interaction.
+
+Implementation Notes
+
+* Remove any code that appends event.key directly to the field value.
+* Use the input element’s value and input events as the source of truth.
+* Debounce or guard against repeated listener registration.
+* If using React, ensure listeners are cleaned up properly.
+
+Expected Result
+
+* Typing A produces A, not AA.
+* Holding a key repeats characters normally according to the operating system.
+* On-screen keyboard taps insert exactly one character per tap.
+
+⸻
+
+BUG 2: CANNOT SWITCH BETWEEN INPUT FIELDS
+
+Problem
+
+Users cannot tap or click to move between:
+
+* First Name
+* Last Name
+* Nickname
+* Pronunciation
+
+Required Fix
+
+Restore normal focus behavior for all text fields.
+
+Rules
+
+1. Every field must be a standard editable text input.
+2. Clicking or tapping any field should immediately focus it.
+3. The focused field becomes the active target for the on-screen keyboard.
+4. Tab and Shift+Tab should cycle through fields on PC.
+5. Touch selection should work correctly on mobile.
+
+Implementation Notes
+
+* Remove any invisible overlays blocking pointer events.
+* Ensure pointer-events are enabled for the input elements.
+* Do not call preventDefault() on focus-related events unless necessary.
+* Update activeInputRef when a field receives focus.
+
+Expected Result
+
+* Users can freely switch between fields by clicking or tapping.
+* The on-screen keyboard always types into the currently focused field.
+* Native keyboards appear normally on mobile devices.
+
+⸻
+
+BUG 3: SETTINGS OVERLAY RETURN PRESERVATION
+
+Problem
+
+Opening and closing Settings during text entry may interrupt focus or lose cursor position.
+
+Required Fix
+
+When returning from Settings:
+
+* Restore the previously focused field.
+* Restore cursor and selection positions.
+* Restore all text values exactly as entered.
+
+⸻
+
+QUALITY ASSURANCE CHECKLIST
+
+Verify the following on all supported devices:
+
+* Typing A results in exactly one A.
+* On-screen keyboard inserts one character per tap.
+* Clicking First Name, Last Name, Nickname, and Pronunciation changes focus correctly.
+* Tab navigation works on desktop.
+* Native mobile keyboards appear when fields are selected.
+* Returning from Settings restores the exact field and cursor position.
+* No typed text is lost.
+
+⸻
+
+USER EXPERIENCE GOALS
+
+* Text entry behaves like a polished commercial sports game.
+* Works flawlessly on PC, mobile, and tablet.
+* Supports native keyboards and the optional custom on-screen keyboard.
+* Switching between fields is instant and intuitive.

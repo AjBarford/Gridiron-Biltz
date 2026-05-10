@@ -195,7 +195,14 @@ export default function Game() {
         spellCheck={false}
         aria-label="Player name input"
         onInput={(e) => engineRef.current?.setActiveTextFieldText(e.currentTarget.value)}
-        onBlur={() => engineRef.current?.clearActiveTextField()}
+        // NOTE: Do NOT clear the engine's active field on blur. The hidden input
+        // can lose focus when the user taps the canvas to switch fields (mobile
+        // browsers blur inputs whenever the user taps outside them, even with
+        // pointer-events:none). If we cleared activeTextField here, the field
+        // we just clicked would be unfocused immediately, making it impossible
+        // to switch between First/Last/Nickname/Pronunciation.
+        // Engine drives focus state — syncTextField() will re-focus the input
+        // on the next frame whenever activeTextField is set.
         style={{
           position: 'absolute',
           top: '50%',
