@@ -255,4 +255,19 @@ export interface GameState {
   careerCreateArch: string;
   /** Index into TEAMS for the team picker in career_create. */
   careerCreateTeamIdx: number;
+  // ── Phase 2 wizard fields ──
+  /** Current step of the create wizard (0=Name+Pos, 1=Physique+Arch, 2=Team+Confirm). */
+  careerCreateStep: number;
+  /** Selected position group tab in wizard step 0. */
+  careerCreatePosGroup: 'offense' | 'defense' | 'special';
+  /** Height in inches (e.g. 73 = 6'1"). */
+  careerCreateHeight: number;
+  /** Weight in lbs. */
+  careerCreateWeight: number;
+  /** Two-way player toggle. */
+  careerCreateTwoWay: boolean;
+  /** Secondary position for two-way players. */
+  careerCreatePos2: string;
+  /** Secondary archetype for two-way players. */
+  careerCreateArch2: string;
 }

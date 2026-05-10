@@ -1,0 +1,114 @@
+PHASE 2: PLAYER CREATION AND BUILD SYSTEM
+
+Build a comprehensive Player Creation and Build System for Career Mode. This phase begins when the user selects an empty save file and chooses Create New Career.
+
+The system should rival and exceed the depth of:
+
+* NBA 2K MyPlayer Builder
+* Madden Superstar Creation Suite
+* EA College Football Road to Glory
+* RPG-style character creators
+
+All player creation data must be saved permanently to the selected career slot and associated with the user’s account.
+
+⸻
+
+STEP 1: POSITION SELECTION
+
+The player first selects their primary position.
+
+Offensive Positions
+
+* Quarterback (QB)
+* Running Back (RB)
+* Wide Receiver (WR)
+* Tight End (TE)
+* Offensive Tackle (OT)
+* Guard (G)
+* Center (C)
+
+Defensive Positions
+
+* Defensive Tackle (DT)
+* Defensive End (DE)
+* Edge Rusher (EDGE)
+* Outside Linebacker (OLB)
+* Middle Linebacker (MLB)
+* Cornerback (CB)
+* Free Safety (FS)
+* Strong Safety (SS)
+
+Special Teams
+
+* Kicker (K)
+* Punter (P)
+
+Two-Way Player Option
+
+Allow users to create a two-way player similar to Travis Hunter.
+
+Examples:
+
+* WR / CB
+* RB / FS
+* TE / EDGE
+* QB / Punter
+* Kicker / Safety
+
+Two-way players receive:
+
+* Separate positional archetypes
+* Separate skill progression tracks
+* Dual statistics
+* Additional fatigue and injury balancing
+* Increased recruiting and media attention
+
+⸻
+
+STEP 2: POSITION PRESET BODY LIMITS
+
+Each position automatically defines realistic ranges for:
+
+* Minimum and maximum height
+* Minimum and maximum weight
+* Suggested body types
+* Recommended attribute caps
+
+Example Presets
+
+Quarterback
+
+* Height: 5’10” to 6’7”
+* Weight: 180 to 260 lbs
+
+Running Back
+
+* Height: 5’6” to 6’4”
+* Weight: 180 to 250 lbs
+
+Wide Receiver
+
+* Height: 5’8” to 6’8”
+* Weight: 170 to 240 lbs
+
+Offensive Lineman
+
+* Height: 6’1” to 7’0”
+* Weight: 270 to 400 lbs
+
+Defensive Lineman
+
+* Height: 6’0” to 6’10”
+* Weight: 250 to 370 lbs
+
+Cornerback
+
+* Height: 5’7” to 6’5”
+* Weight: 160 to 230 lbs
+
+Kicker/Punter
+
+* Height: 5’6” to 6’8”
+* Weight: 160 to 280 lbs
+
+The system should dynamically adjust attribute potential and animations based on body size and position.
