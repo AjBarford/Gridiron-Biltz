@@ -513,6 +513,17 @@ export class GameEngine {
   // Camera-lock on TD scorer for first 3s of touchdown phase
   private tdScorerX = FW / 2;
   private tdScorerY = FH / 2;
+  // Score count-up animation (captures pre-TD score, ramps to post-TD score)
+  private tdScoreFromHome = 0;
+  private tdScoreFromAway = 0;
+  private tdScoreToHome = 0;
+  private tdScoreToAway = 0;
+  // Menu intro / screen wipe animation state (driven from render() wrapper)
+  private _uiTime = 0;
+  private _lastUiTs = 0;
+  private menuIntroT = 0;            // ramps up to ~1.2s on main_menu entry
+  private wipeT = -1;                // -1 = idle, 0..0.45 = active
+  private lastRenderedPhase: GamePhase | '' = '';
 
   // Kick meter state (private engine, not persisted to GameState render reads)
   private kickMeterNeedle = 50;
@@ -690,6 +701,9 @@ export class GameEngine {
       for (let i = 0; i < 8; i++) {
         const col = i < 4 ? 0 : 1,
           row = i % 4;
+        // Gate hover by intro-stagger: button only hoverable once it has slid in
+        const btnT = clamp((this.menuIntroT - 0.4 - row * 0.08) / 0.35, 0, 1);
+        if (btnT < 0.6) continue;
         const bx = col === 0 ? cx - 380 : cx + 20,
           by = cy - 140 + row * 72;
         if (x > bx && x < bx + 360 && y > by && y < by + 64) {
@@ -2154,6 +2168,9 @@ export class GameEngine {
     for (let i = 0; i < 8; i++) {
       const col = i < 4 ? 0 : 1,
         row = i % 4;
+      // Match render-side stagger: ignore clicks on buttons not yet on-screen
+      const btnT = clamp((this.menuIntroT - 0.4 - row * 0.08) / 0.35, 0, 1);
+      if (btnT < 0.6) continue;
       const bx = col === 0 ? cx - 380 : cx + 20,
         by = cy - 140 + row * 72;
       if (mx > bx && mx < bx + 360 && my > by && my < by + 64) {
@@ -4038,12 +4055,18 @@ export class GameEngine {
 
   private onTouchdown() {
     const s = this.state;
+    // Capture pre-TD score for count-up animation, then add the 7
+    this.tdScoreFromHome = s.homeScore;
+    this.tdScoreFromAway = s.awayScore;
     if (s.possession === "home") s.homeScore += 7;
     else s.awayScore += 7;
+    this.tdScoreToHome = s.homeScore;
+    this.tdScoreToAway = s.awayScore;
     s.fieldPosition = 100;
     this.spawnParts(this.ball.x, this.ball.y, 55, "#FFD700", "confetti");
     this.spawnParts(this.ball.x, this.ball.y, 25, "#fff", "star");
-    this.camera.shakeMag = 10;
+    // Stronger punch on the score moment (was 10) — feels televised
+    this.camera.shakeMag = 18;
     this.showCommentary(getCommentary("touchdown"));
     // Determine signature celebration based on the actual ball carrier
     const carrier = this.players.find((p) => p.isCarrier);
@@ -4065,7 +4088,8 @@ export class GameEngine {
     s.sidelineTimer = 3.0;
     this.playCrowdRoar(1.2);
     s.tdAnimTimer = 0;
-    this.camera.targetZoom = 0.85;
+    // Punchy zoom-in on the scorer (smaller value = more zoomed-in)
+    this.camera.targetZoom = 0.7;
     // Run instant replay first, then transition to the touchdown celebration screen
     this.enterReplay("touchdown", "TOUCHDOWN");
   }
@@ -5057,9 +5081,59 @@ export class GameEngine {
   //  RENDER — MAIN DISPATCH
   // ═══════════════════════════════════════════════════════
   render() {
+    // Tick UI time from wall-clock (render() has no dt argument)
+    const now = performance.now() / 1000;
+    const dt = this._lastUiTs > 0 ? Math.min(0.1, now - this._lastUiTs) : 0;
+    this._lastUiTs = now;
+    this._uiTime += dt;
+    // Detect phase transition for menu intro reset + screen wipe
+    const ph = this.state.phase;
+    if (ph !== this.lastRenderedPhase) {
+      if (ph === 'main_menu') this.menuIntroT = 0;
+      if (this._isMenuPhase(ph) && this._isMenuPhase(this.lastRenderedPhase as GamePhase)) {
+        this.wipeT = 0;
+      }
+      this.lastRenderedPhase = ph;
+    }
+    this.menuIntroT += dt;
+    if (this.wipeT >= 0) {
+      this.wipeT += dt;
+      if (this.wipeT > 0.45) this.wipeT = -1;
+    }
     this._renderPhase();
     // Universal Settings gear button (drawn on top of all menu/UI screens)
     this._drawGlobalSettingsButton();
+    // Screen wipe overlay (paints last, covers everything during transition)
+    this._drawScreenWipe();
+  }
+
+  /** Menu phases eligible for the wipe transition between screens. */
+  private _isMenuPhase(ph: GamePhase | ''): boolean {
+    if (!ph) return false;
+    const menus: GamePhase[] = [
+      'main_menu', 'play_now_sub', 'team_select', 'match_prep',
+      'favorite_team', 'tutorial', 'settings_menu', 'sliders',
+      'player_customize', 'practice_setup', 'minigames_menu',
+    ];
+    return menus.includes(ph);
+  }
+
+  /** Left → right black wipe overlay during menu phase transitions. */
+  private _drawScreenWipe(): void {
+    if (this.wipeT < 0) return;
+    const ctx = this.ctx;
+    const dur = 0.45;
+    const t = this.wipeT / dur;       // 0..1
+    // Two-phase wipe: bar sweeps right (0..0.5) then off-screen right (0.5..1)
+    const barW = CW * 0.6;
+    const x = -barW + (CW + barW) * t;
+    ctx.save();
+    ctx.fillStyle = '#000';
+    ctx.fillRect(x, 0, barW, CH);
+    // Leading edge yellow stripe (broadcast accent)
+    ctx.fillStyle = '#FFE500';
+    ctx.fillRect(x + barW - 6, 0, 6, CH);
+    ctx.restore();
   }
 
   /** Returns true for phases where the universal Settings gear is shown / clickable. */
@@ -6439,8 +6513,18 @@ export class GameEngine {
   private rTouchdown() {
     const ctx = this.ctx,
       s = this.state;
+    const tm = s.possession === "home" ? s.homeTeam : s.awayTeam;
+    // Team-color flash backdrop (intense at t=0, fades to dark)
+    const flash = clamp(1 - s.tdAnimTimer / 0.45, 0, 1);
     ctx.fillStyle = "rgba(0,0,0,0.7)";
     ctx.fillRect(0, 0, CW, CH);
+    if (flash > 0) {
+      ctx.save();
+      ctx.globalAlpha = flash * 0.55;
+      ctx.fillStyle = tm.primary;
+      ctx.fillRect(0, 0, CW, CH);
+      ctx.restore();
+    }
     const pulse = 1 + Math.sin(s.tdAnimTimer * 9) * 0.045;
     ctx.save();
     ctx.translate(CW / 2, CH / 2 - 60);
@@ -6450,20 +6534,40 @@ export class GameEngine {
     ctx.textAlign = "center";
     ctx.fillText("TOUCHDOWN!", 0, 0);
     ctx.restore();
-    const tm = s.possession === "home" ? s.homeTeam : s.awayTeam;
     ctx.fillStyle = tm.secondary;
     ctx.font = 'bold 18px "Courier New",monospace';
     ctx.textAlign = "center";
     ctx.fillText(tm.name.toUpperCase(), CW / 2, CH / 2 - 18);
-    ctx.fillStyle = "#ccc";
-    ctx.font = '13px "Courier New",monospace';
+    // Score with count-up animation (0.6s ramp from pre-TD totals)
+    const k = clamp(s.tdAnimTimer / 0.6, 0, 1);
+    const ease = 1 - Math.pow(1 - k, 2);
+    const dispHome = Math.round(this.tdScoreFromHome + (this.tdScoreToHome - this.tdScoreFromHome) * ease);
+    const dispAway = Math.round(this.tdScoreFromAway + (this.tdScoreToAway - this.tdScoreFromAway) * ease);
+    const counting = k < 1;
+    ctx.fillStyle = counting ? "#FFE500" : "#ccc";
+    ctx.font = counting
+      ? 'bold 16px "Courier New",monospace'
+      : '13px "Courier New",monospace';
     ctx.fillText(
-      `${s.homeTeam.abbr} ${s.homeScore}  ·  ${s.awayTeam.abbr} ${s.awayScore}`,
+      `${s.homeTeam.abbr} ${dispHome}  ·  ${s.awayTeam.abbr} ${dispAway}`,
       CW / 2,
       CH / 2 + 4,
     );
     // Animated signature celebration mid-screen
     this.drawCelebration(CW / 2, CH / 2 + 70, tm);
+    // CRT scanlines + flicker overlay (sells the 90s broadcast feel)
+    ctx.save();
+    ctx.globalAlpha = 0.18;
+    ctx.fillStyle = "#000";
+    for (let y = 0; y < CH; y += 3) ctx.fillRect(0, y, CW, 1);
+    ctx.restore();
+    if (Math.random() < 0.06) {
+      ctx.save();
+      ctx.globalAlpha = 0.08;
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, CW, CH);
+      ctx.restore();
+    }
   }
 
   private rTurnover() {
@@ -6999,13 +7103,27 @@ export class GameEngine {
       const isActive = col === 0 ? isHome : isAway;
       const isOther  = col === 0 ? isAway : isHome;
 
-      ctx.globalAlpha = isActive ? 1.0 : isOther ? 0.75 : 0.55;
+      // Active tile pulses its team color (1.0 ↔ 0.78 over ~1.5s)
+      const pulse = isActive ? 0.89 + Math.sin(this._uiTime * 4.2) * 0.11 : 1;
+      ctx.globalAlpha = (isActive ? 1.0 : isOther ? 0.75 : 0.55) * pulse;
       ctx.fillStyle = t.primary + (isActive ? "ff" : "cc");
       ctx.strokeStyle = isActive ? "#FFE500" : isOther ? "rgba(255,255,255,0.45)" : "rgba(255,255,255,0.18)";
-      ctx.lineWidth = isActive ? 2.5 : 1;
+      ctx.lineWidth = isActive ? (2.5 + Math.sin(this._uiTime * 4.2) * 0.7) : 1;
       ctx.beginPath(); ctx.roundRect(sx + 2, sy + 2, TW - 4, TH - 4, 5);
       ctx.fill(); ctx.stroke();
       ctx.globalAlpha = 1;
+      // Active tile gets a subtle outer glow
+      if (isActive) {
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+        const glowA = 0.18 + Math.sin(this._uiTime * 4.2) * 0.10;
+        ctx.shadowColor = t.primary;
+        ctx.shadowBlur = 14;
+        ctx.fillStyle = `rgba(255,229,0,${glowA})`;
+        ctx.beginPath(); ctx.roundRect(sx + 2, sy + 2, TW - 4, TH - 4, 5);
+        ctx.fill();
+        ctx.restore();
+      }
 
       ctx.font = 'bold 14px "Arial Black",sans-serif';
       ctx.fillStyle = isActive ? "#FFE500" : (t.textColor ?? "#fff");
@@ -7072,12 +7190,13 @@ export class GameEngine {
     grad.addColorStop(1, "#03070d");
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, CW, CH);
-    // Field silhouette
+    // Field silhouette with subtle horizontal scroll (yard lines drift left)
     ctx.fillStyle = "rgba(20,80,40,0.18)";
     ctx.fillRect(0, CH - 160, CW, 160);
-    for (let i = 0; i < 11; i++) {
+    const scroll = (this._uiTime * 14) % (CW / 10);
+    for (let i = -1; i < 12; i++) {
       ctx.fillStyle = "rgba(255,255,255,0.04)";
-      ctx.fillRect(i * (CW / 10), CH - 160, 2, 160);
+      ctx.fillRect(i * (CW / 10) - scroll, CH - 160, 2, 160);
     }
     // Soft accent glow
     const rg = ctx.createRadialGradient(cx, cy, 40, cx, cy, 460);
@@ -7086,14 +7205,20 @@ export class GameEngine {
     ctx.fillStyle = rg;
     ctx.fillRect(0, 0, CW, CH);
 
-    // Title bar
+    // Title drop-in (top → settle, with cubic ease + slight overshoot bounce)
+    const titleT = clamp(this.menuIntroT / 0.55, 0, 1);
+    const titleEase = 1 - Math.pow(1 - titleT, 3);
+    const titleY = -30 + (40 + 30) * titleEase + (titleT < 1 ? 0 : Math.sin(this.menuIntroT * 8) * 0.5);
+    ctx.save();
+    ctx.globalAlpha = titleT;
     ctx.fillStyle = "rgba(255,229,0,0.92)";
     ctx.font = 'bold 22px "Courier New",monospace';
     ctx.textAlign = "center";
-    ctx.fillText("GRIDIRON BLITZ", cx, 40);
+    ctx.fillText("GRIDIRON BLITZ", cx, titleY);
     ctx.fillStyle = "#5a7090";
     ctx.font = '10px "Courier New",monospace';
-    ctx.fillText("SEASON 2026 · MAIN MENU", cx, 58);
+    ctx.fillText("SEASON 2026 · MAIN MENU", cx, titleY + 18);
+    ctx.restore();
 
     // Container (glassmorphism)
     const W = 820,
@@ -7157,8 +7282,16 @@ export class GameEngine {
     for (let i = 0; i < 8; i++) {
       const col = i < 4 ? 0 : 1,
         row = i % 4;
-      const bx = col === 0 ? cx - 380 : cx + 20,
+      // Stagger slide-in: row 0 starts at t=0.4, each row +0.08s
+      const btnT = clamp((this.menuIntroT - 0.4 - row * 0.08) / 0.35, 0, 1);
+      const btnEase = 1 - Math.pow(1 - btnT, 3);
+      // Left column slides in from left, right column from right
+      const slideOffset = (col === 0 ? -300 : 300) * (1 - btnEase);
+      const bx = (col === 0 ? cx - 380 : cx + 20) + slideOffset,
         by = cy - 140 + row * 72;
+      if (btnT === 0) continue;       // not yet visible — skip render
+      ctx.save();
+      ctx.globalAlpha = btnT;
       const id = buttons[i][0],
         hov = this.hoveredMenuBtn === id,
         primary = id === "play_now";
@@ -7193,6 +7326,7 @@ export class GameEngine {
         ctx.textAlign = "right";
         ctx.fillText("▶", bx + 346, by + 38);
       }
+      ctx.restore();
     }
 
     // Sign out / footer
