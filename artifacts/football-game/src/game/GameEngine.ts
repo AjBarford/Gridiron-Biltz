@@ -3124,30 +3124,92 @@ export class GameEngine {
     this.doRoutes(dt);
     this.doAnimations(dt);
     if (this.ball.landed) {
-      // AI now targets WR / TE / RB — let any of them catch a landed ball.
+      // WRs are now tracking the ball, so find the nearest eligible receiver
       const receivers = this.players.filter(
         (p) => p.isOffense && !p.isTackled &&
           (p.role === "WR" || p.role === "TE" || p.role === "RB"),
       );
-      let caught = false;
+      let bestRec: ColoredPlayer | null = null;
+      let bestDist = 999;
       for (const r of receivers) {
-        if (d2(r.x, r.y, this.ball.x, this.ball.y) < 30) {
-          r.isCarrier = true;
-          r.isUserControlled = userOnOffense;
-          this.ball.carrier = r;
+        const dd = d2(r.x, r.y, this.ball.x, this.ball.y);
+        if (dd < bestDist) { bestDist = dd; bestRec = r; }
+      }
+
+      // Expanded radius (44) because receivers are now actively tracking the ball
+      if (bestRec && bestDist < 44) {
+        const cat = rate(bestRec, "cat", 70);
+        const rte = rate(bestRec, "rte", 70);
+
+        // ── Nearest defender to the receiver at catch point ──
+        const defPlayers = this.players.filter((p) => !p.isOffense && !p.isTackled);
+        let nearestDefDist = 999;
+        let covRating = 70;
+        for (const def of defPlayers) {
+          const dd = d2(def.x, def.y, bestRec.x, bestRec.y);
+          if (dd < nearestDefDist) {
+            nearestDefDist = dd;
+            // CBs/S use cov rating; LBs/DL use a lighter psr proxy
+            covRating = (def.role === "CB" || def.role === "S")
+              ? rate(def, "cov", 70)
+              : rate(def, "psr", 62);
+          }
+        }
+
+        // ── Classify catch type ──
+        const isContested = nearestDefDist < 30;   // defender within press range
+        const isDive      = bestDist > 28;          // ball arrived past the receiver
+
+        let catchProb: number;
+        let resultText = "Incomplete Pass";
+
+        if (isContested) {
+          // Contested: receiver catch skill vs defender coverage rating
+          const catchAdv  = (cat - 70) / 100;           // -0.30 … +0.30
+          const coverAdv  = (covRating - 70) / 130;      // -0.23 … +0.23
+          const jamPenalty = nearestDefDist < 16 ? -0.14 : 0; // tight press hurts more
+          const ccBonus   = hasTend(bestRec, "contested_catch") ? 0.10 : 0;
+          catchProb = clamp(0.52 + catchAdv - coverAdv + jamPenalty + ccBonus, 0.06, 0.88);
+          resultText = "Pass Broken Up";
+        } else if (isDive) {
+          // Dive / off-target: harder catch, Possession / Route Technician archetypes help
+          const archBonus = (bestRec.ratings?.arch === "Possession" ||
+                             bestRec.ratings?.arch === "Route Technician") ? 0.10 : 0;
+          const ccBonus   = hasTend(bestRec, "contested_catch") ? 0.08 : 0;
+          catchProb = clamp(0.28 + (cat - 70) / 80 + (rte - 70) / 120 + archBonus + ccBonus, 0.06, 0.72);
+          resultText = "Incomplete Pass";
+        } else {
+          // Clean catch: rating-scaled reliability
+          catchProb = clamp(0.84 + (cat - 70) / 100, 0.52, 0.98);
+        }
+
+        if (Math.random() < catchProb) {
+          bestRec.isCarrier = true;
+          bestRec.isUserControlled = userOnOffense;
+          this.ball.carrier = bestRec;
           this.ball.inFlight = false;
           this.ball.landed = false;
-          this.spawnParts(r.x, r.y, 8, "#ffe066", "star");
+          if (isDive) {
+            this.spawnParts(bestRec.x, bestRec.y, 10, "#7ec850", "turf");
+            this.spawnParts(bestRec.x, bestRec.y, 6,  "#ffe066", "star");
+          } else if (isContested) {
+            this.spawnParts(bestRec.x, bestRec.y, 10, "#ffcc88", "hit");
+            this.spawnParts(bestRec.x, bestRec.y, 8,  "#ffe066", "star");
+          } else {
+            this.spawnParts(bestRec.x, bestRec.y, 8,  "#ffe066", "star");
+          }
           s.phase = "live";
-          caught = true;
-          break;
+        } else {
+          this.showCommentary(getCommentary("incomplete"));
+          this.endPlay(0, resultText);
         }
-      }
-      if (!caught) {
-        this.showCommentary(getCommentary("incomplete"));
-        this.endPlay(0, "Incomplete Pass");
         return;
       }
+
+      // No receiver within range — true incomplete
+      this.showCommentary(getCommentary("incomplete"));
+      this.endPlay(0, "Incomplete Pass");
+      return;
     }
     const defs = this.players.filter(
       (p) => !p.isOffense && (p.role === "CB" || p.role === "S"),
@@ -4048,11 +4110,64 @@ export class GameEngine {
   }
 
   private doRoutes(dt: number) {
+    const ballInAir = this.ball.inFlight;
+    const [lx, ly] = ballInAir ? this.landingZone() : [0, 0];
+    // Defenders used for separation engine
+    const nearDefs = this.players.filter(
+      (q) => !q.isOffense && !q.isTackled &&
+        (q.role === "CB" || q.role === "S" || q.role === "LB"),
+    );
+
     for (const p of this.players) {
-      if (!p.routeActive || p.routeIndex >= p.routePoints.length) continue;
+      if (!p.routeActive || p.isTackled) continue;
+
+      // ── BALL TRACKING: eligible receivers chase landing zone while ball is in air ──
+      if (ballInAir && p.isOffense &&
+          (p.role === "WR" || p.role === "TE" || p.role === "RB")) {
+        const cat = rate(p, "cat", 70);
+        const spd = rate(p, "spd", 70);
+        // Elite catchers read the ball faster; stamina affects burst
+        const staminaMult = 0.85 + (p.stamina / 100) * 0.15;
+        const trackMult = clamp(0.82 + (cat - 70) / 200 + (spd - 70) / 300, 0.72, 1.0);
+        this.moveToward(p, lx, ly, p.maxSpeed * trackMult * staminaMult, dt);
+        continue;
+      }
+
+      if (p.routeIndex >= p.routePoints.length) continue;
       const tgt = p.routePoints[p.routeIndex];
-      if (d2(p.x, p.y, tgt.x, tgt.y) < 14) p.routeIndex++;
-      else this.moveToward(p, tgt.x, tgt.y, p.maxSpeed, dt);
+      const distToWpt = d2(p.x, p.y, tgt.x, tgt.y);
+
+      if (distToWpt < 14) {
+        p.routeIndex++;
+        continue;
+      }
+
+      let adjustX = tgt.x;
+      let adjustY = tgt.y;
+      let routeSpd = p.maxSpeed;
+
+      // ── SEPARATION ENGINE: WRs/TEs nudge away from nearest defender while running routes ──
+      if (p.isOffense && (p.role === "WR" || p.role === "TE")) {
+        let nearestDist = 999;
+        let ndx = 0, ndy = 0;
+        for (const def of nearDefs) {
+          const dd = d2(def.x, def.y, p.x, p.y);
+          if (dd < nearestDist) { nearestDist = dd; ndx = p.x - def.x; ndy = p.y - def.y; }
+        }
+        if (nearestDist < 58) {
+          // Perpendicular push away from nearest defender, scaled by proximity
+          const [nx, ny] = norm(ndx, ndy);
+          const sepStrength = (1 - nearestDist / 58) * 24;
+          adjustX = clamp(tgt.x + nx * sepStrength, PF_X0, PF_X1);
+          adjustY = clamp(tgt.y + ny * sepStrength, 32, FH - 32);
+        }
+        // Route break deceleration: WRs slow at the cut point for crisp route running
+        if (distToWpt < 30) routeSpd *= 0.66;
+        // Stamina affects route sharpness late in plays
+        routeSpd *= 0.85 + (p.stamina / 100) * 0.15;
+      }
+
+      this.moveToward(p, adjustX, adjustY, routeSpd, dt);
     }
   }
 
