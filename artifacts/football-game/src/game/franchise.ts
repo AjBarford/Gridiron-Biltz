@@ -129,6 +129,8 @@ export interface FranchiseState {
   weeklyFocus?: WeeklyFocus;
   /** Owner mode: budget in millions (starts at $200M). */
   budget?: number;
+  /** Hot Seat: set true when `evaluateHotSeat` fires the user at season end. */
+  fired?: boolean;
   /** Owner mode: stadium rating 1-100 (affects home field bonus in sim). */
   stadiumRating?: number;
   /** Coach mode: training boost applied to position group this week (abbr like 'WR'). */
@@ -1301,7 +1303,11 @@ function teamNeedScore(teamIdx: number, pos: Position, fr: FranchiseState): numb
 }
 
 /** CPU pick logic: best available scaled by team need. Uses scoutedOvr-equivalent
- *  (CPU treated as ~70 grade so they have decent but imperfect info). */
+ *  (CPU treated as ~70 grade so they have decent but imperfect info).
+ *
+ *  Staff Identity: when picking on behalf of the user's team (auto-pick / sim-mode),
+ *  `attributes.draftStrategy` reduces the random-noise band so a high-DS GM makes
+ *  more disciplined, less-random picks (99 DS → ±2, 70 DS → ±4, 40 DS → ±6). */
 export function cpuPickProspect(teamIdx: number, dc: DraftClass, fr: FranchiseState): Prospect | null {
   const available = dc.prospects.filter(p => p.pickedBy === undefined);
   if (available.length === 0) return null;
@@ -1309,13 +1315,42 @@ export function cpuPickProspect(teamIdx: number, dc: DraftClass, fr: FranchiseSt
   const cpuView = (p: Prospect) => Math.round(p.scoutedOvr * 0.3 + p.trueOvr * 0.7);
   // Best 12 by CPU view
   const top = available.slice().sort((a, b) => cpuView(b) - cpuView(a)).slice(0, 12);
+  // Staff Identity: noise band scaled by user's draftStrategy when this is the
+  // user's team being CPU-picked (auto-pick or sim mode). CPU teams keep ±4.
+  let randomBand = 4;
+  if (teamIdx === fr.userTeamIdx && fr.staffProfile) {
+    const ds = fr.staffProfile.attributes.draftStrategy;
+    randomBand = Math.max(1, Math.min(6, 4 - (ds - 70) / 15));
+  }
   let best: Prospect | null = null;
   let bestScore = -1;
   for (const p of top) {
-    const score = cpuView(p) + teamNeedScore(teamIdx, p.pos, fr) * 0.55 + Math.random() * 4;
+    const score = cpuView(p) + teamNeedScore(teamIdx, p.pos, fr) * 0.55 + Math.random() * randomBand;
     if (score > bestScore) { bestScore = score; best = p; }
   }
   return best;
+}
+
+/** Hot Seat evaluation — call at end of season (after SB) to determine if the
+ *  user's coach gets fired. Threshold defaults to .350 win-pct; a high
+ *  `lockerRoomControl` attribute lowers the threshold (more rope), a low one
+ *  raises it (tighter leash). No-op when hotSeatModeOn=false; mutates fr.fired. */
+export function evaluateHotSeat(fr: FranchiseState, hotSeatModeOn: boolean): {
+  fired: boolean; threshold: number; winPct: number;
+} {
+  const standings = computeStandings(fr);
+  const me = standings.find(s => s.teamIdx === fr.userTeamIdx);
+  const games = me ? (me.wins + me.losses + me.ties) : 0;
+  const winPct = games > 0 && me ? (me.wins + me.ties * 0.5) / games : 1;
+  // 70 LRC = baseline .350; 99 = ~.250 (more rope); 40 = ~.453 (tight leash)
+  const lrc = fr.staffProfile?.attributes.lockerRoomControl ?? 70;
+  const threshold = Math.max(0.15, Math.min(0.55, 0.350 - (lrc - 70) / 290));
+  const fired = !!hotSeatModeOn && winPct < threshold;
+  if (fired) {
+    fr.fired = true;
+    pushFeed(fr, `🔥 HOT SEAT: Ownership has fired you after a ${(winPct * 100).toFixed(1)}% season.`);
+  }
+  return { fired, threshold, winPct };
 }
 
 /** Assign a pick to a team. Mutates the prospect + adds them to the team's

@@ -70,6 +70,7 @@ import {
   scoutProspect,
   awardWeeklyScoutPoints,
   cpuPickProspect,
+  evaluateHotSeat,
   makePick,
   teamOnClock,
   currentRound,
@@ -1519,15 +1520,30 @@ export class GameEngine {
         // Coach-style biased pool. Defense team is the one NOT in possession.
         const defTeam = s.possession === "home" ? s.awayTeam : s.homeTeam;
         const dCoach = ROSTER_DB_2026[defTeam.abbr]?.coaching;
+        // Staff Identity override: when the defensive team is the user's franchise
+        // team, the user's `philosophy.def` supersedes the ROSTER_DB_2026 default.
+        // Maps StaffProfile DefPhilosophy onto the existing DefensiveStyle union.
+        let dStyle = dCoach?.def;
+        const fr = s.franchise;
+        if (fr?.staffProfile && defTeam.abbr === TEAMS[fr.userTeamIdx]?.abbr) {
+          const philoMap: Record<string, NonNullable<typeof dStyle>> = {
+            blitz_heavy:      "Blitz Heavy",
+            zone:             "Zone Coverage",
+            man_press:        "Man Coverage",
+            hybrid:           "Hybrid",
+            turnover_focused: "Hybrid",
+          };
+          dStyle = philoMap[fr.staffProfile.philosophy.def] ?? dStyle;
+        }
         const longYds = s.distance >= 8;
         let pool: typeof DEF_PLAYS;
         if (longYds) {
           pool = DEF_PLAYS.filter((d) => d.id === "cover_3" || d.id === "quarter" || d.id === "nickel_blitz");
-        } else if (dCoach?.def === "Blitz Heavy") {
+        } else if (dStyle === "Blitz Heavy") {
           pool = DEF_PLAYS.filter((d) => d.id === "zone_blitz" || d.id === "nickel_blitz" || d.id === "engage_8");
-        } else if (dCoach?.def === "Zone Coverage") {
+        } else if (dStyle === "Zone Coverage") {
           pool = DEF_PLAYS.filter((d) => d.id === "cover_3" || d.id === "quarter" || d.id === "zone_blitz");
-        } else if (dCoach?.def === "Man Coverage") {
+        } else if (dStyle === "Man Coverage") {
           pool = DEF_PLAYS.filter((d) => d.id === "man_coverage" || d.id === "nickel_blitz");
         } else {
           // Hybrid / unknown → mix everything sensible
@@ -10513,6 +10529,9 @@ export class GameEngine {
         fr.champion = winner;
         fr.runnerUp = loser;
         franchisePushFeed(fr, `🏆 ${TEAMS[winner]!.city} ${TEAMS[winner]!.name} win the Super Bowl!`);
+        // Staff Identity: evaluate Hot Seat at season end. lockerRoomControl
+        // shifts the firing threshold; mode toggle in Settings gates the feature.
+        evaluateHotSeat(fr, this.state.sliders.hotSeatMode);
         this.state.phase = "franchise_champion";
       }
     }

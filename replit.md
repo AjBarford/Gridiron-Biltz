@@ -169,37 +169,23 @@ All 6 era descriptions updated with historically accurate Super Bowl champions a
 
 ## Universal Settings Overlay (Global Gear Button)
 
-A persistent ⚙ gear icon at top-right (x=CW-42..CW-12, y=8..36, 30×28 px) that opens the Settings menu from any menu/UI phase and returns to the exact previous screen on close.
+Persistent ⚙ at top-right (x=CW-42..CW-12, y=8..36) opens Settings from any menu phase and returns via BACK to the exact previous screen.
 
-- **Eligibility** — `_settingsAccessiblePhase(ph)` lists all menu phases (main_menu, play_now_sub, team_select, favorite_team, tutorial, guest_warning, sliders, player_customize, all `career_*` phases, all `franchise_*` phases including stats/freeagency/roster/boxscores/depthchart/coaching_carousel, practice_setup, practice_eval, minigames_menu, player_profile, coming_soon). Hidden during gameplay (live, kickoff, intro, play_call, etc.) and on landing/settings_menu/pause to avoid double-buttons. All entry points (gear button + main_menu Settings card + match_prep SETTINGS pill) set `prevModalPhase` before switching, so BACK always returns to the correct origin.
-- **Render** — `render()` is now a wrapper that calls `_renderPhase()` (the original phase dispatcher) then `_drawGlobalSettingsButton()`, so the gear sits on top of all menu UI. Match-prep keeps its own dedicated SETTINGS pill (the gear is suppressed there since match_prep isn't in the eligibility list).
-- **Click intercept** — `_checkGlobalSettingsClick(mx, my)` runs at the top of `onMouseDown`. On hit it stores `prevModalPhase = currentPhase`, clears `activeTextField` (so a focused name input doesn't bleed into Settings), and switches to `settings_menu`.
-- **Return-to-previous** — `checkSettingsMenuClick` BACK button now restores `prevModalPhase` (any phase) instead of falling back to main_menu / match_prep only.
-- **State preservation** — Automatic. All UI state (typed names, position selection, sliders, scroll offsets, draft scouting, etc.) lives on `s.*` fields in `GameState`, so changing only `s.phase` preserves everything across the open/close cycle.
+- **Eligibility** — `_settingsAccessiblePhase(ph)` whitelists all menu phases (main_menu, all `career_*` / `franchise_*`, practice, etc.); hidden during gameplay and on landing/settings_menu/pause.
+- **Render** — `render()` wraps `_renderPhase()` then `_drawGlobalSettingsButton()`. Match-prep uses its own SETTINGS pill (gear suppressed there).
+- **Click intercept** — `_checkGlobalSettingsClick(mx, my)` runs at top of `onMouseDown`, stores `prevModalPhase`, clears `activeTextField`, switches to `settings_menu`.
+- **Return** — `checkSettingsMenuClick` BACK restores `prevModalPhase`. State preservation is automatic since all UI state lives on `s.*` fields.
 
 ## Universal Text Input System
 
-A reusable canvas-text-input bridge that works on PC, mobile, and tablet.
+Canvas-text-input bridge for PC/mobile/tablet (`GameEngine.ts` ~L994).
 
-- **Engine API** (`GameEngine.ts` ~line 994):
-  - `getActiveTextField()` — returns `{ id, value, max } | null` for the currently focused field
-  - `setActiveTextField(id)` / `clearActiveTextField()` — focus management
-  - `setActiveTextFieldText(raw)` — push HTML `<input>.value` into engine (sanitizes letters/space/`'`/`-`/`.`)
-  - `setHasHardwareKeyboard(b)` — auto-detected on first trusted keydown
-  - `shouldShowOnScreenKeyboard()` — drives canvas OSK overlay (Auto/On/Off)
-- **`TextFieldId`** union (`types.ts`): `'' | 'first' | 'last' | 'nick' | 'pron'`
-- **State fields** on `GameState`: `careerCreateFirstName/LastName/Nickname/Pronunciation`, `activeTextField`, `hasHardwareKeyboard`. `careerCreateName` is now a derived field = `${first} ${last}`.trim() (kept synced via `_syncCareerName()` for backward compat).
-- **Hidden HTML `<input>`** (`Game.tsx`): mounted absolute-positioned, `opacity:0`, `pointerEvents:none`, `fontSize:16px` (prevents iOS auto-zoom). `syncTextField()` runs every frame AND inside every `mousedown`/`touchstart` so iOS pops the native virtual keyboard within the user gesture. `onInput` → `setActiveTextFieldText` (sole source of truth for character input). **No `onBlur` handler** — mobile browsers blur inputs whenever the user taps the canvas, and clearing the engine's active field on blur made it impossible to switch between First/Last/Nick/Pron fields. Engine drives focus state; `syncTextField()` re-focuses on the next frame whenever `activeTextField` is set.
-- **Single-input pipeline** — characters and Backspace flow ONLY through the HTML `<input>.onInput` callback. The engine's per-frame `keysJP` loop in `doCareerCreate` only handles navigation (Tab/Enter/Escape); processing chars there too caused double-character input ("A" → "AA").
-- **Defensive re-focus** — `syncTextField()` re-focuses the hidden input every frame whenever `activeTextField` is set AND `document.activeElement` is not the input. This keeps PC physical-keyboard input flowing even if focus is stolen by a canvas tap, browser chrome, or another widget — critical when AUTO mode hides the OSK.
-- **Single source of truth for OSK visibility** — `shouldShowOnScreenKeyboard()` is the ONLY function that decides whether the on-screen keyboard renders or accepts clicks. Both `_drawOSK()` and `_hitOSK()` call it as a hard guard at the top, so even if a caller forgets to gate, OFF and AUTO+hardware-keyboard always hide it.
-- **Settings ↔ input pipeline isolation (contract)** — the `onScreenKeyboard` setting (`AUTO`/`ON`/`OFF`) ONLY governs the on-screen keyboard UI overlay. It must NEVER affect physical-keyboard or native-mobile-keyboard input, which always flow through the hidden HTML `<input>` bridge. The engine's window keydown listener does not gate on this setting.
-- **Settings overlay focus preservation** — opening Settings via the global gear saves `prevActiveTextField` and clears focus; BACK restores it so the user returns to the same field they were typing in.
-- **On-screen retro keyboard** — full QWERTY drawn on canvas as bottom overlay (y=318..540), rows: `qwertyuiop` / `asdfghjkl` / `⇧zxcvbnm⌫` / `' . SPACE - DONE`. Shift caps next letter; DONE clears focus.
-- **Settings toggle** — Settings menu, left column y=320..352, cycles AUTO / ON / OFF (`s.sliders.onScreenKeyboard`).
-- **Field max lengths**: first/last/nick = 25, pron = 32.
-- **Sanitization** strips everything except letters, space, `'`, `-`, `.`
-- **Persistence** — `CareerSaveSlot` extended with optional `firstName`, `lastName`, `nickname`, `pronunciation`, and auto-derived `commentaryName` (= `pron` || `${F}. ${Last}` || `playerName`).
+- **Engine API**: `getActiveTextField()` / `setActiveTextField(id)` / `clearActiveTextField()` / `setActiveTextFieldText(raw)` / `setHasHardwareKeyboard(b)` / `shouldShowOnScreenKeyboard()`. `TextFieldId` union in `types.ts`.
+- **Hidden HTML `<input>`** in `Game.tsx`: opacity 0, fontSize 16px (no iOS zoom). `syncTextField()` runs every frame AND inside every mousedown/touchstart so iOS native keyboard pops in the user gesture. `onInput` → `setActiveTextFieldText` is the **sole** char source. **No `onBlur` handler** (mobile blur on canvas tap would break field switching). Engine re-focuses every frame whenever `activeTextField` is set.
+- **Single-input pipeline contract** — chars + Backspace flow ONLY through `onInput`; engine's keydown loop handles only Tab/Enter/Escape. Double-processing causes "A"→"AA".
+- **Single source of truth for OSK** — `shouldShowOnScreenKeyboard()` is the ONLY visibility gate; `_drawOSK()` and `_hitOSK()` both call it. Setting AUTO/ON/OFF ONLY affects the on-screen overlay, NEVER the physical/native-mobile keyboards.
+- **OSK** — QWERTY canvas overlay y=318..540 (rows qwertyuiop / asdfghjkl / ⇧zxcvbnm⌫ / `' . SPACE - DONE`). Sanitization strips all except letters/space/`'`/`-`/`.`. Field max: first/last/nick=25, pron=32.
+- **Persistence** — `CareerSaveSlot` has optional `firstName/lastName/nickname/pronunciation` + derived `commentaryName` (= pron || `F. Last` || playerName).
 
 ## Career Creation Wizard (6-step v3)
 
@@ -269,101 +255,51 @@ Still uses the original flat 8-row list inside the new wider panel (580×318). T
 
 ## Stadium / Lighting / Atmosphere World (`src/game/world/`)
 
-A modular subsystem under `src/game/world/` that adds dynamic stadium environments to every game. All logic-only — rendering is orchestrated by GameEngine.ts via thin `_renderWearOverlay` / `_renderLightingOverlay` / `_renderCrowdBandsScreen` helpers.
-
-### Files
+Modular subsystem (`src/game/world/`) — logic-only modules; rendering goes through thin `_renderWearOverlay` / `_renderLightingOverlay` / `_renderCrowdBandsScreen` helpers in GameEngine.
 
 | File | Purpose |
 |------|---------|
-| `world/stadium.ts` | Types: `Stadium`, `RoofType/State`, `TimeOfDay`, `WeatherCond`, `LightingState`, `AtmosphereProfile`, `FieldWearGrid` |
-| `world/stadiumData.ts` | 32 PRO + 136 COLLEGE + 40 HIGH SCHOOL + 5 PRACTICE = **213 stadiums**. Compact `school|stadium|state|cap|roof|surface` RAW strings parsed at module load. Real school names, no logos. |
-| `world/lighting.ts` | `computeLighting(time, roof, weather, stadium) → LightingState`. Hard rule: night/evening NEVER look like daytime even with closed roof. Closed roofs force flat indoor lighting (low shadow + high artificial intensity). |
-| `world/fieldWear.ts` | 60×30 `Float32Array` wear grid. `registerPlayWear(grid, fx, fy, kind, weather)` drops gaussian splats per play; `applyNaturalWearPattern` pre-bakes hash-mark + center-of-field traffic. Turf wears at 45% rate of grass; rain/snow boost wear 1.5×/1.3×. |
-| `world/atmosphere.ts` | `signatureForCity` (chaotic / loud / aggressive / spotlight / balanced / tradition / electric / modest) → `baseAtmosphereFor(cap, sig)` → `resolveGameDayAtmosphere({rivalry, bigGame, weather, homeRecord01, primetime})`. Helpers: `effectiveHFA(atmo, attendance)`, `shakeAmpFor`, `flashIntensityFor`. |
-| `world/crowd.ts` | `computeAttendance({stadium, homeWinRate01, rivalry, weather, bigGame, popularity, primetime})` → 0..1. `renderCrowdBands(ctx, bounds, attendance, atmo, homeColor, awayColor, roof, t, seed)` draws procedural pixel-speckle bands top + bottom of canvas with deterministic seat colors and intensity-driven wave animation. |
-| `world/index.ts` | Barrel export. |
+| `stadium.ts` | Types: `Stadium`, `RoofType/State`, `TimeOfDay`, `WeatherCond`, `LightingState`, `AtmosphereProfile`, `FieldWearGrid` |
+| `stadiumData.ts` | **213 stadiums** (32 PRO + 136 COLLEGE + 40 HS + 5 practice). Compact RAW strings parsed at load. `STADIUM_COUNTS` export. |
+| `lighting.ts` | `computeLighting(time, roof, weather, stadium)`. Closed roofs force flat indoor lighting; night never looks like day. |
+| `fieldWear.ts` | 60×30 Float32Array wear grid. `registerPlayWear` drops gaussian splats; turf wears 45% of grass rate; rain/snow boost. |
+| `atmosphere.ts` | `signatureForCity` → `baseAtmosphereFor` → `resolveGameDayAtmosphere`. Helpers: `effectiveHFA`, `shakeAmpFor`, `flashIntensityFor`. |
+| `crowd.ts` | `computeAttendance` (0..1) + `renderCrowdBands` (procedural pixel-speckle bands, deterministic seat colors, wave anim). |
 
-### Engine integration (GameEngine.ts)
+**Engine integration**: `_initWorldForGame()` at end of `startGame()` (practice mode → 5% attendance, zero atmo). `_registerWorldWear()` at top of `endPlay()`. Render order: rField → wear → rFirstDown → rWeather → rParticles → rPlayers → rRefs → rBall → restore → crowdBands (screen-space) → lighting (final filter, recomputed per frame) → rHUD. Closed roof forces `s.windX = 0`.
 
-- **State** (added to `GameState`): `stadium`, `roofState`, `attendance`, `lighting`, `atmosphere`, `fieldWear`, `crowdSeed`.
-- **`_initWorldForGame()`** called at end of `startGame()` — picks stadium by home abbr, defaults retractable roof to closed if Rain/Snow, computes atmosphere (with rivalry from `_isRival` divisional table + franchise win-rate from `_homeWinRate01`), computes attendance, creates wear grid, seeds crowd. Practice mode forces 5% attendance + zero atmosphere.
-- **`_registerWorldWear()`** called at top of `endPlay()` — drops a wear splat at carrier's final position; splat type = `sack` (QB pass), `pass`, or `run`.
-- **Render order** (in `render()`): rField → `_renderWearOverlay` → rFirstDown → rWeather → rParticles → rPlayers → rRefs → rBall → ctx.restore → `_renderCrowdBandsScreen` (screen-space) → `_renderLightingOverlay` (final filter, recomputes lighting per frame so weather/roof toggles update live) → rHUD.
-- **Closed roof = no wind** — overrides `s.windX = 0` so kicks/passes are unaffected indoors.
+**Wired**: closed-roof wind kill, atmosphere drives crowd density. **Planned**: `effectiveHFA` → visiting team false-start + QB accuracy; `shakeAmpFor` → camera shake at chaotic venues.
 
-### Atmosphere → gameplay (current wiring + planned)
+## Broadcast Intro + Tunnel Entrance
 
-Wired now: closed-roof wind kill, attendance + atmosphere drive crowd band density and wave intensity. **Planned follow-ups** (helpers exist, just need to be called from existing AI hooks): `effectiveHFA(atmo, attendance)` → multiply visiting-team false-start chance and reduce visiting QB accuracy; `shakeAmpFor(atmo, baseAmp)` → boost camera shake on TDs/sacks at chaotic venues.
+5-scene `broadcast_intro` (~17.5s, `sceneDur=[3.5,3.0,3.5,4.5,3.0]`) → `tunnel_entrance` → `intro`.
 
-### Stadium counts (`STADIUM_COUNTS` export)
+- **Scene 0** respects `s.settings.timeOfDay` (Day blue/Afternoon orange/Night dark+stars) + weather (rain/snow overlays). Pylon glow scales 0.85/0.45/0.18.
+- **Scene 4 SCOREBOARD_POP** — retro CRT slide-in: cubic-ease overshoot + scanline flicker (heavy first 0.6s), header bar, AWAY/HOME color blocks (240×168), center score, weather pill, pulsing "GAME ON" after t=2.0s.
+- **Tunnel name card** — slides in t=1.5s, out t=4.6s. "STARTING QUARTERBACK" header + big yellow name + jersey circle. `TunnelSceneState.starPlayer` from `s.homeTeam.roster?.["QB"]?.[0]`.
+- Click-skip threshold updated to `>= 4`.
 
-`pro: 32, college: 136, highschool: 40, practice: 5, total: 213`. Pro stadium names mirror the existing `getStadiumName` map. The retro pixel-art style is preserved — stadium "visuals" are crowd bands + lighting tint + wear overlay, not 3D models.
+### Tunnel Entrance (`src/game/tunnel/`)
 
-## Broadcast Intro Enhancements (May 2026)
+Phase `tunnel_entrance` (added to GamePhase union + 5-place wiring). Self-contained module: `initTunnelScene` / `updateTunnelScene` / `renderTunnelScene`. Sub-phases ~6.5s: black (0-0.4) → light (0.4-1.2) → walk (1.2-3.2) → run (3.2-5.2) → field (5.2-6.5).
 
-Added on top of the existing 4-scene `broadcast_intro` and `tunnel_entrance`:
-
-- **Scene 0 now respects user settings** — `s.settings.timeOfDay` switches the sky gradient (Day=blue+clouds, Afternoon=orange+sun disc, Night=dark+twinkling stars). Pylon glow scales accordingly (0.85/0.45/0.18). `s.settings.weather` overlays Rain streaks or Snow flakes. Previously hardcoded to night.
-- **New scene 4: SCOREBOARD_POP** (~3.0s) — retro CRT scoreboard slide-in with cubic-ease overshoot, scanline flicker (heavy first 0.6s, settles after), top header bar ("● PRIMETIME BROADCAST" / "PRE-GAME"), AWAY/HOME color blocks (240×168 each) with big abbr + city, center score panel ("0 - 0", "Q1 15:00"), yellow weather/time-of-day pill, "GAME ON" pulsing badge after t>2.0s. `sceneDur` is now `[3.5, 3.0, 3.5, 4.5, 3.0]` (~17.5s total). Scene-dot indicator extended to 5 dots.
-- **Star player name card in tunnel** — overlay slides in from left at t=1.5s, slides out at t=4.6s. Shows "STARTING QUARTERBACK" header band (team primary), big yellow name, jersey number circle, team line. `TunnelSceneState.starPlayer` populated from `s.homeTeam.roster?.["QB"]?.[0]` in `_startTunnelEntrance()`. Renders before team banner so banner stays in front-right.
-- **Click-skip parity** — `onMouseDown` for `broadcast_intro` updated from `>= 3` to `>= 4` so click-skip still chains correctly through the new scene before kicking off the tunnel walkout.
-
-## Pregame Tunnel Entrance (`src/game/tunnel/`)
-
-Cinematic walkout phase that plays after `broadcast_intro` and before the existing `intro`. Self-contained module — engine just calls `initTunnelScene`, `updateTunnelScene`, `renderTunnelScene`.
-
-- **New phase**: `tunnel_entrance` (added to `GamePhase` union, ESC pause-skip list, update router, render router, click router).
-- **Phase chain (updated)**: `commentary → broadcast_intro → tunnel_entrance → intro → coin_toss → kickoff`
-- **Sub-phases** (~6.5s total): `black (0-0.4)` → `light (0.4-1.2)` → `walk (1.2-3.2)` → `run (3.2-5.2)` → `field (5.2-6.5)` → `done`
-- **Rendering** (screen-space, no field camera): black canvas → stadium silhouette fade-in → tunnel mouth bloom → concrete tunnel floor + grass field → spotlight glow at exit (flickering) → fog particles → players (helmet-only when `x < 140`, full sprite when `x ≥ 140`) → stadium light cones → dust under running feet → vignette → team banner (slides in from right with `[CITY] / TAKES THE FIELD`) → skip prompt.
-- **Helmet-only render** — `drawHelmetOnly` draws a 14×8 retro pixel helmet (dome + center stripe + 3-bar facemask hint) when player is deep in the dark tunnel. Hard handoff to `drawFullBody` at `HELMET_THRESHOLD_X=140` (no alpha crossfade — fog/spotlight already softens the transition; preserves solid retro aesthetic).
-- **Player queue**: 11 home-team players (QB leads, then RB/WRs/TE, then OL chunks at the back). Each has `delay` (0.6s + 0.18s × index) so they emerge in formation. Animation derives from `speed` — idle below 12 px/s, run cycle above 60 px/s.
-- **Camera** — lerp follows lead player x with slight zoom-in (`1.0 → 1.18 → 1.06`), brief shake when lead crosses tunnel exit at `x=200`.
-- **Skippable** — SPACE / ENTER / ESC / click all advance to the next phase (existing `intro`).
-- **State** — engine field `private tunnelScene: TunnelSceneState | null`, cleared in `initState()` and `_endTunnelEntrance()` to prevent leaks across game restarts.
-- **Crowd roar** — single play at `_endTunnelEntrance()` (intentionally NOT at start, to keep the moment punchy and avoid overlap).
+- **Helmet-only render** for x<140 (14×8 pixel helmet); hard handoff to full body at threshold (fog/spotlight covers transition).
+- **Queue**: 11 home players (QB leads, then skill, then OL); per-player `delay = 0.6s + 0.18s × index`.
+- **Camera**: lerp on lead, zoom 1.0→1.18→1.06, shake at x=200.
+- **Crowd roar**: single play at `_endTunnelEntrance()` (NOT at start).
+- **State** `private tunnelScene` cleared in `initState()` + `_endTunnelEntrance()`.
 
 ## 16-Bit Pixel-Art Player Sprites (`src/game/sprites/`)
 
-A procedural pixel-art sprite system that replaces the old shape-based player rendering with 24×24 16-bit Genesis/SNES-style sprites. **No external sprite-sheet files** — every frame is generated at runtime by drawing rectangles into an offscreen canvas, then cached.
+Procedural runtime sprite system replaces shape-based rendering. **No sprite-sheet files** — frames generated at runtime in offscreen canvases and cached. Single file: `playerSprite.ts`.
 
-### File
-
-`sprites/playerSprite.ts` — exports `drawPlayerSprite()`, `paletteForTeam()`, `bodyKindForRole()`, `defaultSkinForPlayer()`, `deriveSpriteAnim()`, `deriveFacing()`, `clearSpriteCache()`.
-
-### Palette system (per-team color swap)
-
-`paletteForTeam(team, skin?, overrides?)` builds a `PlayerPalette` from `team.primary / secondary / textColor` plus a skin tone. 11 swappable channels: helmet, helmetStripe, facemask, jersey, jerseyAccent, pants, socks, shoes, gloves, skin, numberColor. Pants default to a light neutral (NFL standard); jersey number color auto-picks white/black for contrast against the jersey. Caller can pass `overrides` to customize any channel for player customization.
-
-### Body kinds (position-driven proportions)
-
-`bodyKindForRole(role)`: `'lean'` (WR/CB/S) · `'compact'` (RB) · `'normal'` (QB/TE/LB) · `'wide'` (DL) · `'xwide'` (OL — C/LG/RG/LT/RT). Each kind defines `shoulderHalfW`, `torsoHalfW`, `legHalfW`, `legGap`, `helmetHalfW`. Linemen are visibly wider than receivers.
-
-### Animation states (7 + 4 facings)
-
-`SpriteAnim`: `idle | run | throw | catch | tackle | dive | celebrate`. `SpriteFacing`: `right | left | back | front`. **Frames are 4-step where applicable** (run cycle, throw wind-up→release, tackle approach, etc.). Left facing is rendered by mirroring the cached right-facing frame at draw time (no duplicate cache entries).
-
-### Cache
-
-Frame key: `palette-colors|body|anim|frame|facing|number`. First draw of any unique combo builds the 24×24 offscreen canvas; subsequent draws are a single `drawImage`. Worst-case cache grows on demand — typical real-game footprint ~200-500 frames. Use `clearSpriteCache()` for HMR or palette resets.
-
-### Animation derivation (`deriveSpriteAnim`)
-
-Default driver: `isTackled` → `tackle` (frame 3 prone), `speed > 25` → `run` cycle from `p.animFrame`, else `idle`. **Engine override hook**: setting `(p as any).spriteAnim = 'throw'` (or `'catch'/'celebrate'/'dive'`) on a Player at runtime takes priority — wire in QB release / WR catch / TD celebration moments incrementally without changing the sprite system.
-
-### Engine integration (GameEngine.ts)
-
-- Imports at top of file alongside world imports.
-- `rPlayers()` was simplified: shadow → `drawPlayerSprite()` → role label, hurdle flash, SPY label, ball+star (carrier), user-control outline, tackled-red overlay, name, stamina bar. The old per-frame shape-drawing for body/helmet/facemask/jersey-number/leg-blob is **gone** — replaced by one cached `drawImage` per player per frame.
-- `ctx.imageSmoothingEnabled = false` (engine-wide) + canvas CSS `image-rendering: pixelated` (already in `index.css` and `Game.tsx`) preserve crisp pixel edges at any scale.
-
-### Gameplay coverage
-
-The sprite system is used **everywhere** the engine calls `rPlayers()` — gameplay, replay, broadcast intros, practice mode, franchise mode (live games), career mode (when wired). Menu/franchise screens that draw players differently (e.g. roster cards) can call `drawPlayerSprite()` directly.
-
-### Performance
-
-22 players × 1 cached `drawImage` per frame = ~1320 `drawImage` calls/sec at 60 fps. Palette object alloc per player per frame is ~22 small objects/frame (negligible). No per-pixel work after first cache hit.
+- **Palette** — `paletteForTeam(team, skin?, overrides?)` → `PlayerPalette` with 11 channels (helmet/stripe/facemask/jersey/accent/pants/socks/shoes/gloves/skin/numberColor). Number color auto-picks white/black for contrast.
+- **Body kinds** — `bodyKindForRole(role)`: `lean` (WR/CB/S) · `compact` (RB) · `normal` (QB/TE/LB) · `wide` (DL) · `xwide` (OL). Each defines shoulder/torso/leg widths + helmet size.
+- **Anim** — `SpriteAnim`: idle/run/throw/catch/tackle/dive/celebrate × 4 facings. Left = mirrored right (no duplicate cache). 4-step frames.
+- **Cache key** — `palette-colors|body|anim|frame|facing|number`. Typical real-game footprint ~200-500 frames. `clearSpriteCache()` for HMR.
+- **Anim derivation** — default: tackled→tackle, speed>25→run, else idle. Engine override: set `(p as any).spriteAnim = 'throw'` (or catch/celebrate/dive) for one-frame triggers.
+- **Engine integration** — `rPlayers()` simplified to shadow → sprite → label/flash/SPY/ball/outline/tackled/name/stamina. `ctx.imageSmoothingEnabled = false` engine-wide; canvas CSS `image-rendering: pixelated`.
+- **Performance** — ~1320 cached `drawImage`/sec at 60 fps; no per-pixel work after first hit.
 
 ## Gotchas
 
@@ -410,23 +346,30 @@ ESC blacklist (×2 sites) · camera-reset list · settings-eligible list · clic
 
 ### Sim/AI integration (live)
 
-The user's `staffProfile` is now read by 5 hooks. CPU teams are unchanged — they keep using `ROSTER_DB_2026[abbr].coaching`. All bias is gated on `abbr === TEAMS[fr.userTeamIdx]?.abbr`.
+User `staffProfile` read by 8 hooks. CPU teams unchanged — they keep using `ROSTER_DB_2026[abbr].coaching`. All user-side bias gated on `abbr === TEAMS[fr.userTeamIdx]?.abbr`.
 
-| Hook | File:Line | What it reads | Effect |
-|------|-----------|---------------|--------|
-| `creditOffense` | `franchise.ts` ~360 | `philosophy.off` + `attributes.playCallingIQ` | Pass/rush volume multiplier (air_raid +18% pass, run_heavy +20% rush, etc.) × IQ ±5% |
-| `awardWeeklyScoutPoints` | `franchise.ts` ~1268 | `attributes.scoutingAccuracy` | Up to +50% extra scout points/week (99 SA = 1.5×) |
-| `signFreeAgent` | `franchise.ts` ~604 | `attributes.capManagement` | Up to 20% discount on Owner-mode `fr.budget` deduction |
-| `selectCPUPlay` | `GameEngine.ts` ~8500 | `philosophy.off` | Maps to existing OffensiveStyle union; user team's CPU-driven plays follow the philosophy |
-| `rFranchiseHub` | `GameEngine.ts` ~10847 | `name`, `role` | Replaces "(ROLE) · YOUR TEAM" line on team identity card with staff name + role label |
+| Hook | File:Line | Reads | Effect |
+|------|-----------|-------|--------|
+| `creditOffense` | `franchise.ts` ~360 | `philosophy.off` + `playCallingIQ` | Pass/rush volume multiplier (air_raid +18% pass, run_heavy +20% rush) × IQ ±5% |
+| `awardWeeklyScoutPoints` | `franchise.ts` ~1268 | `scoutingAccuracy` | Up to +50% extra scout points/week (99 SA = 1.5×) |
+| `signFreeAgent` | `franchise.ts` ~604 | `capManagement` | Up to 20% discount on Owner-mode `fr.budget` deduction |
+| `cpuPickProspect` | `franchise.ts` ~1312 | `draftStrategy` | Reduces random-noise band on user team auto-picks (99 DS → ±2, 70 → ±4, 40 → ±6) |
+| `evaluateHotSeat` | `franchise.ts` ~1339 | `lockerRoomControl` | Shifts firing threshold: 70 LRC = .350 baseline; 99 = .250 (more rope); 40 = .453 (tight leash). Sets `fr.fired`. |
+| `selectCPUPlay` (off) | `GameEngine.ts` ~8500 | `philosophy.off` | Maps to existing OffensiveStyle union; overrides roster default for user team |
+| Defensive playbook picker | `GameEngine.ts` ~1530 | `philosophy.def` | Maps to DefensiveStyle: blitz_heavy/zone/man_press/hybrid/turnover_focused → Blitz Heavy/Zone/Man/Hybrid |
+| `rFranchiseHub` header | `GameEngine.ts` ~10847 | `name`, `role` | Shows staff name + role label instead of "(ROLE) · YOUR TEAM" |
 
-Multiplier formulas (all neutral at the 70 baseline so old saves without a profile behave exactly as before):
+Multiplier formulas (all neutral at 70 baseline so old saves behave identically):
 - IQ multiplier: `1 + (playCallingIQ - 70) / 600`
 - Scout bonus: `max(0, (scoutingAccuracy - 70) / 60)`
-- Cap discount: `max(0, (capManagement - 70) / 145)` (capped at ~20%)
+- Cap discount: `max(0, (capManagement - 70) / 145)` capped ~20%
+- Draft noise band: `clamp(4 - (draftStrategy - 70) / 15, 1, 6)`
+- Hot Seat threshold: `clamp(0.350 - (lockerRoomControl - 70) / 290, 0.15, 0.55)`
+
+`evaluateHotSeat(fr, hotSeatModeOn)` is called from `GameEngine.ts` at SB completion (`week 21` branch). Reads regular-season win-pct via `computeStandings`, sets `fr.fired = true` if below threshold AND Hot Seat toggle is on. Mode toggled in Settings (`s.sliders.hotSeatMode`).
 
 ### Planned follow-ups
-- Free-text name input via existing universal text-input bridge (`TextFieldId='staff'`) — currently uses preset name cycler
-- Wire `philosophy.def` into the defensive playbook picker once the defensive playbook redesign lands
-- Wire `attributes.draftStrategy` into `cpuPickProspect`'s need-vs-BPA weighting
-- Wire `attributes.lockerRoomControl` into the Hot Seat firing threshold (high LRC = more rope)
+- Free-text name input via universal text-input bridge (`TextFieldId='staff'`) — currently uses preset cycler
+- Surface `fr.fired` in `franchise_champion` UI (banner + transition to "find a new job" flow)
+- Wire `attributes.adaptability` into mid-game CPU adjustments (3rd-down audibles, defensive checks)
+- Wire `attributes.playerDevelopment` into off-season XP gains for own roster
