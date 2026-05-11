@@ -1,0 +1,181 @@
+
+Build a full Franchise Mode identity system where the user can either take control of an existing franchise staff member or create a brand-new one. This system should feel like a hybrid between Madden Franchise Mode, RPG career systems, and management simulation.
+
+⸻
+
+STEP 1: ROLE SELECTION SCREEN
+
+When entering Franchise Mode, the user must first choose their role:
+
+ROLE OPTIONS
+
+* Head Coach
+* Offensive Coordinator
+* Defensive Coordinator
+* General Manager (optional expansion role)
+* Team Owner
+
+Each role changes:
+
+* Control level
+* Decision authority
+* Gameplay influence
+* Progression systems
+* Story events
+
+⸻
+
+STEP 2: CHOOSE EXISTING OR CREATE NEW
+
+After selecting a role, the user chooses:
+
+OPTION A: “CURRENT STAFF MEMBER”
+
+* Play as the existing coach/GM/owner of the selected franchise
+* Inherit:
+    * Existing team record
+    * Staff ratings
+    * Contract status
+    * Job security level
+    * Team reputation
+
+OPTION B: “CREATE NEW STAFF MEMBER”
+
+* Fully custom character creation system
+
+⸻
+
+STEP 3: STAFF CREATION (CUSTOM CHARACTER BUILDER)
+
+If “Create New” is selected, the user builds their staff member.
+
+CUSTOMIZATION OPTIONS
+
+1. Identity
+
+* Name
+* Age
+* Background (Former Player / Assistant Coach / Analytics Expert / Scouting Expert / Business Owner)
+* Personality Type:
+    * Aggressive
+    * Balanced
+    * Tactical
+    * Development-focused
+    * Risk-taking
+
+⸻
+
+2. Appearance
+
+* Body type
+* Height / Weight
+* Face customization
+* Hairstyle / facial hair
+* Clothing style (sideline suit, hoodie coach, formal owner style)
+
+⸻
+
+3. Coaching Philosophy (CORE SYSTEM)
+
+This is the most important system.
+
+Users define their identity through coaching philosophy:
+
+OFFENSIVE STYLE
+
+* Air Raid
+* West Coast
+* Balanced Pro Style
+* Run Heavy
+* Spread Option
+* Innovative (adaptive AI play-calling)
+
+DEFENSIVE STYLE
+
+* Blitz Heavy
+* Zone Coverage
+* Man Coverage Press
+* Hybrid Defense
+* Turnover Focused
+
+TEAM IDENTITY FOCUS
+
+* Win Now
+* Player Development
+* Rebuild Mode
+* Draft & Scout Heavy
+* Salary Cap Discipline
+
+⸻
+
+4. STAFF ATTRIBUTES SYSTEM
+
+Create a deep attribute system similar to player builds but for staff:
+
+* Play Calling IQ
+* Adaptability
+* Leadership
+* Player Development
+* Scouting Accuracy
+* Draft Strategy
+* Salary Cap Management
+* Risk Management
+* Locker Room Control
+* Media Handling
+
+Each role emphasizes different attributes:
+
+* Coaches → Play calling + leadership
+* Coordinators → Scheme + execution
+* Owners → finances + long-term strategy
+
+⸻
+
+STEP 4: TEAM CONTROL SETTINGS
+
+User selects level of control:
+
+* Full Control (All decisions)
+* Coach Control Only
+* Coordinator Control Only
+* Owner Control Only
+* Simulation Mode (AI handles most decisions)
+
+⸻
+
+STEP 5: FRANCHISE SETUP FINALIZATION
+
+Before entering Franchise Mode, show summary screen:
+
+* Role Selected
+* Existing or New Staff
+* Philosophy Style
+* Attribute Build
+* Team Identity Focus
+* Control Level
+* Franchise Difficulty
+
+⸻
+
+FINAL BUTTON
+
+▶ ENTER FRANCHISE MODE
+
+When pressed:
+
+* Staff profile is locked in
+* Franchise save is created
+* Team AI adjusts to philosophy
+* Coaching tree progression begins
+* First season objectives are generated
+
+⸻
+
+CORE DESIGN GOAL
+
+This system should make the user feel like:
+
+* They are building a legacy leader, not just a character
+* Every decision impacts the franchise long-term
+* Coaching style directly changes gameplay AI behavior
+* No two franchises ever feel the same
