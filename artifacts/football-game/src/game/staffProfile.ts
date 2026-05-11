@@ -90,7 +90,16 @@ export interface StaffProfile {
   v: 1;
   isCustom: boolean;          // true = user-created, false = inherited existing
   role: StaffRole;
+  /** Canonical display string (kept synced with displayName || `${firstName} ${lastName}`). */
   name: string;
+  /** v3A custom-name-entry fields (all optional for backward compat). */
+  firstName?: string;
+  lastName?: string;
+  /** Optional preferred display override (e.g. "Coach Pike"). Falls back to `${first} ${last}`. */
+  displayName?: string;
+  nickname?: string;
+  hometown?: string;
+  almaMater?: string;
   age: number;                // 28-72
   background: StaffBackground;
   personality: StaffPersonality;
@@ -98,6 +107,16 @@ export interface StaffProfile {
   philosophy: StaffPhilosophy;
   attributes: StaffAttributes;
   controlLevel: ControlLevel;
+}
+
+/** Resolves the best display name for a staff profile.
+ *  Priority: displayName override → `${first} ${last}` → legacy `name` field → '(unnamed)'. */
+export function staffDisplayName(p: Pick<StaffProfile, 'name' | 'firstName' | 'lastName' | 'displayName'>): string {
+  const display = (p.displayName ?? '').trim();
+  if (display) return display;
+  const full = `${p.firstName ?? ''} ${p.lastName ?? ''}`.trim();
+  if (full) return full;
+  return (p.name ?? '').trim() || '(unnamed)';
 }
 
 // ─── Display labels ─────────────────────────────────────────────────────

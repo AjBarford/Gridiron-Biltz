@@ -117,6 +117,7 @@ import {
   OFF_PHILOSOPHIES, DEF_PHILOSOPHIES, IDENTITIES, CONTROL_LEVELS,
   BODY_TYPES as STAFF_BODY_TYPES, CLOTHING_STYLES, FACIAL_HAIRS,
   newStaffDraft, inheritedStaffDraft, buildAttributesFor, cycle as staffCycle,
+  staffDisplayName,
 } from "./staffProfile";
 
 // ═══════════════════════════════════════════════════════
@@ -1089,11 +1090,19 @@ export class GameEngine {
     this.state.activeTextField = '';
   }
 
+  /** Strips characters not allowed for the given field. Hometowns / Alma Maters
+   *  allow digits, commas, and ampersands ("San Francisco, CA", "Texas A&M"); all
+   *  other fields are restricted to letters/space/`'`/`-`/`.`. */
+  private _sanitizeFieldText(id: TextFieldId, raw: string): string {
+    const wide = id === 'staffHome' || id === 'staffAlma';
+    return wide ? raw.replace(/[^a-zA-Z0-9'\-., &]/g, '')
+                : raw.replace(/[^a-zA-Z'\-. ]/g, '');
+  }
   /** Push a new value into the focused text field (called from HTML input.onInput). */
   public setActiveTextFieldText(raw: string): void {
     const id = this.state.activeTextField;
     if (!id) return;
-    let clean = raw.replace(/[^a-zA-Z'\-. ]/g, '');
+    let clean = this._sanitizeFieldText(id, raw);
     const max = this._fieldMaxLen(id);
     if (clean.length > max) clean = clean.slice(0, max);
     this._writeTextField(id, clean);
@@ -1125,26 +1134,51 @@ export class GameEngine {
   }
 
   private _fieldMaxLen(id: TextFieldId): number {
-    return id === 'pron' ? 32 : 25;
+    if (id === 'pron') return 32;
+    if (id === 'staffDisplay' || id === 'staffHome') return 30;
+    if (id === 'staffAlma') return 40;
+    return 25;
   }
   private _readTextField(id: TextFieldId): string {
     const s = this.state;
+    const sd = this._staffDraft;
     switch (id) {
       case 'first': return s.careerCreateFirstName;
       case 'last':  return s.careerCreateLastName;
       case 'nick':  return s.careerCreateNickname;
       case 'pron':  return s.careerCreatePronunciation;
+      case 'staffFirst':   return sd?.firstName   ?? '';
+      case 'staffLast':    return sd?.lastName    ?? '';
+      case 'staffDisplay': return sd?.displayName ?? '';
+      case 'staffNick':    return sd?.nickname    ?? '';
+      case 'staffHome':    return sd?.hometown    ?? '';
+      case 'staffAlma':    return sd?.almaMater   ?? '';
       default:      return '';
     }
   }
   private _writeTextField(id: TextFieldId, val: string): void {
     const s = this.state;
+    const sd = this._staffDraft;
     switch (id) {
       case 'first': s.careerCreateFirstName = val; break;
       case 'last':  s.careerCreateLastName  = val; break;
       case 'nick':  s.careerCreateNickname  = val; break;
       case 'pron':  s.careerCreatePronunciation = val; break;
+      case 'staffFirst':   if (sd) { sd.firstName   = val; this._syncStaffName(); } break;
+      case 'staffLast':    if (sd) { sd.lastName    = val; this._syncStaffName(); } break;
+      case 'staffDisplay': if (sd) { sd.displayName = val; this._syncStaffName(); } break;
+      case 'staffNick':    if (sd) { sd.nickname    = val; } break;
+      case 'staffHome':    if (sd) { sd.hometown    = val; } break;
+      case 'staffAlma':    if (sd) { sd.almaMater   = val; } break;
     }
+  }
+  /** Keeps legacy `staffDraft.name` synced with the new free-text fields so all
+   *  existing UI / sim hooks that read `.name` continue to work. */
+  private _syncStaffName(): void {
+    const sd = this._staffDraft; if (!sd) return;
+    const display = (sd.displayName ?? '').trim();
+    const full    = `${sd.firstName ?? ''} ${sd.lastName ?? ''}`.trim();
+    sd.name = display || full || sd.name || '';
   }
   private _syncCareerName(): void {
     const s = this.state;
@@ -10870,7 +10904,7 @@ export class GameEngine {
         hc: 'HEAD COACH', oc: 'OFF. COORDINATOR', dc: 'DEF. COORDINATOR',
         gm: 'GENERAL MANAGER', owner: 'OWNER',
       };
-      ctx.fillText(`${(sp.name || 'STAFF').toUpperCase()}  ·  ${roleShort[sp.role] ?? 'STAFF'}`, LP + 20, 114);
+      ctx.fillText(`${staffDisplayName(sp).toUpperCase()}  ·  ${roleShort[sp.role] ?? 'STAFF'}`, LP + 20, 114);
     } else {
       ctx.fillText((fr.role ?? "COACH").toUpperCase() + "  ·  YOUR TEAM", LP + 20, 114);
     }
@@ -12356,12 +12390,21 @@ export class GameEngine {
           // For inherited profiles, fill name from the team's coaching staff
           if(!this._staffDraft.isCustom && !this._staffDraft.name){
             const coaching = ROSTER_DB_2026[t.abbr]?.coaching;
-            this._staffDraft.name =
+            const inheritedName =
               this._staffDraft.role==='hc'? (coaching?.hc ?? `${t.city} HC`) :
               this._staffDraft.role==='oc'? (coaching?.ocName ?? `${t.city} OC`) :
               this._staffDraft.role==='dc'? (coaching?.dcName ?? `${t.city} DC`) :
               this._staffDraft.role==='gm'? `${t.city} GM` :
               `${t.city} Owner`;
+            this._staffDraft.name = inheritedName;
+            // Also split into first/last so the v3A name fields stay populated for later edits
+            const parts = inheritedName.split(/\s+/);
+            if (parts.length >= 2) {
+              this._staffDraft.firstName = parts[0]!;
+              this._staffDraft.lastName  = parts.slice(1).join(' ');
+            } else {
+              this._staffDraft.displayName = inheritedName;
+            }
           }
           fr.staffProfile = this._staffDraft;
         }
@@ -13863,6 +13906,8 @@ export class GameEngine {
     if (key.length === 1 && /[A-Z]/.test(key)) {
       ch = this._oskShift ? key : key.toLowerCase();
     }
+    // Honor the per-field sanitizer for OSK input too (e.g. allow ',' on Hometown)
+    if (this._sanitizeFieldText(id, ch) !== ch) return;
     this._writeTextField(id, cur + ch);
     this._syncCareerName();
     this._oskShift = false;
@@ -16652,8 +16697,14 @@ export class GameEngine {
         } else {
           const role = this._allowedStaffRoles()[0]!;
           this._staffDraft = newStaffDraft(role);
-          this._staffDraft.name = this._randomStaffName();
+          // Seed firstName/lastName so the new text fields aren't empty on entry,
+          // then sync the legacy `name` mirror for any code still reading it.
+          this._randomStaffName();
+          this._staffDraft.firstName = this._STAFF_NAMES_FIRST[this._staffNameFirstIdx]!;
+          this._staffDraft.lastName  = this._STAFF_NAMES_LAST[this._staffNameLastIdx]!;
+          this._syncStaffName();
           this._staffWizStep = 0;
+          this.clearActiveTextField();
           this.state.phase='franchise_staff_create'; return;
         }
       }
@@ -16664,7 +16715,43 @@ export class GameEngine {
 
   /** Draws a label + ◀ value ▶ row. Returns hit-test rects via `_staffRowRects`
    *  populated as a side-effect for the matching click handler. */
-  private _staffRowRects: { y:number; prev:[number,number,number,number]; next:[number,number,number,number] }[] = [];
+  private _staffRowRects: {
+    y:number;
+    prev:[number,number,number,number];
+    next:[number,number,number,number];
+    /** When set, the row is a text-input field — clicking `prev` focuses this field. */
+    fieldId?: TextFieldId;
+  }[] = [];
+
+  /** Draws a clickable text-input box. Caret blinks when this field is focused. */
+  private _drawStaffTextField(x:number, y:number, w:number, h:number, label:string, fieldId:TextFieldId): void {
+    const c = this.ctx;
+    const focused = this.state.activeTextField === fieldId;
+    const value = this._readTextField(fieldId);
+    // Label
+    c.font='bold 10px "Arial Black",sans-serif'; c.fillStyle='rgba(255,255,255,0.55)';
+    c.textAlign='left'; c.fillText(label.toUpperCase(), x, y - 2);
+    // Field box
+    c.fillStyle = focused ? 'rgba(126,240,160,0.10)' : 'rgba(255,255,255,0.06)';
+    c.strokeStyle = focused ? 'rgba(126,240,160,0.85)' : 'rgba(255,255,255,0.22)';
+    c.lineWidth = focused ? 1.5 : 1;
+    c.beginPath(); c.roundRect(x, y, w, h, 5); c.fill(); c.stroke();
+    // Value text
+    c.font='13px Arial'; c.fillStyle = value ? '#fff' : 'rgba(255,255,255,0.35)';
+    c.textAlign='left';
+    const display = value || (focused ? '' : 'Tap to type…');
+    c.fillText(display, x + 8, y + h/2 + 4);
+    // Caret (blinks ~2Hz)
+    if (focused) {
+      const caretOn = Math.floor(performance.now() / 500) % 2 === 0;
+      if (caretOn) {
+        const tw = c.measureText(value).width;
+        c.fillStyle = '#7ef0a0';
+        c.fillRect(x + 8 + tw + 1, y + 6, 2, h - 12);
+      }
+    }
+    this._staffRowRects.push({ y, prev:[x, y, w, h], next:[0,0,0,0], fieldId });
+  }
 
   private _drawStaffRow(y:number, label:string, value:string): void {
     const c = this.ctx;
@@ -16736,23 +16823,42 @@ export class GameEngine {
     const ROW = 38;
 
     if (this._staffWizStep === 0) {
-      // ── Identity ──
+      // ── Identity ── (Role cycler + 6 text fields + 3 cyclers + Randomize)
       const allowed = this._allowedStaffRoles();
-      this._drawStaffRow(y, 'Role', STAFF_ROLE_LABEL[d.role]); y += ROW;
-      this._drawStaffRow(y, 'Name', d.name || '—'); y += ROW;
-      this._drawStaffRow(y, 'Age', String(d.age)); y += ROW;
-      this._drawStaffRow(y, 'Background', BACKGROUND_LABEL[d.background]); y += ROW;
-      this._drawStaffRow(y, 'Personality', PERSONALITY_LABEL[d.personality]); y += ROW;
-      // Randomize name button
-      c.fillStyle='rgba(120,160,220,0.18)'; c.beginPath(); c.roundRect(CW/2-90, y+6, 180, 28, 6); c.fill();
+      // Row 0: Role cycler
+      y = 78;
+      this._drawStaffRow(y, 'Role', STAFF_ROLE_LABEL[d.role]); y += 40;
+      // Rows 1-6: 6 text fields in 2x3 grid (First/Last, Display/Nick, Home/Alma)
+      const fw = 220, fh = 26;
+      const fx1 = (CW - 2*fw - 40) / 2;
+      const fx2 = fx1 + fw + 40;
+      const ROW_TEXT = 42;
+      this._drawStaffTextField(fx1, y, fw, fh, 'First Name',             'staffFirst');   // 1
+      this._drawStaffTextField(fx2, y, fw, fh, 'Last Name',              'staffLast');    // 2
+      y += ROW_TEXT;
+      this._drawStaffTextField(fx1, y, fw, fh, 'Display Name (opt.)',    'staffDisplay'); // 3
+      this._drawStaffTextField(fx2, y, fw, fh, 'Nickname (opt.)',        'staffNick');    // 4
+      y += ROW_TEXT;
+      this._drawStaffTextField(fx1, y, fw, fh, 'Hometown',               'staffHome');    // 5
+      this._drawStaffTextField(fx2, y, fw, fh, 'Alma Mater',             'staffAlma');    // 6
+      y += ROW_TEXT + 6;
+      // Rows 7-9: Age / Background / Personality cyclers
+      this._drawStaffRow(y, 'Age', String(d.age)); y += 36;
+      this._drawStaffRow(y, 'Background', BACKGROUND_LABEL[d.background]); y += 36;
+      this._drawStaffRow(y, 'Personality', PERSONALITY_LABEL[d.personality]); y += 36;
+      // Row 10: Randomize button
+      c.fillStyle='rgba(120,160,220,0.18)'; c.beginPath(); c.roundRect(CW/2-100, y+4, 200, 26, 6); c.fill();
       c.strokeStyle='rgba(120,160,220,0.5)'; c.stroke();
       c.font='bold 12px "Arial Black"'; c.fillStyle='#9ed0ff'; c.textAlign='center';
-      c.fillText('🎲 RANDOMIZE NAME', CW/2, y+25); c.textAlign='left';
-      // (last item is the button — store rect via _staffRowRects sentinel)
-      this._staffRowRects.push({ y:y+6, prev:[CW/2-90,y+6,180,28], next:[0,0,0,0] });
-      // hint
+      c.fillText('🎲 RANDOMIZE NAME', CW/2, y+22); c.textAlign='left';
+      this._staffRowRects.push({ y:y+4, prev:[CW/2-100, y+4, 200, 26], next:[0,0,0,0] });
+      // Hint
       c.font='11px Arial'; c.fillStyle='rgba(255,255,255,0.45)'; c.textAlign='center';
-      c.fillText(allowed.length>1 ? 'Cycle Role to switch between HC, OC, DC.' : 'Role is locked by your earlier selection.', CW/2, 478);
+      c.fillText(
+        allowed.length>1 ? 'Tap a text box to type. Display Name overrides First + Last (e.g. "Coach Pike").'
+                         : 'Tap a text box to type your name. Display Name overrides First + Last.',
+        CW/2, 478,
+      );
       c.textAlign='left';
     }
     else if (this._staffWizStep === 1) {
@@ -16857,14 +16963,16 @@ export class GameEngine {
 
   private checkStaffCreateClick(mx:number, my:number): void {
     const d = this._staffDraft; if (!d) { this.state.phase='franchise_staff_choice'; return; }
-    if (this._backHit(mx,my)) { this.state.phase='franchise_staff_choice'; return; }
+    if (this._backHit(mx,my)) { this.clearActiveTextField(); this.state.phase='franchise_staff_choice'; return; }
     // Nav
     const inRect = (r:[number,number,number,number]) => mx>r[0]&&mx<r[0]+r[2]&&my>r[1]&&my<r[1]+r[3];
     if (inRect(this._staffNavRects.back)) {
+      this.clearActiveTextField();
       if (this._staffWizStep === 0) { this.state.phase='franchise_staff_choice'; return; }
       this._staffWizStep--; return;
     }
     if (inRect(this._staffNavRects.next)) {
+      this.clearActiveTextField();
       if (this._staffWizStep < 4) { this._staffWizStep++; return; }
       this.state.phase='franchise_staff_summary'; return;
     }
@@ -16872,39 +16980,50 @@ export class GameEngine {
     // Per-step row hits
     const step = this._staffWizStep;
     const rows = this._staffRowRects;
+    let hitAnyRow = false;
+    // First pass: detect any row hit so we know whether to clear text-field focus on miss
+    for (const r of rows) {
+      if (inRect(r.prev) || inRect(r.next)) { hitAnyRow = true; break; }
+    }
+    if (!hitAnyRow && this.state.activeTextField) {
+      // Click outside any field/cycler — blur the active text field (closes mobile keyboard)
+      this.clearActiveTextField();
+    }
     for (let i=0; i<rows.length; i++) {
       const r = rows[i]!;
       const isPrev = inRect(r.prev); const isNext = inRect(r.next);
       if (!isPrev && !isNext) continue;
+      // Text-field row: clicking the field box focuses it for typing
+      if (r.fieldId && isPrev) {
+        this.setActiveTextField(r.fieldId);
+        return;
+      }
       const dir: 1|-1 = isNext ? 1 : -1;
 
       if (step === 0) {
+        // New row indices: 0=Role, 1-6=text fields (handled above), 7=Age, 8=Background, 9=Personality, 10=Randomize
         if (i===0) {
           const allowed = this._allowedStaffRoles();
           if (allowed.length > 1) d.role = staffCycle(allowed, d.role, dir);
-        } else if (i===1) {
-          // Cycle through preset name pool
-          if (dir === 1) {
-            this._staffNameLastIdx = (this._staffNameLastIdx + 1) % this._STAFF_NAMES_LAST.length;
-            if (this._staffNameLastIdx === 0)
-              this._staffNameFirstIdx = (this._staffNameFirstIdx + 1) % this._STAFF_NAMES_FIRST.length;
-          } else {
-            this._staffNameLastIdx = (this._staffNameLastIdx - 1 + this._STAFF_NAMES_LAST.length) % this._STAFF_NAMES_LAST.length;
-            if (this._staffNameLastIdx === this._STAFF_NAMES_LAST.length-1)
-              this._staffNameFirstIdx = (this._staffNameFirstIdx - 1 + this._STAFF_NAMES_FIRST.length) % this._STAFF_NAMES_FIRST.length;
-          }
-          d.name = `${this._STAFF_NAMES_FIRST[this._staffNameFirstIdx]} ${this._STAFF_NAMES_LAST[this._staffNameLastIdx]}`;
-        } else if (i===2) {
+        } else if (i===7) {
           d.age = Math.max(28, Math.min(72, d.age + dir));
-        } else if (i===3) {
+        } else if (i===8) {
           d.background = staffCycle(BACKGROUNDS, d.background, dir);
           d.attributes = buildAttributesFor(d.background, d.personality);
-        } else if (i===4) {
+        } else if (i===9) {
           d.personality = staffCycle(PERSONALITIES, d.personality, dir);
           d.attributes = buildAttributesFor(d.background, d.personality);
-        } else if (i===5) {
-          // Randomize button (only "prev" rect is the button; ignore dir)
-          if (isPrev) d.name = this._randomStaffName();
+        } else if (i===10) {
+          // Randomize: split preset into firstName/lastName so they appear in the text fields,
+          // then clear displayName so the F+L combo wins via _syncStaffName().
+          if (isPrev) {
+            this._randomStaffName();
+            d.firstName = this._STAFF_NAMES_FIRST[this._staffNameFirstIdx]!;
+            d.lastName  = this._STAFF_NAMES_LAST[this._staffNameLastIdx]!;
+            d.displayName = '';
+            this._syncStaffName();
+            this.clearActiveTextField();
+          }
         }
       }
       else if (step === 1) {
@@ -16955,7 +17074,16 @@ export class GameEngine {
     c.font='40px Arial'; c.fillStyle='#fff'; c.textAlign='left';
     c.fillText(STAFF_ROLE_ICON[d.role], 60, 122);
     c.font='bold 22px "Arial Black",sans-serif'; c.fillStyle='#fff';
-    c.fillText(d.name || '(unnamed)', 120, 102);
+    c.fillText(staffDisplayName(d), 120, 102);
+    // Sub-line: nickname / hometown / alma mater (if provided) — small grey strip under main name
+    const subBits: string[] = [];
+    if (d.nickname) subBits.push(`"${d.nickname}"`);
+    if (d.hometown) subBits.push(d.hometown);
+    if (d.almaMater) subBits.push(d.almaMater);
+    if (subBits.length) {
+      c.font='11px Arial'; c.fillStyle='rgba(255,255,255,0.55)';
+      c.fillText(subBits.join('  ·  '), 120, 156);
+    }
     c.font='13px Arial'; c.fillStyle='rgba(126,240,160,0.95)';
     c.fillText(`${STAFF_ROLE_LABEL[d.role]}  ·  Age ${d.age}  ·  ${BACKGROUND_LABEL[d.background]}  ·  ${PERSONALITY_LABEL[d.personality]}`, 120, 124);
     c.font='11px Arial'; c.fillStyle='rgba(255,255,255,0.55)';

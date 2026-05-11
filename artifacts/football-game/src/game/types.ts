@@ -174,7 +174,10 @@ export interface GameSliders {
 }
 
 /** Universal text-input field IDs (Career Mode name entry, etc.) */
-export type TextFieldId = '' | 'first' | 'last' | 'nick' | 'pron';
+export type TextFieldId =
+  | ''
+  | 'first' | 'last' | 'nick' | 'pron'
+  | 'staffFirst' | 'staffLast' | 'staffDisplay' | 'staffNick' | 'staffHome' | 'staffAlma';
 
 export interface GameSettings {
   weather: Weather;

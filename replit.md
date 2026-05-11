@@ -327,7 +327,7 @@ End-to-end staff identity wizard — runs after `franchise_new_role`, before `fr
 - **`cycle<T>(arr, current, dir)`** — wrap-around cycler used by every wizard row
 
 ### Wizard (5 steps in `franchise_staff_create`)
-0. **Identity** — Role (HC/OC/DC if parent=coach; locked GM/Owner) · Name (cycler from 16×16 preset name pool + 🎲 RANDOMIZE) · Age (28-72) · Background · Personality
+0. **Identity** — Role (HC/OC/DC if parent=coach; locked GM/Owner) · **6 free-text fields** (First, Last, Display Name, Nickname, Hometown, Alma Mater) wired through universal text-input bridge (`TextFieldId`: `staffFirst/Last/Display/Nick/Home/Alma`) · Age (28-72) · Background · Personality · 🎲 RANDOMIZE seeds first/last from 16×16 preset pool. `staffDisplayName(p)` resolves displayName → first+last → name → '(unnamed)'. Engine `_syncStaffName()` mirrors derived name into legacy `d.name` so all sim/AI hooks keep working unchanged. Click outside any field/cycler blurs the active text field (closes mobile OSK).
 1. **Appearance** — Body (4) · Height (60-84") · Weight (140-340 lb, ±5) · Face (8) · Hair (10) · Facial Hair (5) · Skin Tone (8) · Clothing (5)
 2. **Philosophy** — Offensive style (6) · Defensive style (5) · Team identity (5)
 3. **Attributes** — All 10 ratings with ◀▶ ±1 adjusters + visual bars (red <70, yellow 70-84, green 85+) + live OVR + ↻ RESET FROM PRESET
