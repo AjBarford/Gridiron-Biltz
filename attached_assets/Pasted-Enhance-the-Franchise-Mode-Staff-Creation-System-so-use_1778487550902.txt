@@ -1,0 +1,195 @@
+Enhance the Franchise Mode Staff Creation System so users can fully create a personalized Head Coach, Coordinator, General Manager, or Owner using the same text-entry and customization systems from Career Mode, with even greater depth and realism.
+
+This system should allow players to enter their own real name (for example, “Matt Pike”) or any fictional name they choose and build a highly detailed sideline character with visible facial features, hairstyles, and clothing that appear throughout Franchise Mode.
+
+⸻
+
+STEP 3A: CUSTOM NAME ENTRY SYSTEM
+
+When the user selects Create New Staff Member, the first screen should be an identity entry form using the same keyboard and text input system used in Career Mode.
+
+Editable Fields
+
+* First Name
+* Last Name
+* Preferred Display Name (optional)
+* Nickname (optional)
+* Commentary Name (optional, selected from a prerecorded list)
+* Age
+* Hometown
+* Alma Mater (fictional or custom text)
+
+Example
+
+* First Name: Matt
+* Last Name: Pike
+* Display Name: Coach Pike
+
+The entered name should appear in:
+
+* Menus
+* News headlines
+* Broadcast overlays
+* Contract screens
+* Hall of Fame records
+* Legacy leaderboards
+
+⸻
+
+STEP 3B: ADVANCED APPEARANCE CREATOR
+
+Use the same appearance system as Career Mode, but expand it significantly for adult staff characters.
+
+Facial Structure
+
+* Head shape
+* Jawline
+* Chin size
+* Cheekbones
+* Nose shape
+* Eye shape and size
+* Eyebrows
+* Ear size
+* Forehead depth
+
+Skin & Complexion
+
+* Skin tone
+* Freckles
+* Wrinkles
+* Age lines
+* Blemishes
+* Scars
+
+Hair Customization
+
+* Dozens of hairstyles
+* Hair length sliders
+* Hair color
+* Gray percentage
+* Hairline and receding options
+* Bald and shaved options
+
+Facial Hair
+
+* Clean shaven
+* Mustache
+* Goatee
+* Full beard
+* Stubble
+* Sideburns
+* Custom length sliders
+* Color and gray percentage
+
+Eyes
+
+* Eye color
+* Brightness
+* Iris size
+
+Accessories
+
+* Glasses
+* Sunglasses
+* Headsets
+* Hats
+* Clipboards
+* Smart watches
+* Championship rings
+
+Clothing
+
+* Team polo
+* Hoodie
+* Quarter-zip
+* Suit and tie
+* Owner luxury attire
+* Rain gear
+* Cold weather jackets
+
+Body Type
+
+* Slim
+* Average
+* Athletic
+* Heavyset
+* Large build
+
+⸻
+
+STEP 3C: LIVE 3D PREVIEW
+
+Display a real-time character preview that rotates and updates instantly as customization changes are made.
+
+The preview should clearly show:
+
+* Face
+* Hair
+* Facial hair
+* Clothing
+* Accessories
+
+The custom staff character should appear during:
+
+* Sideline cutscenes
+* Pregame introductions
+* Halftime reports
+* Postgame interviews
+* Contract negotiations
+* Trophy ceremonies
+
+⸻
+
+STEP 3D: PRESET COACH TEMPLATES
+
+For users who want a quicker setup, provide preset templates such as:
+
+* Veteran Defensive Guru
+* Young Offensive Innovator
+* Former Star Player
+* Analytics Specialist
+* CEO Owner
+* Motivational Leader
+
+Users can select a preset and then edit every detail, including the name and appearance.
+
+⸻
+
+STEP 3E: VOICE & PRESENTATION OPTIONS
+
+Optional settings:
+
+* Voice type
+* Celebration style
+* Sideline demeanor
+* Interview personality
+* Media tone
+
+Examples:
+
+* Calm Strategist
+* Intense Competitor
+* Charismatic Leader
+* Straight Shooter
+
+⸻
+
+STEP 3F: SAVE AND REUSE PRESETS
+
+Allow users to:
+
+* Save custom appearances as templates
+* Reuse templates in future franchise saves
+* Export/import appearance presets locally
+
+⸻
+
+DESIGN GOAL
+
+The Franchise staff creator should feel more detailed than traditional sports games, giving users complete control over:
+
+* Their name
+* Identity
+* Face
+* Clothing
+* Leadership persona
