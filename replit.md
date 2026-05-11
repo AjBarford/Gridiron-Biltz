@@ -371,3 +371,45 @@ The sprite system is used **everywhere** the engine calls `rPlayers()` — gamep
 - Jersey numbers can repeat across positions on same team — engine keys by `${abbr}|${role}|${num}`
 - All franchise phases must be in all 4 blacklists (ESC, camera-reset, render router, click router)
 - `ROSTER_DB_2026` coaching canon overrides flow through to both live QB AI and franchise sim automatically
+
+## Staff Identity System (Franchise Mode)
+
+End-to-end staff identity wizard — runs after `franchise_new_role`, before `franchise_new_team`. New module `src/game/staffProfile.ts` defines all types + presets; new phases plug into the existing 5-place franchise-phase wiring.
+
+### Phase chain
+- Custom: `franchise_new_role → franchise_staff_choice → franchise_staff_create → franchise_staff_summary → franchise_new_team`
+- Existing: `franchise_new_role → franchise_staff_choice → franchise_new_team` (inherits coach/GM from team's `ROSTER_DB_2026[abbr].coaching`)
+- March-to-October: skips wizard entirely
+
+### staffProfile.ts
+- **Types**: `StaffRole` (hc/oc/dc/gm/owner) · `StaffBackground` (5) · `StaffPersonality` (5) · `OffPhilosophy` (6) · `DefPhilosophy` (5) · `TeamIdentity` (5) · `ControlLevel` (5) · `BodyType` (4) · `ClothingStyle` (5) · `FacialHair` (5)
+- **`StaffAttributes`** — 10 ratings (40-99): playCallingIQ · adaptability · leadership · playerDevelopment · scoutingAccuracy · draftStrategy · capManagement · riskManagement · lockerRoomControl · mediaHandling
+- **`StaffProfile`** — full envelope (identity + appearance + philosophy + attributes + controlLevel)
+- **`buildAttributesFor(background, personality)`** — combines `BACKGROUND_PRESETS` baseline with `PERSONALITY_DELTAS` modifier (clamped 40-99). User can fine-tune per-attribute ±1 in wizard.
+- **`newStaffDraft(role)`** — fresh custom draft seeded from role
+- **`inheritedStaffDraft(role, off, def)`** — pre-filled with team's existing philosophy
+- **`cycle<T>(arr, current, dir)`** — wrap-around cycler used by every wizard row
+
+### Wizard (5 steps in `franchise_staff_create`)
+0. **Identity** — Role (HC/OC/DC if parent=coach; locked GM/Owner) · Name (cycler from 16×16 preset name pool + 🎲 RANDOMIZE) · Age (28-72) · Background · Personality
+1. **Appearance** — Body (4) · Height (60-84") · Weight (140-340 lb, ±5) · Face (8) · Hair (10) · Facial Hair (5) · Skin Tone (8) · Clothing (5)
+2. **Philosophy** — Offensive style (6) · Defensive style (5) · Team identity (5)
+3. **Attributes** — All 10 ratings with ◀▶ ±1 adjusters + visual bars (red <70, yellow 70-84, green 85+) + live OVR + ↻ RESET FROM PRESET
+4. **Control Level** — Full / Coach Only / Coordinator Only / Owner Only / Sim — with description blurb
+
+Step indicator: 5 dots top-center. Each step has BACK / NEXT pills (last NEXT = REVIEW →). Hit-test rects pushed to `_staffRowRects` per render so click handler hits exactly what was drawn.
+
+### Persistence + commit
+- `_staffDraft: StaffProfile | null` lives on engine; not in `GameState` (transient between phases)
+- Committed in `checkNewTeamClick` → `fr.staffProfile = this._staffDraft`
+- For inherited drafts, `name` is filled from `coaching.hc / ocName / dcName` at team-pick time
+- Cleared after commit; `FranchiseState.staffProfile` is optional so old saves migrate gracefully
+
+### 5-place wiring (per existing convention)
+ESC blacklist (×2 sites) · camera-reset list · settings-eligible list · click router (`onMouseDown`) · render router (`render()`) — all 3 new phases (`franchise_staff_choice/create/summary`) added to all 5.
+
+### Planned follow-ups
+- Free-text name input via existing universal text-input bridge (`TextFieldId='staff'`) — currently uses preset name cycler
+- Wire `philosophy.off / def / identity` into franchise sim (should bias `creditOffense` and `cpuPickProspect` like `ROSTER_DB_2026.coaching` already does)
+- Wire `attributes.playCallingIQ` into live `selectCPUPlay`, `attributes.scoutingAccuracy` into draft scouting, `attributes.capManagement` into FA signing budget
+- Render the staff profile on the franchise hub header

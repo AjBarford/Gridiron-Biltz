@@ -143,6 +143,8 @@ export interface FranchiseState {
   coachingCarouselDone?: boolean;
   /** Per-save coaching overrides — applied on top of ROSTER_DB_2026 defaults. */
   userCoaching?: Partial<CoachingStaff>;
+  /** Staff Identity System — locked in at franchise creation (custom or inherited). */
+  staffProfile?: import('./staffProfile').StaffProfile;
 }
 
 export interface TradeOffer {

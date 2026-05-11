@@ -104,6 +104,19 @@ import {
   presetsForPosition, dnaFromPreset, defaultDNA, tendenciesForPosition,
   TENDENCY_LABELS, DEV_TRAITS, DEV_XP_MULT, tierLabel,
 } from "./dna";
+// Staff Identity System (Franchise Mode)
+import {
+  type StaffProfile, type StaffRole, type StaffBackground, type StaffPersonality,
+  type OffPhilosophy, type DefPhilosophy, type TeamIdentity, type ControlLevel,
+  type BodyType, type ClothingStyle, type FacialHair, type StaffAttributes,
+  STAFF_ROLE_LABEL, STAFF_ROLE_ICON, BACKGROUND_LABEL, PERSONALITY_LABEL,
+  OFF_PHILO_LABEL, DEF_PHILO_LABEL, IDENTITY_LABEL, CONTROL_LABEL,
+  BODY_LABEL, CLOTHING_LABEL, FACIAL_HAIR_LABEL,
+  STAFF_ROLES, BACKGROUNDS, PERSONALITIES,
+  OFF_PHILOSOPHIES, DEF_PHILOSOPHIES, IDENTITIES, CONTROL_LEVELS,
+  BODY_TYPES as STAFF_BODY_TYPES, CLOTHING_STYLES, FACIAL_HAIRS,
+  newStaffDraft, inheritedStaffDraft, buildAttributesFor, cycle as staffCycle,
+} from "./staffProfile";
 
 // ═══════════════════════════════════════════════════════
 //  CONSTANTS
@@ -631,6 +644,9 @@ export class GameEngine {
             "franchise_new_era",
             "franchise_new_role",
             "franchise_new_team",
+            "franchise_staff_choice",
+            "franchise_staff_create",
+            "franchise_staff_summary",
             "franchise_owner",
             "franchise_gm",
             "franchise_coach",
@@ -816,6 +832,9 @@ export class GameEngine {
           "franchise_new_era",
           "franchise_new_role",
           "franchise_new_team",
+          "franchise_staff_choice",
+          "franchise_staff_create",
+          "franchise_staff_summary",
           "franchise_owner",
           "franchise_gm",
           "franchise_coach",
@@ -967,6 +986,9 @@ export class GameEngine {
     if (ph === "franchise_slot_select") { this.checkSlotSelectClick(x, y); return; }
     if (ph === "franchise_new_era")     { this.checkNewEraClick(x, y); return; }
     if (ph === "franchise_new_role")    { this.checkNewRoleClick(x, y); return; }
+    if (ph === "franchise_staff_choice"){ this.checkStaffChoiceClick(x, y); return; }
+    if (ph === "franchise_staff_create"){ this.checkStaffCreateClick(x, y); return; }
+    if (ph === "franchise_staff_summary"){ this.checkStaffSummaryClick(x, y); return; }
     if (ph === "franchise_new_team")    { this.checkNewTeamClick(x, y); return; }
     if (ph === "franchise_owner")       { this.checkOwnerClick(x, y); return; }
     if (ph === "franchise_gm")          { this.checkGMClick(x, y); return; }
@@ -5121,6 +5143,9 @@ export class GameEngine {
         "franchise_new_era",
         "franchise_new_role",
         "franchise_new_team",
+        "franchise_staff_choice",
+        "franchise_staff_create",
+        "franchise_staff_summary",
         "franchise_owner",
         "franchise_gm",
         "franchise_coach",
@@ -5251,7 +5276,8 @@ export class GameEngine {
       'franchise_stats', 'franchise_freeagency',
       'franchise_draft_lobby', 'franchise_draft', 'franchise_draft_class_edit',
       'franchise_slot_select', 'franchise_new_era', 'franchise_new_role',
-      'franchise_new_team', 'franchise_owner', 'franchise_gm',
+      'franchise_new_team', 'franchise_staff_choice', 'franchise_staff_create',
+      'franchise_staff_summary', 'franchise_owner', 'franchise_gm',
       'franchise_coach', 'franchise_gameplan',
       'franchise_roster', 'franchise_boxscores', 'franchise_depthchart',
       'franchise_coaching_carousel',
@@ -5425,6 +5451,9 @@ export class GameEngine {
     else if (ph === "franchise_slot_select") this.rFranchiseSlotSelect();
     else if (ph === "franchise_new_era")     this.rFranchiseNewEra();
     else if (ph === "franchise_new_role")    this.rFranchiseNewRole();
+    else if (ph === "franchise_staff_choice")this.rFranchiseStaffChoice();
+    else if (ph === "franchise_staff_create")this.rFranchiseStaffCreate();
+    else if (ph === "franchise_staff_summary")this.rFranchiseStaffSummary();
     else if (ph === "franchise_new_team")    this.rFranchiseNewTeam();
     else if (ph === "franchise_owner")       this.rFranchiseOwner();
     else if (ph === "franchise_gm")          this.rFranchiseGM();
@@ -11445,6 +11474,9 @@ export class GameEngine {
   private _pendingSlotNum = 0;
   private _pendingEraId: EraId = 'modern';
   private _pendingRole: FranchiseRole = 'coach';
+  // Staff-wizard transient state (cleared on entry, persisted to franchise on commit)
+  private _staffWizStep: number = 0;
+  private _staffDraft: import('./staffProfile').StaffProfile | null = null;
 
   // Transient draft state (not persisted)
   private draftScroll = 0;
@@ -12210,7 +12242,12 @@ export class GameEngine {
 
   private checkNewRoleClick(mx:number,my:number){
     if(this._backHit(mx,my)){this.state.phase='franchise_new_era';return;}
-    if(mx>500&&mx<700&&my>442&&my<472){this.state.phase='franchise_new_team';return;}
+    if(mx>CW/2-100&&mx<CW/2+100&&my>442&&my<472){
+      // March mode skips the staff wizard entirely
+      if(this._pendingRole==='march_to_october'){this.state.phase='franchise_new_team';return;}
+      this._staffDraft=null; this._staffWizStep=0;
+      this.state.phase='franchise_staff_choice'; return;
+    }
     const roles:FranchiseRole[]=['owner','gm','coach','march_to_october'];
     const cw=430; const gx=16; const ch=150; const gy=14;
     const ox=(CW-2*(cw+gx))/2;
@@ -12267,9 +12304,24 @@ export class GameEngine {
         const t=TEAMS[i]!; const era=getEra(this._pendingEraId);
         const ov=era.teamOverrides[t.abbr];
         fr.displayName=`${ov?.city??t.city} ${fr.season}`;
+        // Attach the staff identity profile if the user built/inherited one
+        if(this._staffDraft){
+          // For inherited profiles, fill name from the team's coaching staff
+          if(!this._staffDraft.isCustom && !this._staffDraft.name){
+            const coaching = ROSTER_DB_2026[t.abbr]?.coaching;
+            this._staffDraft.name =
+              this._staffDraft.role==='hc'? (coaching?.hc ?? `${t.city} HC`) :
+              this._staffDraft.role==='oc'? (coaching?.ocName ?? `${t.city} OC`) :
+              this._staffDraft.role==='dc'? (coaching?.dcName ?? `${t.city} DC`) :
+              this._staffDraft.role==='gm'? `${t.city} GM` :
+              `${t.city} Owner`;
+          }
+          fr.staffProfile = this._staffDraft;
+        }
         saveFranchise(fr);
         this.state.franchise=fr;
         void this.persistCurrentSlot();
+        this._staffDraft=null;
         this.state.phase='franchise_hub';
         return;
       }
@@ -16455,6 +16507,487 @@ export class GameEngine {
       s.practiceEvalResult = null;
       s.phase = 'career_home';
       return;
+    }
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════
+  //  STAFF IDENTITY SYSTEM — wizard for picking your franchise's HC / OC /
+  //  DC / GM / Owner (after role select, before team pick).
+  //
+  //  Phase chain (custom):
+  //    franchise_new_role → franchise_staff_choice → franchise_staff_create
+  //                       → franchise_staff_summary → franchise_new_team
+  //
+  //  Phase chain (existing):
+  //    franchise_new_role → franchise_staff_choice → franchise_new_team
+  // ═══════════════════════════════════════════════════════════════════════
+
+  // ── Preset name pool (until full text-input keyboard is wired) ─────────
+  private readonly _STAFF_NAMES_FIRST = [
+    'Bill','Tom','Pete','Andy','John','Mike','Sean','Brian',
+    'Kyle','Matt','Doug','Frank','Robert','Marcus','Eric','Aaron',
+  ];
+  private readonly _STAFF_NAMES_LAST = [
+    'Belichick','Carroll','Reid','Shanahan','Harbaugh','Tomlin','McVay','LaFleur',
+    'Stefanski','Daboll','Saleh','Vrabel','Pederson','Sirianni','Campbell','McDermott',
+  ];
+  private _staffNameFirstIdx = 0;
+  private _staffNameLastIdx  = 0;
+
+  private _randomStaffName(): string {
+    this._staffNameFirstIdx = Math.floor(Math.random() * this._STAFF_NAMES_FIRST.length);
+    this._staffNameLastIdx  = Math.floor(Math.random() * this._STAFF_NAMES_LAST.length);
+    return `${this._STAFF_NAMES_FIRST[this._staffNameFirstIdx]} ${this._STAFF_NAMES_LAST[this._staffNameLastIdx]}`;
+  }
+
+  /** Allowed roles for the wizard given the parent role pick. */
+  private _allowedStaffRoles(): StaffRole[] {
+    if (this._pendingRole === 'coach') return ['hc','oc','dc'];
+    if (this._pendingRole === 'gm')    return ['gm'];
+    if (this._pendingRole === 'owner') return ['owner'];
+    return ['hc'];
+  }
+
+  // ── 1) STAFF CHOICE — Existing vs Create ──────────────────────────────
+
+  private rFranchiseStaffChoice(): void {
+    const c = this.ctx; const W = CW;
+    this._drawFranchiseBg('STAFF MEMBER', 'Use the team\'s existing staff or create your own?');
+    const cards = [
+      { id:'existing', icon:'👔', label:'USE EXISTING STAFF',
+        desc:'Inherit the real coach/GM tied to the team you choose. Their off + def philosophy is pre-set from the franchise database.',
+        color:'#2a5a9a' },
+      { id:'create',   icon:'✨', label:'CREATE NEW STAFF MEMBER',
+        desc:'Build a custom identity — name, age, background, personality, appearance, philosophy, attributes, and control level.',
+        color:'#1a6b3a' },
+    ];
+    const cw=440, ch=240, gx=20;
+    const ox=(W-2*cw-gx)/2;
+    cards.forEach((card,i)=>{
+      const sx=ox+i*(cw+gx); const sy=110;
+      c.fillStyle='rgba(255,255,255,0.05)';
+      c.strokeStyle=card.color; c.lineWidth=2;
+      c.beginPath(); c.roundRect(sx,sy,cw,ch,10); c.fill(); c.stroke();
+      c.font='56px Arial'; c.fillStyle='#fff'; c.textAlign='center';
+      c.fillText(card.icon, sx+cw/2, sy+78);
+      c.font='bold 18px "Arial Black",sans-serif'; c.fillStyle='#fff';
+      c.fillText(card.label, sx+cw/2, sy+118);
+      // wrapped description
+      c.font='13px Arial'; c.fillStyle='rgba(255,255,255,0.8)';
+      const words=card.desc.split(' '); let line=''; let ly=sy+148;
+      for (const w of words) {
+        const t = line ? line+' '+w : w;
+        if (c.measureText(t).width > cw-40) { c.fillText(line, sx+cw/2, ly); line=w; ly+=18; }
+        else line=t;
+      }
+      if (line) c.fillText(line, sx+cw/2, ly);
+      // CTA
+      c.fillStyle=card.color; c.beginPath();
+      c.roundRect(sx+cw/2-80, sy+ch-44, 160, 30, 6); c.fill();
+      c.font='bold 13px "Arial Black"'; c.fillStyle='#fff';
+      c.fillText(i===0?'CONTINUE →':'BUILD →', sx+cw/2, sy+ch-23);
+    });
+    c.textAlign='left';
+  }
+
+  private checkStaffChoiceClick(mx:number, my:number): void {
+    if (this._backHit(mx,my)) { this.state.phase='franchise_new_role'; return; }
+    const cw=440, gx=20; const ox=(CW-2*cw-gx)/2; const sy=110, ch=240;
+    for (let i=0; i<2; i++) {
+      const sx=ox+i*(cw+gx);
+      if (mx>sx && mx<sx+cw && my>sy && my<sy+ch) {
+        if (i===0) {
+          // Existing — build inherited draft from default off/def styles; the
+          // actual team-specific philosophy is finalized at team-pick time.
+          const role = this._allowedStaffRoles()[0]!;
+          this._staffDraft = inheritedStaffDraft(role, 'pro_style', 'hybrid');
+          this.state.phase='franchise_new_team'; return;
+        } else {
+          const role = this._allowedStaffRoles()[0]!;
+          this._staffDraft = newStaffDraft(role);
+          this._staffDraft.name = this._randomStaffName();
+          this._staffWizStep = 0;
+          this.state.phase='franchise_staff_create'; return;
+        }
+      }
+    }
+  }
+
+  // ── 2) STAFF CREATE — 5-step wizard ───────────────────────────────────
+
+  /** Draws a label + ◀ value ▶ row. Returns hit-test rects via `_staffRowRects`
+   *  populated as a side-effect for the matching click handler. */
+  private _staffRowRects: { y:number; prev:[number,number,number,number]; next:[number,number,number,number] }[] = [];
+
+  private _drawStaffRow(y:number, label:string, value:string): void {
+    const c = this.ctx;
+    const lx = 50, rx = CW - 50;
+    c.font='12px "Arial Black",sans-serif'; c.fillStyle='rgba(255,255,255,0.65)';
+    c.textAlign='left'; c.fillText(label.toUpperCase(), lx, y+14);
+    // value pill
+    const vw = 240; const vx = (CW - vw) / 2;
+    c.fillStyle='rgba(255,255,255,0.06)'; c.strokeStyle='rgba(255,255,255,0.18)'; c.lineWidth=1;
+    c.beginPath(); c.roundRect(vx, y, vw, 26, 6); c.fill(); c.stroke();
+    c.font='bold 13px Arial'; c.fillStyle='#fff'; c.textAlign='center';
+    c.fillText(value, CW/2, y+18);
+    // arrows
+    c.font='bold 16px Arial'; c.fillStyle='rgba(255,255,255,0.85)';
+    c.fillText('◀', vx-18, y+19); c.fillText('▶', vx+vw+18, y+19);
+    c.textAlign='left';
+    this._staffRowRects.push({
+      y,
+      prev:[vx-32, y, 28, 26],
+      next:[vx+vw+4, y, 28, 26],
+    });
+  }
+
+  private _drawStaffStepDots(step:number, total:number): void {
+    const c = this.ctx;
+    const dots = total; const r = 5; const gap = 14;
+    const tw = dots*r*2 + (dots-1)*gap;
+    const sx = (CW - tw)/2;
+    for (let i=0; i<dots; i++) {
+      c.fillStyle = i===step ? '#7ef0a0' : 'rgba(255,255,255,0.25)';
+      c.beginPath(); c.arc(sx + i*(r*2+gap) + r, 56, r, 0, Math.PI*2); c.fill();
+    }
+  }
+
+  /** Bottom NEXT / BACK pills. Returns the rects so the click handler can hit-test. */
+  private _drawStaffNav(): { back:[number,number,number,number]; next:[number,number,number,number] } {
+    const c = this.ctx;
+    const by = 492;
+    // BACK STEP (or BACK to choice on step 0)
+    c.fillStyle='rgba(255,255,255,0.08)'; c.beginPath(); c.roundRect(40, by, 130, 32, 6); c.fill();
+    c.strokeStyle='rgba(255,255,255,0.25)'; c.lineWidth=1; c.stroke();
+    c.font='bold 13px "Arial Black"'; c.fillStyle='#fff'; c.textAlign='center';
+    c.fillText('◀ BACK', 105, by+21);
+    // NEXT STEP (or REVIEW on last step)
+    const isLast = this._staffWizStep >= 4;
+    c.fillStyle = isLast ? 'rgba(126,240,160,0.25)' : 'rgba(100,180,240,0.22)';
+    c.beginPath(); c.roundRect(CW-170, by, 130, 32, 6); c.fill();
+    c.strokeStyle = isLast ? 'rgba(126,240,160,0.7)' : 'rgba(100,180,240,0.55)';
+    c.lineWidth=1.5; c.stroke();
+    c.fillStyle = isLast ? '#7ef0a0' : '#9ed0ff';
+    c.fillText(isLast ? 'REVIEW →' : 'NEXT →', CW-105, by+21);
+    c.textAlign='left';
+    return { back:[40,by,130,32], next:[CW-170,by,130,32] };
+  }
+
+  private _staffNavRects: { back:[number,number,number,number]; next:[number,number,number,number] } = {
+    back:[0,0,0,0], next:[0,0,0,0],
+  };
+
+  private rFranchiseStaffCreate(): void {
+    const c = this.ctx;
+    const d = this._staffDraft; if (!d) { this.state.phase='franchise_staff_choice'; return; }
+    const stepTitle = ['IDENTITY','APPEARANCE','PHILOSOPHY','ATTRIBUTES','CONTROL LEVEL'][this._staffWizStep] ?? 'STAFF';
+    this._drawFranchiseBg(`STAFF BUILDER · ${stepTitle}`, `Step ${this._staffWizStep+1} of 5 · ${STAFF_ROLE_LABEL[d.role]}`);
+    this._drawStaffStepDots(this._staffWizStep, 5);
+
+    this._staffRowRects = [];
+    let y = 90;
+    const ROW = 38;
+
+    if (this._staffWizStep === 0) {
+      // ── Identity ──
+      const allowed = this._allowedStaffRoles();
+      this._drawStaffRow(y, 'Role', STAFF_ROLE_LABEL[d.role]); y += ROW;
+      this._drawStaffRow(y, 'Name', d.name || '—'); y += ROW;
+      this._drawStaffRow(y, 'Age', String(d.age)); y += ROW;
+      this._drawStaffRow(y, 'Background', BACKGROUND_LABEL[d.background]); y += ROW;
+      this._drawStaffRow(y, 'Personality', PERSONALITY_LABEL[d.personality]); y += ROW;
+      // Randomize name button
+      c.fillStyle='rgba(120,160,220,0.18)'; c.beginPath(); c.roundRect(CW/2-90, y+6, 180, 28, 6); c.fill();
+      c.strokeStyle='rgba(120,160,220,0.5)'; c.stroke();
+      c.font='bold 12px "Arial Black"'; c.fillStyle='#9ed0ff'; c.textAlign='center';
+      c.fillText('🎲 RANDOMIZE NAME', CW/2, y+25); c.textAlign='left';
+      // (last item is the button — store rect via _staffRowRects sentinel)
+      this._staffRowRects.push({ y:y+6, prev:[CW/2-90,y+6,180,28], next:[0,0,0,0] });
+      // hint
+      c.font='11px Arial'; c.fillStyle='rgba(255,255,255,0.45)'; c.textAlign='center';
+      c.fillText(allowed.length>1 ? 'Cycle Role to switch between HC, OC, DC.' : 'Role is locked by your earlier selection.', CW/2, 478);
+      c.textAlign='left';
+    }
+    else if (this._staffWizStep === 1) {
+      // ── Appearance ──
+      const a = d.appearance;
+      this._drawStaffRow(y, 'Body Type', BODY_LABEL[a.bodyType]); y += ROW;
+      this._drawStaffRow(y, 'Height', `${Math.floor(a.heightIn/12)}\' ${a.heightIn%12}\"`); y += ROW;
+      this._drawStaffRow(y, 'Weight', `${a.weightLb} lb`); y += ROW;
+      this._drawStaffRow(y, 'Face',  `Preset ${a.faceIdx+1}`); y += ROW;
+      this._drawStaffRow(y, 'Hair',  `Style ${a.hairIdx+1}`); y += ROW;
+      this._drawStaffRow(y, 'Facial Hair', FACIAL_HAIR_LABEL[a.facialHair]); y += ROW;
+      this._drawStaffRow(y, 'Skin Tone', `Tone ${a.skinTone+1}`); y += ROW;
+      this._drawStaffRow(y, 'Clothing', CLOTHING_LABEL[a.clothing]); y += ROW;
+    }
+    else if (this._staffWizStep === 2) {
+      // ── Philosophy ──
+      this._drawStaffRow(y, 'Offensive Style', OFF_PHILO_LABEL[d.philosophy.off]); y += ROW;
+      this._drawStaffRow(y, 'Defensive Style', DEF_PHILO_LABEL[d.philosophy.def]); y += ROW;
+      this._drawStaffRow(y, 'Team Identity',  IDENTITY_LABEL[d.philosophy.identity]); y += ROW;
+      // tip
+      c.font='11px Arial'; c.fillStyle='rgba(255,255,255,0.55)'; c.textAlign='center';
+      c.fillText('Philosophy biases CPU AI play-calling and franchise sim outcomes.', CW/2, y+30);
+      c.textAlign='left';
+    }
+    else if (this._staffWizStep === 3) {
+      // ── Attributes (10) ──
+      const attrs = d.attributes;
+      const order: (keyof StaffAttributes)[] = [
+        'playCallingIQ','adaptability','leadership','playerDevelopment','scoutingAccuracy',
+        'draftStrategy','capManagement','riskManagement','lockerRoomControl','mediaHandling',
+      ];
+      const labels: Record<keyof StaffAttributes,string> = {
+        playCallingIQ:'Play-Calling IQ', adaptability:'Adaptability', leadership:'Leadership',
+        playerDevelopment:'Player Development', scoutingAccuracy:'Scouting Accuracy',
+        draftStrategy:'Draft Strategy', capManagement:'Cap Management',
+        riskManagement:'Risk Management', lockerRoomControl:'Locker Room Control',
+        mediaHandling:'Media Handling',
+      };
+      const colW = (CW-100)/2; const startY = 86;
+      const ovr = Math.round(order.reduce((s,k)=>s+attrs[k],0)/order.length);
+      // OVR badge
+      c.font='bold 14px "Arial Black"'; c.fillStyle='#7ef0a0'; c.textAlign='center';
+      c.fillText(`OVR  ${ovr}`, CW/2, 80);
+      c.textAlign='left';
+      this._staffRowRects = [];
+      order.forEach((k,i)=>{
+        const col = i % 2; const row = Math.floor(i/2);
+        const rx = 50 + col*colW; const ry = startY + 24 + row*ROW;
+        const v = attrs[k];
+        // label
+        c.font='11px "Arial Black"'; c.fillStyle='rgba(255,255,255,0.65)';
+        c.fillText(labels[k].toUpperCase(), rx, ry+12);
+        // bar
+        const bw=140, bh=10, bx=rx+colW-bw-72, by=ry+4;
+        c.fillStyle='rgba(255,255,255,0.10)'; c.fillRect(bx,by,bw,bh);
+        c.fillStyle = v>=85?'#7ef0a0' : v>=70?'#ffd97a' : '#ff8c8c';
+        c.fillRect(bx, by, bw*(v/99), bh);
+        c.font='bold 13px Arial'; c.fillStyle='#fff'; c.textAlign='right';
+        c.fillText(String(v), bx+bw+30, ry+13); c.textAlign='left';
+        // ◀ ▶ buttons
+        c.font='bold 14px Arial'; c.fillStyle='rgba(255,255,255,0.75)';
+        c.fillText('◀', bx-14, ry+14); c.fillText('▶', bx+bw+44, ry+14);
+        this._staffRowRects.push({
+          y: ry,
+          prev:[bx-22, ry, 16, 22],
+          next:[bx+bw+38, ry, 16, 22],
+        });
+      });
+      // Reset button
+      const ry = startY + 24 + 5*ROW + 8;
+      c.fillStyle='rgba(220,140,80,0.22)'; c.beginPath(); c.roundRect(CW/2-110, ry, 220, 28, 6); c.fill();
+      c.strokeStyle='rgba(220,140,80,0.55)'; c.stroke();
+      c.font='bold 12px "Arial Black"'; c.fillStyle='#ffc999'; c.textAlign='center';
+      c.fillText('↻ RESET FROM BACKGROUND PRESET', CW/2, ry+19); c.textAlign='left';
+      this._staffRowRects.push({ y:ry, prev:[CW/2-110, ry, 220, 28], next:[0,0,0,0] });
+    }
+    else if (this._staffWizStep === 4) {
+      // ── Control Level ──
+      this._drawStaffRow(y, 'Control Level', CONTROL_LABEL[d.controlLevel]); y += ROW + 14;
+      // long description per option
+      const descMap: Record<ControlLevel,string> = {
+        full: 'You make every decision — playcalls, depth chart, free agency, draft, trades, finances.',
+        coach_only: 'You manage on-field coaching only. CPU GM handles roster moves and contracts.',
+        coordinator_only: 'You make play-calls and tactical decisions. CPU handles HC duties and roster.',
+        owner_only: 'You set budgets, hire/fire, manage stadium. CPU handles football operations.',
+        sim: 'CPU handles everything; you spectate, view stats, and watch the season unfold.',
+      };
+      c.font='13px Arial'; c.fillStyle='rgba(255,255,255,0.85)'; c.textAlign='center';
+      const words = descMap[d.controlLevel].split(' ');
+      let line=''; let ly=y;
+      for (const w of words) {
+        const t = line ? line+' '+w : w;
+        if (c.measureText(t).width > CW-160) { c.fillText(line, CW/2, ly); line=w; ly+=20; }
+        else line=t;
+      }
+      if (line) c.fillText(line, CW/2, ly);
+      c.textAlign='left';
+    }
+
+    this._staffNavRects = this._drawStaffNav();
+  }
+
+  private checkStaffCreateClick(mx:number, my:number): void {
+    const d = this._staffDraft; if (!d) { this.state.phase='franchise_staff_choice'; return; }
+    if (this._backHit(mx,my)) { this.state.phase='franchise_staff_choice'; return; }
+    // Nav
+    const inRect = (r:[number,number,number,number]) => mx>r[0]&&mx<r[0]+r[2]&&my>r[1]&&my<r[1]+r[3];
+    if (inRect(this._staffNavRects.back)) {
+      if (this._staffWizStep === 0) { this.state.phase='franchise_staff_choice'; return; }
+      this._staffWizStep--; return;
+    }
+    if (inRect(this._staffNavRects.next)) {
+      if (this._staffWizStep < 4) { this._staffWizStep++; return; }
+      this.state.phase='franchise_staff_summary'; return;
+    }
+
+    // Per-step row hits
+    const step = this._staffWizStep;
+    const rows = this._staffRowRects;
+    for (let i=0; i<rows.length; i++) {
+      const r = rows[i]!;
+      const isPrev = inRect(r.prev); const isNext = inRect(r.next);
+      if (!isPrev && !isNext) continue;
+      const dir: 1|-1 = isNext ? 1 : -1;
+
+      if (step === 0) {
+        if (i===0) {
+          const allowed = this._allowedStaffRoles();
+          if (allowed.length > 1) d.role = staffCycle(allowed, d.role, dir);
+        } else if (i===1) {
+          // Cycle through preset name pool
+          if (dir === 1) {
+            this._staffNameLastIdx = (this._staffNameLastIdx + 1) % this._STAFF_NAMES_LAST.length;
+            if (this._staffNameLastIdx === 0)
+              this._staffNameFirstIdx = (this._staffNameFirstIdx + 1) % this._STAFF_NAMES_FIRST.length;
+          } else {
+            this._staffNameLastIdx = (this._staffNameLastIdx - 1 + this._STAFF_NAMES_LAST.length) % this._STAFF_NAMES_LAST.length;
+            if (this._staffNameLastIdx === this._STAFF_NAMES_LAST.length-1)
+              this._staffNameFirstIdx = (this._staffNameFirstIdx - 1 + this._STAFF_NAMES_FIRST.length) % this._STAFF_NAMES_FIRST.length;
+          }
+          d.name = `${this._STAFF_NAMES_FIRST[this._staffNameFirstIdx]} ${this._STAFF_NAMES_LAST[this._staffNameLastIdx]}`;
+        } else if (i===2) {
+          d.age = Math.max(28, Math.min(72, d.age + dir));
+        } else if (i===3) {
+          d.background = staffCycle(BACKGROUNDS, d.background, dir);
+          d.attributes = buildAttributesFor(d.background, d.personality);
+        } else if (i===4) {
+          d.personality = staffCycle(PERSONALITIES, d.personality, dir);
+          d.attributes = buildAttributesFor(d.background, d.personality);
+        } else if (i===5) {
+          // Randomize button (only "prev" rect is the button; ignore dir)
+          if (isPrev) d.name = this._randomStaffName();
+        }
+      }
+      else if (step === 1) {
+        const a = d.appearance;
+        if (i===0) a.bodyType   = staffCycle(STAFF_BODY_TYPES, a.bodyType, dir);
+        else if (i===1) a.heightIn  = Math.max(60, Math.min(84, a.heightIn + dir));
+        else if (i===2) a.weightLb  = Math.max(140, Math.min(340, a.weightLb + dir*5));
+        else if (i===3) a.faceIdx   = (a.faceIdx + dir + 8) % 8;
+        else if (i===4) a.hairIdx   = (a.hairIdx + dir + 10) % 10;
+        else if (i===5) a.facialHair= staffCycle(FACIAL_HAIRS, a.facialHair, dir);
+        else if (i===6) a.skinTone  = (a.skinTone + dir + 8) % 8;
+        else if (i===7) a.clothing  = staffCycle(CLOTHING_STYLES, a.clothing, dir);
+      }
+      else if (step === 2) {
+        if (i===0) d.philosophy.off      = staffCycle(OFF_PHILOSOPHIES, d.philosophy.off, dir);
+        else if (i===1) d.philosophy.def      = staffCycle(DEF_PHILOSOPHIES, d.philosophy.def, dir);
+        else if (i===2) d.philosophy.identity = staffCycle(IDENTITIES, d.philosophy.identity, dir);
+      }
+      else if (step === 3) {
+        const order: (keyof StaffAttributes)[] = [
+          'playCallingIQ','adaptability','leadership','playerDevelopment','scoutingAccuracy',
+          'draftStrategy','capManagement','riskManagement','lockerRoomControl','mediaHandling',
+        ];
+        if (i < 10) {
+          const k = order[i]!;
+          d.attributes[k] = Math.max(40, Math.min(99, d.attributes[k] + dir));
+        } else if (i === 10) {
+          // Reset button
+          if (isPrev) d.attributes = buildAttributesFor(d.background, d.personality);
+        }
+      }
+      else if (step === 4) {
+        if (i===0) d.controlLevel = staffCycle(CONTROL_LEVELS, d.controlLevel, dir);
+      }
+      return;
+    }
+  }
+
+  // ── 3) STAFF SUMMARY — review before committing ───────────────────────
+
+  private rFranchiseStaffSummary(): void {
+    const c = this.ctx; const W = CW; const d = this._staffDraft;
+    if (!d) { this.state.phase='franchise_staff_choice'; return; }
+    this._drawFranchiseBg('STAFF SUMMARY', 'Review your identity. CONTINUE locks it in and moves to team selection.');
+    // Header band
+    c.fillStyle='rgba(255,255,255,0.06)'; c.strokeStyle='rgba(126,240,160,0.55)'; c.lineWidth=1.5;
+    c.beginPath(); c.roundRect(40, 70, W-80, 76, 8); c.fill(); c.stroke();
+    c.font='40px Arial'; c.fillStyle='#fff'; c.textAlign='left';
+    c.fillText(STAFF_ROLE_ICON[d.role], 60, 122);
+    c.font='bold 22px "Arial Black",sans-serif'; c.fillStyle='#fff';
+    c.fillText(d.name || '(unnamed)', 120, 102);
+    c.font='13px Arial'; c.fillStyle='rgba(126,240,160,0.95)';
+    c.fillText(`${STAFF_ROLE_LABEL[d.role]}  ·  Age ${d.age}  ·  ${BACKGROUND_LABEL[d.background]}  ·  ${PERSONALITY_LABEL[d.personality]}`, 120, 124);
+    c.font='11px Arial'; c.fillStyle='rgba(255,255,255,0.55)';
+    c.fillText(d.isCustom ? 'CUSTOM-BUILT STAFF MEMBER' : 'INHERITED FROM TEAM', 120, 140);
+
+    // Two-column body: Philosophy / Attributes
+    const colW = (W-120)/2;
+    // Left: Philosophy + Appearance
+    let lx=60, ly=170;
+    c.font='bold 13px "Arial Black"'; c.fillStyle='#9ed0ff'; c.fillText('PHILOSOPHY', lx, ly); ly+=22;
+    c.font='12px Arial'; c.fillStyle='rgba(255,255,255,0.85)';
+    c.fillText(`Offense: ${OFF_PHILO_LABEL[d.philosophy.off]}`, lx, ly); ly+=18;
+    c.fillText(`Defense: ${DEF_PHILO_LABEL[d.philosophy.def]}`, lx, ly); ly+=18;
+    c.fillText(`Identity: ${IDENTITY_LABEL[d.philosophy.identity]}`, lx, ly); ly+=28;
+    c.font='bold 13px "Arial Black"'; c.fillStyle='#9ed0ff'; c.fillText('APPEARANCE', lx, ly); ly+=22;
+    c.font='12px Arial'; c.fillStyle='rgba(255,255,255,0.85)';
+    const a = d.appearance;
+    c.fillText(`${BODY_LABEL[a.bodyType]} build · ${Math.floor(a.heightIn/12)}'${a.heightIn%12}" · ${a.weightLb} lb`, lx, ly); ly+=18;
+    c.fillText(`${FACIAL_HAIR_LABEL[a.facialHair]} · ${CLOTHING_LABEL[a.clothing]}`, lx, ly); ly+=28;
+    c.font='bold 13px "Arial Black"'; c.fillStyle='#9ed0ff'; c.fillText('CONTROL LEVEL', lx, ly); ly+=22;
+    c.font='12px Arial'; c.fillStyle='rgba(255,255,255,0.85)';
+    c.fillText(CONTROL_LABEL[d.controlLevel], lx, ly);
+
+    // Right: 10 attributes mini-bars
+    const rx = lx + colW + 20;
+    let ry = 170;
+    c.font='bold 13px "Arial Black"'; c.fillStyle='#9ed0ff'; c.fillText('ATTRIBUTES', rx, ry); ry+=18;
+    const order: (keyof StaffAttributes)[] = [
+      'playCallingIQ','adaptability','leadership','playerDevelopment','scoutingAccuracy',
+      'draftStrategy','capManagement','riskManagement','lockerRoomControl','mediaHandling',
+    ];
+    const shortL: Record<keyof StaffAttributes,string> = {
+      playCallingIQ:'Play-Call IQ', adaptability:'Adapt', leadership:'Leader',
+      playerDevelopment:'Player Dev', scoutingAccuracy:'Scout', draftStrategy:'Draft',
+      capManagement:'Cap', riskManagement:'Risk', lockerRoomControl:'Locker', mediaHandling:'Media',
+    };
+    order.forEach(k=>{
+      const v = d.attributes[k];
+      c.font='11px Arial'; c.fillStyle='rgba(255,255,255,0.75)'; c.textAlign='left';
+      c.fillText(shortL[k], rx, ry+10);
+      const bx = rx + 96, bw = 140, bh = 9;
+      c.fillStyle='rgba(255,255,255,0.10)'; c.fillRect(bx, ry+2, bw, bh);
+      c.fillStyle = v>=85?'#7ef0a0' : v>=70?'#ffd97a' : '#ff8c8c';
+      c.fillRect(bx, ry+2, bw*(v/99), bh);
+      c.font='bold 11px Arial'; c.fillStyle='#fff'; c.textAlign='right';
+      c.fillText(String(v), bx+bw+24, ry+11); c.textAlign='left';
+      ry += 18;
+    });
+    // OVR
+    const ovr = Math.round(order.reduce((s,k)=>s+d.attributes[k],0)/order.length);
+    c.font='bold 14px "Arial Black"'; c.fillStyle='#7ef0a0'; c.textAlign='right';
+    c.fillText(`OVR ${ovr}`, rx + colW - 12, ry+8); c.textAlign='left';
+
+    // Bottom buttons
+    const by = 492;
+    // EDIT
+    c.fillStyle='rgba(255,255,255,0.08)'; c.beginPath(); c.roundRect(40, by, 150, 32, 6); c.fill();
+    c.strokeStyle='rgba(255,255,255,0.25)'; c.stroke();
+    c.font='bold 13px "Arial Black"'; c.fillStyle='#fff'; c.textAlign='center';
+    c.fillText('◀ EDIT', 115, by+21);
+    // CONTINUE
+    c.fillStyle='rgba(126,240,160,0.28)'; c.beginPath(); c.roundRect(W-210, by, 170, 32, 6); c.fill();
+    c.strokeStyle='rgba(126,240,160,0.7)'; c.lineWidth=1.5; c.stroke();
+    c.fillStyle='#7ef0a0';
+    c.fillText('PICK TEAM →', W-125, by+21);
+    c.textAlign='left';
+  }
+
+  private checkStaffSummaryClick(mx:number, my:number): void {
+    if (this._backHit(mx,my)) { this.state.phase='franchise_staff_create'; return; }
+    const by = 492;
+    if (mx>40 && mx<190 && my>by && my<by+32) {
+      // EDIT — go back to wizard at last step
+      this._staffWizStep = 4;
+      this.state.phase='franchise_staff_create'; return;
+    }
+    if (mx>CW-210 && mx<CW-40 && my>by && my<by+32) {
+      // CONTINUE — proceed to team selection
+      this.state.phase='franchise_new_team'; return;
     }
   }
 }
