@@ -353,10 +353,31 @@ function creditOffense(fr: FranchiseState, abbr: string, scored: number, opp: nu
   const rb  = topAt(abbr, 'RB');
   const wrs = topNAt(abbr, 'WR', 3);
   const te  = topAt(abbr, 'TE');
+  // ── Staff Identity bias (user team only) ─────────────────────────────
+  // The user's chosen offensive philosophy and play-calling IQ shift the
+  // balance between passing and rushing volume. CPU teams keep using the
+  // ROSTER_DB_2026 coaching styles unchanged.
+  let passMult = 1.0, rushMult = 1.0;
+  const userAbbr = TEAMS[fr.userTeamIdx]?.abbr;
+  if (fr.staffProfile && abbr === userAbbr) {
+    const philoBias: Record<string, [number, number]> = {
+      air_raid:      [1.18, 0.90],
+      west_coast:    [1.08, 1.00],
+      pro_style:     [1.00, 1.00],
+      run_heavy:     [0.88, 1.20],
+      spread_option: [1.05, 1.12],
+      innovative:    [1.12, 0.95],
+    };
+    const [p, r] = philoBias[fr.staffProfile.philosophy.off] ?? [1, 1];
+    // Play-Calling IQ adds ±5% on top: 70 IQ = neutral, 99 IQ = +1.05x, 40 IQ = 0.95x
+    const iqMult = 1 + (fr.staffProfile.attributes.playCallingIQ - 70) / 600;
+    passMult = p * iqMult;
+    rushMult = r * iqMult;
+  }
   // Lower base means than before; rating + variance push elites up but cap holds.
   // Average passVol ~250/game → ~4250/season baseline; rating-mult & breakouts lift elites to 5500+.
-  const basePass = 130 + scored * 4.2 + opp * 1.3 + rnd(-40, 50);
-  const baseRush = 55  + scored * 2.4 + rnd(-25, 35);
+  const basePass = (130 + scored * 4.2 + opp * 1.3 + rnd(-40, 50)) * passMult;
+  const baseRush = (55  + scored * 2.4 + rnd(-25, 35)) * rushMult;
 
   // QB
   if (qb) {
@@ -583,6 +604,16 @@ export function signFreeAgent(fr: FranchiseState, faIdx: number, teamIdx: number
   if (!fa || fa.signed) return false;
   const team = TEAMS[teamIdx];
   if (!team) return false;
+  // Staff Identity: a high `capManagement` attribute reduces the effective
+  // salary hit on the team's owner-mode budget by up to 20%. Only applies
+  // when signing onto the user's team and an Owner-mode budget is being
+  // tracked. Keeps the FA's listed salary unchanged for display.
+  if (fr.budget !== undefined && teamIdx === fr.userTeamIdx) {
+    const cm = fr.staffProfile?.attributes.capManagement ?? 70;
+    const discount = Math.max(0, (cm - 70) / 145); // 99 → ~0.20, 70 → 0
+    const effectiveCost = fa.salaryM * (1 - discount);
+    fr.budget = Math.max(0, fr.budget - effectiveCost);
+  }
   fa.signed = true;
   fa.signedTeamIdx = teamIdx;
   if (!fr.signings[team.abbr]) fr.signings[team.abbr] = [];
@@ -1237,10 +1268,20 @@ export function scoutProspect(dc: DraftClass, prospectId: string, points: number
   return true;
 }
 
-/** Award scouting points to the user (called weekly in regular season). */
+/** Award scouting points to the user (called weekly in regular season).
+ *  Bonus: a high `scoutingAccuracy` attribute on the user's staff profile
+ *  yields up to +50% extra points. Floor at the base rate so a low-rated
+ *  staff never dips below the standard award. */
 export function awardWeeklyScoutPoints(fr: FranchiseState, points = 5): void {
   if (!fr.draftClass) return;
-  fr.draftClass.scoutPoints = Math.min(120, fr.draftClass.scoutPoints + points);
+  let total = points;
+  const sa = fr.staffProfile?.attributes.scoutingAccuracy;
+  if (sa !== undefined) {
+    // 70 = neutral baseline, 99 = +50%, 40 = baseline (no penalty)
+    const bonus = Math.max(0, (sa - 70) / 60);
+    total = Math.round(points * (1 + bonus));
+  }
+  fr.draftClass.scoutPoints = Math.min(120, fr.draftClass.scoutPoints + total);
 }
 
 /** Heuristic: a team's positional need score (higher = bigger hole). */

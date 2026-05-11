@@ -8489,7 +8489,23 @@ export class GameEngine {
     // OC style for the team in possession (drives pass/run mix + depth)
     const offTeam = s.possession === "home" ? s.homeTeam : s.awayTeam;
     const oCoach = ROSTER_DB_2026[offTeam.abbr]?.coaching;
-    const ocStyle = oCoach?.off ?? "Balanced";
+    let ocStyle = oCoach?.off ?? "Balanced";
+    // Staff Identity override: when the offensive team is the user's franchise
+    // team, the user's custom philosophy supersedes the ROSTER_DB_2026 default.
+    // Maps the StaffProfile philosophy enum onto the existing OffensiveStyle
+    // union so the rest of the play-call logic doesn't need to change.
+    const fr = s.franchise;
+    if (fr?.staffProfile && offTeam.abbr === TEAMS[fr.userTeamIdx]?.abbr) {
+      const philoMap: Record<string, typeof ocStyle> = {
+        air_raid: "Air Raid",
+        west_coast: "West Coast",
+        pro_style: "Balanced",
+        run_heavy: "Run Heavy",
+        spread_option: "RPO-focused",
+        innovative: "Vertical Attack",
+      };
+      ocStyle = philoMap[fr.staffProfile.philosophy.off] ?? ocStyle;
+    }
     const deepPasses = passes.filter((p) => p.category === "deep_pass");
     const shortPasses = passes.filter((p) => p.category === "short_pass");
     const insideRuns = runs.filter((p) => p.category === "run_inside");
@@ -10826,7 +10842,19 @@ export class GameEngine {
     ctx.fillText(team.city.toUpperCase(), LP + 20, 96);
     ctx.font = "bold 13px sans-serif";
     ctx.fillStyle = "rgba(255,255,255,0.65)";
-    ctx.fillText((fr.role ?? "COACH").toUpperCase() + "  ·  YOUR TEAM", LP + 20, 114);
+    // Staff Identity: when a custom/inherited staff profile exists, surface
+    // the staff member's name + role on the team identity card. Falls back
+    // to the original "(ROLE) · YOUR TEAM" line for old saves / march mode.
+    const sp = fr.staffProfile;
+    if (sp) {
+      const roleShort: Record<string, string> = {
+        hc: 'HEAD COACH', oc: 'OFF. COORDINATOR', dc: 'DEF. COORDINATOR',
+        gm: 'GENERAL MANAGER', owner: 'OWNER',
+      };
+      ctx.fillText(`${(sp.name || 'STAFF').toUpperCase()}  ·  ${roleShort[sp.role] ?? 'STAFF'}`, LP + 20, 114);
+    } else {
+      ctx.fillText((fr.role ?? "COACH").toUpperCase() + "  ·  YOUR TEAM", LP + 20, 114);
+    }
     // Record (large, right-aligned)
     ctx.fillStyle = team.textColor;
     ctx.font = "bold 30px sans-serif";

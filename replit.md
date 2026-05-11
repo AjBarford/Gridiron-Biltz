@@ -408,8 +408,25 @@ Step indicator: 5 dots top-center. Each step has BACK / NEXT pills (last NEXT = 
 ### 5-place wiring (per existing convention)
 ESC blacklist (×2 sites) · camera-reset list · settings-eligible list · click router (`onMouseDown`) · render router (`render()`) — all 3 new phases (`franchise_staff_choice/create/summary`) added to all 5.
 
+### Sim/AI integration (live)
+
+The user's `staffProfile` is now read by 5 hooks. CPU teams are unchanged — they keep using `ROSTER_DB_2026[abbr].coaching`. All bias is gated on `abbr === TEAMS[fr.userTeamIdx]?.abbr`.
+
+| Hook | File:Line | What it reads | Effect |
+|------|-----------|---------------|--------|
+| `creditOffense` | `franchise.ts` ~360 | `philosophy.off` + `attributes.playCallingIQ` | Pass/rush volume multiplier (air_raid +18% pass, run_heavy +20% rush, etc.) × IQ ±5% |
+| `awardWeeklyScoutPoints` | `franchise.ts` ~1268 | `attributes.scoutingAccuracy` | Up to +50% extra scout points/week (99 SA = 1.5×) |
+| `signFreeAgent` | `franchise.ts` ~604 | `attributes.capManagement` | Up to 20% discount on Owner-mode `fr.budget` deduction |
+| `selectCPUPlay` | `GameEngine.ts` ~8500 | `philosophy.off` | Maps to existing OffensiveStyle union; user team's CPU-driven plays follow the philosophy |
+| `rFranchiseHub` | `GameEngine.ts` ~10847 | `name`, `role` | Replaces "(ROLE) · YOUR TEAM" line on team identity card with staff name + role label |
+
+Multiplier formulas (all neutral at the 70 baseline so old saves without a profile behave exactly as before):
+- IQ multiplier: `1 + (playCallingIQ - 70) / 600`
+- Scout bonus: `max(0, (scoutingAccuracy - 70) / 60)`
+- Cap discount: `max(0, (capManagement - 70) / 145)` (capped at ~20%)
+
 ### Planned follow-ups
 - Free-text name input via existing universal text-input bridge (`TextFieldId='staff'`) — currently uses preset name cycler
-- Wire `philosophy.off / def / identity` into franchise sim (should bias `creditOffense` and `cpuPickProspect` like `ROSTER_DB_2026.coaching` already does)
-- Wire `attributes.playCallingIQ` into live `selectCPUPlay`, `attributes.scoutingAccuracy` into draft scouting, `attributes.capManagement` into FA signing budget
-- Render the staff profile on the franchise hub header
+- Wire `philosophy.def` into the defensive playbook picker once the defensive playbook redesign lands
+- Wire `attributes.draftStrategy` into `cpuPickProspect`'s need-vs-BPA weighting
+- Wire `attributes.lockerRoomControl` into the Hot Seat firing threshold (high LRC = more rope)
