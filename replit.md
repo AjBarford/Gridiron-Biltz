@@ -253,53 +253,21 @@ Redesigned `play_call` UI in `rPlayCall` + `checkPlayCallClick` with a shared `p
 ### Defensive playbook
 Still uses the original flat 8-row list inside the new wider panel (580×318). Tabbed redesign for defense is a planned follow-up (categorize as MAN | ZONE | BLITZ | RUN STOP | PREVENT).
 
-## Stadium / Lighting / Atmosphere World (`src/game/world/`)
+## Stadium / Lighting / Atmosphere (`src/game/world/`)
 
-Modular subsystem (`src/game/world/`) — logic-only modules; rendering goes through thin `_renderWearOverlay` / `_renderLightingOverlay` / `_renderCrowdBandsScreen` helpers in GameEngine.
+Logic-only modules; thin `_renderWearOverlay` / `_renderLightingOverlay` / `_renderCrowdBandsScreen` helpers in GameEngine. Files: `stadium.ts` (types), `stadiumData.ts` (**213 venues**: 32 PRO + 136 COLLEGE + 40 HS + 5 practice; compact RAW parsed at load), `lighting.ts`, `fieldWear.ts` (60×30 Float32 grid; turf wears 45% of grass), `atmosphere.ts` (`effectiveHFA`/`shakeAmpFor`/`flashIntensityFor`), `crowd.ts` (`computeAttendance` + procedural bands).
 
-| File | Purpose |
-|------|---------|
-| `stadium.ts` | Types: `Stadium`, `RoofType/State`, `TimeOfDay`, `WeatherCond`, `LightingState`, `AtmosphereProfile`, `FieldWearGrid` |
-| `stadiumData.ts` | **213 stadiums** (32 PRO + 136 COLLEGE + 40 HS + 5 practice). Compact RAW strings parsed at load. `STADIUM_COUNTS` export. |
-| `lighting.ts` | `computeLighting(time, roof, weather, stadium)`. Closed roofs force flat indoor lighting; night never looks like day. |
-| `fieldWear.ts` | 60×30 Float32Array wear grid. `registerPlayWear` drops gaussian splats; turf wears 45% of grass rate; rain/snow boost. |
-| `atmosphere.ts` | `signatureForCity` → `baseAtmosphereFor` → `resolveGameDayAtmosphere`. Helpers: `effectiveHFA`, `shakeAmpFor`, `flashIntensityFor`. |
-| `crowd.ts` | `computeAttendance` (0..1) + `renderCrowdBands` (procedural pixel-speckle bands, deterministic seat colors, wave anim). |
-
-**Engine integration**: `_initWorldForGame()` at end of `startGame()` (practice mode → 5% attendance, zero atmo). `_registerWorldWear()` at top of `endPlay()`. Render order: rField → wear → rFirstDown → rWeather → rParticles → rPlayers → rRefs → rBall → restore → crowdBands (screen-space) → lighting (final filter, recomputed per frame) → rHUD. Closed roof forces `s.windX = 0`.
-
-**Wired**: closed-roof wind kill, atmosphere drives crowd density. **Planned**: `effectiveHFA` → visiting team false-start + QB accuracy; `shakeAmpFor` → camera shake at chaotic venues.
+`_initWorldForGame()` at end of `startGame()` (practice → 5% attendance). `_registerWorldWear()` at top of `endPlay()`. Render order: rField → wear → rFirstDown → rWeather → rParticles → rPlayers → rRefs → rBall → crowdBands → lighting → rHUD. Closed roof forces `s.windX=0`. **Planned**: HFA → false-start/accuracy, shake → chaotic venues.
 
 ## Broadcast Intro + Tunnel Entrance
 
-5-scene `broadcast_intro` (~17.5s, `sceneDur=[3.5,3.0,3.5,4.5,3.0]`) → `tunnel_entrance` → `intro`.
+5-scene `broadcast_intro` (~17.5s) → `tunnel_entrance` (~6.5s) → `intro`. Scene 0 respects `timeOfDay` + weather. Scene 4 = retro CRT scoreboard pop (overshoot ease, scanlines, AWAY/HOME color blocks, "GAME ON" pulse). Tunnel name card slides in at t=1.5s ("STARTING QUARTERBACK" + name + jersey). Click-skip from scene ≥4.
 
-- **Scene 0** respects `s.settings.timeOfDay` (Day blue/Afternoon orange/Night dark+stars) + weather (rain/snow overlays). Pylon glow scales 0.85/0.45/0.18.
-- **Scene 4 SCOREBOARD_POP** — retro CRT slide-in: cubic-ease overshoot + scanline flicker (heavy first 0.6s), header bar, AWAY/HOME color blocks (240×168), center score, weather pill, pulsing "GAME ON" after t=2.0s.
-- **Tunnel name card** — slides in t=1.5s, out t=4.6s. "STARTING QUARTERBACK" header + big yellow name + jersey circle. `TunnelSceneState.starPlayer` from `s.homeTeam.roster?.["QB"]?.[0]`.
-- Click-skip threshold updated to `>= 4`.
+**Tunnel** (`src/game/tunnel/` — `init/update/renderTunnelScene`): sub-phases black→light→walk→run→field. Helmet-only render for x<140 (hard handoff under fog at threshold). Queue = 11 home players (QB leads, then skill, then OL), per-player delay `0.6 + 0.18×i`. Camera zoom 1.0→1.18→1.06 + shake at x=200. Crowd roar plays once at `_endTunnelEntrance()`. State cleared in `initState()` + on end.
 
-### Tunnel Entrance (`src/game/tunnel/`)
+## Player Sprites (`src/game/sprites/playerSprite.ts`)
 
-Phase `tunnel_entrance` (added to GamePhase union + 5-place wiring). Self-contained module: `initTunnelScene` / `updateTunnelScene` / `renderTunnelScene`. Sub-phases ~6.5s: black (0-0.4) → light (0.4-1.2) → walk (1.2-3.2) → run (3.2-5.2) → field (5.2-6.5).
-
-- **Helmet-only render** for x<140 (14×8 pixel helmet); hard handoff to full body at threshold (fog/spotlight covers transition).
-- **Queue**: 11 home players (QB leads, then skill, then OL); per-player `delay = 0.6s + 0.18s × index`.
-- **Camera**: lerp on lead, zoom 1.0→1.18→1.06, shake at x=200.
-- **Crowd roar**: single play at `_endTunnelEntrance()` (NOT at start).
-- **State** `private tunnelScene` cleared in `initState()` + `_endTunnelEntrance()`.
-
-## 16-Bit Pixel-Art Player Sprites (`src/game/sprites/`)
-
-Procedural runtime sprite system replaces shape-based rendering. **No sprite-sheet files** — frames generated at runtime in offscreen canvases and cached. Single file: `playerSprite.ts`.
-
-- **Palette** — `paletteForTeam(team, skin?, overrides?)` → `PlayerPalette` with 11 channels (helmet/stripe/facemask/jersey/accent/pants/socks/shoes/gloves/skin/numberColor). Number color auto-picks white/black for contrast.
-- **Body kinds** — `bodyKindForRole(role)`: `lean` (WR/CB/S) · `compact` (RB) · `normal` (QB/TE/LB) · `wide` (DL) · `xwide` (OL). Each defines shoulder/torso/leg widths + helmet size.
-- **Anim** — `SpriteAnim`: idle/run/throw/catch/tackle/dive/celebrate × 4 facings. Left = mirrored right (no duplicate cache). 4-step frames.
-- **Cache key** — `palette-colors|body|anim|frame|facing|number`. Typical real-game footprint ~200-500 frames. `clearSpriteCache()` for HMR.
-- **Anim derivation** — default: tackled→tackle, speed>25→run, else idle. Engine override: set `(p as any).spriteAnim = 'throw'` (or catch/celebrate/dive) for one-frame triggers.
-- **Engine integration** — `rPlayers()` simplified to shadow → sprite → label/flash/SPY/ball/outline/tackled/name/stamina. `ctx.imageSmoothingEnabled = false` engine-wide; canvas CSS `image-rendering: pixelated`.
-- **Performance** — ~1320 cached `drawImage`/sec at 60 fps; no per-pixel work after first hit.
+Procedural 16-bit sprites generated at runtime — no sprite sheets, all frames cached in offscreen canvases. `paletteForTeam(team, skin?, overrides?)` → 11-channel palette (number color auto-contrast). `bodyKindForRole(role)` → lean/compact/normal/wide/xwide. `SpriteAnim`: idle/run/throw/catch/tackle/dive/celebrate × 4 facings (left = mirrored right). Cache key `palette|body|anim|frame|facing|number` (~200–500 frames real footprint). Default anim derived from speed/tackled state; engine sets `(p as any).spriteAnim = 'throw'` etc. for one-frame triggers. `rPlayers()` does shadow → sprite → label/SPY/ball/outline/tackled/name/stamina. `ctx.imageSmoothingEnabled = false`; canvas CSS `image-rendering: pixelated`. ~1320 cached `drawImage`/sec at 60 fps.
 
 ## Gotchas
 
@@ -328,7 +296,7 @@ End-to-end staff identity wizard — runs after `franchise_new_role`, before `fr
 
 ### Wizard (5 steps in `franchise_staff_create`)
 0. **Identity** — Role (HC/OC/DC if parent=coach; locked GM/Owner) · **6 free-text fields** (First, Last, Display Name, Nickname, Hometown, Alma Mater) wired through universal text-input bridge (`TextFieldId`: `staffFirst/Last/Display/Nick/Home/Alma`) · Age (28-72) · Background · Personality · 🎲 RANDOMIZE seeds first/last from 16×16 preset pool. `staffDisplayName(p)` resolves displayName → first+last → name → '(unnamed)'. Engine `_syncStaffName()` mirrors derived name into legacy `d.name` so all sim/AI hooks keep working unchanged. Click outside any field/cycler blurs the active text field (closes mobile OSK).
-1. **Appearance** — Body (4) · Height (60-84") · Weight (140-340 lb, ±5) · Face (8) · Hair (10) · Facial Hair (5) · Skin Tone (8) · Clothing (5)
+1. **Appearance** (2-col, 13 rows) — Body (4) · Height (60-84") · Weight (140-340 lb, ±5) · Face (8) · Hair Style (10) · Facial Hair (5) · Skin Tone (8) · Clothing (5) **+ v3B Advanced**: Hair Color (8) · Eye Color (6) · Eyebrows (5) · Accessory (6: none/headset/visor/cap/glasses/sunglasses) · Tattoos (4: none/subtle/sleeve/heavy). All v3B fields optional on `StaffAppearance`; `staffAppearanceWithDefaults(a)` fills v1 saves at read time. Visual preview deferred to v3C.
 2. **Philosophy** — Offensive style (6) · Defensive style (5) · Team identity (5)
 3. **Attributes** — All 10 ratings with ◀▶ ±1 adjusters + visual bars (red <70, yellow 70-84, green 85+) + live OVR + ↻ RESET FROM PRESET
 4. **Control Level** — Full / Coach Only / Coordinator Only / Owner Only / Sim — with description blurb

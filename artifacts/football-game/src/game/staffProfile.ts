@@ -56,6 +56,13 @@ export type BodyType = 'lean' | 'average' | 'stocky' | 'large';
 export type ClothingStyle = 'sideline_suit' | 'hoodie' | 'polo' | 'formal' | 'tracksuit';
 export type FacialHair = 'none' | 'goatee' | 'beard' | 'mustache' | 'stubble';
 
+// ─── v3B Advanced Appearance ────────────────────────────────────────────
+export type HairColor    = 'black' | 'brown' | 'blonde' | 'red' | 'auburn' | 'gray' | 'white' | 'bald';
+export type EyeColor     = 'brown' | 'blue' | 'green' | 'hazel' | 'gray' | 'amber';
+export type EyebrowStyle = 'natural' | 'thick' | 'thin' | 'arched' | 'bushy';
+export type Accessory    = 'none' | 'headset' | 'visor' | 'cap' | 'glasses' | 'sunglasses';
+export type TattoosLevel = 'none' | 'subtle' | 'sleeve' | 'heavy';
+
 export interface StaffAppearance {
   bodyType: BodyType;
   heightIn: number;        // 60-84
@@ -65,6 +72,12 @@ export interface StaffAppearance {
   facialHair: FacialHair;
   skinTone: number;        // 0-7
   clothing: ClothingStyle;
+  // v3B — all optional for backward compat with v1 saves
+  hairColor?: HairColor;
+  eyeColor?: EyeColor;
+  eyebrowStyle?: EyebrowStyle;
+  accessory?: Accessory;
+  tattoos?: TattoosLevel;
 }
 
 export interface StaffAttributes {
@@ -199,6 +212,32 @@ export const FACIAL_HAIR_LABEL: Record<FacialHair, string> = {
   mustache: 'Mustache', stubble: 'Stubble',
 };
 
+// ─── v3B Advanced Appearance labels ─────────────────────────────────────
+export const HAIR_COLOR_LABEL: Record<HairColor, string> = {
+  black: 'Black', brown: 'Brown', blonde: 'Blonde', red: 'Red',
+  auburn: 'Auburn', gray: 'Gray', white: 'White', bald: 'Bald',
+};
+export const EYE_COLOR_LABEL: Record<EyeColor, string> = {
+  brown: 'Brown', blue: 'Blue', green: 'Green', hazel: 'Hazel',
+  gray: 'Gray', amber: 'Amber',
+};
+export const EYEBROW_LABEL: Record<EyebrowStyle, string> = {
+  natural: 'Natural', thick: 'Thick', thin: 'Thin', arched: 'Arched', bushy: 'Bushy',
+};
+export const ACCESSORY_LABEL: Record<Accessory, string> = {
+  none: 'None', headset: 'Headset', visor: 'Visor', cap: 'Team Cap',
+  glasses: 'Glasses', sunglasses: 'Sunglasses',
+};
+export const TATTOOS_LABEL: Record<TattoosLevel, string> = {
+  none: 'None', subtle: 'Subtle', sleeve: 'Sleeve', heavy: 'Heavy',
+};
+
+export const HAIR_COLORS: HairColor[]    = ['black','brown','blonde','red','auburn','gray','white','bald'];
+export const EYE_COLORS: EyeColor[]      = ['brown','blue','green','hazel','gray','amber'];
+export const EYEBROW_STYLES: EyebrowStyle[] = ['natural','thick','thin','arched','bushy'];
+export const ACCESSORIES: Accessory[]    = ['none','headset','visor','cap','glasses','sunglasses'];
+export const TATTOOS_LEVELS: TattoosLevel[] = ['none','subtle','sleeve','heavy'];
+
 // ─── Background → attribute presets ─────────────────────────────────────
 // Each background biases the 10 attributes to fit that career path. User
 // can still tweak them in the wizard, but the starting point feels right.
@@ -266,6 +305,24 @@ export function defaultStaffAppearance(): StaffAppearance {
     facialHair: 'none',
     skinTone: 2,
     clothing: 'sideline_suit',
+    // v3B
+    hairColor: 'brown',
+    eyeColor: 'brown',
+    eyebrowStyle: 'natural',
+    accessory: 'none',
+    tattoos: 'none',
+  };
+}
+
+/** Returns appearance with v3B defaults filled in for v1 saves missing the new fields. */
+export function staffAppearanceWithDefaults(a: StaffAppearance): Required<StaffAppearance> {
+  return {
+    ...a,
+    hairColor:    a.hairColor    ?? 'brown',
+    eyeColor:     a.eyeColor     ?? 'brown',
+    eyebrowStyle: a.eyebrowStyle ?? 'natural',
+    accessory:    a.accessory    ?? 'none',
+    tattoos:      a.tattoos      ?? 'none',
   };
 }
 

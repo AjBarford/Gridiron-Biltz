@@ -118,6 +118,15 @@ import {
   BODY_TYPES as STAFF_BODY_TYPES, CLOTHING_STYLES, FACIAL_HAIRS,
   newStaffDraft, inheritedStaffDraft, buildAttributesFor, cycle as staffCycle,
   staffDisplayName,
+  // v3B Advanced Appearance (aliased to avoid clash with career.ts appearance arrays)
+  type HairColor as StaffHairColor, type EyeColor as StaffEyeColor,
+  type EyebrowStyle as StaffEyebrowStyle, type Accessory as StaffAccessory,
+  type TattoosLevel as StaffTattoosLevel,
+  HAIR_COLOR_LABEL as STAFF_HAIR_COLOR_LABEL, EYE_COLOR_LABEL as STAFF_EYE_COLOR_LABEL,
+  EYEBROW_LABEL, ACCESSORY_LABEL, TATTOOS_LABEL,
+  HAIR_COLORS as STAFF_HAIR_COLORS, EYE_COLORS as STAFF_EYE_COLORS,
+  EYEBROW_STYLES, ACCESSORIES, TATTOOS_LEVELS,
+  staffAppearanceWithDefaults,
 } from "./staffProfile";
 
 // ═══════════════════════════════════════════════════════
@@ -16753,6 +16762,28 @@ export class GameEngine {
     this._staffRowRects.push({ y, prev:[x, y, w, h], next:[0,0,0,0], fieldId });
   }
 
+  /** 2-column variant of `_drawStaffRow` — fits a label + ◀ value ▶ inside a column.
+   *  Used by Step 1 (Appearance) where 13 rows need to fit in one screen. */
+  private _drawStaffRowCol(x:number, y:number, w:number, label:string, value:string): void {
+    const c = this.ctx;
+    c.font='bold 10px "Arial Black",sans-serif'; c.fillStyle='rgba(255,255,255,0.6)';
+    c.textAlign='left'; c.fillText(label.toUpperCase(), x, y+15);
+    const vw = 180;
+    const vx = x + w - vw - 22;
+    c.fillStyle='rgba(255,255,255,0.06)'; c.strokeStyle='rgba(255,255,255,0.18)'; c.lineWidth=1;
+    c.beginPath(); c.roundRect(vx, y, vw, 24, 5); c.fill(); c.stroke();
+    c.font='bold 12px Arial'; c.fillStyle='#fff'; c.textAlign='center';
+    c.fillText(value, vx+vw/2, y+17);
+    c.font='bold 14px Arial'; c.fillStyle='rgba(255,255,255,0.85)';
+    c.fillText('◀', vx-12, y+17); c.fillText('▶', vx+vw+12, y+17);
+    c.textAlign='left';
+    this._staffRowRects.push({
+      y,
+      prev:[vx-22, y, 18, 24],
+      next:[vx+vw+4,  y, 18, 24],
+    });
+  }
+
   private _drawStaffRow(y:number, label:string, value:string): void {
     const c = this.ctx;
     const lx = 50, rx = CW - 50;
@@ -16862,16 +16893,37 @@ export class GameEngine {
       c.textAlign='left';
     }
     else if (this._staffWizStep === 1) {
-      // ── Appearance ──
-      const a = d.appearance;
-      this._drawStaffRow(y, 'Body Type', BODY_LABEL[a.bodyType]); y += ROW;
-      this._drawStaffRow(y, 'Height', `${Math.floor(a.heightIn/12)}\' ${a.heightIn%12}\"`); y += ROW;
-      this._drawStaffRow(y, 'Weight', `${a.weightLb} lb`); y += ROW;
-      this._drawStaffRow(y, 'Face',  `Preset ${a.faceIdx+1}`); y += ROW;
-      this._drawStaffRow(y, 'Hair',  `Style ${a.hairIdx+1}`); y += ROW;
-      this._drawStaffRow(y, 'Facial Hair', FACIAL_HAIR_LABEL[a.facialHair]); y += ROW;
-      this._drawStaffRow(y, 'Skin Tone', `Tone ${a.skinTone+1}`); y += ROW;
-      this._drawStaffRow(y, 'Clothing', CLOTHING_LABEL[a.clothing]); y += ROW;
+      // ── Appearance (2-column · 13 rows: 8 base + 5 v3B) ──
+      const a = staffAppearanceWithDefaults(d.appearance);
+      const colW = 440;
+      const lx = 30, rx = CW - 30 - colW;
+      const ROW2 = 32;
+      let cy = 82;
+      // Row helpers paired left/right; index order matches click handler below.
+      // Row 0 (L=0): Body Type   | (R=1): Hair Style
+      this._drawStaffRowCol(lx, cy, colW, 'Body Type',    BODY_LABEL[a.bodyType]);
+      this._drawStaffRowCol(rx, cy, colW, 'Hair Style',   `Style ${a.hairIdx+1}`); cy += ROW2;
+      // Row 1 (L=2): Height      | (R=3): Hair Color
+      this._drawStaffRowCol(lx, cy, colW, 'Height',       `${Math.floor(a.heightIn/12)}\' ${a.heightIn%12}\"`);
+      this._drawStaffRowCol(rx, cy, colW, 'Hair Color',   STAFF_HAIR_COLOR_LABEL[a.hairColor]); cy += ROW2;
+      // Row 2 (L=4): Weight      | (R=5): Eye Color
+      this._drawStaffRowCol(lx, cy, colW, 'Weight',       `${a.weightLb} lb`);
+      this._drawStaffRowCol(rx, cy, colW, 'Eye Color',    STAFF_EYE_COLOR_LABEL[a.eyeColor]); cy += ROW2;
+      // Row 3 (L=6): Face        | (R=7): Eyebrow Style
+      this._drawStaffRowCol(lx, cy, colW, 'Face',         `Preset ${a.faceIdx+1}`);
+      this._drawStaffRowCol(rx, cy, colW, 'Eyebrows',     EYEBROW_LABEL[a.eyebrowStyle]); cy += ROW2;
+      // Row 4 (L=8): Skin Tone   | (R=9): Facial Hair
+      this._drawStaffRowCol(lx, cy, colW, 'Skin Tone',    `Tone ${a.skinTone+1}`);
+      this._drawStaffRowCol(rx, cy, colW, 'Facial Hair',  FACIAL_HAIR_LABEL[a.facialHair]); cy += ROW2;
+      // Row 5 (L=10): Clothing   | (R=11): Accessory
+      this._drawStaffRowCol(lx, cy, colW, 'Clothing',     CLOTHING_LABEL[a.clothing]);
+      this._drawStaffRowCol(rx, cy, colW, 'Accessory',    ACCESSORY_LABEL[a.accessory]); cy += ROW2;
+      // Row 6 (L=12): Tattoos    | (R=—)
+      this._drawStaffRowCol(lx, cy, colW, 'Tattoos',      TATTOOS_LABEL[a.tattoos]); cy += ROW2;
+      // Hint
+      c.font='11px Arial'; c.fillStyle='rgba(255,255,255,0.45)'; c.textAlign='center';
+      c.fillText('Visual preview coming in spec 3C — values are saved on your profile now.', CW/2, 478);
+      c.textAlign='left';
     }
     else if (this._staffWizStep === 2) {
       // ── Philosophy ──
@@ -17027,15 +17079,28 @@ export class GameEngine {
         }
       }
       else if (step === 1) {
+        // v3B layout (left/right per row):
+        //   0 BodyType   | 1 HairIdx
+        //   2 Height     | 3 HairColor
+        //   4 Weight     | 5 EyeColor
+        //   6 FaceIdx    | 7 EyebrowStyle
+        //   8 SkinTone   | 9 FacialHair
+        //  10 Clothing   | 11 Accessory
+        //  12 Tattoos    | (no right neighbor)
         const a = d.appearance;
-        if (i===0) a.bodyType   = staffCycle(STAFF_BODY_TYPES, a.bodyType, dir);
-        else if (i===1) a.heightIn  = Math.max(60, Math.min(84, a.heightIn + dir));
-        else if (i===2) a.weightLb  = Math.max(140, Math.min(340, a.weightLb + dir*5));
-        else if (i===3) a.faceIdx   = (a.faceIdx + dir + 8) % 8;
-        else if (i===4) a.hairIdx   = (a.hairIdx + dir + 10) % 10;
-        else if (i===5) a.facialHair= staffCycle(FACIAL_HAIRS, a.facialHair, dir);
-        else if (i===6) a.skinTone  = (a.skinTone + dir + 8) % 8;
-        else if (i===7) a.clothing  = staffCycle(CLOTHING_STYLES, a.clothing, dir);
+        if (i===0)       a.bodyType    = staffCycle(STAFF_BODY_TYPES, a.bodyType, dir);
+        else if (i===1)  a.hairIdx     = (a.hairIdx + dir + 10) % 10;
+        else if (i===2)  a.heightIn    = Math.max(60, Math.min(84, a.heightIn + dir));
+        else if (i===3)  a.hairColor   = staffCycle(STAFF_HAIR_COLORS, (a.hairColor    ?? 'brown') as StaffHairColor, dir);
+        else if (i===4)  a.weightLb    = Math.max(140, Math.min(340, a.weightLb + dir*5));
+        else if (i===5)  a.eyeColor    = staffCycle(STAFF_EYE_COLORS,  (a.eyeColor     ?? 'brown') as StaffEyeColor, dir);
+        else if (i===6)  a.faceIdx     = (a.faceIdx + dir + 8) % 8;
+        else if (i===7)  a.eyebrowStyle= staffCycle(EYEBROW_STYLES,    (a.eyebrowStyle ?? 'natural') as StaffEyebrowStyle, dir);
+        else if (i===8)  a.skinTone    = (a.skinTone + dir + 8) % 8;
+        else if (i===9)  a.facialHair  = staffCycle(FACIAL_HAIRS,   a.facialHair, dir);
+        else if (i===10) a.clothing    = staffCycle(CLOTHING_STYLES, a.clothing, dir);
+        else if (i===11) a.accessory   = staffCycle(ACCESSORIES,    (a.accessory    ?? 'none') as StaffAccessory, dir);
+        else if (i===12) a.tattoos     = staffCycle(TATTOOS_LEVELS, (a.tattoos      ?? 'none') as StaffTattoosLevel, dir);
       }
       else if (step === 2) {
         if (i===0) d.philosophy.off      = staffCycle(OFF_PHILOSOPHIES, d.philosophy.off, dir);
@@ -17100,9 +17165,10 @@ export class GameEngine {
     c.fillText(`Identity: ${IDENTITY_LABEL[d.philosophy.identity]}`, lx, ly); ly+=28;
     c.font='bold 13px "Arial Black"'; c.fillStyle='#9ed0ff'; c.fillText('APPEARANCE', lx, ly); ly+=22;
     c.font='12px Arial'; c.fillStyle='rgba(255,255,255,0.85)';
-    const a = d.appearance;
+    const a = staffAppearanceWithDefaults(d.appearance);
     c.fillText(`${BODY_LABEL[a.bodyType]} build · ${Math.floor(a.heightIn/12)}'${a.heightIn%12}" · ${a.weightLb} lb`, lx, ly); ly+=18;
-    c.fillText(`${FACIAL_HAIR_LABEL[a.facialHair]} · ${CLOTHING_LABEL[a.clothing]}`, lx, ly); ly+=28;
+    c.fillText(`${STAFF_HAIR_COLOR_LABEL[a.hairColor]} hair · ${STAFF_EYE_COLOR_LABEL[a.eyeColor]} eyes · ${FACIAL_HAIR_LABEL[a.facialHair]}`, lx, ly); ly+=18;
+    c.fillText(`${CLOTHING_LABEL[a.clothing]} · ${ACCESSORY_LABEL[a.accessory]} · ${TATTOOS_LABEL[a.tattoos]} tattoos`, lx, ly); ly+=28;
     c.font='bold 13px "Arial Black"'; c.fillStyle='#9ed0ff'; c.fillText('CONTROL LEVEL', lx, ly); ly+=22;
     c.font='12px Arial'; c.fillStyle='rgba(255,255,255,0.85)';
     c.fillText(CONTROL_LABEL[d.controlLevel], lx, ly);
