@@ -281,9 +281,17 @@ Procedural 16-bit sprites generated at runtime — no sprite sheets, all frames 
 End-to-end staff identity wizard — runs after `franchise_new_role`, before `franchise_new_team`. New module `src/game/staffProfile.ts` defines all types + presets; new phases plug into the existing 5-place franchise-phase wiring.
 
 ### Phase chain
-- Custom: `franchise_new_role → franchise_staff_choice → franchise_staff_create → franchise_staff_summary → franchise_new_team`
+- Custom: `franchise_new_role → franchise_staff_choice → franchise_staff_preset → franchise_staff_create → franchise_staff_summary → franchise_new_team`
 - Existing: `franchise_new_role → franchise_staff_choice → franchise_new_team` (inherits coach/GM from team's `ROSTER_DB_2026[abbr].coaching`)
 - March-to-October: skips wizard entirely
+
+### Preset Picker (`franchise_staff_preset`, v3D)
+4×3 grid of archetype cards filtered by `_allowedStaffRoles()`. Each card shows a 56×72 2D pixel-art portrait + label + role pills + tagline. "🛠 BUILD FROM SCRATCH ▶" pill at bottom-center skips the preset and lands directly in the wizard with the role-default draft. Picking a preset calls `applyPresetToDraft(draft, preset)` which replaces background/personality/age/appearance/philosophy/attributes (preserves user-typed name fields, then enters wizard so user can refine).
+
+12 presets in `staffPresets.ts`: Old-School Coach · Players' Coach · Defensive Mastermind · Quarterback Whisperer · The Innovator · The Disciplinarian · Air Raid Architect · Smashmouth OC · Blitz-Crazy DC · Zone Master DC · Analytics GM · Old-Money Owner. Each declares `roles: StaffRole[]` so picker dedupes when parent role expands to multiple (e.g. coach → hc/oc/dc).
+
+### 2D Pixel-Art Portrait (`staffPortrait.ts`, v3C)
+Pure render function `drawStaffPortrait(ctx, x, y, w, h, appearance, opts?)` — NES/Tecmo Bowl style. 32×40 pixel grid scaled to fit, hard pixel edges (`ctx.imageSmoothingEnabled=false`). Layered: background → clothing → neck (+tattoos) → head shape → hair (10 silhouette variants × 8 colors) → eyebrows (5 styles) → eyes (whites + colored iris dots, 6 colors) → nose → mouth → facial hair (5 styles) → accessory overlay (none/glasses/sunglasses/visor/cap/headset). Used live in Step 1 of wizard (CW/2-40, y=312, 80×100) AND on every preset card.
 
 ### staffProfile.ts
 - **Types**: `StaffRole` (hc/oc/dc/gm/owner) · `StaffBackground` (5) · `StaffPersonality` (5) · `OffPhilosophy` (6) · `DefPhilosophy` (5) · `TeamIdentity` (5) · `ControlLevel` (5) · `BodyType` (4) · `ClothingStyle` (5) · `FacialHair` (5)

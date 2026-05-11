@@ -126,8 +126,11 @@ import {
   EYEBROW_LABEL, ACCESSORY_LABEL, TATTOOS_LABEL,
   HAIR_COLORS as STAFF_HAIR_COLORS, EYE_COLORS as STAFF_EYE_COLORS,
   EYEBROW_STYLES, ACCESSORIES, TATTOOS_LEVELS,
-  staffAppearanceWithDefaults,
+  staffAppearanceWithDefaults, defaultStaffAppearance,
 } from "./staffProfile";
+// Staff portrait (2D pixel-art preview) + archetype presets
+import { drawStaffPortrait } from "./staffPortrait";
+import { type StaffPreset, presetsForRole, applyPresetToDraft } from "./staffPresets";
 
 // ═══════════════════════════════════════════════════════
 //  CONSTANTS
@@ -656,6 +659,7 @@ export class GameEngine {
             "franchise_new_role",
             "franchise_new_team",
             "franchise_staff_choice",
+            "franchise_staff_preset",
             "franchise_staff_create",
             "franchise_staff_summary",
             "franchise_owner",
@@ -844,6 +848,7 @@ export class GameEngine {
           "franchise_new_role",
           "franchise_new_team",
           "franchise_staff_choice",
+          "franchise_staff_preset",
           "franchise_staff_create",
           "franchise_staff_summary",
           "franchise_owner",
@@ -998,6 +1003,7 @@ export class GameEngine {
     if (ph === "franchise_new_era")     { this.checkNewEraClick(x, y); return; }
     if (ph === "franchise_new_role")    { this.checkNewRoleClick(x, y); return; }
     if (ph === "franchise_staff_choice"){ this.checkStaffChoiceClick(x, y); return; }
+    if (ph === "franchise_staff_preset"){ this.checkStaffPresetClick(x, y); return; }
     if (ph === "franchise_staff_create"){ this.checkStaffCreateClick(x, y); return; }
     if (ph === "franchise_staff_summary"){ this.checkStaffSummaryClick(x, y); return; }
     if (ph === "franchise_new_team")    { this.checkNewTeamClick(x, y); return; }
@@ -5203,6 +5209,7 @@ export class GameEngine {
         "franchise_new_role",
         "franchise_new_team",
         "franchise_staff_choice",
+        "franchise_staff_preset",
         "franchise_staff_create",
         "franchise_staff_summary",
         "franchise_owner",
@@ -5335,8 +5342,8 @@ export class GameEngine {
       'franchise_stats', 'franchise_freeagency',
       'franchise_draft_lobby', 'franchise_draft', 'franchise_draft_class_edit',
       'franchise_slot_select', 'franchise_new_era', 'franchise_new_role',
-      'franchise_new_team', 'franchise_staff_choice', 'franchise_staff_create',
-      'franchise_staff_summary', 'franchise_owner', 'franchise_gm',
+      'franchise_new_team', 'franchise_staff_choice', 'franchise_staff_preset',
+      'franchise_staff_create', 'franchise_staff_summary', 'franchise_owner', 'franchise_gm',
       'franchise_coach', 'franchise_gameplan',
       'franchise_roster', 'franchise_boxscores', 'franchise_depthchart',
       'franchise_coaching_carousel',
@@ -5511,6 +5518,7 @@ export class GameEngine {
     else if (ph === "franchise_new_era")     this.rFranchiseNewEra();
     else if (ph === "franchise_new_role")    this.rFranchiseNewRole();
     else if (ph === "franchise_staff_choice")this.rFranchiseStaffChoice();
+    else if (ph === "franchise_staff_preset")this.rFranchiseStaffPreset();
     else if (ph === "franchise_staff_create")this.rFranchiseStaffCreate();
     else if (ph === "franchise_staff_summary")this.rFranchiseStaffSummary();
     else if (ph === "franchise_new_team")    this.rFranchiseNewTeam();
@@ -16714,8 +16722,112 @@ export class GameEngine {
           this._syncStaffName();
           this._staffWizStep = 0;
           this.clearActiveTextField();
-          this.state.phase='franchise_staff_create'; return;
+          // Route through preset picker first; user can pick an archetype OR
+          // tap "BUILD FROM SCRATCH ▶" to land directly in the wizard.
+          this.state.phase='franchise_staff_preset'; return;
         }
+      }
+    }
+  }
+
+  // ── 1.5) PRESET PICKER — 12 archetype cards + Build From Scratch ──────
+  //
+  // Layout: 4 cols × up to 3 rows of preset cards (210×120 each), each card
+  // showing a small 2D pixel-art portrait + label + tagline. Bottom-center
+  // pill-button "BUILD FROM SCRATCH ▶" jumps straight into the wizard with
+  // the role-default draft (no preset applied). Hit-test rects pushed to
+  // `_staffPresetRects` per render so the click handler matches drawn order.
+
+  private _staffPresetRects: { x:number; y:number; w:number; h:number; preset:StaffPreset|null }[] = [];
+
+  /** Returns the unique presets matching any allowed role (deduped by id). */
+  private _availablePresets(): StaffPreset[] {
+    const allowed = this._allowedStaffRoles();
+    const seen = new Set<string>();
+    const out: StaffPreset[] = [];
+    for (const role of allowed) {
+      for (const p of presetsForRole(role)) {
+        if (!seen.has(p.id)) { seen.add(p.id); out.push(p); }
+      }
+    }
+    return out.slice(0, 12); // cap to 4×3 grid
+  }
+
+  private rFranchiseStaffPreset(): void {
+    const c = this.ctx;
+    this._drawFranchiseBg(
+      'PICK AN ARCHETYPE',
+      'Start from a preset (recommended) or build your staff member from scratch.',
+    );
+    this._staffPresetRects = [];
+    const presets = this._availablePresets();
+    // 4 cols × up to 3 rows; card 210×120, gap 12
+    const COLS = 4, CW_CARD = 210, CH_CARD = 120, GAP = 12;
+    const gridW = COLS * CW_CARD + (COLS - 1) * GAP;
+    const gridX = (CW - gridW) / 2;
+    const gridY = 80;
+    for (let i = 0; i < presets.length; i++) {
+      const p = presets[i]!;
+      const col = i % COLS, row = Math.floor(i / COLS);
+      const cx = gridX + col * (CW_CARD + GAP);
+      const cy = gridY + row * (CH_CARD + GAP);
+      // Card bg
+      c.fillStyle = 'rgba(255,255,255,0.04)';
+      c.strokeStyle = 'rgba(120,200,160,0.45)';
+      c.lineWidth = 1.5;
+      c.beginPath(); c.roundRect(cx, cy, CW_CARD, CH_CARD, 8); c.fill(); c.stroke();
+      // Portrait (left side, 56×72) — merge overrides over defaults so all
+      // required appearance fields are present.
+      drawStaffPortrait(c, cx + 10, cy + 24, 56, 72,
+        { ...defaultStaffAppearance(), ...p.appearanceOverrides });
+      // Label
+      c.font = 'bold 13px "Arial Black",sans-serif'; c.fillStyle = '#fff';
+      c.textAlign = 'left';
+      c.fillText(p.label, cx + 76, cy + 30);
+      // Role pills
+      c.font = 'bold 9px Arial'; c.fillStyle = 'rgba(120,200,160,0.85)';
+      c.fillText(p.roles.map(r => r.toUpperCase()).join(' · '), cx + 76, cy + 46);
+      // Blurb (wrapped to ~120px)
+      c.font = '11px Arial'; c.fillStyle = 'rgba(255,255,255,0.75)';
+      const words = p.blurb.split(' ');
+      let line = ''; let ly = cy + 64;
+      for (const w of words) {
+        const t = line ? line + ' ' + w : w;
+        if (c.measureText(t).width > CW_CARD - 86) {
+          c.fillText(line, cx + 76, ly); line = w; ly += 14;
+        } else line = t;
+      }
+      if (line) c.fillText(line, cx + 76, ly);
+      // CTA hint at bottom
+      c.font = 'bold 10px "Arial Black"'; c.fillStyle = 'rgba(126,240,160,0.85)';
+      c.fillText('▶ APPLY', cx + 76, cy + CH_CARD - 10);
+      this._staffPresetRects.push({ x: cx, y: cy, w: CW_CARD, h: CH_CARD, preset: p });
+    }
+    // BUILD FROM SCRATCH pill (bottom center)
+    const btnW = 260, btnH = 36;
+    const bx = (CW - btnW) / 2, by = 484;
+    c.fillStyle = 'rgba(60,80,120,0.75)';
+    c.strokeStyle = 'rgba(180,200,240,0.6)'; c.lineWidth = 1.5;
+    c.beginPath(); c.roundRect(bx, by, btnW, btnH, 18); c.fill(); c.stroke();
+    c.font = 'bold 14px "Arial Black"'; c.fillStyle = '#fff';
+    c.textAlign = 'center';
+    c.fillText('🛠  BUILD FROM SCRATCH  ▶', CW / 2, by + 24);
+    c.textAlign = 'left';
+    this._staffPresetRects.push({ x: bx, y: by, w: btnW, h: btnH, preset: null });
+  }
+
+  private checkStaffPresetClick(mx: number, my: number): void {
+    if (this._backHit(mx, my)) { this.state.phase = 'franchise_staff_choice'; return; }
+    for (const r of this._staffPresetRects) {
+      if (mx >= r.x && mx <= r.x + r.w && my >= r.y && my <= r.y + r.h) {
+        if (r.preset && this._staffDraft) {
+          applyPresetToDraft(this._staffDraft, r.preset);
+          this._syncStaffName();
+        }
+        this._staffWizStep = 0;
+        this.clearActiveTextField();
+        this.state.phase = 'franchise_staff_create';
+        return;
       }
     }
   }
@@ -16922,7 +17034,14 @@ export class GameEngine {
       this._drawStaffRowCol(lx, cy, colW, 'Tattoos',      TATTOOS_LABEL[a.tattoos]); cy += ROW2;
       // Hint
       c.font='11px Arial'; c.fillStyle='rgba(255,255,255,0.45)'; c.textAlign='center';
-      c.fillText('Visual preview coming in spec 3C — values are saved on your profile now.', CW/2, 478);
+      c.fillText('Live portrait below updates as you cycle. 16-bit retro style.', CW/2, 472);
+      c.textAlign='left';
+      // ── Live 2D pixel-art portrait preview (Step 1 only) ──
+      const px = CW/2 - 40, py = 312, pw = 80, pH = 100;
+      drawStaffPortrait(c, px, py, pw, pH, d.appearance);
+      c.font='bold 9px "Arial Black",sans-serif'; c.fillStyle='rgba(255,255,255,0.55)';
+      c.textAlign='center';
+      c.fillText('LIVE PREVIEW', CW/2, py - 4);
       c.textAlign='left';
     }
     else if (this._staffWizStep === 2) {

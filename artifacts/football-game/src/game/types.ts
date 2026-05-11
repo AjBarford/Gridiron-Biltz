@@ -131,7 +131,7 @@ export type GamePhase =
   // Advanced Franchise & Eras
   | 'franchise_slot_select'
   | 'franchise_new_era' | 'franchise_new_role' | 'franchise_new_team'
-  | 'franchise_staff_choice' | 'franchise_staff_create' | 'franchise_staff_summary'
+  | 'franchise_staff_choice' | 'franchise_staff_preset' | 'franchise_staff_create' | 'franchise_staff_summary'
   | 'franchise_owner' | 'franchise_gm' | 'franchise_coach'
   | 'franchise_gameplan'
   // New roster / staff screens

@@ -1,0 +1,267 @@
+/**
+ * Old-school 2D pixel-art portrait renderer for Staff Identity profiles.
+ * Tecmo Bowl / NES Madden style: hard pixel edges, limited palette, no AA.
+ * Pure render function — takes an appearance object + canvas position/size,
+ * draws a 32×40 pixel-grid portrait scaled to fit.
+ */
+
+import {
+  type StaffAppearance,
+  staffAppearanceWithDefaults,
+} from "./staffProfile";
+
+// ─── Palettes (hex) ─────────────────────────────────────────────────────
+const SKIN: readonly string[] = [
+  '#f3d4b1', '#e3b890', '#d49b6f', '#b07a4f', '#8a5a35', '#6b4022', '#4a2a14', '#2e1808',
+];
+const HAIR: Record<string, string> = {
+  black:  '#1a1612', brown:  '#5a3a1f', blonde: '#d8b06c', red:    '#a43620',
+  auburn: '#7a3a1c', gray:   '#9a9a9a', white:  '#e8e8e8', bald:   'transparent',
+};
+const EYES: Record<string, string> = {
+  brown: '#4a2a10', blue:  '#3a78c8', green: '#3a8a4a',
+  hazel: '#8a6a30', gray:  '#7a8a90', amber: '#c89030',
+};
+const CLOTH: Record<string, string> = {
+  sideline_suit: '#1a2030', hoodie: '#2a2a2a', polo: '#1a4a8a',
+  formal: '#0a0a14', tracksuit: '#3a3a3a',
+};
+
+function darken(hex: string, by = 0.7): string {
+  const m = /^#([0-9a-f]{6})$/i.exec(hex);
+  if (!m) return hex;
+  const v = parseInt(m[1]!, 16);
+  const r = Math.max(0, Math.floor(((v >> 16) & 0xff) * by));
+  const g = Math.max(0, Math.floor(((v >> 8) & 0xff) * by));
+  const b = Math.max(0, Math.floor((v & 0xff) * by));
+  return '#' + ((r << 16) | (g << 8) | b).toString(16).padStart(6, '0');
+}
+
+/** Render a portrait into the given rect. Snaps to pixel grid for crispness. */
+export function drawStaffPortrait(
+  ctx: CanvasRenderingContext2D,
+  x: number, y: number, w: number, h: number,
+  appearance: StaffAppearance,
+  opts: { showFrame?: boolean } = {},
+): void {
+  const a = staffAppearanceWithDefaults(appearance);
+  const GW = 32, GH = 40;
+  const px = w / GW, py = h / GH;
+  const prevSmooth = ctx.imageSmoothingEnabled;
+  ctx.imageSmoothingEnabled = false;
+  const fill = (cx: number, cy: number, cw: number, ch: number, color: string): void => {
+    if (color === 'transparent') return;
+    ctx.fillStyle = color;
+    ctx.fillRect(Math.round(x + cx * px), Math.round(y + cy * py),
+                 Math.ceil(cw * px), Math.ceil(ch * py));
+  };
+
+  // Background
+  fill(0, 0, GW, GH, '#1a2538');
+  // Vignette top strip (sky)
+  fill(0, 0, GW, 6, '#243450');
+  fill(0, 6, GW, 1, '#1a2538');
+
+  // ─── Shoulders / clothing ─────────────────────────────────────────────
+  const cloth = CLOTH[a.clothing] ?? '#222';
+  fill(0, 33, GW, 7, cloth);
+  fill(2, 31, 28, 2, cloth);
+  // Collar accent (lighter band)
+  fill(11, 31, 10, 1, darken(cloth, 1.3));
+
+  // ─── Neck ─────────────────────────────────────────────────────────────
+  const skin = SKIN[a.skinTone] ?? SKIN[2]!;
+  fill(13, 28, 6, 5, skin);
+  fill(13, 32, 6, 1, darken(skin)); // shadow under chin
+
+  // Tattoos (visible neck/collar marks)
+  if (a.tattoos === 'sleeve' || a.tattoos === 'heavy') {
+    fill(13, 30, 1, 2, '#1a1a1a'); fill(18, 30, 1, 1, '#1a1a1a');
+  }
+  if (a.tattoos === 'heavy') {
+    fill(15, 31, 2, 1, '#1a1a1a'); fill(14, 33, 5, 1, '#1a1a1a');
+  }
+
+  // ─── Head (oval-ish blocky) ───────────────────────────────────────────
+  // Top arc
+  fill(10, 7, 12, 1, skin);
+  fill(9, 8, 14, 1, skin);
+  fill(8, 9, 16, 19, skin);
+  // Slight shadows on temples
+  fill(8, 22, 1, 4, darken(skin));
+  fill(23, 22, 1, 4, darken(skin));
+  // Chin
+  fill(11, 28, 10, 1, skin);
+
+  // ─── Hair ─────────────────────────────────────────────────────────────
+  const hairColor = HAIR[a.hairColor] ?? '#1a1612';
+  if (hairColor !== 'transparent') {
+    drawHair(a.hairIdx, fill, hairColor);
+  }
+
+  // ─── Eyebrows (above eye row at y=14-15) ──────────────────────────────
+  const browColor = hairColor === 'transparent' ? darken(skin, 0.6) : hairColor;
+  drawBrows(a.eyebrowStyle, fill, browColor);
+
+  // ─── Eyes (whites at y=15-16, iris dot) ───────────────────────────────
+  const eye = EYES[a.eyeColor] ?? '#4a2a10';
+  fill(11, 16, 3, 2, '#f4f0e8');
+  fill(18, 16, 3, 2, '#f4f0e8');
+  fill(12, 16, 1, 2, eye);
+  fill(19, 16, 1, 2, eye);
+
+  // ─── Nose ─────────────────────────────────────────────────────────────
+  fill(15, 19, 2, 3, darken(skin));
+  fill(15, 22, 2, 1, darken(skin, 0.85));
+
+  // ─── Mouth ────────────────────────────────────────────────────────────
+  fill(13, 25, 6, 1, '#5a2418');
+  fill(14, 26, 4, 1, darken(skin, 0.85));
+
+  // ─── Facial hair ──────────────────────────────────────────────────────
+  drawFacial(a.facialHair, fill, hairColor === 'transparent' ? '#3a2a1a' : hairColor);
+
+  // ─── Accessory (drawn after face so it sits on top) ───────────────────
+  drawAccessory(a.accessory, fill);
+
+  // ─── Frame (optional) ─────────────────────────────────────────────────
+  if (opts.showFrame !== false) {
+    ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(Math.round(x) + 0.5, Math.round(y) + 0.5,
+                   Math.round(w) - 1, Math.round(h) - 1);
+  }
+
+  ctx.imageSmoothingEnabled = prevSmooth;
+}
+
+// ─── Hair styles (10 variants — silhouette + crown shape) ───────────────
+type Fill = (cx: number, cy: number, cw: number, ch: number, color: string) => void;
+
+function drawHair(idx: number, fill: Fill, color: string): void {
+  const i = ((idx % 10) + 10) % 10;
+  switch (i) {
+    case 0: // Short crew
+      fill(9, 6, 14, 3, color); fill(8, 8, 1, 3, color); fill(23, 8, 1, 3, color);
+      break;
+    case 1: // Messy spikes
+      fill(9, 6, 14, 2, color);
+      fill(10, 4, 2, 2, color); fill(14, 5, 2, 1, color); fill(18, 4, 2, 2, color); fill(21, 5, 1, 1, color);
+      fill(8, 8, 1, 4, color); fill(23, 8, 1, 4, color);
+      break;
+    case 2: // Side part
+      fill(9, 6, 14, 3, color); fill(9, 9, 8, 1, color); fill(8, 8, 1, 4, color);
+      break;
+    case 3: // Slick back
+      fill(9, 7, 14, 3, color); fill(8, 8, 1, 3, color); fill(23, 8, 1, 3, color);
+      fill(11, 6, 10, 1, color);
+      break;
+    case 4: // Long flowing
+      fill(9, 6, 14, 4, color);
+      fill(7, 9, 2, 12, color); fill(23, 9, 2, 12, color);
+      break;
+    case 5: // Buzz cut
+      fill(10, 7, 12, 2, color); fill(9, 8, 14, 1, color);
+      break;
+    case 6: // Receding (sides only)
+      fill(8, 9, 3, 4, color); fill(21, 9, 3, 4, color);
+      break;
+    case 7: // Afro / curly tall
+      fill(8, 4, 16, 4, color); fill(7, 6, 18, 4, color);
+      fill(7, 9, 2, 4, color); fill(23, 9, 2, 4, color);
+      break;
+    case 8: // Mohawk
+      fill(14, 4, 4, 5, color); fill(15, 3, 2, 1, color);
+      fill(8, 8, 2, 3, color); fill(22, 8, 2, 3, color);
+      break;
+    case 9: // Cornrows / tight
+      for (let r = 0; r < 6; r += 2) fill(9 + r, 7, 1, 3, color);
+      for (let r = 0; r < 6; r += 2) fill(17 + r, 7, 1, 3, color);
+      fill(9, 6, 14, 1, color);
+      break;
+  }
+}
+
+function drawBrows(style: string, fill: Fill, color: string): void {
+  switch (style) {
+    case 'thick':
+      fill(11, 14, 3, 2, color); fill(18, 14, 3, 2, color); break;
+    case 'thin':
+      fill(11, 15, 3, 1, color); fill(18, 15, 3, 1, color); break;
+    case 'arched':
+      fill(11, 15, 1, 1, color); fill(12, 14, 2, 1, color);
+      fill(18, 14, 2, 1, color); fill(20, 15, 1, 1, color); break;
+    case 'bushy':
+      fill(10, 14, 4, 2, color); fill(18, 14, 4, 2, color); break;
+    case 'natural':
+    default:
+      fill(11, 15, 3, 1, color); fill(18, 15, 3, 1, color);
+  }
+}
+
+function drawFacial(style: string, fill: Fill, color: string): void {
+  switch (style) {
+    case 'mustache':
+      fill(13, 24, 6, 1, color); break;
+    case 'goatee':
+      fill(14, 26, 4, 2, color); break;
+    case 'stubble':
+      // sparse dots
+      fill(11, 26, 1, 1, color); fill(13, 27, 1, 1, color);
+      fill(15, 26, 1, 1, color); fill(17, 27, 1, 1, color); fill(19, 26, 1, 1, color);
+      break;
+    case 'beard':
+      fill(10, 24, 12, 1, color);
+      fill(10, 25, 12, 4, color);
+      fill(11, 29, 10, 1, color);
+      // re-paint mouth on top
+      fill(13, 25, 6, 1, '#5a2418');
+      break;
+    case 'none':
+    default: break;
+  }
+}
+
+function drawAccessory(style: string, fill: Fill): void {
+  switch (style) {
+    case 'glasses':
+      // Black frames
+      fill(10, 16, 5, 1, '#1a1a1a'); fill(10, 16, 1, 3, '#1a1a1a'); fill(14, 16, 1, 3, '#1a1a1a'); fill(10, 18, 5, 1, '#1a1a1a');
+      fill(17, 16, 5, 1, '#1a1a1a'); fill(17, 16, 1, 3, '#1a1a1a'); fill(21, 16, 1, 3, '#1a1a1a'); fill(17, 18, 5, 1, '#1a1a1a');
+      fill(15, 17, 2, 1, '#1a1a1a'); // bridge
+      break;
+    case 'sunglasses':
+      fill(10, 15, 5, 4, '#0a0a0a');
+      fill(17, 15, 5, 4, '#0a0a0a');
+      fill(15, 16, 2, 1, '#0a0a0a');
+      // glare highlight
+      fill(11, 16, 1, 1, '#3a8acc'); fill(18, 16, 1, 1, '#3a8acc');
+      break;
+    case 'visor':
+      fill(8, 13, 16, 1, '#1a1a1a');
+      fill(7, 14, 18, 1, '#0a0a0a');
+      break;
+    case 'cap':
+      // Crown
+      fill(8, 8, 16, 5, '#a02030');
+      fill(7, 12, 18, 1, '#a02030');
+      // Brim
+      fill(7, 13, 18, 1, '#1a1a1a');
+      fill(6, 14, 14, 1, '#1a1a1a');
+      // Logo dot
+      fill(15, 10, 2, 2, '#fff');
+      break;
+    case 'headset':
+      // Band over head
+      fill(9, 6, 14, 1, '#1a1a1a');
+      fill(8, 7, 1, 4, '#1a1a1a'); fill(23, 7, 1, 4, '#1a1a1a');
+      // Earpieces
+      fill(7, 11, 3, 5, '#2a2a2a'); fill(22, 11, 3, 5, '#2a2a2a');
+      // Boom mic
+      fill(7, 16, 1, 3, '#1a1a1a'); fill(7, 19, 4, 1, '#1a1a1a');
+      fill(11, 19, 1, 1, '#a03030'); // mic tip
+      break;
+    case 'none':
+    default: break;
+  }
+}
