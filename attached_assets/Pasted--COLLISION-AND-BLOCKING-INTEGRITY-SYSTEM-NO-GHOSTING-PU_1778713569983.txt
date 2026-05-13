@@ -1,0 +1,140 @@
+🧱 COLLISION AND BLOCKING INTEGRITY SYSTEM (NO GHOSTING)
+
+🎯 PURPOSE
+
+Prevent defensive players from clipping through offensive linemen sprites.
+
+A defender may only reach the quarterback by:
+
+* Running around the blocker
+* Winning with a pass-rush move
+* Splitting a gap if space is available
+* Beating a delayed assignment or missed pickup
+
+At no point should two players occupy the same physical space.
+
+⸻
+
+🛡️ HARD COLLISION RULE
+
+All offensive and defensive linemen are treated as solid bodies with collision boundaries.
+
+Rules:
+
+* No sprite can pass through another sprite.
+* Movement is redirected when a collision occurs.
+* Defenders must find a valid path around the blocker.
+* If a blocker is winning the rep, the defender’s forward movement is restricted.
+
+⸻
+
+📦 PLAYER COLLISION MODEL
+
+Each player has:
+
+CollisionBody
+- position (x, y)
+- width
+- height
+- velocity
+- mass
+- strength
+
+⸻
+
+🧠 ENGAGEMENT STATES
+
+Each trench matchup uses one of these states:
+
+1. Mirror – blocker stays in front of defender.
+2. Drive – blocker pushes defender backward.
+3. Edge Win – defender turns the corner.
+4. Inside Counter – defender crosses the blocker’s face.
+5. Disengage – defender breaks free.
+6. Stalemate – neither side gains clear leverage.
+
+Transitions depend on ratings, leverage, stamina, and user inputs.
+
+⸻
+
+🏈 REALISTIC PASS-RUSH PATHS
+
+Defenders must follow visible paths:
+
+* Bull rush through the blocker’s chest, compressing the pocket.
+* Rip/swim around the blocker’s outside shoulder.
+* Spin back inside.
+* Loop on stunts and twists.
+
+Even when the defender wins, the movement is continuous and visible rather than a teleport or clip-through.
+
+⸻
+
+⚙️ COLLISION RESOLUTION RULE
+
+When overlap is detected:
+
+1. Compute the penetration depth.
+2. Push players apart along the shortest valid direction.
+3. Preserve engagement if the blocker is still winning.
+4. Redirect the defender toward the best open path.
+
+This guarantees that all movement remains physically believable.
+
+⸻
+
+🧮 BLOCKING SUCCESS MODEL
+
+PassRushAdvantage = (Power + Finesse + Speed + Leverage) - (Strength + Technique + Awareness + Footwork)
+
+A positive advantage allows the defender to gain separation and attack the quarterback.
+
+⸻
+
+🏟️ VISUAL RESULTS
+
+Strong Offensive Line
+
+Examples such as the Detroit Lions should:
+
+* Maintain pocket depth longer
+* Redirect rushers wide
+* Handle stunts more effectively
+
+Weak Offensive Line
+
+Examples such as the Las Vegas Raiders should:
+
+* Lose leverage more often
+* Allow edge pressure sooner
+* Create inconsistent interior protection
+
+In both cases, defenders still beat blocks through visible football movements rather than passing through blockers.
+
+⸻
+
+🧠 USER PASS-RUSH BOOST INTEGRATION
+
+When the player uses the defensive boost button:
+
+* Temporarily increases pass-rush acceleration and move effectiveness
+* Does not disable collisions
+* Still requires a valid path around or through leverage
+
+This keeps the mechanic powerful but realistic.
+
+⸻
+
+🏆 FINAL RULE
+
+No player may ever pass through another player like a ghost.
+
+If a defender reaches the quarterback, the game must show a believable football action:
+
+* Edge bend
+* Inside counter
+* Bull-rush collapse
+* Stunt or twist success
+* Missed assignment
+
+This system ensures the trenches look and feel like real football while preserving the retro 2-D style of your game.
