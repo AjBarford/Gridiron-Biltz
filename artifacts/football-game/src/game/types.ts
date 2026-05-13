@@ -189,6 +189,35 @@ export interface Camera {
   shakeX: number; shakeY: number; shakeMag: number; shakeFade: number;
 }
 
+/**
+ * SMFE Phase B — locks pass intent at fire time.
+ * Created at throwBall() / doOffensePassAI() / checkdown sites; consumed by
+ * Play Resolver (decides commentary cause) and instant replay; cleared in endPlay().
+ */
+export type PassCause =
+  | 'pending'        // ball still in flight
+  | 'caught'         // intended (or any) receiver caught it
+  | 'dropped'        // on-target throw, receiver hands failed
+  | 'overthrown'     // ball landed beyond all receivers
+  | 'broken_up'      // defender contested + caused incompletion
+  | 'batted'         // tipped at line of scrimmage
+  | 'intercepted'    // defender caught it
+  | 'incomplete';    // generic / unknown (fallback)
+
+export interface ActivePassState {
+  /** Player.id of the receiver the QB targeted, or null if scramble-checkdown. */
+  intendedReceiverId: number | null;
+  /** Player.id of the throwing QB (used by stats hooks). */
+  qbId: number | null;
+  /** World-space target coordinates locked at fire time. */
+  targetX: number;
+  targetY: number;
+  /** s.phaseTimer at moment of release. */
+  releaseTime: number;
+  /** Updated as the play resolves; read by `_resolveIncompletePass(cause)`. */
+  cause: PassCause;
+}
+
 export interface GameState {
   phase: GamePhase;
   down: number; distance: number; fieldPosition: number; snapFieldPosition: number;
@@ -289,6 +318,8 @@ export interface GameState {
     home: { deepThrows: number; scrambles: number; checkdowns: number };
     away: { deepThrows: number; scrambles: number; checkdowns: number };
   };
+  /** SMFE Phase B — current pass envelope, or null if no pass live. */
+  activePassState: ActivePassState | null;
   // Catch window flash text (PERFECT CATCH!, DIVING GRAB!, etc.) + countdown
   catchWindowText: string;
   catchWindowTimer: number;

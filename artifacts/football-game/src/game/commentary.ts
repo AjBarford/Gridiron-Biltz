@@ -1,7 +1,11 @@
 export type CommentaryCtx =
   | 'touchdown' | 'sack' | 'big_run' | 'interception'
   | 'first_down' | 'incomplete' | 'kickoff' | 'big_pass'
-  | 'fumble';
+  | 'fumble'
+  // SMFE Phase B — context-specific incomplete variants. Resolver picks the
+  // right pool based on `ActivePassState.cause` so we never call an on-target
+  // drop "overthrown" again.
+  | 'overthrown' | 'dropped_pass' | 'broken_up' | 'batted';
 
 const PHRASES: Record<CommentaryCtx, string[]> = {
   touchdown: [
@@ -60,12 +64,37 @@ const PHRASES: Record<CommentaryCtx, string[]> = {
   ],
   incomplete: [
     'Incomplete. The ball falls harmlessly to the turf.',
-    'DROPPED! He had both hands on it and let it go!',
-    'Broken up brilliantly by the cornerback in coverage — nice play!',
-    'Overthrown — the pass falls well out of reach of the receiver.',
     'Can\'t connect on that down — they\'ll need to think about their options.',
-    'BATTED AWAY at the line! Excellent read by the linebacker!',
     'The receiver couldn\'t adjust — ball incomplete, clock stops.',
+    'No one home — the throw sails into open grass.',
+    'They\'ll have to come back to the huddle and try again.',
+  ],
+  overthrown: [
+    'Overthrown — the pass sails well past the receiver.',
+    'AIR-MAILED IT! That ball was nowhere near anyone in white.',
+    'WAY too much heat on that one — ball flies over his head.',
+    'He never gave his receiver a chance — overthrown badly.',
+    'That one\'s up in the cheap seats! The QB has to bring that down.',
+  ],
+  dropped_pass: [
+    'DROPPED! He had both hands on it and let it go!',
+    'Right through his hands! That\'s a catch he HAS to make!',
+    'OFF THE FINGERTIPS! The receiver will hear about that one.',
+    'Bobbled and lost — the ball was right there for the taking!',
+    'CAN\'T BELIEVE HE DROPPED THAT! A perfectly placed pass.',
+  ],
+  broken_up: [
+    'Broken up brilliantly by the corner — outstanding coverage!',
+    'PASS DEFENSED! The DB got there at the perfect moment.',
+    'Great play on the ball by the defender — incomplete.',
+    'The CB read it the whole way and knocked it loose at the catch point.',
+    'Beautifully contested — the receiver had no chance to corral it.',
+  ],
+  batted: [
+    'BATTED AWAY at the line! Excellent read by the lineman!',
+    'TIPPED AT THE LINE — never had a chance to get downfield.',
+    'KNOCKED DOWN! He got those long arms up at just the right time.',
+    'Deflected at the line of scrimmage — the rusher reads the throw.',
   ],
   kickoff: [
     'And we are officially underway — ball is in the air!',

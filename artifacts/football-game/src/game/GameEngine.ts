@@ -7,6 +7,7 @@ import type {
   JerseyType,
   NFLTeam,
   Particle,
+  PassCause,
   Play,
   PlayId,
   PlayTab,
@@ -19,7 +20,7 @@ import type {
 } from "./types";
 import { TEAMS } from "./teams";
 import { PLAYS, DEF_PLAYS } from "./plays";
-import { getCommentary } from "./commentary";
+import { getCommentary, type CommentaryCtx } from "./commentary";
 import {
   computeLighting, timeOfDayFromSetting,
   createWearGrid, applyNaturalWearPattern, registerPlayWear,
@@ -477,6 +478,11 @@ export class GameEngine {
   private activeSlider: string | null = null;
   /** True once the CPU QB has scrambled this play — prevents double-counting tendency. */
   private _qbScramblingThisPlay = false;
+  /** SMFE Phase B — set by doOffensePassAI when no receiver is open AND QB is mobile.
+   *  Honored at the top of doOffenseAI to bypass the throw and force a scramble. */
+  private _qbForceScramble = false;
+  /** s.phaseTimer at which the forced-scramble window expires (re-evaluate then). */
+  private _qbScrambleEndAt = 0;
   private prevModalPhase: GamePhase = "match_prep";
   /** Saved focused text field when opening Settings — restored on BACK. */
   private prevActiveTextField: TextFieldId = '';
@@ -1429,6 +1435,7 @@ export class GameEngine {
       playerOutTimer: 0,
       showStats: false,
       gameStats: {},
+      activePassState: null,
       qbTendency: {
         home: { deepThrows: 0, scrambles: 0, checkdowns: 0 },
         away: { deepThrows: 0, scrambles: 0, checkdowns: 0 },
@@ -1925,6 +1932,9 @@ export class GameEngine {
     this.ball.carrier = QB;
     s.snapFieldPosition = s.fieldPosition;
     this._qbScramblingThisPlay = false;
+    this._qbForceScramble = false;
+    this._qbScrambleEndAt = 0;
+    s.activePassState = null;
     // ── SPY ASSIGNMENT: if offense QB is a scrambler, one LB shadows the QB ──
     for (const p of this.players) p.isSpy = false; // clear previous spy
     const offQBForSpy = this.players.find((p) => p.role === 'QB' && p.isOffense);
@@ -3349,6 +3359,26 @@ export class GameEngine {
     const s = this.state,
       carrier = this.players.find((p) => p.isCarrier && !p.isTackled);
     if (!carrier) return;
+    // ── SMFE Phase B — FORCED SCRAMBLE ──
+    // doOffensePassAI sets _qbForceScramble when nobody is open AND the QB is mobile.
+    // Override the normal pass-AI path: take off, find space, re-evaluate after a beat.
+    if (this._qbForceScramble && carrier.role === "QB" && carrier.isCarrier) {
+      const flee = carrier.maxSpeed * 0.92;
+      // Bias forward + toward whichever sideline has more daylight (fewer defenders within 90px)
+      const upDefs = this.players.filter(p => !p.isOffense && !p.isTackled && p.y < FH/2 && Math.abs(p.x - carrier.x) < 110).length;
+      const dnDefs = this.players.filter(p => !p.isOffense && !p.isTackled && p.y >= FH/2 && Math.abs(p.x - carrier.x) < 110).length;
+      const lateralBias = upDefs <= dnDefs ? -36 : 36;
+      // Slight zig so QB doesn't run into a defender straight-line
+      const zig = Math.sin(s.phaseTimer * 4.5) * 18;
+      this.moveToward(carrier, carrier.x + 70, FH/2 + lateralBias + zig, flee, dt);
+      if (!this._qbScramblingThisPlay) {
+        this._qbScramblingThisPlay = true;
+        s.qbTendency[s.possession].scrambles++;
+      }
+      // Re-evaluate after window: clear flag, let normal AI run (may decide to throw on the run)
+      if (s.phaseTimer >= this._qbScrambleEndAt) this._qbForceScramble = false;
+      return;
+    }
     if (carrier.role === "QB" && s.selectedPlay && !s.selectedPlay.isRun) {
       const sx = PF_X0 + s.snapFieldPosition * YARD;
       // ─── Rating-driven QB AI ────────────────────────────────────────
@@ -3431,6 +3461,15 @@ export class GameEngine {
           this.ball.vz = (GRAVITY * tt) / 2;
           this.ball.spin = 14;
           this.ball.spinDir = dx > 0 ? 1 : -1;
+          // ── SMFE Phase B — lock pass envelope at fire time (CPU checkdown) ──
+          s.activePassState = {
+            intendedReceiverId: RB.id,
+            qbId: carrier.id,
+            targetX: RB.x,
+            targetY: RB.y,
+            releaseTime: s.phaseTimer,
+            cause: 'pending',
+          };
           s.phase = "ball_in_air";
           s.phaseTimer = 0;
           return;
@@ -3548,9 +3587,44 @@ export class GameEngine {
     const bestPick = (arch === 'Elite Adaptive' && scored.length > 1 && Math.random() < 0.30)
       ? scored[1]! : scored[0]!;
     const target = bestPick.wr;
-    const dx = target.x - QB.x;
-    const dy = target.y - QB.y;
-    const dist_ = bestPick.dist;
+
+    // ── SMFE Phase B — NO-ONE-OPEN SCRAMBLE DECISION ──
+    // Compute the actual (un-squared) separation of the chosen receiver from his nearest defender.
+    // If even the BEST option is blanketed AND the QB is mobile (and we're not desperate-late),
+    // abort the throw and force a scramble instead of forcing it into traffic.
+    let bestActualSep = 999;
+    for (const d of defs) {
+      const dd = Math.hypot(d.x - target.x, d.y - target.y);
+      if (dd < bestActualSep) bestActualSep = dd;
+    }
+    const qbSpd = rate(QB, "spd", 70);
+    const qbMobile = qbSpd >= 78 ||
+      arch === "Scrambler" || arch === "Mobile Passer" || arch === "Elite Adaptive";
+    // Don't abort if pressured AND immobile (just chuck it), or if desperate (late+down 7+)
+    const pressuredHere = defs.some((d) => d2(d.x, d.y, QB.x, QB.y) < 30);
+    if (bestActualSep < 22 && qbMobile && !desperate && !pressuredHere) {
+      this._qbForceScramble = true;
+      this._qbScrambleEndAt = s.phaseTimer + 1.2;
+      return;
+    }
+
+    // ── SMFE Phase B — LEAD THE RECEIVER ──
+    // Aim where the receiver WILL be when the ball arrives, not where he is right now.
+    // Without leading, every throw lands behind a moving WR — looks like the QB
+    // throws to the same spot every time.
+    const thpForLead = rate(QB, "thp", 70);
+    const cannonForLead = QB.style === "Cannon Arm" ? 0.10 : 0;
+    // Pre-compute throw speed estimate so we can predict ball flight time
+    const cpuSpdMultEst = bestPick.dist > 230 ? 1.28 : bestPick.score < -60 ? 0.68 : 1.0;
+    const throwSpdEst = PASS_SPD * (0.85 + (thpForLead - 70) / 180 + cannonForLead) * cpuSpdMultEst;
+    const leadT = bestPick.dist / throwSpdEst;
+    // 0.85× lead — high-AWR QBs lead more accurately, low-AWR QBs under-lead
+    const leadFactor = 0.55 + (awr - 70) / 200; // ~0.40..0.95
+    const aimX = target.x + target.vx * leadT * clamp(leadFactor, 0.30, 0.95);
+    const aimY = target.y + target.vy * leadT * clamp(leadFactor, 0.30, 0.95);
+    const dx = aimX - QB.x;
+    const dy = aimY - QB.y;
+    const dist_ = Math.sqrt(dx * dx + dy * dy) || bestPick.dist;
     // ── CPU auto-selects throw type based on situation ──
     s.throwType = dist_ > 230 || preferredDepth === 'deep' ? 'bullet'
                : bestPick.score < -60 ? 'lob'   // low score = contested/off-depth → lob
@@ -3598,6 +3672,15 @@ export class GameEngine {
     // Track QB tendency for mid-game defensive adaptations
     if (dist_ > 200) s.qbTendency[s.possession].deepThrows++;
     else if (target.role === 'RB') s.qbTendency[s.possession].checkdowns++;
+    // ── SMFE Phase B — lock pass envelope at fire time ──
+    s.activePassState = {
+      intendedReceiverId: target.id,
+      qbId: QB.id,
+      targetX: aimX,
+      targetY: aimY,
+      releaseTime: s.phaseTimer,
+      cause: 'pending',
+    };
     s.phase = "ball_in_air";
     s.phaseTimer = 0;
     if (dist_ > 280) {
@@ -3723,6 +3806,15 @@ export class GameEngine {
       s.catchWindowText = 'BACK SHOULDER!';
       s.catchWindowTimer = 1.8;
     }
+    // ── SMFE Phase B — lock pass envelope at fire time (user QB) ──
+    s.activePassState = {
+      intendedReceiverId: nearReceiver?.id ?? null,
+      qbId: QB.id,
+      targetX: target.x,
+      targetY: target.y,
+      releaseTime: s.phaseTimer,
+      cause: 'pending',
+    };
     this.passTarget = null;
     s.phase = "ball_in_air";
     s.phaseTimer = 0;
@@ -3869,13 +3961,20 @@ export class GameEngine {
               return;
             }
           }
-          this._resolveIncompletePass(resultText);
+          // SMFE Phase B — classify cause from how the ball arrived:
+          //   contested (defender within 30px) → defender broke it up
+          //   dive (ball arrived >28px past WR) → QB overthrew/missed his spot
+          //   else → ball was on target, receiver dropped it
+          const dropCause: PassCause = isContested ? 'broken_up'
+                                     : isDive      ? 'overthrown'
+                                                   : 'dropped';
+          this._resolveIncompletePass(resultText, dropCause);
         }
         return;
       }
 
-      // No receiver within range — true incomplete
-      this._resolveIncompletePass();
+      // No receiver within range — true overthrow (ball landed in open grass past everyone)
+      this._resolveIncompletePass("Incomplete Pass", 'overthrown');
       return;
     }
     const defs = this.players.filter(
@@ -3897,7 +3996,8 @@ export class GameEngine {
       }
     }
     if (s.phaseTimer > 6.5) {
-      this._resolveIncompletePass();
+      // Generic incomplete — ball came down with nobody close enough to anyone
+      this._resolveIncompletePass("Incomplete Pass", 'incomplete');
     }
   }
 
@@ -3923,9 +4023,27 @@ export class GameEngine {
   // This eliminates the "stat credited twice / commentary mismatched / phase
   // desync" class of bugs by funneling all three side effects through one path.
 
-  /** Pass falls incomplete (or is broken up). Just commentary + endPlay(0). */
-  private _resolveIncompletePass(resultText: string = "Incomplete Pass") {
-    this.showCommentary(getCommentary("incomplete"));
+  /** Pass falls incomplete (or is broken up). Just commentary + endPlay(0).
+   *  SMFE Phase B: routes commentary by `cause` so a drop never says "overthrown" again.
+   *  If `cause` omitted, falls back to `s.activePassState.cause` (set when ball lands)
+   *  or generic 'incomplete'. */
+  private _resolveIncompletePass(
+    resultText: string = "Incomplete Pass",
+    cause?: PassCause,
+  ) {
+    const s = this.state;
+    // Effective cause: explicit arg → envelope cause → 'incomplete'
+    const eff: PassCause = cause ?? s.activePassState?.cause ?? 'incomplete';
+    // Update envelope so any downstream consumer (replay, stats) sees the final cause
+    if (s.activePassState) s.activePassState.cause = eff;
+    // Map cause → commentary key
+    const key: CommentaryCtx =
+      eff === 'overthrown'   ? 'overthrown' :
+      eff === 'dropped'      ? 'dropped_pass' :
+      eff === 'broken_up'    ? 'broken_up' :
+      eff === 'batted'       ? 'batted' :
+                               'incomplete';
+    this.showCommentary(getCommentary(key));
     this.endPlay(0, resultText);
   }
 
@@ -4020,6 +4138,10 @@ export class GameEngine {
     const s = this.state;
     // Reset block tracking for next play
     this.hadEngagedBlock = false;
+    // SMFE Phase B — clear pass envelope + scramble flags for next play
+    s.activePassState = null;
+    this._qbForceScramble = false;
+    this._qbScrambleEndAt = 0;
     s.lastGainYards = gainYds;
     // Stadium System: register field wear at the carrier's final position
     this._registerWorldWear();
@@ -4930,6 +5052,55 @@ export class GameEngine {
         ol.engaged = false;
       } else {
         ol.engaged = false;
+      }
+    }
+
+    // ── HARD BODY COLLISION (OL ↔ DL/LB) ─────────────────────────────────
+    // The engagement loop above only resists DL motion when blockTarget matches
+    // and the block is "effective". If a defender slips assignment (or has no
+    // assigned blocker), they used to walk THROUGH offensive linemen like
+    // ghosts. This pass enforces simple positional separation: any OL center
+    // overlapping a DL/LB center within 14px gets pushed apart by mass ratio.
+    // Runs every frame regardless of block state — bodies cannot occupy the
+    // same space.
+    const olList = this.players.filter(p => olRoles.has(p.role) && !p.isTackled);
+    const dlList = this.players.filter(p => !p.isOffense && !p.isTackled && (p.role === 'DL' || p.role === 'LB'));
+    const COLLIDE_R = 14;     // body-overlap threshold (px)
+    const COLLIDE_R2 = COLLIDE_R * COLLIDE_R;
+    for (const ol of olList) {
+      for (const dl of dlList) {
+        const dxc = dl.x - ol.x;
+        const dyc = dl.y - ol.y;
+        const d2c = dxc * dxc + dyc * dyc;
+        if (d2c < 0.01 || d2c >= COLLIDE_R2) continue;
+        const dist = Math.sqrt(d2c);
+        const overlap = COLLIDE_R - dist;
+        const nx = dxc / dist;
+        const ny = dyc / dist;
+        // Mass ratio — heavier body pushes lighter further. Defender power-boost
+        // counts as extra mass so a shedding DL still moves the OL back.
+        const olMass = (ol.weight ?? 1.0) * 1.0;
+        const dlMass = (dl.weight ?? 1.0) * (dl.boostTimer > 0 ? 1.4 : 1.0);
+        const total = olMass + dlMass;
+        const dlPush = (olMass / total) * overlap;
+        const olPush = (dlMass / total) * overlap;
+        // Position separation
+        dl.x += nx * dlPush;
+        dl.y += ny * dlPush;
+        ol.x -= nx * olPush;
+        ol.y -= ny * olPush;
+        // Velocity damping along the collision normal — prevents tunnelling on
+        // next frame and feels like real contact. Tangential motion preserved.
+        const dlVn = dl.vx * nx + dl.vy * ny;
+        if (dlVn > 0) {
+          dl.vx -= dlVn * nx * 0.55;
+          dl.vy -= dlVn * ny * 0.55;
+        }
+        const olVn = ol.vx * nx + ol.vy * ny;
+        if (olVn < 0) {
+          ol.vx -= olVn * nx * 0.35;
+          ol.vy -= olVn * ny * 0.35;
+        }
       }
     }
   }

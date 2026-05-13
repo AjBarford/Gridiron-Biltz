@@ -153,7 +153,7 @@ Canvas-text-input bridge for PC/mobile/tablet (`GameEngine.ts` ~L994).
 - **Single OSK gate** — `shouldShowOnScreenKeyboard()` is the ONLY visibility gate; `_drawOSK()` and `_hitOSK()` both call it. Setting AUTO/ON/OFF affects ONLY the on-screen overlay, NEVER physical/native keyboards
 - **OSK** — QWERTY canvas overlay y=318..540. Sanitization strips all except letters/space/`'`/`-`/`.`. Field max: first/last/nick=25, pron=32
 
-## Play Resolver (SMFE Phase A — shipped)
+## Play Resolver (SMFE Phase A + B — shipped)
 
 Single source of truth for pass-play outcomes. Eliminates "stat credited twice / commentary mismatched / phase desync" bugs.
 
@@ -161,7 +161,19 @@ Single source of truth for pass-play outcomes. Eliminates "stat credited twice /
 - **Rule**: Any site that ends a pass play (incomplete / drop / INT / fumble) MUST call one of these. Never call `showCommentary` + `addStat` + `switchPossession` + `s.phase=` in-line
 - `liveReturn=true` = tip-INT runback (stays live); `liveReturn=false` = standard pick (switchPossession + phase=turnover)
 - `fumble` commentary key added to `commentary.ts` (was previously mislabeled as `interception` at hit-stick fumble site)
-- Phases B-E (PlayState envelope, CatchSystem, BlockingSystem) planned — see SMFE spec in `attached_assets/`
+
+### Phase B — ActivePassState envelope (shipped)
+Locks pass intent at fire time so commentary, stats, and replay all read from one source of truth.
+- **`ActivePassState`** in `types.ts`: `{ intendedReceiverId, qbId, targetX, targetY, releaseTime, cause }`. Lives on `s.activePassState | null`.
+- **Set at 3 fire sites**: `throwBall()` (user QB) · `doOffensePassAI()` (CPU pass) · checkdown branch in `doOffenseAI()`. Cleared in `endPlay()` + `setupPlay()`.
+- **`PassCause`** union: `pending | caught | dropped | overthrown | broken_up | batted | intercepted | incomplete`. `_resolveIncompletePass(text?, cause?)` reads cause and routes to the right commentary pool.
+- **Commentary split** (`commentary.ts`): `incomplete` no longer mixes pools. Now 5 keys — `overthrown`, `dropped_pass`, `broken_up`, `batted`, `incomplete` (generic only). Drop site classifies cause from catch-context (`isContested → broken_up`, `isDive → overthrown`, else `dropped`).
+- **CPU QB receiver leading**: `doOffensePassAI` now aims at `wr.x + wr.vx * t * leadFactor` (high-AWR QBs lead more accurately, ~0.40–0.95×). Previously aimed at receiver's frozen position so every throw landed behind a moving WR.
+- **CPU QB no-one-open scramble**: if best receiver's actual separation < 22px AND QB is mobile (`spd ≥ 78` or arch ∈ Scrambler/Mobile/Elite Adaptive) AND not desperate-late, set `_qbForceScramble = true` and abort throw. `doOffenseAI` honors flag at top: bias forward + toward sideline with fewer defenders, re-evaluate after 1.2s.
+- **OL ↔ DL/LB hard body collision** at end of `doBlockers()`: bodies within 14px get pushed apart by mass ratio (DL boost counts as +40% mass). Velocity damped along collision normal. Runs every frame regardless of block state — defenders can no longer ghost through unblocked OL.
+
+### Phase C-E (planned)
+PlayState envelope · CatchSystem · BlockingSystem — see SMFE spec in `attached_assets/`
 
 ## Career Creation Wizard (6-step v3)
 
