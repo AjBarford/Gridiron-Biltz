@@ -203,6 +203,25 @@ export interface Camera {
  * Created at throwBall() / doOffensePassAI() / checkdown sites; consumed by
  * Play Resolver (decides commentary cause) and instant replay; cleared in endPlay().
  */
+// SMFE Phase C — PlayState envelope. Single source of truth for the per-play
+// lifecycle. Set in setupPlay, mutated at known transitions (snap/release/
+// catch/tackle/score), cleared in endPlay. Subsystems that previously read
+// scattered booleans (isCarrier, ball.inFlight, phase) can now read this.
+export type PlayKind = 'run' | 'pass' | 'screen' | 'option' | 'special';
+export type BallStatus = 'with_qb' | 'in_air' | 'with_carrier' | 'loose' | 'dead';
+export type PlayEvent =
+  | 'snap' | 'handoff' | 'release' | 'catch' | 'tackle'
+  | 'fumble' | 'interception' | 'touchdown' | 'incomplete' | 'sack';
+export interface PlayState {
+  playId: string | null;        // selectedPlay.id at snap
+  kind: PlayKind;
+  snapClock: number;            // s.timeRemaining seconds at snap (read-only after init)
+  ballStatus: BallStatus;
+  primaryCarrierId: number | null;
+  lastEvent: PlayEvent;
+  lastEventAt: number;          // s.phaseTimer of the most recent transition
+}
+
 export type PassCause =
   | 'pending'        // ball still in flight
   | 'caught'         // intended (or any) receiver caught it
@@ -329,6 +348,8 @@ export interface GameState {
   };
   /** SMFE Phase B — current pass envelope, or null if no pass live. */
   activePassState: ActivePassState | null;
+  /** SMFE Phase C — current play envelope, or null between plays. */
+  activePlayState: PlayState | null;
   // Catch window flash text (PERFECT CATCH!, DIVING GRAB!, etc.) + countdown
   catchWindowText: string;
   catchWindowTimer: number;

@@ -182,8 +182,25 @@ Full no-ghosting trench fight. Defenders must beat blocks via visible football m
 - **Hard collision pass** (Phase B) still runs every frame at end of `doBlockers` — guarantees no two bodies overlap regardless of engagement state.
 - Strong OLs (Lions-tier str/awr) now consistently mirror; weak OLs (Raiders-tier) lose edges sooner and give up bull-rush collapses. Result is rating-driven without scripting outcomes.
 
-### Phase C-E (planned)
-PlayState envelope · CatchSystem · enhanced rating fields (separate technique/footwork ratings instead of awr/spd proxies) — see SMFE spec in `attached_assets/`
+### Phase C — PlayState envelope (shipped, foundation only)
+Single source of truth for per-play lifecycle. Lives on `s.activePlayState | null`.
+- **`PlayState`** in `types.ts`: `{ playId, kind:'run'|'pass'|'screen'|'option'|'special', snapClock, ballStatus:'with_qb'|'in_air'|'with_carrier'|'loose'|'dead', primaryCarrierId, lastEvent, lastEventAt }`
+- Set in `setupPlay` (kind derived from `selectedPlay.isRun`/`category`, snapClock=`s.timeRemaining`, lastEvent='snap'). Cleared in `endPlay`.
+- No consumers wired yet — Phase D will route subsystems (commentary/replay/HUD) through the envelope instead of scattered booleans.
+
+### Phase D-E (planned)
+CatchSystem · WR state machine (PRE_SNAP→ROUTE_RUNNING→BALL_TRACKING→CATCH_ATTEMPT→AFTER_CATCH/BLOCKING) · enhanced rating fields (separate technique/footwork instead of awr/spd proxies) — see SMFE spec in `attached_assets/`
+
+## Other Recent Gameplay Polish
+
+### Smart Receiver Targeting (User QB throws)
+`throwBall()` now snaps the throw target to the nearest WR/TE/RB within 90px of cursor and LEADS them with `receiver.vel × tFlight × leadFactor` (leadFactor 0.40–1.0 scaled by QB AWR). Smart-targeted throws get a 15% accuracy bonus (jitter ×0.85). Falls back to raw cursor when no receiver is in radius — preserves throwaways.
+
+### Carrier Swarm Pursuit (Defensive AI)
+At top of `doAI`, when carrier is past LOS by >22px, every defender within 320px (and not user-controlled) gets a velocity nudge directly toward the carrier scaled by linear urgency falloff (`d.maxSpeed × ds.speed × 0.85 × urgency`). Sits OUTSIDE the per-formation switch so a 30-yard breakaway is hunted by the entire defense, not just the deep S. Applies even when user controls offense — defenders never get lazy because a human is at the wheel.
+
+### Run-Play Downfield Blocking
+`blockerFilter` extended on `isRunPlay` to include WR/TE/non-carrier RB. Dynamic block-target reassignment (after `blockTime > 0.4s`) picks each skill player's nearest non-OL defender ahead of the carrier (within 70px behind, max 220px away) using a `taken` set so blockers don't double-up. Sets `routeActive = false` when a target is found — receivers abandon their route to convoy the runner. **Note**: `d2()` in this file returns Euclidean distance (misleading name); never wrap in `Math.sqrt()`.
 
 ## Career Creation Wizard (6-step v3)
 

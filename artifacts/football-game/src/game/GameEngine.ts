@@ -1439,6 +1439,7 @@ export class GameEngine {
       showStats: false,
       gameStats: {},
       activePassState: null,
+      activePlayState: null,
       qbTendency: {
         home: { deepThrows: 0, scrambles: 0, checkdowns: 0 },
         away: { deepThrows: 0, scrambles: 0, checkdowns: 0 },
@@ -1564,6 +1565,27 @@ export class GameEngine {
       cy = FH / 2;
     const play = s.selectedPlay!;
     const userOnOffense = s.possession === s.controlledTeam;
+
+    // ── SMFE Phase C — initialize PlayState envelope ──────────────────────
+    // Single source of truth for per-play lifecycle. Updated at known
+    // transitions (release/catch/tackle/etc.) and cleared in endPlay().
+    {
+      const cat = play.category;
+      const kind: import("./types").PlayKind =
+        play.isRun ? 'run'
+        : cat === 'screen' ? 'screen'
+        : cat === 'option' ? 'option'
+        : 'pass';
+      s.activePlayState = {
+        playId: play.id,
+        kind,
+        snapClock: s.timeRemaining,
+        ballStatus: 'with_qb',
+        primaryCarrierId: null,
+        lastEvent: 'snap',
+        lastEventAt: 0,
+      };
+    }
 
     // ── CPU coordinator: pick a defense when the user is on offense ──
     if (userOnOffense) {
@@ -3772,7 +3794,39 @@ export class GameEngine {
     const QB = this.players.find((p) => p.role === "QB" && p.isCarrier);
     if (!QB || QB.isTackled) return;
     const s = this.state;
-    const target = this.passTarget ?? this.s2w(this.mouse.x, this.mouse.y);
+    const rawTarget = this.passTarget ?? this.s2w(this.mouse.x, this.mouse.y);
+    // ── SMART RECEIVER TARGETING ───────────────────────────────────────
+    // The user aims with the mouse, but raw pixel-perfect aim feels broken
+    // because receivers are MOVING — by the time the ball arrives they're
+    // already past the click point. Snap to the nearest receiver within a
+    // forgiveness radius and LEAD them with their velocity over flight time
+    // (lead factor scales with QB AWR — high IQ QBs lead more accurately).
+    // Falls back to raw cursor when no receiver is close (allows throwaways).
+    const awr = rate(QB, "awr", 70);
+    const tha = rate(QB, "tha", 70);
+    const SNAP_RADIUS = 90;
+    const eligibleReceivers = this.players.filter(
+      p => p.isOffense && !p.isTackled && !p.isCarrier &&
+           (p.role === 'WR' || p.role === 'TE' || p.role === 'RB')
+    );
+    const snapTo = eligibleReceivers
+      // d2() returns Euclidean distance directly — no sqrt needed.
+      .map(r => ({ r, d: d2(r.x, r.y, rawTarget.x, rawTarget.y) }))
+      .filter(o => o.d < SNAP_RADIUS)
+      .sort((a, b) => a.d - b.d)[0]?.r;
+    let target = rawTarget;
+    if (snapTo) {
+      // Estimate flight time at base pass speed, then lead receiver
+      const dRaw = d2(QB.x, QB.y, snapTo.x, snapTo.y) || 1;
+      const baseSpd0 = PASS_SPD * (0.85 + (rate(QB, "thp", 70) - 70) / 180);
+      const tFlight = dRaw / baseSpd0;
+      // Lead factor: 0.55 at AWR 60 → 0.95 at AWR 99 (more accurate leading)
+      const leadFactor = clamp(0.45 + (awr - 60) / 80, 0.40, 1.0);
+      target = {
+        x: snapTo.x + snapTo.vx * tFlight * leadFactor,
+        y: snapTo.y + snapTo.vy * tFlight * leadFactor,
+      };
+    }
     const dx = target.x - QB.x,
       dy = target.y - QB.y,
       dist_ = Math.sqrt(dx * dx + dy * dy) || 1;
@@ -3784,7 +3838,6 @@ export class GameEngine {
     const spdMult = s.throwType === 'bullet' ? 1.28 : s.throwType === 'lob' ? 0.68 : 1.0;
     // User throw: thp scales speed; Cannon Arm style stacks on top
     const thp = rate(QB, "thp", 70);
-    const tha = rate(QB, "tha", 70);
     const cannon = QB.style === "Cannon Arm" ? 0.10 : 0;
     const baseSpd = PASS_SPD * (0.85 + (thp - 70) / 180 + cannon) * spdMult;
     // ── RELEASE TIMING QUALITY ──
@@ -3801,8 +3854,12 @@ export class GameEngine {
     else                     { timingAccMult = 1.35; releaseLabel = 'PRESSURE!'; }
     if (releaseLabel) { s.catchWindowText = releaseLabel; s.catchWindowTimer = 1.5; }
     s.passAimTimer = 0;
-    // Accuracy jitter: tha rating + timing quality modifier
-    const baseJitter = (100 - tha) * 0.22 * timingAccMult;
+    // Accuracy jitter: tha rating + timing quality modifier.
+    // Smart-targeted throws get a small accuracy bonus (15%) — locking on a
+    // receiver tightens the cone vs raw cursor aim that requires precise wrist work.
+    const targetingBonus = snapTo ? 0.85 : 1.0;
+    const baseJitter = (100 - tha) * 0.22 * timingAccMult * targetingBonus;
+    void awr;
     const jx = rnd(-baseJitter, baseJitter);
     const jy = rnd(-baseJitter, baseJitter);
     QB.isCarrier = false;
@@ -4167,6 +4224,8 @@ export class GameEngine {
     this.hadEngagedBlock = false;
     // SMFE Phase B — clear pass envelope + scramble flags for next play
     s.activePassState = null;
+    // SMFE Phase C — clear play envelope (re-initialized at next setupPlay)
+    s.activePlayState = null;
     this._qbForceScramble = false;
     this._qbScrambleEndAt = 0;
     // SMFE Trench System — clear stunt pairings (re-assigned next setupPlay)
@@ -4672,6 +4731,33 @@ export class GameEngine {
     // aiPassRush slider affects rush speed (0.6-1.4x multiplier)
     const rushMult = 0.6 + (this.state.sliders.aiPassRush / 100) * 0.8;
 
+    // ── CARRIER SWARM PURSUIT ──────────────────────────────────────────
+    // When the ball is loose downfield (carrier past LOS), every off-screen
+    // and idle defender hustles directly at the carrier. This sits OUTSIDE
+    // formation logic so a 30-yard breakaway isn't tracked by only the deep
+    // safety — the whole defense becomes pursuit. Important: applies even
+    // when the user controls the offense (defenders don't get lazy because
+    // a human is at the wheel). Skips user-controlled defender + tackled.
+    if (carrier && !carrier.isTackled) {
+      const losX = PF_X0 + this.state.snapFieldPosition * YARD;
+      const carrierPastLOS = carrier.x - losX > 22;
+      if (carrierPastLOS) {
+        for (const d of this.players) {
+          if (d.isOffense || d.isTackled || d.isUserControlled) continue;
+          // NOTE: d2() in this file is Euclidean (misleading name) — use directly.
+          const dist = d2(d.x, d.y, carrier.x, carrier.y);
+          if (dist < 1 || dist > 320) continue;
+          const dxC = (carrier.x - d.x) / dist;
+          const dyC = (carrier.y - d.y) / dist;
+          // Closer defenders chase harder; falloff is linear
+          const urgency = clamp(1 - dist / 320, 0.15, 1.0);
+          const accel = d.maxSpeed * ds.speed * 0.85 * urgency;
+          d.vx += dxC * accel * dt;
+          d.vy += dyC * accel * dt;
+        }
+      }
+    }
+
     for (const p of this.players) {
       if (p.isUserControlled || p.isTackled || p.isOffense) continue;
       const spd = p.maxSpeed * ds.speed * rushMult;
@@ -5043,8 +5129,55 @@ export class GameEngine {
       if (olRoles.has(p.role)) return true;
       if (!isRunPlay && p.role === 'TE') return true;
       if (!isRunPlay && p.role === 'RB' && !p.isCarrier && !p.routeActive) return true;
+      // ── RUN-PLAY DOWNFIELD BLOCKING ──
+      // On run plays, every non-carrier skill player (WR/TE/non-carrier RB)
+      // joins the convoy. After ~0.4s release window, they pick the nearest
+      // unblocked defender ahead of the carrier and engage. Creates the
+      // "second-level convoy" feel that makes long runs possible.
+      if (isRunPlay && p.role === 'TE' && !p.isCarrier) return true;
+      if (isRunPlay && p.role === 'WR' && !p.isCarrier) return true;
+      if (isRunPlay && p.role === 'RB' && !p.isCarrier) return true;
       return false;
     };
+
+    // ── RUN-PLAY DYNAMIC BLOCK TARGETING ──
+    // OL keep their static blockTarget assignments; WR/TE/non-carrier RB get
+    // a dynamic assignment each frame on run plays — pick nearest non-OL
+    // defender in front of (or near) the carrier.
+    if (isRunPlay && blockTime > 0.4) {
+      const carrier = this.players.find(p => p.isCarrier && !p.isTackled);
+      if (carrier) {
+        const downfieldDefs = this.players.filter(d =>
+          !d.isOffense && !d.isTackled &&
+          (d.role === 'CB' || d.role === 'S' || d.role === 'LB' || d.role === 'DL')
+        );
+        // Track which defenders are already targeted by an OL/blocker this frame
+        const taken = new Set<number>();
+        for (const ol of this.players.filter(blockerFilter)) {
+          if (olRoles.has(ol.role) && ol.blockTarget != null) taken.add(ol.blockTarget);
+        }
+        for (const skill of this.players) {
+          if (skill.isCarrier || skill.isTackled || !skill.isOffense) continue;
+          if (skill.role !== 'WR' && skill.role !== 'TE' && skill.role !== 'RB') continue;
+          // Pick nearest available defender that's threatening the carrier's path
+          const candidates = downfieldDefs
+            .filter(d => !taken.has(d.id))
+            // Prefer defenders ahead of or near the carrier (within 70px behind)
+            .filter(d => d.x > carrier.x - 70)
+            // d2() returns Euclidean distance directly — no sqrt needed.
+            .map(d => ({ d, dist: d2(skill.x, skill.y, d.x, d.y) }))
+            .sort((a, b) => a.dist - b.dist);
+          if (candidates.length > 0 && candidates[0]!.dist < 220) {
+            skill.blockTarget = candidates[0]!.d.id;
+            taken.add(candidates[0]!.d.id);
+            // Stop running the route — switch to blocking
+            skill.routeActive = false;
+          } else {
+            skill.blockTarget = null;
+          }
+        }
+      }
+    }
 
     for (const ol of this.players.filter(blockerFilter)) {
       let targetId = ol.blockTarget;
