@@ -269,6 +269,16 @@ Logic-only modules; thin `_renderWearOverlay` / `_renderLightingOverlay` / `_ren
 
 Procedural 16-bit sprites generated at runtime — no sprite sheets, all frames cached in offscreen canvases. `paletteForTeam(team, skin?, overrides?)` → 11-channel palette (number color auto-contrast). `bodyKindForRole(role)` → lean/compact/normal/wide/xwide. `SpriteAnim`: idle/run/throw/catch/tackle/dive/celebrate × 4 facings (left = mirrored right). Cache key `palette|body|anim|frame|facing|number` (~200–500 frames real footprint). Default anim derived from speed/tackled state; engine sets `(p as any).spriteAnim = 'throw'` etc. for one-frame triggers. `rPlayers()` does shadow → sprite → label/SPY/ball/outline/tackled/name/stamina. `ctx.imageSmoothingEnabled = false`; canvas CSS `image-rendering: pixelated`. ~1320 cached `drawImage`/sec at 60 fps.
 
+## Play Resolver (SMFE Phase A)
+
+Single source of truth for pass-play outcomes — eliminates the "stat credited twice / commentary mismatched / phase desync" class of bugs by funneling all three side effects through one path.
+
+- **Location**: 3 private methods on `GameEngine` (`_resolveIncompletePass` · `_resolveInterception` · `_resolveFumble`) just above `endPlay()`. Will move to `play/PlayResolver.ts` in Phase C once the API is stable.
+- **Rule**: Any site that ends a pass play (incomplete / drop / INT / fumble) MUST call one of these — never call `showCommentary` + `addStat` + `switchPossession` + `s.phase=` in-line.
+- **`_resolveInterception` flag `liveReturn`**: `true` = tip-INT runback (stays live, possession flip happens at tackle/score) · `false` = standard pick (switchPossession + phase=turnover).
+- **`fumble` commentary key** added to `commentary.ts` (was previously mislabeled as `interception` at the hit-stick fumble site).
+- Phases B-E (PlayState envelope, CatchSystem, BlockingSystem) are planned follow-ups — see SMFE spec in `attached_assets/`.
+
 ## Gotchas
 
 - `team.primary / team.secondary / team.textColor` — NOT `color1/color2`

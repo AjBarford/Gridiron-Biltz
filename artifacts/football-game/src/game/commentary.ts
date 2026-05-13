@@ -1,6 +1,7 @@
 export type CommentaryCtx =
   | 'touchdown' | 'sack' | 'big_run' | 'interception'
-  | 'first_down' | 'incomplete' | 'kickoff' | 'big_pass';
+  | 'first_down' | 'incomplete' | 'kickoff' | 'big_pass'
+  | 'fumble';
 
 const PHRASES: Record<CommentaryCtx, string[]> = {
   touchdown: [
@@ -71,6 +72,13 @@ const PHRASES: Record<CommentaryCtx, string[]> = {
     'Deep kick — the returner sets up at the twenty-yard line.',
     'Touchback! Ball placed at the twenty — offense takes over.',
     'High and deep — bounces into the end zone. Touchback called.',
+  ],
+  fumble: [
+    'FUMBLE! The ball is on the ground — and the defense recovers!',
+    'STRIPPED! He never had control — and the defense pounces on it!',
+    'BALL OUT! That hit jarred it loose — TURNOVER!',
+    'COUGHED IT UP! What a hit — and the defense recovers the football!',
+    'PUNCHED OUT! The defender ripped that ball free — fumble recovered!',
   ],
 };
 

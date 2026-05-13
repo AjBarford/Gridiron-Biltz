@@ -3854,35 +3854,28 @@ export class GameEngine {
         } else {
           // ── BALL TIP: contested drops have ~22% chance of tipping to a nearby defender ──
           if (isContested && Math.random() < 0.22) {
-            let tipDef: typeof defPlayers[0] | null = nearestDef;
+            const tipDef: typeof defPlayers[0] | null = nearestDef;
             // Only award tip-INT if defender is close enough to plausibly grab it
             if (tipDef && nearestDefDist < 52) {
-              this.spawnParts(bestRec.x, bestRec.y, 14, "#ff8844", "hit");
-              this.spawnParts(bestRec.x, bestRec.y,  8, "#ffe066", "star");
-              this.addStat(tipDef, "ints", 1);
-              const qb = this.players.find((pl) => pl.role === "QB" && pl.isOffense);
-              if (qb) { this.addStat(qb, "passAtt", 1); this.addStat(qb, "passInt", 1); }
-              tipDef.isCarrier  = true;
-              tipDef.isOffense  = true;
-              tipDef.facingRight = false;
-              tipDef.isUserControlled = !userOnOffense;
-              this.ball.inFlight = false;
-              this.ball.landed   = false;
-              this.ball.carrier  = tipDef;
-              this.showCommentary(getCommentary("interception"));
-              s.phase = "live";
+              // Sparkle FX before the resolver fires the standard hit splash
+              this.spawnParts(bestRec.x, bestRec.y, 8, "#ffe066", "star");
+              this._resolveInterception({
+                defender: tipDef,
+                location: { x: bestRec.x, y: bestRec.y },
+                userOnOffense,
+                liveReturn: true,
+                particles: { count: 14, color: "#ff8844" },
+              });
               return;
             }
           }
-          this.showCommentary(getCommentary("incomplete"));
-          this.endPlay(0, resultText);
+          this._resolveIncompletePass(resultText);
         }
         return;
       }
 
       // No receiver within range — true incomplete
-      this.showCommentary(getCommentary("incomplete"));
-      this.endPlay(0, "Incomplete Pass");
+      this._resolveIncompletePass();
       return;
     }
     const defs = this.players.filter(
@@ -3894,32 +3887,17 @@ export class GameEngine {
         this.ball.z < 14 &&
         this.ball.vz < 0
       ) {
-        // Stat credit before possession flips
-        this.addStat(def, "ints", 1);
-        const qb = this.players.find((pl) => pl.role === "QB");
-        if (qb) {
-          this.addStat(qb, "passAtt", 1);
-          this.addStat(qb, "passInt", 1);
-        }
-        def.isCarrier = true;
-        def.isOffense = true;
-        def.facingRight = false;
-        def.isUserControlled = !userOnOffense;
-        this.ball.inFlight = false;
-        this.ball.carrier = def;
-        this.spawnParts(def.x, def.y, 14, "#ff4444", "hit");
-        this.showCommentary(getCommentary("interception"));
-        s.turnoverText = "⚡ INTERCEPTION!";
-        this.switchPossession();
-        s.resultText = "Intercepted!";
-        s.phase = "turnover";
-        s.phaseTimer = 0;
+        this._resolveInterception({
+          defender: def,
+          location: { x: def.x, y: def.y },
+          userOnOffense,
+          liveReturn: false,
+        });
         return;
       }
     }
     if (s.phaseTimer > 6.5) {
-      this.showCommentary(getCommentary("incomplete"));
-      this.endPlay(0, "Incomplete Pass");
+      this._resolveIncompletePass();
     }
   }
 
@@ -3936,6 +3914,105 @@ export class GameEngine {
       else if (gain >= 15) this.showCommentary(getCommentary("big_run"));
       this.endPlay(gain, "");
     }
+  }
+
+  // ─── PLAY RESOLVER (SMFE Phase A) ────────────────────
+  // Single source of truth for pass-play outcomes. Every site that ends a pass
+  // play (incomplete / drop / interception / fumble) MUST call one of these —
+  // never call showCommentary + addStat + switchPossession + phase= in-line.
+  // This eliminates the "stat credited twice / commentary mismatched / phase
+  // desync" class of bugs by funneling all three side effects through one path.
+
+  /** Pass falls incomplete (or is broken up). Just commentary + endPlay(0). */
+  private _resolveIncompletePass(resultText: string = "Incomplete Pass") {
+    this.showCommentary(getCommentary("incomplete"));
+    this.endPlay(0, resultText);
+  }
+
+  /**
+   * Defender intercepts the pass.
+   *  - liveReturn=true: defender becomes carrier, play stays live (tip-INT runback)
+   *  - liveReturn=false: switchPossession + phase=turnover (standard pick)
+   * Always: credits passAtt + passInt to QB and ints to defender (single site),
+   * mutates ball + carrier flags, fires particles + commentary.
+   */
+  private _resolveInterception(opts: {
+    defender: Player;
+    location: { x: number; y: number };
+    userOnOffense: boolean;
+    liveReturn: boolean;
+    particles?: { count: number; color: string };
+  }) {
+    const { defender, location, userOnOffense, liveReturn } = opts;
+    const s = this.state;
+    // ── Stat credit (single site — was duplicated in 3 places) ──
+    this.addStat(defender, "ints", 1);
+    const qb = this.players.find((p) => p.role === "QB" && p.isOffense);
+    if (qb) {
+      this.addStat(qb, "passAtt", 1);
+      this.addStat(qb, "passInt", 1);
+    }
+    // ── Possession transfer ──
+    defender.isCarrier = true;
+    defender.isOffense = true;
+    defender.facingRight = false;
+    defender.isUserControlled = !userOnOffense;
+    this.ball.inFlight = false;
+    this.ball.landed = false;
+    this.ball.carrier = defender;
+    // ── FX + commentary ──
+    const p = opts.particles ?? { count: 14, color: "#ff4444" };
+    this.spawnParts(location.x, location.y, p.count, p.color, "hit");
+    this.showCommentary(getCommentary("interception"));
+    // ── Phase routing ──
+    if (liveReturn) {
+      // Tip-INT: play continues live; possession flip happens at tackle/score
+      s.phase = "live";
+    } else {
+      s.turnoverText = "⚡ INTERCEPTION!";
+      this.switchPossession();
+      s.resultText = "Intercepted!";
+      s.phase = "turnover";
+      s.phaseTimer = 0;
+    }
+  }
+
+  /**
+   * Carrier fumbles and defender recovers. Single site for fumble outcome.
+   * Note: stat-credit hooks (forcedFumbles / fumblesRec) are TODO — current
+   * engine doesn't track them yet. Possession flip + commentary + FX unified.
+   */
+  private _resolveFumble(opts: {
+    carrier: Player;
+    recoverer: Player;
+    location: { x: number; y: number };
+  }) {
+    const { carrier, recoverer, location } = opts;
+    const s = this.state;
+    // ── Carrier loses the ball ──
+    carrier.isTackled = true;
+    carrier.vx = 0;
+    carrier.vy = 0;
+    carrier.isCarrier = false;
+    // ── Defender recovers at contact point ──
+    this.ball.x = location.x;
+    this.ball.y = location.y;
+    this.ball.inFlight = false;
+    this.ball.landed = false;
+    this.ball.vx = 0;
+    this.ball.vy = 0;
+    this.ball.carrier = recoverer;
+    // ── FX + commentary (was mislabeled as 'interception' before SMFE) ──
+    this.spawnParts(location.x, location.y, 18, "#ff4444", "hit");
+    this.spawnParts(location.x, location.y, 12, "#ffe066", "star");
+    this.camera.shakeMag = 16;
+    this.showCommentary(getCommentary("fumble"));
+    // ── Possession + phase ──
+    s.turnoverText = "💥 FUMBLE — RECOVERED!";
+    s.resultText = "Forced fumble!";
+    this.switchPossession();
+    s.phase = "turnover";
+    s.phaseTimer = 0;
   }
 
   // ─── END PLAY ────────────────────────────────────────
@@ -5068,28 +5145,14 @@ export class GameEngine {
         else if (defSpd < 80) tackleType = 'shoulder';
         // Hit-Stick fumble chance (~22%) — clean turnover, defender recovers on the spot
         if (tackleType === 'hitstick' && Math.random() < 0.22) {
-          carrier.isTackled = true;
-          carrier.vx = 0; carrier.vy = 0;
-          carrier.isCarrier = false;
-          // Defender immediately recovers the loose ball at the contact point
-          this.ball.x = carrier.x;
-          this.ball.y = carrier.y;
-          this.ball.inFlight = false;
-          this.ball.landed = false;
-          this.ball.vx = 0; this.ball.vy = 0;
-          this.ball.carrier = def;
-          this.spawnParts(carrier.x, carrier.y, 18, "#ff4444", "hit");
-          this.spawnParts(carrier.x, carrier.y, 12, "#ffe066", "star");
-          this.camera.shakeMag = 16;
-          this.showCommentary(getCommentary("interception"));
-          this.state.turnoverText = "💥 FUMBLE — RECOVERED!";
-          this.state.resultText = "Forced fumble!";
-          this.switchPossession();
+          this._resolveFumble({
+            carrier,
+            recoverer: def,
+            location: { x: carrier.x, y: carrier.y },
+          });
           this.state.lastTackleType = 'hitstick';
           this.state.lastTackleHudTimer = 2.4;
           def.hitStickTimer = 0;
-          this.state.phase = "turnover";
-          this.state.phaseTimer = 0;
           break;
         }
         carrier.isTackled = true;
