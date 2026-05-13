@@ -172,8 +172,18 @@ Locks pass intent at fire time so commentary, stats, and replay all read from on
 - **CPU QB no-one-open scramble**: if best receiver's actual separation < 22px AND QB is mobile (`spd ≥ 78` or arch ∈ Scrambler/Mobile/Elite Adaptive) AND not desperate-late, set `_qbForceScramble = true` and abort throw. `doOffenseAI` honors flag at top: bias forward + toward sideline with fewer defenders, re-evaluate after 1.2s.
 - **OL ↔ DL/LB hard body collision** at end of `doBlockers()`: bodies within 14px get pushed apart by mass ratio (DL boost counts as +40% mass). Velocity damped along collision normal. Runs every frame regardless of block state — defenders can no longer ghost through unblocked OL.
 
+### Trench System (shipped — Collision & Blocking Integrity spec)
+Full no-ghosting trench fight. Defenders must beat blocks via visible football moves; never clip through OL.
+- **`_passRushAdvantage(def, ol)`** — spec formula `(Power + Finesse + Speed + Leverage) − (Strength + Technique + Awareness + Footwork)` mapped to existing rating fields (power=str, finesse=psr, leverage=awr, technique≈awr, footwork≈spd). Normalized /4. Boost adds +18 (acceleration only — never disables collisions).
+- **6 engagement states** on `Player.rushState`: `mirror` (OL holding) · `drive` (bull) · `edge_win` (rip/swim around outside) · `inside_counter` (spin across face) · `disengage` (rusher wins free) · `stalemate`. Picked from advantage + `rushMove` in `doBlockers` engagement loop.
+- **Visible motion nudges** per state — drive pushes OL back + DL forward; edge_win arcs DL outside via vy; inside_counter crosses inside; disengage bursts forward. All velocity nudges, no teleports.
+- **4 pass-rush moves** assigned in `setupPlay` from ratings: bull (str≥80) · swim (spd≥78 + psr≥75) · rip (psr≥80) · spin (awr≥75 + psr≥70). Mirrored to `Player.rushMove`. Existing approach trajectories (sin-wave swim, arc rip, spin reversal) unchanged.
+- **Stunts/twists** on `zone_blitz` + `nickel_blitz` only — `_stuntPairs` pairs adjacent DLs in `setupPlay`; at t≥0.4s they swap target lanes via `Player.stuntPartner` lookup in `doAI` DL block. Visible sin-arc loop.
+- **Hard collision pass** (Phase B) still runs every frame at end of `doBlockers` — guarantees no two bodies overlap regardless of engagement state.
+- Strong OLs (Lions-tier str/awr) now consistently mirror; weak OLs (Raiders-tier) lose edges sooner and give up bull-rush collapses. Result is rating-driven without scripting outcomes.
+
 ### Phase C-E (planned)
-PlayState envelope · CatchSystem · BlockingSystem — see SMFE spec in `attached_assets/`
+PlayState envelope · CatchSystem · enhanced rating fields (separate technique/footwork ratings instead of awr/spd proxies) — see SMFE spec in `attached_assets/`
 
 ## Career Creation Wizard (6-step v3)
 

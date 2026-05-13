@@ -45,7 +45,16 @@ export interface Player {
   hitStickTimer: number;  // seconds remaining in hit-stick attempt window
   // ── Named state machines (cosmetic — drives debug/replay labels) ─
   blockerState?: 'idle' | 'engaged' | 'holding' | 'losing' | 'resetting';
-  rushState?: 'stance' | 'engage' | 'shear' | 'break' | 'sack';
+  // SMFE Trench System — 6 engagement states from spec, plus pre-snap stance + post-sack
+  // Legacy aliases ('engage'/'shear'/'break') kept so older replay/save data parses.
+  rushState?: 'stance' | 'mirror' | 'drive' | 'edge_win' | 'inside_counter'
+            | 'disengage' | 'stalemate' | 'sack'
+            | 'engage' | 'shear' | 'break';
+  // Active pass-rush move this play; assigned in setupPlay → applied in doAI + doBlockers
+  rushMove?: 'bull' | 'swim' | 'rip' | 'spin';
+  // Stunt partner id — when set, two DL/LB swap target lanes after t=0.4s
+  // (loops outside while partner crosses inside). Populated only on blitz calls.
+  stuntPartner?: number | null;
   // Optional 2026 roster DB snapshot — undefined for players w/o a DB match.
   // Read by AI for situational decisions (QB pressure response, target choice, accuracy).
   ratings?: RatedPlayer;

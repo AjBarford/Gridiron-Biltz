@@ -568,6 +568,9 @@ export class GameEngine {
   private hadEngagedBlock = false;
   /** Pass rush move type per defender id — assigned fresh each play at setupPlay() */
   private rushMoves = new Map<number, 'bull' | 'swim' | 'rip' | 'spin'>();
+  // SMFE Trench System — paired defender ids that swap rush lanes mid-play
+  // (loops outside while partner crosses inside). Populated for blitz calls.
+  private _stuntPairs: Array<[number, number]> = [];
 
   // Slider positions (y relative to CH/2)
   private readonly SLIDERS: SliderDef[] = [
@@ -1949,6 +1952,7 @@ export class GameEngine {
     // ── RUSH MOVE ASSIGNMENT: each DL gets a signature pass rush move based on ratings ──
     // Assigned fresh each play; used in doAI() to vary lateral trajectories on pass plays.
     this.rushMoves.clear();
+    this._stuntPairs = [];
     for (const p of this.players.filter(pl => !pl.isOffense && (pl.role === 'DL' || pl.role === 'LB'))) {
       const psr = rate(p, 'psr', 70), str = rate(p, 'str', 70);
       const spd = rate(p, 'spd', 70), awr = rate(p, 'awr', 70);
@@ -1959,6 +1963,29 @@ export class GameEngine {
       else if (awr >= 75 && psr >= 70) move = 'spin';   // quick thinker — spin move
       else move = (['bull', 'swim', 'rip', 'spin'] as const)[p.id % 4];
       this.rushMoves.set(p.id, move);
+      p.rushMove = move;          // mirror onto Player so doBlockers can read without map lookup
+      p.stuntPartner = null;      // reset every play
+    }
+    // ── STUNT / TWIST ASSIGNMENT (blitz formations only) ──
+    // Pair two adjacent DLs so they swap lanes at t≈0.4s. One loops outside
+    // while the other crosses underneath — classic E/T or T/E twist. Only fires
+    // on aggressive defensive calls so it stays a situational change-up.
+    const defCall = s.selectedDefPlay?.id;
+    if (defCall === 'zone_blitz' || defCall === 'nickel_blitz') {
+      const dls = this.players
+        .filter(p => !p.isOffense && p.role === 'DL' && !p.isTackled)
+        .sort((a, b) => a.y - b.y); // top → bottom
+      // Pair the top two and the bottom two when we have 4 DL on the field.
+      if (dls.length >= 2) {
+        this._stuntPairs.push([dls[0].id, dls[1].id]);
+        dls[0].stuntPartner = dls[1].id;
+        dls[1].stuntPartner = dls[0].id;
+      }
+      if (dls.length >= 4) {
+        this._stuntPairs.push([dls[2].id, dls[3].id]);
+        dls[2].stuntPartner = dls[3].id;
+        dls[3].stuntPartner = dls[2].id;
+      }
     }
     s.phase = "pre_snap";
     s.phaseTimer = 0;
@@ -4142,6 +4169,8 @@ export class GameEngine {
     s.activePassState = null;
     this._qbForceScramble = false;
     this._qbScrambleEndAt = 0;
+    // SMFE Trench System — clear stunt pairings (re-assigned next setupPlay)
+    this._stuntPairs = [];
     s.lastGainYards = gainYds;
     // Stadium System: register field wear at the carrier's final position
     this._registerWorldWear();
@@ -4820,7 +4849,20 @@ export class GameEngine {
           const t = this.state.phaseTimer;
           const rm = this.rushMoves.get(p.id) ?? 'bull';
           const sideDir = p.y < FH / 2 ? -1 : 1;
-          if (rm === 'swim' && t > 0.30) {
+          // ── STUNT / TWIST EXECUTION ──
+          // If this rusher has a stunt partner, after t≥0.4s they swap rush
+          // lanes: the inside player loops outside while the outside player
+          // crosses underneath. Creates believable T/E or E/T twists.
+          if (p.stuntPartner != null && t > 0.4) {
+            const partner = this.players.find(q => q.id === p.stuntPartner);
+            if (partner && !partner.isTackled) {
+              // Swap aim toward partner's original lane y
+              targetY = partner.y;
+              // Add a visible arc so the loop is readable (sin wave 0→0 over 0.4–1.0s)
+              const arcT = clamp((t - 0.4) / 0.6, 0, 1);
+              targetY += -sideDir * 18 * Math.sin(arcT * Math.PI);
+            }
+          } else if (rm === 'swim' && t > 0.30) {
             // Swim move: dip around blocker with a lateral wave
             targetY += sideDir * 34 * Math.sin(Math.max(0, t - 0.30) * 2.4);
           } else if (rm === 'rip') {
@@ -4898,6 +4940,29 @@ export class GameEngine {
       p.vy = (p.vy / s) * spd;
     }
     p.facingRight = dx > 0;
+  }
+
+  // SMFE Trench System — Pass-rush advantage formula (spec):
+  //   PassRushAdvantage = (Power + Finesse + Speed + Leverage)
+  //                     - (Strength + Technique + Awareness + Footwork)
+  // Positive = defender winning the rep; negative = blocker winning. Boost
+  // adds +18 (acceleration bonus, NOT a collision-disable per spec). All
+  // ratings come from the live `Player.ratings` snapshot via `rate()`,
+  // defaulting to 70 when the rating is missing.
+  private _passRushAdvantage(def: Player, ol: Player): number {
+    const power    = rate(def, 'str', 70);
+    const finesse  = rate(def, 'psr', 70);
+    const speed    = rate(def, 'spd', 70);
+    const leverage = rate(def, 'awr', 70);
+    const strength  = rate(ol, 'str', 70);
+    const technique = rate(ol, 'awr', 70);  // proxy: awareness drives technique
+    const awareness = rate(ol, 'awr', 70);
+    const footwork  = rate(ol, 'spd', 70);  // proxy: speed drives footwork
+    // Normalize by 4 so the score stays in roughly the ±25 range (similar
+    // magnitude to the old blockScore formula — keeps resistFactor calibrated).
+    const raw = (power + finesse + speed + leverage)
+              - (strength + technique + awareness + footwork);
+    return raw / 4 + (def.boostTimer > 0 ? 18 : 0);
   }
 
   // Gap-based blocking: A/B/C gaps; climbs to second level (LBs) after 2s
@@ -5010,30 +5075,81 @@ export class GameEngine {
       const approachSpeed = ol.role === 'RB' ? 160 : 90;
 
       if (dist_ < engageRange && blockEffective) {
-        // ── BlockWin formula: OL (str/blk/awr) vs DL (prs/str/spd) ──
-        // Positive blockScore = OL winning, negative = DL winning
-        const olStr = rate(ol, 'str', 70), olAwr = rate(ol, 'awr', 70);
-        const dlPsr = rate(def, 'psr', 70), dlStr2 = rate(def, 'str', 70), dlSpd2 = rate(def, 'spd', 70);
-        // OL: str × 0.60 + awr × 0.40  vs  DL: psr × 0.50 + str × 0.30 + spd × 0.20
-        const blockScore = (olStr * 0.60 + olAwr * 0.40)
-                         - (dlPsr * 0.50 + dlStr2 * 0.30 + dlSpd2 * 0.20);
-        // resistFactor: 0.12 = OL dominant (rusher nearly stopped), 0.70 = DL dominant (barely slowed)
-        let resistFactor = clamp(0.45 - blockScore / 70, 0.12, 0.70);
-        // Power-Boost shed: defender pushes through the block — mostly ignores OL
-        if (def.boostTimer > 0) resistFactor = Math.max(resistFactor, 0.85);
+        // ── SMFE TRENCH SYSTEM ─────────────────────────────────────────────
+        // Spec formula:
+        //   PassRushAdvantage = (Power + Finesse + Speed + Leverage)
+        //                     - (Strength + Technique + Awareness + Footwork)
+        // We approximate the missing rating fields from what the player DB
+        // actually carries: power=str, finesse=psr, leverage=awr (situational),
+        // strength=str, technique≈awr, footwork≈spd.
+        const adv = this._passRushAdvantage(def, ol);
+        // Engagement state derived from rush move + advantage. Each state has
+        // a distinct visible motion path the spec requires (no teleporting).
+        const move = def.rushMove ?? this.rushMoves.get(def.id) ?? 'bull';
+        const sideDir = def.y < FH / 2 ? -1 : 1;  // outside shoulder (top=−, bottom=+)
+        let state: NonNullable<Player['rushState']>;
+        if (adv > 14 && blockTime > 0.6)         state = 'disengage';     // defender breaks free
+        else if (Math.abs(adv) <= 6)             state = 'stalemate';     // neither side wins
+        else if (adv > 0 && move === 'bull')     state = 'drive';         // push OL backward
+        else if (adv > 0 && (move === 'swim' || move === 'rip'))
+                                                 state = 'edge_win';      // turn the corner
+        else if (adv > 0 && move === 'spin')     state = 'inside_counter';// cross OL face
+        else                                     state = 'mirror';        // OL holding firm
+
+        // Velocity resistance — derived from advantage. `adv` is defender-positive
+        // (positive = DL winning the rep), so we ADD adv to the base so a winning
+        // rusher retains MORE of his velocity. Range: 0.15 (OL dominant, rusher
+        // nearly stopped) → 0.78 (DL dominant, barely slowed). Matches old feel.
+        let resistFactor = clamp(0.46 + adv / 80, 0.15, 0.78);
+        if (def.boostTimer > 0) resistFactor = Math.max(resistFactor, 0.88);
         def.vx *= resistFactor;
         def.vy *= resistFactor;
+
+        // ── VISIBLE FOOTBALL MOVEMENT ─────────────────────────────────────
+        // Each engagement state injects a small velocity nudge so the rep
+        // *looks* like the spec move (bull collapse, edge bend, inside cross,
+        // disengage burst). No teleports — these are continuous accelerations.
+        const nudge = 90 * dt; // px/s² applied across one frame
+        if (state === 'drive') {
+          // Bull rush — push OL backward (toward QB) while DL keeps marching.
+          ol.vx -= nudge * 1.4;
+          def.vx += nudge * 0.6;
+        } else if (state === 'edge_win') {
+          // Rip/swim — DL bends around the outside shoulder of the blocker.
+          def.vy += sideDir * nudge * 1.6;
+          def.vx += nudge * 0.8;
+        } else if (state === 'inside_counter') {
+          // Spin — DL crosses the blocker's face back toward the inside gap.
+          def.vy -= sideDir * nudge * 1.5;
+          def.vx += nudge * 0.7;
+        } else if (state === 'disengage') {
+          // Win — rusher accelerates clear of the block, OL recovers slowly.
+          def.vx += nudge * 1.2;
+          ol.vx  -= nudge * 0.4;
+        } else if (state === 'stalemate') {
+          // Neither gives ground — symmetric small damping handled by resistFactor.
+        }
+        // 'mirror' = OL holds his man, no extra force needed.
+
         ol.engaged = true;
         ol.engagedTimer = blockTime;
-        // State-machine label: blocker engaged; rusher engaged or shedding
-        ol.blockerState = blockScore > 8 ? 'holding' : blockScore < -6 ? 'losing' : 'engaged';
-        def.rushState   = def.boostTimer > 0 ? 'shear' : 'engage';
+        // Blocker state mirrors the rep outcome for replay/debug labels.
+        ol.blockerState = adv < -6 ? 'holding' : adv > 6 ? 'losing' : 'engaged';
+        def.rushState = state;
         if (olRoles.has(ol.role)) this.hadEngagedBlock = true; // OL holding penalty only
+
+        // Mirror state → blocker stays in front; otherwise blocker continues
+        // toward the rusher's projected path (between def and ball-carrier/QB).
         const ref = carrier ?? QB;
         if (ref) {
-          const mx = (def.x + ref.x) / 2,
-            my = (def.y + ref.y) / 2;
-          this.moveToward(ol, mx, my, 110, dt);
+          if (state === 'mirror' || state === 'stalemate') {
+            // Blocker keeps body between defender and ref point — true mirror.
+            const mx = def.x - 12, my = def.y;
+            this.moveToward(ol, mx, my, 100, dt);
+          } else {
+            const mx = (def.x + ref.x) / 2, my = (def.y + ref.y) / 2;
+            this.moveToward(ol, mx, my, 110, dt);
+          }
         }
       } else if (dist_ < approachRange) {
         // Approaching: hustle toward the threat
