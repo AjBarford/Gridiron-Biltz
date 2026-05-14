@@ -4238,6 +4238,8 @@ export class GameEngine {
       eff === 'batted'       ? 'batted' :
                                'incomplete';
     this.showCommentary(getCommentary(key));
+    // Ref nearest the ball signals incomplete (arms swept low) for 1.5s
+    this._signalRefs('incomplete', 1.5, this.ball.x, this.ball.y);
     this.endPlay(0, resultText);
   }
 
@@ -4502,7 +4504,7 @@ export class GameEngine {
     if (s.distance <= 0) {
       s.down = 1;
       s.distance = 10;
-      s.firstDownMarker = Math.min(100, s.fieldPosition + 10);
+      s.firstDownMarker = Math.min(100, s.fieldPosition + 10); this._signalRefs('first_down', 1.6);
       txt += "\u2014FIRST DOWN!";
       this.showCommentary(getCommentary("first_down"));
     } else {
@@ -4566,6 +4568,8 @@ export class GameEngine {
     this.tdScoreFromAway = s.awayScore;
     if (s.possession === "home") s.homeScore += 7;
     else s.awayScore += 7;
+    // All three refs raise both arms for the touchdown signal (held 2.5s)
+    for (const r of this.refs) { r.transientSignal = 'touchdown'; r.signalT = 2.5; }
     this.tdScoreToHome = s.homeScore;
     this.tdScoreToAway = s.awayScore;
     s.fieldPosition = 100;
@@ -9377,7 +9381,7 @@ export class GameEngine {
       // DPI: spot of foul / automatic first down
       s.down = 1;
       s.distance = 10;
-      s.firstDownMarker = Math.min(100, s.fieldPosition + 10);
+      s.firstDownMarker = Math.min(100, s.fieldPosition + 10); this._signalRefs('first_down', 1.6);
       return "PASS INTERFERENCE — Defense — Auto 1st Down";
     }
     return null;
@@ -10974,6 +10978,26 @@ export class GameEngine {
         r.signal = 'idle';
       }
     }
+  }
+
+  /**
+   * Set a transient ref signal (touchdown / first_down / incomplete / blow_whistle)
+   * on the closest official to (x, y) — falls back to refs[0] if no coords given.
+   * Held for `duration` seconds, then naturally decays back to idle/walk/run.
+   * Penalty flags (`r.flagT > 0`) override display priority during the hold.
+   */
+  private _signalRefs(signal: RefereeSignal, duration: number, x?: number, y?: number) {
+    if (this.refs.length === 0) return;
+    let target = this.refs[0]!;
+    if (x !== undefined && y !== undefined) {
+      let bestD = Infinity;
+      for (const r of this.refs) {
+        const d = (r.x - x) ** 2 + (r.y - y) ** 2;
+        if (d < bestD) { bestD = d; target = r; }
+      }
+    }
+    target.transientSignal = signal;
+    target.signalT = duration;
   }
 
   private spawnRefs() {
