@@ -187,6 +187,13 @@ export interface GameSliders {
   onScreenKeyboard: 'auto' | 'on' | 'off';
   /** Random | Male Only | Female Only — controls ref gender assignment in spawnRefs() */
   refereeGender: 'random' | 'male' | 'female';
+  /**
+   * Phase 1 v2 engine feature flag. When true, Game.tsx mounts the new
+   * modular engine in `src/game/v2/` instead of the legacy GameEngine.
+   * Defaults to false so existing Franchise/Career/Practice keep working.
+   * See `src/game/v2/README.md` for the v2 architecture.
+   */
+  useV2Engine: boolean;
 }
 
 /** Universal text-input field IDs (Career Mode name entry, etc.) */

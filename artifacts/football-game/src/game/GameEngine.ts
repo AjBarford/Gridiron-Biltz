@@ -1361,6 +1361,7 @@ export class GameEngine {
         hotSeatMode: false,
         onScreenKeyboard: 'auto',
         refereeGender: 'random',
+        useV2Engine: false, // Phase 1 v2 engine OFF by default — see src/game/v2/README.md
       },
       homeJersey: "Home",
       awayJersey: "Away",
@@ -3849,7 +3850,13 @@ export class GameEngine {
     // Falls back to raw cursor when no receiver is close (allows throwaways).
     const awr = rate(QB, "awr", 70);
     const tha = rate(QB, "tha", 70);
-    const SNAP_RADIUS = 90;
+    // SNAP_RADIUS tightened from 90→56 (May 2026): users complained that
+    // throws "go above the cursor" — a too-generous snap was yanking the
+    // throw onto a receiver above the reticle even when the player was
+    // aiming at empty space. 56px keeps assist for near-cursor receivers
+    // (sprite is ~24px wide so this is ~one body-width radius) while
+    // honoring true off-receiver aim like throwaways and back-shoulders.
+    const SNAP_RADIUS = 56;
     const eligibleReceivers = this.players.filter(
       p => p.isOffense && !p.isTackled && !p.isCarrier &&
            (p.role === 'WR' || p.role === 'TE' || p.role === 'RB')
@@ -10242,25 +10249,33 @@ export class GameEngine {
   }
 
   // ─── PLAY CLOCK HUD ─────────────────────────────────────
+  // Positioned inside the Down & Distance bar at the right end so it never
+  // overlaps the centered "& 10 · OWN 25" text. Compact pill (54x20) sits
+  // between the down/distance line and the pause button.
   private rPlayClock() {
     const ctx = this.ctx, s = this.state;
     if (!["pre_snap", "live", "pass_mode"].includes(s.phase)) return;
     const pc = Math.ceil(s.playClock);
     const hot = pc <= 5;
-    // Position right under the scoreboard, center
-    const cx = CW / 2, cy = 70;
-    ctx.fillStyle = hot ? "rgba(180,30,30,0.9)" : "rgba(8,10,20,0.85)";
-    ctx.fillRect(cx - 32, cy - 16, 64, 32);
-    ctx.strokeStyle = hot ? "#ff3030" : "rgba(255,255,255,0.25)";
-    ctx.lineWidth = 2;
-    ctx.strokeRect(cx - 32, cy - 16, 64, 32);
+    const w = 54, h = 20;
+    const x = CW - 138;            // left edge of pill (right of center group, left of pause)
+    const y = 52;                  // inside the down/distance bar (y=50..74)
+    ctx.fillStyle = hot ? "rgba(180,30,30,0.92)" : "rgba(8,10,20,0.88)";
+    ctx.fillRect(x, y, w, h);
+    ctx.strokeStyle = hot ? "#ff3030" : "rgba(255,255,255,0.30)";
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(x, y, w, h);
+    // Inline label + countdown — fits in the 54x20 pill
     ctx.fillStyle = "#aab";
-    ctx.font = 'bold 8px "Courier New",monospace';
-    ctx.textAlign = "center";
-    ctx.fillText("PLAY CLK", cx, cy - 4);
+    ctx.font = 'bold 7px "Courier New",monospace';
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText("PLAY CLK", x + 4, y + h / 2);
     ctx.fillStyle = hot ? "#fff" : "#FFE500";
-    ctx.font = 'bold 18px "Courier New",monospace';
-    ctx.fillText(String(pc), cx, cy + 12);
+    ctx.font = 'bold 14px "Courier New",monospace';
+    ctx.textAlign = "right";
+    ctx.fillText(String(pc), x + w - 4, y + h / 2 + 1);
+    ctx.textBaseline = "alphabetic"; // restore default
   }
 
   // ─── PLAYER-OUT INJURY BANNER ───────────────────────────
