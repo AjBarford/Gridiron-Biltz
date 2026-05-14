@@ -3963,11 +3963,43 @@ export class GameEngine {
         const isDive      = bestDist > 28;          // ball arrived past the receiver
         const isPerfect   = !isContested && bestDist < 10; // ball arrived spot-on
         const isHighPoint = isContested && this.ball.z > 16; // aerial jump ball
+        // SMFE Phase D — additional catch-type flavors:
+        //   sideline: receiver near field edge (toe-tap territory)
+        //   overShoulder: ball arriving from behind (vx aligned with WR motion, ball trailing)
+        //   backShoulder: defender past WR but ball pulled back behind defender
+        const isSideline = bestRec.y < 60 || bestRec.y > FH - 60;
+        const wrMoveDir = bestRec.vx;
+        const ballToWrDx = bestRec.x - this.ball.x;
+        const isOverShoulder =
+          !isContested && !isPerfect &&
+          Math.abs(wrMoveDir) > 30 &&
+          Math.sign(wrMoveDir) === Math.sign(ballToWrDx);
+        // Back-shoulder = WR running downfield, defender past the WR in the
+        // same direction, ball pulled back BEHIND the receiver (toward QB).
+        // We require the ball-to-WR delta and WR motion to share a sign
+        // (i.e. WR is ahead of where the ball is landing — ball trailing).
+        const isBackShoulder =
+          isContested && nearestDef !== null &&
+          Math.abs(wrMoveDir) > 30 &&
+          Math.sign(nearestDef.x - bestRec.x) === Math.sign(wrMoveDir) &&
+          Math.sign(ballToWrDx) === Math.sign(wrMoveDir) &&
+          Math.abs(ballToWrDx) > 8;
 
         let catchProb: number;
         let resultText = "Incomplete Pass";
 
-        if (isContested) {
+        // SMFE Phase D — back-shoulder must be checked BEFORE generic
+        // isContested, otherwise contested precedence swallows the special
+        // case and the back-shoulder branch is dead code.
+        if (isBackShoulder) {
+          // Back-shoulder: receiver leverages defender, AWR + Route Tech help
+          const awrBonus  = (rate(bestRec, "awr", 70) - 70) / 130;
+          const archBonus = (bestRec.ratings?.arch === "Route Technician" ||
+                             bestRec.ratings?.arch === "Possession") ? 0.10 : 0;
+          const ccBonus   = hasTend(bestRec, "contested_catch") ? 0.08 : 0;
+          catchProb = clamp(0.58 + (cat - 70) / 110 + awrBonus + archBonus + ccBonus, 0.20, 0.92);
+          resultText = "Back-Shoulder Catch";
+        } else if (isContested) {
           // Contested: receiver catch skill vs defender coverage rating
           const catchAdv  = (cat - 70) / 100;           // -0.30 … +0.30
           const coverAdv  = (covRating - 70) / 130;      // -0.23 … +0.23
@@ -3987,10 +4019,18 @@ export class GameEngine {
           const ccBonus   = hasTend(bestRec, "contested_catch") ? 0.08 : 0;
           catchProb = clamp(0.28 + (cat - 70) / 80 + (rte - 70) / 120 + archBonus + ccBonus, 0.06, 0.72);
           resultText = "Incomplete Pass";
+        } else if (isOverShoulder) {
+          // Over-shoulder grab: requires concentration; AWR + Deep Threat archetype help
+          const awrBonus  = (rate(bestRec, "awr", 70) - 70) / 140;
+          const archBonus = (bestRec.ratings?.arch === "Deep Threat" ||
+                             bestRec.ratings?.arch === "Route Technician") ? 0.08 : 0;
+          catchProb = clamp(0.62 + (cat - 70) / 110 + awrBonus + archBonus, 0.32, 0.94);
         } else {
           // Clean catch: rating-scaled reliability
           catchProb = clamp(0.84 + (cat - 70) / 100, 0.52, 0.98);
         }
+        // SMFE Phase D — sideline penalty (toe-tap territory): -8% across the board
+        if (isSideline) catchProb = clamp(catchProb - 0.08, 0.05, 0.97);
 
         if (Math.random() < catchProb) {
           bestRec.isCarrier = true;
@@ -3999,7 +4039,15 @@ export class GameEngine {
           this.ball.inFlight = false;
           this.ball.landed = false;
           // ── Catch window visual feedback ──
-          if (isPerfect) {
+          // SMFE Phase D — VFX precedence MUST mirror probability precedence:
+          //   back_shoulder → high_point → perfect → contested → dive → ...
+          if (isBackShoulder) {
+            s.catchWindowText = 'BACK-SHOULDER!';
+            s.catchWindowTimer = 2.2;
+            this.spawnParts(bestRec.x, bestRec.y, 12, "#ffaa44", "star");
+            this.spawnParts(bestRec.x, bestRec.y, 6,  "#ffe066", "confetti");
+            this.addMomentum(s.possession, 8);
+          } else if (isPerfect) {
             s.catchWindowText = 'PERFECT CATCH!';
             s.catchWindowTimer = 2.4;
             this.spawnParts(bestRec.x, bestRec.y, 18, "#44ff88", "star");
@@ -4023,6 +4071,20 @@ export class GameEngine {
             this.spawnParts(bestRec.x, bestRec.y, 10, "#7ec850", "turf");
             this.spawnParts(bestRec.x, bestRec.y, 6,  "#ffe066", "star");
             this.addMomentum(s.possession, 6);
+          } else if (isOverShoulder) {
+            // SMFE Phase D — over-the-shoulder concentration grab
+            s.catchWindowText = 'OVER THE SHOULDER!';
+            s.catchWindowTimer = 2.2;
+            this.spawnParts(bestRec.x, bestRec.y, 12, "#88ccff", "star");
+            this.spawnParts(bestRec.x, bestRec.y, 6,  "#ffe066", "confetti");
+            this.addMomentum(s.possession, 7);
+          } else if (isSideline) {
+            // SMFE Phase D — sideline / toe-tap catch
+            s.catchWindowText = 'TOE-TAP CATCH!';
+            s.catchWindowTimer = 2.2;
+            this.spawnParts(bestRec.x, bestRec.y, 10, "#ffe066", "star");
+            this.spawnParts(bestRec.x, bestRec.y, 6,  "#7ec850", "turf");
+            this.addMomentum(s.possession, 7);
           } else {
             this.spawnParts(bestRec.x, bestRec.y, 8, "#ffe066", "star");
           }
@@ -4052,6 +4114,9 @@ export class GameEngine {
           const dropCause: PassCause = isContested ? 'broken_up'
                                      : isDive      ? 'overthrown'
                                                    : 'dropped';
+          // SMFE Phase D — flag receiver as fail_state so renderer/anim can
+          // play a brief frustration cue. _updateWRStates() resets next frame.
+          bestRec.wrState = 'fail_state';
           this._resolveIncompletePass(resultText, dropCause);
         }
         return;
@@ -5354,9 +5419,77 @@ export class GameEngine {
     }
   }
 
+  // SMFE Phase D — Wide Receiver state machine. Computed every frame for all
+  // WR/TE/non-carrier RB. Drives ball-tracking movement override + sprite anim
+  // cues + downstream catch classification. Never set wrState ad-hoc — all
+  // transitions flow through this helper.
+  private _updateWRStates() {
+    const ballInAir = this.ball.inFlight;
+    const phase = this.state.phase;
+    const isPreSnap = phase === 'pre_snap' || phase === 'kickoff' || phase === 'play_call';
+    let landX = 0, landY = 0;
+    if (ballInAir) {
+      const [lx, ly] = this.landingZone();
+      landX = lx; landY = ly;
+    }
+    // Find the closest defender to landing zone (used for contest detection)
+    const defenders = ballInAir
+      ? this.players.filter(d => !d.isOffense && !d.isTackled)
+      : [];
+    const nearestDefToLanding = ballInAir
+      ? defenders.reduce<{ d: ColoredPlayer | null; dist: number }>(
+          (acc, d) => {
+            const dd = d2(d.x, d.y, landX, landY);
+            return dd < acc.dist ? { d, dist: dd } : acc;
+          },
+          { d: null, dist: 1e9 },
+        )
+      : { d: null, dist: 1e9 };
+    const contestRadius = 35;
+    // Identify the candidate WR (closest eligible *route-active* receiver to
+    // the landing zone). Eligibility must match the ball-tracking block in
+    // doRoutes(), which skips !routeActive players — otherwise a blocking
+    // RB/TE could be picked here and the true target never gets state cues.
+    let candidateId: number | null = null;
+    if (ballInAir) {
+      let best = 1e9;
+      for (const p of this.players) {
+        if (!p.isOffense || p.isTackled || p.isCarrier) continue;
+        if (p.role !== 'WR' && p.role !== 'TE' && p.role !== 'RB') continue;
+        if (!p.routeActive) continue;
+        const dd = d2(p.x, p.y, landX, landY);
+        if (dd < best) { best = dd; candidateId = p.id; }
+      }
+    }
+    for (const p of this.players) {
+      if (!p.isOffense || p.isTackled) continue;
+      if (p.role !== 'WR' && p.role !== 'TE' && p.role !== 'RB') continue;
+      if (p.isCarrier) { p.wrState = 'after_catch'; continue; }
+      if (isPreSnap) { p.wrState = 'pre_snap'; continue; }
+      if (!p.routeActive && p.blockTarget != null) { p.wrState = 'blocking'; continue; }
+      if (ballInAir && p.id === candidateId) {
+        const distToBall = d2(p.x, p.y, this.ball.x, this.ball.y);
+        if (distToBall < 30 && this.ball.z < 22) {
+          p.wrState = 'catch_attempt';
+        } else if (nearestDefToLanding.dist < contestRadius) {
+          p.wrState = 'contest_mode';
+        } else {
+          p.wrState = 'ball_tracking';
+        }
+      } else {
+        // Explicit transition — never carry forward stale catch_attempt /
+        // contest_mode / fail_state across frames once the airborne window
+        // closes. fail_state is set by the drop site itself and decays here.
+        p.wrState = 'route_running';
+      }
+    }
+  }
+
   private doRoutes(dt: number) {
     const ballInAir = this.ball.inFlight;
     const [lx, ly] = ballInAir ? this.landingZone() : [0, 0];
+    // SMFE Phase D — refresh WR state machine before route logic runs
+    this._updateWRStates();
 
     // Defenders for separation engine + coverage read
     const nearDefs = this.players.filter(
@@ -5417,7 +5550,23 @@ export class GameEngine {
           trackY = ly - (throwDY / throwLen) * 10;
         }
 
-        this.moveToward(p, trackX, trackY, p.maxSpeed * trackMult * staminaMult, dt);
+        // SMFE Phase D — wrState-driven movement modifier:
+        //   contest_mode → +12% urgency (fight for the ball)
+        //   catch_attempt → ease toward exact ball position + sprite cue
+        //   ball_tracking → standard converge
+        let stateMult = 1.0;
+        if (p.wrState === 'contest_mode') {
+          stateMult = 1.12;
+          (p as { spriteAnim?: string }).spriteAnim = 'run';
+        } else if (p.wrState === 'catch_attempt') {
+          // Lock onto exact ball position for the final approach
+          trackX = this.ball.x;
+          trackY = this.ball.y;
+          stateMult = 1.05;
+          (p as { spriteAnim?: string }).spriteAnim =
+            this.ball.z > 14 ? 'catch' : (d2(p.x, p.y, this.ball.x, this.ball.y) > 18 ? 'dive' : 'catch');
+        }
+        this.moveToward(p, trackX, trackY, p.maxSpeed * trackMult * staminaMult * stateMult, dt);
         continue;
       }
 

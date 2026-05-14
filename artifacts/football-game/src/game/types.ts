@@ -55,6 +55,9 @@ export interface Player {
   // Stunt partner id — when set, two DL/LB swap target lanes after t=0.4s
   // (loops outside while partner crosses inside). Populated only on blitz calls.
   stuntPartner?: number | null;
+  // SMFE Phase D — current Wide Receiver state (only meaningful for WR/TE/RB).
+  // Computed every frame in `_updateWRStates()`; never set ad-hoc.
+  wrState?: WrState;
   // Optional 2026 roster DB snapshot — undefined for players w/o a DB match.
   // Read by AI for situational decisions (QB pressure response, target choice, accuracy).
   ratings?: RatedPlayer;
@@ -221,6 +224,20 @@ export interface PlayState {
   lastEvent: PlayEvent;
   lastEventAt: number;          // s.phaseTimer of the most recent transition
 }
+
+// SMFE Phase D — Wide Receiver state machine. Each WR/TE/non-carrier RB
+// runs through a discrete state per frame. Drives ball-tracking override,
+// catch-type classification, sprite animation, and convoy-block selection.
+// Computed centrally in `_updateWRStates()`; never set ad-hoc.
+export type WrState =
+  | 'pre_snap'        // before snap; not running
+  | 'route_running'   // route active, ball not in air
+  | 'ball_tracking'   // ball in air; this WR is heading to landing zone
+  | 'contest_mode'    // ball in air + defender within 35px of landing
+  | 'catch_attempt'   // ball within reach (z<22, dist<30) — catch resolves THIS frame
+  | 'after_catch'     // isCarrier — YAC mode
+  | 'blocking'        // run-play convoy (routeActive=false + blockTarget set)
+  | 'fail_state';     // just dropped/missed catch (resets after a beat)
 
 export type PassCause =
   | 'pending'        // ball still in flight
