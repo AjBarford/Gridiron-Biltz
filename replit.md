@@ -188,8 +188,21 @@ Single source of truth for per-play lifecycle. Lives on `s.activePlayState | nul
 - Set in `setupPlay` (kind derived from `selectedPlay.isRun`/`category`, snapClock=`s.timeRemaining`, lastEvent='snap'). Cleared in `endPlay`.
 - No consumers wired yet — Phase D will route subsystems (commentary/replay/HUD) through the envelope instead of scattered booleans.
 
-### Phase D-E (planned)
-CatchSystem · WR state machine (PRE_SNAP→ROUTE_RUNNING→BALL_TRACKING→CATCH_ATTEMPT→AFTER_CATCH/BLOCKING) · enhanced rating fields (separate technique/footwork instead of awr/spd proxies) — see SMFE spec in `attached_assets/`
+### Phase D — WR state machine + extended catch types (shipped)
+Single source of truth for receiver behavior during pass plays. Drives ball-tracking movement override, catch-type classification, and sprite anim cues.
+- **`WrState`** in `types.ts`: `pre_snap | route_running | ball_tracking | contest_mode | catch_attempt | after_catch | blocking | fail_state`. Lives on `Player.wrState` (optional — old saves migrate cleanly).
+- **`_updateWRStates()`** in `GameEngine.ts` — called at top of `doRoutes()` every frame. Computes wrState for all WR/TE/non-carrier-RB based on ball.inFlight, role, isCarrier, routeActive/blockTarget, distance to predicted landing zone, and nearest defender. **Candidate WR (closest to landing) requires `routeActive`** — must match the ball-tracking eligibility used in doRoutes movement block, otherwise blocking RB/TE can steal the slot.
+- **No state carry-forward** — non-airborne / non-blocking / non-carrier path explicitly resets to `route_running`. Stale `catch_attempt` / `contest_mode` / `fail_state` cannot persist across frames.
+- **Movement override** in doRoutes ball-tracking block: `contest_mode` → +12% urgency, `catch_attempt` → lock onto exact ball position + spriteAnim cue ('catch' or 'dive' based on ball.z + distance).
+- **Extended catch types** in pass-resolver (~L3970) — added 3 flavors with rating-driven probabilities and dedicated VFX:
+  - `isSideline` (within 60px of field edge) → -8% catchProb across the board, "TOE-TAP CATCH!" feedback
+  - `isOverShoulder` (WR motion + ball-to-WR vector aligned, !contested) → 0.62 base + AWR/Deep Threat bonus, "OVER THE SHOULDER!" feedback
+  - `isBackShoulder` (contested + WR has |vx|>30 + ball trailing receiver in WR's direction + |ballToWrDx|>8) → 0.58 base + AWR/Route Tech bonus, "BACK-SHOULDER!" feedback
+- **Precedence**: back-shoulder MUST evaluate before generic `isContested` in BOTH the probability branch AND the VFX branch — otherwise contested precedence swallows the special case and renders the back-shoulder branch dead code.
+- **fail_state** is set by the drop site (`bestRec.wrState = 'fail_state'` before `_resolveIncompletePass`) and auto-decays via the explicit reset in `_updateWRStates` next frame. Renderer/anim can hook this for a brief frustration cue.
+
+### Phase E (planned)
+Enhanced rating fields (separate technique/footwork instead of awr/spd proxies); CatchSystem with full animation blend tree per spec — see SMFE spec in `attached_assets/`.
 
 ## Other Recent Gameplay Polish
 
