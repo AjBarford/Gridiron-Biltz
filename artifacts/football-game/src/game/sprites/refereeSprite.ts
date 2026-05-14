@@ -86,6 +86,8 @@ export function getRefereeFrame(
   return null;
 }
 
-/** On-canvas render size (target). Source is ~100x120 per crop. */
-export const REF_RENDER_W = 22;
+/** On-canvas render size (target). Source frames are uniform 56x80 with the figure
+ *  bottom-anchored, so the renderer should draw with the bottom edge sitting at the
+ *  ref's ground-plane y (feet planted, not floating or sinking). */
+export const REF_RENDER_W = 20;
 export const REF_RENDER_H = 28;

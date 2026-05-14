@@ -11028,45 +11028,57 @@ export class GameEngine {
     ];
   }
 
-  /** Render referees as 8-bit sprites (male/female), with procedural fallback while assets load. */
+  /** Render referees as 8-bit sprites (male/female), with procedural fallback while assets load.
+   *  Sprite is bottom-anchored at the ref's (x, y) so feet sit on the ground plane.
+   *  Shadow is drawn first under the feet, then the sprite on top. A subtle vertical bob
+   *  makes idle/walk poses feel alive instead of glued to the ground. */
   private rRefs() {
     const ctx = this.ctx;
     if (this.refs.length === 0) return;
     const prevSmoothing = ctx.imageSmoothingEnabled;
     ctx.imageSmoothingEnabled = false;          // crisp pixel-art scaling
     for (const r of this.refs) {
+      // Subtle breathing bob — gentler when stationary, slightly more when walking.
+      // Locked at 0 for run / flag / transient signal poses so the action reads cleanly.
+      let bob = 0;
+      if (r.signal === 'idle')      bob = Math.sin(r.animT * 2.2) * 0.6;
+      else if (r.signal === 'walk') bob = Math.sin(r.animT * 6.0) * 0.8;
+
       ctx.save();
       ctx.translate(r.x, r.y);
-      // Shadow
-      ctx.fillStyle = "rgba(0,0,0,0.35)";
+      // Soft elliptical shadow on the ground — sits flush at the feet, slightly wider
+      // than the sprite for a planted look. Independent of bob so feet don't lift off it.
+      ctx.fillStyle = "rgba(0,0,0,0.42)";
       ctx.beginPath();
-      ctx.ellipse(0, 10, 10, 3, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 1, 9, 2.5, 0, 0, Math.PI * 2);
       ctx.fill();
+
       const img = getRefereeFrame(r.gender, r.signal, r.animT);
       if (img) {
-        // Sprite path
-        ctx.drawImage(img, -REF_RENDER_W / 2, -REF_RENDER_H / 2 - 2, REF_RENDER_W, REF_RENDER_H);
+        // Bottom-anchor: bottom edge of sprite sits at y=0 (ground plane).
+        // Subtle bob lifts the figure a hair without unplanting the shadow.
+        ctx.drawImage(img, -REF_RENDER_W / 2, -REF_RENDER_H + bob, REF_RENDER_W, REF_RENDER_H);
       } else {
-        // Procedural fallback (pre-load): zebra stripes + cap so refs are still visible
-        ctx.fillStyle = "#222";
-        ctx.fillRect(-5, 2, 10, 8);
-        for (let i = 0; i < 4; i++) {
+        // Procedural fallback (pre-load): zebra stripes + cap, also bottom-anchored.
+        // Origin = feet; head goes UP from there.
+        const yOff = bob;
+        ctx.fillStyle = "#222";                 // pants
+        ctx.fillRect(-5, -10 + yOff, 10, 8);
+        for (let i = 0; i < 4; i++) {           // striped torso
           ctx.fillStyle = i % 2 === 0 ? "#fff" : "#111";
-          ctx.fillRect(-7, -8 + i * 3, 14, 3);
+          ctx.fillRect(-7, -22 + i * 3 + yOff, 14, 3);
         }
-        ctx.fillStyle = "#e0b48a";
+        ctx.fillStyle = "#e0b48a";              // head
         ctx.beginPath();
-        ctx.arc(0, -12, 4, 0, Math.PI * 2);
+        ctx.arc(0, -26 + yOff, 4, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = "#111";
-        ctx.fillRect(-4, -16, 8, 2);
-        ctx.fillRect(-5, -14, 10, 1);
+        ctx.fillStyle = "#111";                 // cap
+        ctx.fillRect(-4, -30 + yOff, 8, 2);
+        ctx.fillRect(-5, -28 + yOff, 10, 1);
       }
       ctx.restore();
 
-      // Restore smoothing for any non-sprite drawing that follows
-      ctx.imageSmoothingEnabled = prevSmoothing;
-      // Flag arc (yellow flag thrown into the air)
+      // Flag arc (yellow flag thrown into the air) — drawn per-ref above the body
       if (r.flagT > 0) {
         ctx.save();
         ctx.translate(r.flagX, r.flagY);
@@ -11084,6 +11096,9 @@ export class GameEngine {
         ctx.fillText("🟡 FLAG!", r.x, r.y - 24);
       }
     }
+    // Restore smoothing once after ALL refs render — keeping it off inside the loop
+    // ensures every ref's pixel-art sprite stays crisp (not just the first one).
+    ctx.imageSmoothingEnabled = prevSmoothing;
   }
 
   /** Render the named celebration animation (Rakai / Backflip / Zombieland / Generic). */
