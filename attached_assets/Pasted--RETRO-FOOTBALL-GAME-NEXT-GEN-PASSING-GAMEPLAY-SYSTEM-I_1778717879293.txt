@@ -1,0 +1,583 @@
+# RETRO FOOTBALL GAME — NEXT GEN PASSING + GAMEPLAY SYSTEM IMPLEMENTATION PROMPT
+
+Create a completely rebuilt football gameplay engine for my 2D retro football video game inspired by:
+
+* Tecmo Bowl
+* Retro Bowl
+* All-Pro Football 2K8
+* Madden NFL 2005
+
+The game must use my new 24×24 sprite sheets and support advanced realistic gameplay while still feeling smooth, arcade-style, responsive, and retro.
+
+---
+
+## CORE GAMEPLAY GOALS
+
+The gameplay must:
+
+* Feel responsive and fair
+* Never feel random or scripted
+* Give FULL USER CONTROL over passing
+* Have realistic football logic
+* Work with keyboard and controller
+* Have no broken collision bugs
+* Prevent defenders ghosting through blockers
+* Make higher difficulties truly harder
+* Make AI react intelligently at all times
+* Make online/local multiplayer fair and balanced
+
+---
+
+## PRE-SNAP SYSTEM
+
+Completely rebuild the offensive pre-play system.
+
+After a play is selected:
+
+1. Offensive players walk to formation.
+2. Defensive players align to formation.
+3. Nobody moves until the snap.
+4. QB stands behind center or in shotgun.
+5. User can:
+
+   * Audible
+   * Motion players
+   * Hot route receivers
+   * Read defense
+   * Snap ball
+
+The play ONLY begins when:
+
+* SPACE is pressed
+* Snap button is pressed on controller
+
+This must work exactly like real football and games like:
+
+* Madden
+* All Pro Football 2K8
+* NCAA Football
+
+No automatic snap after play selection.
+
+---
+
+## NEW PASSING SYSTEM (MOST IMPORTANT)
+
+Build a completely new advanced passing engine.
+
+The old system had bugs:
+
+* Ball throwing under receivers
+* Ball sailing over receivers
+* Target circle not matching trajectory
+* Passes feeling random
+
+FIX ALL OF THESE.
+
+---
+
+## PASSING PHILOSOPHY
+
+The user must have FULL REAL-TIME CONTROL over:
+
+* Throw direction
+* Throw angle
+* Throw strength
+* Lead passing
+* Lob vs bullet
+* Touch passes
+
+Passing must feel:
+
+* Skill based
+* Smooth
+* Predictable
+* Accurate
+* Competitive
+* Responsive
+
+No RNG-based inaccurate throws unless QB ratings or pressure affect it.
+
+---
+
+## TARGETING SYSTEM
+
+Create a dynamic live target system.
+
+When user holds pass button:
+
+* A target circle appears on field
+* User moves target freely in real time
+* Target moves with left stick or mouse
+* QB can lead receiver anywhere
+
+Examples:
+
+* Throw ahead of WR
+* Back shoulder throw
+* Throw high
+* Throw low
+* Corner fade
+* Sideline throw
+* Deep post
+* Crossing route
+* Throw into open grass
+
+Ball MUST go where target reticle is.
+
+NO random offsets.
+
+---
+
+## PASS TYPES
+
+Implement:
+
+* Bullet pass
+* Lob pass
+* Touch pass
+* Jump ball
+* Back shoulder pass
+* Throw away
+* Rollout throws
+* Off-platform throws
+* On-the-run throws
+
+Button examples:
+
+* Tap = bullet
+* Hold = lob
+* Medium press = touch pass
+
+---
+
+## PASS TRAJECTORY SYSTEM
+
+Build a true physics-based trajectory engine.
+
+Ball trajectory affected by:
+
+* Throw power
+* QB accuracy
+* Momentum
+* Pressure
+* Movement direction
+* Wind/weather
+* Defender contact
+
+Ball physics must:
+
+* Arc naturally
+* Spiral smoothly
+* Have realistic velocity
+* Bounce naturally
+
+---
+
+## RECEIVER CATCH SYSTEM
+
+Receivers dynamically react to passes.
+
+Possible outcomes:
+
+* Normal catch
+* One-handed catch
+* Diving catch
+* Jump catch
+* Sideline toe tap
+* Over shoulder catch
+* High point catch
+* Spectacular catch
+* Catch in traffic
+* Body catch
+* Drop pass
+* Tipped pass
+
+Catch logic depends on:
+
+* Awareness
+* Hands
+* Positioning
+* Coverage
+* Timing
+* Momentum
+
+---
+
+## DEFENSIVE COVERAGE AI
+
+Massively improve defensive AI.
+
+Safeties should:
+
+* Read QB eyes
+* Rotate coverage
+* Help deep
+* Attack runners
+* Close passing windows
+
+Corners should:
+
+* Press
+* Bail
+* Jump routes
+* Shade inside/outside
+* Play leverage
+
+Linebackers should:
+
+* Spy QB
+* Drop into zones
+* React to crossing routes
+* Fill run gaps
+
+Defenders should NEVER:
+
+* Stand still doing nothing
+* Ignore nearby ball carriers
+* Fail to pursue
+
+All defenders must constantly evaluate:
+
+* Ball location
+* Threat level
+* Coverage assignment
+* Pursuit angle
+* Tackling opportunity
+
+---
+
+## PASS DEFENSE SYSTEM
+
+Add:
+
+* Pass breakups
+* Deflections
+* Swats
+* Diving interceptions
+* One-handed INTs
+* Jump timing
+* Tip drills
+
+Defenders should react realistically to nearby passes.
+
+---
+
+## PASS RUSH SYSTEM
+
+Rebuild offensive line and pass rush logic.
+
+Current issue:
+
+* Defenders ghost through blockers
+
+FIX THIS COMPLETELY.
+
+New system requirements:
+
+* True collision
+* Engagement logic
+* Hand fighting
+* Pocket formation
+* Edge rush paths
+* Interior pressure
+* Double teams
+* Stunts
+* Contain rushes
+
+Defenders must:
+
+* Go around blockers
+* Swim move
+* Rip move
+* Bull rush
+* Spin move
+
+No clipping through bodies.
+
+---
+
+## QB POCKET LOGIC
+
+QB should:
+
+* Step into throws
+* Drift in pocket
+* Scramble under pressure
+* Roll out naturally
+
+Pocket should dynamically collapse realistically.
+
+---
+
+## DIFFICULTY SYSTEM
+
+Difficulty must truly matter.
+
+Easy:
+
+* Slower defense
+* Bigger passing windows
+* Better blocking
+
+Medium:
+
+* Balanced gameplay
+
+Hard:
+
+* Faster pursuit
+* Smarter zones
+* Tighter coverage
+* Better pass rush
+* More disguises
+
+Extreme:
+
+* Elite AI adjustments
+* Advanced defensive reactions
+* Realistic punishments for mistakes
+
+DO NOT use cheating difficulty.
+
+Difficulty should improve AI intelligence, not rubber banding.
+
+---
+
+## TACKLING SYSTEM
+
+Add:
+
+* Wrap tackles
+* Diving tackles
+* Gang tackles
+* Hit sticks
+* Broken tackles
+* Stiff arms
+* Spin moves
+* Trucking
+
+Physics must feel impactful.
+
+---
+
+## PLAYER MOVEMENT
+
+Movement should feel:
+
+* Smooth
+* Responsive
+* Weighty
+* Athletic
+
+Add:
+
+* Momentum
+* Acceleration
+* Deceleration
+* Foot planting
+* Change of direction
+
+No sliding across field.
+
+---
+
+## ANIMATION SYSTEM
+
+Integrate all new sprite animations:
+
+### OFFENSE
+
+* Blocking
+* Handoff
+* Snap
+* Throw
+* One-hand catches
+* Drops
+* Route running
+* Stiff arm
+
+### DEFENSE
+
+* Sacks
+* Swim moves
+* Spin moves
+* Tackles
+* Interceptions
+* Pass deflections
+* Shed blocks
+
+### SPECIAL
+
+* Celebrations
+* Injuries
+* Referee signals
+
+Animation blending must feel smooth.
+
+---
+
+## REFEREE SPRITE IMPLEMENTATION
+
+Add both male and female referee sprites to the game using 24×24 pixel art in the same retro style as the players.
+
+### Required Referee Sprite Sheets
+
+Create and support:
+
+* Male referee sprite sheet
+* Female referee sprite sheet
+
+Each referee sprite sheet should include animations for:
+
+* Idle stance
+* Walking
+* Running
+* Throwing penalty flag
+* Signaling touchdown
+* Signaling first down
+* Signaling incomplete pass
+* Signaling interception
+* Signaling field goal good
+* Signaling safety
+* Signaling timeout
+* Signaling holding penalty
+* Signaling false start
+* Celebrating big plays
+
+### How to Add Referee Sprite Images
+
+The game must allow me to import my own referee sprite PNG files.
+
+Place the images in:
+
+```text
+/public/assets/referees/
+```
+
+Recommended filenames:
+
+```text
+male_referee.png
+female_referee.png
+```
+
+Optional additional files:
+
+```text
+male_referee_flags.png
+female_referee_flags.png
+```
+
+### Loading Referee Sprites in Code
+
+The engine should automatically load these images and create sprite objects for both referee types.
+
+Example asset configuration:
+
+```javascript
+const refereeSprites = {
+  male: '/assets/referees/male_referee.png',
+  female: '/assets/referees/female_referee.png'
+};
+```
+
+### Referee Selection Logic
+
+The game should randomly choose male or female referees for each game, or allow manual selection in settings.
+
+Options:
+
+* Random
+* Male Only
+* Female Only
+
+### Referee Behavior
+
+Referees should:
+
+* Spawn before kickoff
+* Follow the play from realistic positions
+* Move toward the spot of the ball
+* Throw penalty flags when fouls occur
+* Signal all rulings with the correct animation
+* Announce touchdowns, turnovers, and penalties visually
+
+### Rendering Requirements
+
+Referee sprites must:
+
+* Use transparent PNG backgrounds
+* Render with crisp pixel scaling
+* Match the game's 16-bit retro art style
+* Support palette swaps if desired
+
+---
+
+## GAMEPLAY FAIRNESS
+
+Ensure:
+
+* No unfair interceptions
+* No impossible catches
+* No teleporting defenders
+* No broken pursuit angles
+* No impossible QB throws
+
+Everything must feel earned.
+
+---
+
+## RETRO VISUAL STYLE
+
+Keep gameplay visual style:
+
+* Early-mid 1990s
+* 16-bit inspired
+* Smooth arcade presentation
+* Pixel-perfect rendering
+* Crisp animations
+
+Inspired by:
+
+* Sega Genesis football
+* SNES football
+* Arcade sports games
+
+---
+
+## TECHNICAL REQUIREMENTS
+
+Code architecture must:
+
+* Work in Replit
+* Be modular
+* Be optimized
+* Support future franchise mode
+* Support online multiplayer
+* Support controller input
+* Handle many animations efficiently
+
+Use:
+
+* State machines
+* Collision layers
+* Physics-based ball system
+* AI behavior trees
+* Animation controllers
+* Event-driven gameplay systems
+
+---
+
+## FINAL GOAL
+
+The final gameplay should combine:
+
+* Retro Bowl simplicity
+* Tecmo Bowl fun
+* All Pro Football 2K8 control
+* Madden presentation
+* Modern responsive gameplay
+
+The result should feel like:
+"The greatest retro football gameplay system ever made."
