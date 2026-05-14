@@ -1,0 +1,521 @@
+Build a complete next-generation 2D retro football simulation engine inspired by early-to-mid 1990s console and arcade football games, but with modern simulation depth, dynamic presentation systems, and fully modular architecture.
+
+The game must feel visually nostalgic like classic football games from the 1990s while simulating realistic atmosphere, fatigue, stadium environments, and franchise immersion.
+
+The engine must support:
+- Franchise Mode
+- Career Mode
+- Exhibition
+- Practice Mode
+- Dynasty/Season Modes
+
+The game must use original assets only (no copyrighted logos or ripped graphics).
+
+STYLE GOAL:
+A visually authentic 1990s-style football game with modern systems underneath:
+- pixel art
+- arcade readability
+- dynamic simulation
+- immersive atmosphere
+- deep management systems
+
+---
+
+🎮 CORE GRAPHICS STYLE
+
+Use:
+- 2D top-down / slight-angle field perspective
+- Pixel art rendering
+- Bright arcade colors
+- Large helmets and shoulder pads
+- Exaggerated but smooth football animations
+
+Sprite Sizes:
+- Players: 32x32
+- Football: 10x6
+- Field tiles: 32x32
+- Crowd tiles: 16x16
+- UI buttons: 64x24
+
+Disable smoothing:
+ctx.imageSmoothingEnabled = false;
+
+Canvas CSS:
+image-rendering: pixelated;
+
+---
+
+🏟️ COMPLETE STADIUM SYSTEM
+
+The game must support:
+
+- 136 college stadiums
+- 40 high school stadiums
+- 5 practice facilities
+- Existing NFL/pro stadium system already in game
+
+DO NOT generate NFL stadium visuals.
+ONLY rename and integrate NFL stadium systems.
+
+Each stadium must support:
+{
+  name,
+  type,
+  capacity,
+  roofType,
+  atmosphereProfile,
+  lightingPreset,
+  fieldWearLevel,
+  weatherSupport
+}
+
+Stadium types:
+- college
+- highschool
+- practice
+- pro
+
+---
+
+🏟️ RETRACTABLE ROOF SYSTEM
+
+Supported roof states:
+- open
+- closed
+- retractable
+
+Users can select roof state pregame if stadium supports it.
+
+Roof affects:
+- crowd acoustics
+- lighting
+- weather exposure
+- shadows
+- atmosphere intensity
+
+Closed roof:
+- louder crowd
+- artificial lighting
+
+Open roof:
+- weather enabled
+- natural lighting
+
+Add roof opening/closing transition animations.
+
+---
+
+🌤️ DYNAMIC LIGHTING SYSTEM
+
+Lighting must dynamically change based on:
+- kickoff time
+- roof state
+- weather
+- stadium type
+
+Supported times:
+- morning
+- afternoon
+- evening
+- night
+
+Lighting affects:
+- field brightness
+- crowd visibility
+- shadows
+- stadium glow
+- player contrast
+
+Rules:
+- Afternoon = bright lighting
+- Evening = warm orange tones
+- Night = dark stadium lighting
+- Indoor = even artificial lighting
+
+If user selects night game:
+NEVER render daytime visuals.
+
+---
+
+🌱 REAL-TIME FIELD WEAR SYSTEM
+
+Fields dynamically degrade during games.
+
+Field starts:
+- clean
+- bright green
+
+During gameplay:
+- hash marks wear down
+- middle field degrades
+- muddy patches appear
+- dirt zones develop
+
+Wear increases from:
+- high traffic areas
+- running plays
+- rain/snow
+- overtime
+- multiple games played
+
+Field wear affects:
+- traction
+- stamina cost
+- injury risk
+- movement speed
+
+Update visuals in real time during gameplay.
+
+---
+
+🏟️ DYNAMIC CROWD ATTENDANCE SYSTEM
+
+Attendance must be fully visual and simulation-driven.
+
+Attendance changes based on:
+- team success
+- weather
+- rivalry
+- market size
+- ticket demand
+- franchise popularity
+- time of day
+
+Crowd rendering:
+- sparse crowds for low attendance
+- partial fill for average attendance
+- fully packed stadiums for big games
+
+Crowd must:
+- animate subtly
+- shift colors
+- wave
+- react to big plays
+
+NO text-only attendance systems.
+
+---
+
+🔥 GAME DAY ATMOSPHERE ENGINE
+
+Every stadium and game must feel unique.
+
+Create atmosphere profiles inspired by real football cultures:
+- loud fanbases
+- aggressive rivalries
+- national spotlight energy
+- playoff intensity
+- small-town high school atmosphere
+- massive college traditions
+
+Atmosphere affects:
+- crowd noise
+- UI intensity
+- controller/screen shake
+- composure
+- home-field advantage
+- audibles
+- fatigue
+
+Each stadium:
+{
+  noiseLevel,
+  intensity,
+  homeBoost,
+  rivalryMultiplier
+}
+
+Big moments:
+- increase crowd energy
+- increase pressure
+- trigger camera shake
+- affect composure
+
+---
+
+🌦️ WEATHER SYSTEM
+
+Support:
+- clear
+- cloudy
+- rain
+- snow
+- fog
+- windy conditions
+
+Weather affects:
+- traction
+- stamina drain
+- passing visibility
+- kicking
+- crowd attendance
+- field wear
+- ball handling
+
+Rain:
+- slippery field
+- faster wear
+
+Snow:
+- reduced visibility
+- higher stamina cost
+
+Wind:
+- affects passing and kicking physics
+
+---
+
+🏈 COMPLETE PLAYER FATIGUE & STAMINA SYSTEM
+
+Every player must have:
+
+{
+  stamina,
+  conditioning,
+  toughness,
+  endurance,
+  composure,
+  workEthic,
+  clutch,
+  injuryRating
+}
+
+Derived:
+- currentEnergy
+- maxEnergy
+- recoveryRate
+- fatigueResistance
+- pressureResistance
+
+---
+
+⚡ ENERGY SYSTEM
+
+Players begin at full energy.
+
+Energy decreases from:
+- sprinting
+- collisions
+- blocking
+- tackling
+- weather
+- crowd intensity
+- no-huddle offense
+- poor footing
+- overtime
+
+Sideline recovery affected by:
+- conditioning
+- coaching quality
+- halftime
+- timeouts
+
+---
+
+🎯 POSITION-SPECIFIC FATIGUE
+
+QB:
+- fatigue from hits and scrambling
+
+RB:
+- heavy fatigue from carries/contact
+
+WR:
+- route-running fatigue
+
+OL:
+- gradual trench fatigue
+
+DL:
+- high pass-rush fatigue
+
+LB:
+- pursuit fatigue
+
+DB:
+- sprint/coverage fatigue
+
+Special teams:
+- lower fatigue rates
+
+---
+
+🧠 MENTAL FATIGUE SYSTEM
+
+Separate mental fatigue from physical fatigue.
+
+Mental fatigue affects:
+- awareness
+- reaction time
+- coverage recognition
+- route precision
+- decision making
+
+Caused by:
+- loud crowds
+- pressure
+- rivalry games
+- mistakes
+- hostile road environments
+
+---
+
+📉 PERFORMANCE THRESHOLDS
+
+100–80%
+- full effectiveness
+
+79–60%
+- mild decline
+
+59–40%
+- noticeable slowdown
+
+39–20%
+- severe fatigue
+
+19–0%
+- major impairment
+
+---
+
+🏥 INJURY SYSTEM INTEGRATION
+
+Low stamina increases:
+- cramps
+- strains
+- collision injuries
+
+Weather and field wear increase risk.
+
+Toughness and conditioning reduce risk.
+
+---
+
+🔄 SUBSTITUTION AI
+
+CPU coaches automatically substitute based on:
+- fatigue
+- game situation
+- depth chart
+- coaching philosophy
+
+User options:
+- auto substitutions
+- manual substitutions
+- fatigue thresholds
+
+---
+
+📅 FRANCHISE & CAREER PERSISTENCE
+
+All systems persist across seasons.
+
+Weekly recovery affected by:
+- practice intensity
+- treatment quality
+- travel
+- short weeks
+- morale
+
+Overworked players:
+- recover slower
+- risk injury
+- lose performance
+
+---
+
+🎨 PLAYER VISUAL FEEDBACK
+
+Fatigue visible through:
+- slower movement
+- heavy breathing
+- hands on hips
+- slower get-ups
+- reduced burst animations
+
+UI:
+- stamina bars
+- fatigue icons
+- substitution warnings
+
+---
+
+🏗️ RENDERING LAYER ORDER
+
+1. field tiles
+2. field wear overlays
+3. yard markers
+4. shadows
+5. players
+6. football
+7. crowd
+8. stadium structures
+9. lighting overlays
+10. UI
+
+Lighting applied last.
+
+---
+
+📦 FILE STRUCTURE
+
+/assets
+  /players
+  /field
+  /stadiums
+  /crowd
+  /ball
+  /ui
+  /weather
+  /lighting
+
+/data
+  /stadiums
+  /teams
+  /atmosphere
+  /weather
+
+/src
+  renderer.js
+  lighting.js
+  fatigue.js
+  atmosphere.js
+  stadiums.js
+  weather.js
+  fieldwear.js
+  crowd.js
+  gameplay.js
+
+---
+
+⚙️ ENGINE RULES
+
+- Use requestAnimationFrame
+- Keep rendering separate from gameplay logic
+- Modular systems only
+- Data-driven architecture
+- Real-time updates
+- Optimized sprite rendering
+
+---
+
+🏁 FINAL GOAL
+
+Create a living football world where:
+- every stadium feels unique
+- crowd atmosphere matters
+- weather changes gameplay
+- fatigue changes strategy
+- field wear evolves realistically
+- lighting matches kickoff times
+- franchise mode feels alive
+- career mode feels immersive
+
+The final result should feel like a playable blend of:
+- 1990s retro football presentation
+- modern simulation depth
+- dynamic sports atmosphere
+- realistic football strategy
+
+while remaining visually original and scalable for long-term development.

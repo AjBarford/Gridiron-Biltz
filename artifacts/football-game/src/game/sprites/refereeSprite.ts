@@ -1,8 +1,11 @@
 // Referee sprite loader + animation helper.
 // PNG frames live in /public/assets/referees/ (20 files: 2 genders × 10 frames).
-// Frames extracted from the 24x24 reference sheet — labels cropped out, ~100x120 each.
+// Each frame is a uniform 56x80 PNG, transparent background, figure bottom-anchored.
 // The renderer draws them to canvas at REF_RENDER_W x REF_RENDER_H so they read at
 // player scale on the 960x540 field.
+//
+// SPRITE_VERSION cache-buster — bump whenever the PNGs are re-extracted so the
+// browser doesn't serve a stale half-body version from disk cache.
 
 export type RefereeGender = 'male' | 'female';
 export type RefereeSignal =
@@ -26,9 +29,11 @@ const cache: Record<string, HTMLImageElement> = {};
 let loadStarted = false;
 let loadedCount = 0;
 
+const SPRITE_VERSION = 3;   // bump when PNGs are re-extracted
+
 function assetUrl(gender: RefereeGender, frame: FrameName): string {
   const base = (typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL) || '/';
-  return `${base}assets/referees/${gender}_${frame}.png`.replace('//', '/');
+  return `${base}assets/referees/${gender}_${frame}.png?v=${SPRITE_VERSION}`.replace('//', '/');
 }
 
 /** Kick off async preload of all 20 frames. Idempotent. */
@@ -88,6 +93,9 @@ export function getRefereeFrame(
 
 /** On-canvas render size (target). Source frames are uniform 56x80 with the figure
  *  bottom-anchored, so the renderer should draw with the bottom edge sitting at the
- *  ref's ground-plane y (feet planted, not floating or sinking). */
-export const REF_RENDER_W = 20;
-export const REF_RENDER_H = 28;
+ *  ref's ground-plane y (feet planted, not floating or sinking).
+ *  Aspect 24:34 ≈ 0.706 closely matches source 56:80 = 0.700, so figures stay
+ *  proportional. Bumped from 20x28 → 24x34 so refs read as full-body figures
+ *  next to player sprites instead of looking like half-figures. */
+export const REF_RENDER_W = 24;
+export const REF_RENDER_H = 34;
