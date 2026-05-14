@@ -29,7 +29,7 @@ const cache: Record<string, HTMLImageElement> = {};
 let loadStarted = false;
 let loadedCount = 0;
 
-const SPRITE_VERSION = 3;   // bump when PNGs are re-extracted
+const SPRITE_VERSION = 4;   // bump when PNGs are re-extracted
 
 function assetUrl(gender: RefereeGender, frame: FrameName): string {
   const base = (typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL) || '/';
@@ -94,8 +94,7 @@ export function getRefereeFrame(
 /** On-canvas render size (target). Source frames are uniform 56x80 with the figure
  *  bottom-anchored, so the renderer should draw with the bottom edge sitting at the
  *  ref's ground-plane y (feet planted, not floating or sinking).
- *  Aspect 24:34 ≈ 0.706 closely matches source 56:80 = 0.700, so figures stay
- *  proportional. Bumped from 20x28 → 24x34 so refs read as full-body figures
- *  next to player sprites instead of looking like half-figures. */
-export const REF_RENDER_W = 24;
-export const REF_RENDER_H = 34;
+ *  Aspect 28:40 = 0.70 matches source 56:80 = 0.70 exactly — figures stay
+ *  perfectly proportional. Sized to read as full-body officials at gameplay zoom. */
+export const REF_RENDER_W = 28;
+export const REF_RENDER_H = 40;
