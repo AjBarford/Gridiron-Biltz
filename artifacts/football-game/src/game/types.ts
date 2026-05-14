@@ -68,7 +68,9 @@ export interface Player {
   // Sprite-system override hint — when set, takes priority over velocity-based
   // animation derivation. Engine should set this in event hooks (QB release →
   // 'throw', WR catch → 'catch', TD → 'celebrate', dive tackle → 'dive').
-  spriteAnim?: 'idle'|'run'|'throw'|'catch'|'tackle'|'dive'|'celebrate';
+  spriteAnim?: 'idle'|'run'|'throw'|'catch'|'tackle'|'dive'|'celebrate'
+              |'sprint'|'backpedal'|'cut'|'shotgun_set'|'handoff'|'pitch'
+              |'slide'|'kneel'|'celebrate2'|'celebrate3'|'injured';
 }
 
 export interface Ball {

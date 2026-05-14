@@ -19,7 +19,14 @@ const HAS_DOM = typeof document !== 'undefined';
 
 export type SpriteAnim =
   | 'idle' | 'run' | 'throw' | 'catch'
-  | 'tackle' | 'dive' | 'celebrate';
+  | 'tackle' | 'dive' | 'celebrate'
+  // Expanded May 2026 (poses inspired by 24x24 reference sheet — still
+  // procedurally drawn so all 32 team color schemes are preserved):
+  | 'sprint' | 'backpedal' | 'cut'
+  | 'shotgun_set' | 'handoff' | 'pitch'
+  | 'slide' | 'kneel'
+  | 'celebrate2' | 'celebrate3'
+  | 'injured';
 
 export type SpriteFacing = 'right' | 'left' | 'back' | 'front';
 
@@ -280,23 +287,47 @@ function buildFrame(
   const CX = 12; // center column
 
   // ── Animation-specific pose offsets ───────────────────────────────────
+  // Run-family: stride amplitude varies. Capped at ±2 so legs/shoes never
+  // clip off the 24px canvas (shoes draw at y=22 + dropDown + stride; we keep
+  // dropDown=0 for run-family so the worst case is 22+0+2=24, still in range).
+  // Sprint reads as faster via larger arm swing rather than bigger leg stride.
   const stride = (() => {
-    if (anim === 'run')   return [ 0, 2, 0, -2 ][frame & 3]!;
-    if (anim === 'idle')  return 0;
-    if (anim === 'tackle') return 1;
+    if (anim === 'run')       return [ 0, 2, 0, -2 ][frame & 3]!;
+    if (anim === 'sprint')    return [ 0, 2, 0, -2 ][frame & 3]!;
+    if (anim === 'backpedal') return [ 0, -2, 0, 2 ][frame & 3]!;
+    if (anim === 'cut')       return (frame & 1) ? -2 : 2;     // wide split stance
+    if (anim === 'idle')      return 0;
+    if (anim === 'tackle')    return 1;
+    if (anim === 'celebrate3') return [ 0, -2, -2, -1 ][frame & 3]!; // leg kick (capped)
     return 0;
   })();
   const armSwing = (() => {
-    if (anim === 'run') return [ -2, 0, 2, 0 ][frame & 3]!;
+    if (anim === 'run')       return [ -2, 0, 2, 0 ][frame & 3]!;
+    if (anim === 'sprint')    return [ -3, 0, 3, 0 ][frame & 3]!;  // arms tell sprint
+    if (anim === 'backpedal') return [ 2, 0, -2, 0 ][frame & 3]!;
     return 0;
   })();
-  const isProne   = anim === 'dive' || anim === 'tackle' && frame >= 2;
-  const armsUp    = anim === 'celebrate' || anim === 'catch';
-  const armForward = anim === 'throw' || anim === 'tackle';
+  // slide and injured are prone like dive; tackle goes prone on later frames.
+  const isProne   = anim === 'dive' || anim === 'slide' || anim === 'injured'
+                    || (anim === 'tackle' && frame >= 2);
+  const armsUp    = anim === 'celebrate' || anim === 'celebrate2'
+                    || anim === 'celebrate3' || anim === 'catch';
+  const armForward = anim === 'throw' || anim === 'tackle'
+                    || anim === 'handoff' || anim === 'pitch';
+  // No upper-body dropDown for run-family — keeps legs/shoes inside the 24px
+  // canvas. Sprint shows lean via the bigger arm swing instead of body drop.
   const dropDown  = isProne ? 6 : 0;
 
   if (isProne) {
     drawProneFrame(cx, pal, shape, anim, frame, facing);
+    return c;
+  }
+  if (anim === 'kneel') {
+    drawKneelFrame(cx, pal, shape, facing);
+    return c;
+  }
+  if (anim === 'shotgun_set') {
+    drawCrouchFrame(cx, pal, shape, facing);
     return c;
   }
 
@@ -384,8 +415,11 @@ function buildFrame(
   const lGap = shape.legGap;
   const leftLegX  = CX - lGap - lHW * 2;
   const rightLegX = CX + lGap;
-  const leftStride  = anim === 'run' ? stride : 0;
-  const rightStride = anim === 'run' ? -stride : 0;
+  // Run-family + cut + celebrate3 all drive the leg stride animation.
+  const isRunCycle = anim === 'run' || anim === 'sprint' || anim === 'backpedal'
+                     || anim === 'cut' || anim === 'celebrate3';
+  const leftStride  = isRunCycle ? stride  : 0;
+  const rightStride = isRunCycle ? -stride : 0;
   // Sock area (white/team accent above shoe)
   cx.fillStyle = pal.socks;
   cx.fillRect(leftLegX,  19 + dropDown + leftStride,  lHW * 2, 3);
@@ -416,7 +450,26 @@ function drawArms(
   const gloveColor = pal.gloves;
 
   if (armsUp) {
-    // Both arms straight up — sleeves then gloves at top
+    // celebrate2 → one arm up (TD-pointing signal), other at side.
+    if (anim === 'celebrate2') {
+      const upRight = facing !== 'left';
+      const upX = upRight ? armX_R : armX_L;
+      const sideX = upRight ? armX_L : armX_R;
+      // Raised arm
+      ctx.fillStyle = armColor;
+      ctx.fillRect(upX, 5 + dropY, 2, 5);
+      ctx.fillStyle = gloveColor;
+      ctx.fillRect(upX, 3 + dropY, 2, 2);
+      ctx.fillStyle = pal.jerseyAccent;
+      ctx.fillRect(upX, 5 + dropY, 2, 1);
+      // Side arm
+      ctx.fillStyle = armColor;
+      ctx.fillRect(sideX, 9 + dropY, 2, 4);
+      ctx.fillStyle = gloveColor;
+      ctx.fillRect(sideX, 13 + dropY, 2, 1);
+      return;
+    }
+    // Default celebrate / celebrate3 / catch — both arms straight up.
     ctx.fillStyle = armColor;
     ctx.fillRect(armX_L, 6 + dropY, 2, 4);
     ctx.fillRect(armX_R, 6 + dropY, 2, 4);
@@ -458,6 +511,30 @@ function drawArms(
       ctx.fillRect(forwardLeft ? armX_R : armX_L, 9 + dropY, 2, 4);
       ctx.fillStyle = skinColor;
       ctx.fillRect(forwardLeft ? armX_R : armX_L, 13 + dropY, 2, 1);
+    } else if (anim === 'pitch') {
+      // Pitch — one arm swung laterally underhand, ball-side leading.
+      const right = facing !== 'left';
+      const reach = right ? CX + sHW : CX - sHW - 4;
+      ctx.fillStyle = armColor;
+      ctx.fillRect(reach, 12 + dropY, 4, 2);   // lower lateral arm
+      ctx.fillStyle = gloveColor;
+      ctx.fillRect(right ? reach + 4 : reach - 1, 12 + dropY, 1, 2);
+      // Trailing arm tucked
+      ctx.fillStyle = armColor;
+      ctx.fillRect(right ? armX_L : armX_R, 9 + dropY, 2, 4);
+      ctx.fillStyle = gloveColor;
+      ctx.fillRect(right ? armX_L : armX_R, 13 + dropY, 2, 1);
+    } else if (anim === 'handoff') {
+      // Handoff — both arms forward at belt height, palms cradling ball.
+      ctx.fillStyle = armColor;
+      if (facing === 'left')  ctx.fillRect(CX - sHW - 3, 12 + dropY, 3, 2);
+      else                    ctx.fillRect(CX + sHW,     12 + dropY, 3, 2);
+      ctx.fillStyle = gloveColor;
+      if (facing === 'left')  ctx.fillRect(CX - sHW - 4, 12 + dropY, 1, 2);
+      else                    ctx.fillRect(CX + sHW + 3, 12 + dropY, 1, 2);
+      // Trailing arm at side
+      ctx.fillStyle = armColor;
+      ctx.fillRect(facing === 'left' ? armX_R : armX_L, 10 + dropY, 2, 3);
     } else {
       // Tackle/reach — both arms forward
       ctx.fillStyle = armColor;
@@ -480,7 +557,121 @@ function drawArms(
   ctx.fillRect(armX_R, 13 + dropY - swing, 2, 1);
 }
 
-/** Horizontal pose for dive / tackled-on-ground. */
+/** Upright kneeling pose — one knee on the ground, helmet still up.
+ *  Used for QB victory kneel and post-play "take a knee" moments. */
+function drawKneelFrame(
+  ctx: CanvasRenderingContext2D, pal: PlayerPalette, shape: BodyShape,
+  facing: SpriteFacing,
+) {
+  const CX = 12;
+  const dy = 4; // whole figure drops 4px to fit kneel
+  const hHW = shape.helmetHalfW;
+  const sHW = shape.shoulderHalfW;
+  const tHW = shape.torsoHalfW;
+  // Helmet
+  ctx.fillStyle = pal.helmet;
+  ctx.fillRect(CX - hHW + 1, 1 + dy, (hHW * 2) - 2, 1);
+  ctx.fillRect(CX - hHW,     2 + dy, hHW * 2,        4);
+  ctx.fillRect(CX - hHW + 1, 6 + dy, (hHW * 2) - 2, 1);
+  ctx.fillStyle = pal.helmetStripe;
+  ctx.fillRect(CX - 1, 1 + dy, 2, 5);
+  ctx.fillStyle = pal.skin;
+  if (facing === 'right') ctx.fillRect(CX + hHW - 2, 4 + dy, 2, 2);
+  else if (facing === 'left') ctx.fillRect(CX - hHW, 4 + dy, 2, 2);
+  else if (facing === 'front') ctx.fillRect(CX - 2, 4 + dy, 4, 2);
+  ctx.fillStyle = pal.facemask;
+  if (facing === 'right') ctx.fillRect(CX + hHW - 1, 4 + dy, 1, 2);
+  else if (facing === 'left') ctx.fillRect(CX - hHW, 4 + dy, 1, 2);
+  // Torso (jersey)
+  ctx.fillStyle = pal.jersey;
+  ctx.fillRect(CX - sHW, 8 + dy, sHW * 2, 2);
+  ctx.fillRect(CX - tHW, 10 + dy, tHW * 2, 5);
+  ctx.fillStyle = shade(pal.jersey, +28);
+  ctx.fillRect(CX - sHW, 8 + dy, sHW * 2, 1);
+  // Arms relaxed at sides
+  ctx.fillStyle = pal.jersey;
+  ctx.fillRect(CX - sHW - 1, 10 + dy, 2, 4);
+  ctx.fillRect(CX + sHW,     10 + dy, 2, 4);
+  ctx.fillStyle = pal.gloves;
+  ctx.fillRect(CX - sHW - 1, 14 + dy, 2, 1);
+  ctx.fillRect(CX + sHW,     14 + dy, 2, 1);
+  // Pants — only one leg vertical, the other folded under (kneeling)
+  ctx.fillStyle = pal.pants;
+  ctx.fillRect(CX - tHW, 15 + dy, tHW * 2, 3);
+  ctx.fillStyle = '#101820';
+  ctx.fillRect(CX - tHW, 15 + dy, tHW * 2, 1);
+  // Standing leg (in front based on facing)
+  const standX = facing === 'left' ? CX - 3 : CX + 1;
+  ctx.fillStyle = pal.socks;
+  ctx.fillRect(standX, 18 + dy, 2, 3);
+  ctx.fillStyle = pal.shoes;
+  ctx.fillRect(standX - 1, 21 + dy, 4, 2);
+  // Down knee/shin (folded — short stub on the ground)
+  const kneeX = facing === 'left' ? CX + 1 : CX - 3;
+  ctx.fillStyle = pal.pants;
+  ctx.fillRect(kneeX, 18 + dy, 2, 2);
+  ctx.fillStyle = pal.shoes;
+  ctx.fillRect(kneeX - 1, 20 + dy, 4, 1);
+}
+
+/** Crouched stance — used for shotgun_set / pre-snap ready position.
+ *  Lower torso, knees bent, hands forward at hip height. */
+function drawCrouchFrame(
+  ctx: CanvasRenderingContext2D, pal: PlayerPalette, shape: BodyShape,
+  facing: SpriteFacing,
+) {
+  const CX = 12;
+  const dy = 3; // drop figure 3px to look crouched
+  const hHW = shape.helmetHalfW;
+  const sHW = shape.shoulderHalfW;
+  const tHW = shape.torsoHalfW;
+  // Helmet
+  ctx.fillStyle = pal.helmet;
+  ctx.fillRect(CX - hHW + 1, 1 + dy, (hHW * 2) - 2, 1);
+  ctx.fillRect(CX - hHW,     2 + dy, hHW * 2,        4);
+  ctx.fillRect(CX - hHW + 1, 6 + dy, (hHW * 2) - 2, 1);
+  ctx.fillStyle = pal.helmetStripe;
+  ctx.fillRect(CX - 1, 1 + dy, 2, 5);
+  ctx.fillStyle = pal.skin;
+  if (facing === 'right') ctx.fillRect(CX + hHW - 2, 4 + dy, 2, 2);
+  else if (facing === 'left') ctx.fillRect(CX - hHW, 4 + dy, 2, 2);
+  else if (facing === 'front') ctx.fillRect(CX - 2, 4 + dy, 4, 2);
+  ctx.fillStyle = pal.facemask;
+  if (facing === 'right') ctx.fillRect(CX + hHW - 1, 4 + dy, 1, 2);
+  else if (facing === 'left') ctx.fillRect(CX - hHW, 4 + dy, 1, 2);
+  // Torso (slightly hunched)
+  ctx.fillStyle = pal.jersey;
+  ctx.fillRect(CX - sHW, 8 + dy, sHW * 2, 2);
+  ctx.fillRect(CX - tHW, 10 + dy, tHW * 2, 4);
+  ctx.fillStyle = shade(pal.jersey, +28);
+  ctx.fillRect(CX - sHW, 8 + dy, sHW * 2, 1);
+  // Arms forward & low (hands ready for snap)
+  ctx.fillStyle = pal.jersey;
+  ctx.fillRect(CX - sHW - 1, 10 + dy, 2, 3);
+  ctx.fillRect(CX + sHW,     10 + dy, 2, 3);
+  ctx.fillStyle = pal.gloves;
+  if (facing === 'left')  ctx.fillRect(CX - sHW - 3, 13 + dy, 3, 2);
+  else if (facing === 'right') ctx.fillRect(CX + sHW + 1, 13 + dy, 3, 2);
+  else { ctx.fillRect(CX - 3, 13 + dy, 6, 2); }
+  // Pants
+  ctx.fillStyle = pal.pants;
+  ctx.fillRect(CX - tHW, 14 + dy, tHW * 2, 3);
+  ctx.fillStyle = '#101820';
+  ctx.fillRect(CX - tHW, 14 + dy, tHW * 2, 1);
+  // Bent legs spread wide for balance
+  const lHW = shape.legHalfW;
+  ctx.fillStyle = pal.socks;
+  ctx.fillRect(CX - tHW - 1, 17 + dy, lHW * 2, 3);
+  ctx.fillRect(CX + tHW - lHW * 2 + 1, 17 + dy, lHW * 2, 3);
+  ctx.fillStyle = pal.jerseyAccent;
+  ctx.fillRect(CX - tHW - 1, 18 + dy, lHW * 2, 1);
+  ctx.fillRect(CX + tHW - lHW * 2 + 1, 18 + dy, lHW * 2, 1);
+  ctx.fillStyle = pal.shoes;
+  ctx.fillRect(CX - tHW - 2, 20 + dy, lHW * 2 + 2, 2);
+  ctx.fillRect(CX + tHW - lHW * 2,    20 + dy, lHW * 2 + 2, 2);
+}
+
+/** Horizontal pose for dive / tackled-on-ground / slide / injured. */
 function drawProneFrame(
   ctx: CanvasRenderingContext2D, pal: PlayerPalette, shape: BodyShape,
   anim: SpriteAnim, frame: number, facing: SpriteFacing,
@@ -521,6 +712,23 @@ function drawProneFrame(
     ctx.fillStyle = 'rgba(255,255,255,0.6)';
     if (goLeft) { ctx.fillRect(20, baseY,     2, 1); ctx.fillRect(19, baseY + 2, 3, 1); }
     else        { ctx.fillRect(2,  baseY,     2, 1); ctx.fillRect(2,  baseY + 2, 3, 1); }
+  }
+  // Slide → motion lines TRAILING the slide direction (feet-first look).
+  if (anim === 'slide') {
+    ctx.fillStyle = 'rgba(255,255,255,0.7)';
+    // Feet/leading edge is opposite of helmet position. Trail behind helmet.
+    if (goLeft) { ctx.fillRect(SPRITE_W - 4, baseY,     2, 1); ctx.fillRect(SPRITE_W - 5, baseY + 2, 3, 1); }
+    else        { ctx.fillRect(2,  baseY,     2, 1); ctx.fillRect(2,  baseY + 2, 3, 1); }
+  }
+  // Injured → hand on helmet (pain indicator), no motion lines.
+  if (anim === 'injured') {
+    ctx.fillStyle = pal.gloves;
+    if (goLeft) ctx.fillRect(3, baseY - 2, 2, 2);
+    else        ctx.fillRect(SPRITE_W - 5, baseY - 2, 2, 2);
+    // Subtle "ouch" pulse — small red dot above helmet
+    ctx.fillStyle = '#e84545';
+    if (goLeft) ctx.fillRect(2, baseY - 4, 2, 1);
+    else        ctx.fillRect(SPRITE_W - 4, baseY - 4, 2, 1);
   }
 }
 
