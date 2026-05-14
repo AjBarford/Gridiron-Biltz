@@ -131,6 +131,14 @@ import {
 } from "./staffProfile";
 // Staff portrait (2D pixel-art preview) + archetype presets
 import { drawStaffPortrait } from "./staffPortrait";
+import {
+  preloadRefereeSprites,
+  getRefereeFrame,
+  REF_RENDER_W,
+  REF_RENDER_H,
+  type RefereeGender,
+  type RefereeSignal,
+} from "./sprites/refereeSprite";
 import { type StaffPreset, presetsForRole, applyPresetToDraft } from "./staffPresets";
 
 // ═══════════════════════════════════════════════════════
@@ -512,7 +520,15 @@ export class GameEngine {
 
   // Referees on the field — 3 zebra-striped officials that drift around,
   // dodge the ball carrier, and throw a yellow flag when a penalty fires.
-  private refs: { x: number; y: number; tx: number; ty: number; vx: number; vy: number; flagT: number; flagX: number; flagY: number; flagAng: number }[] = [];
+  private refs: {
+    x: number; y: number; tx: number; ty: number; vx: number; vy: number;
+    flagT: number; flagX: number; flagY: number; flagAng: number;
+    gender: RefereeGender;
+    animT: number;       // monotonically increasing — drives walk/idle frame cycle
+    signal: RefereeSignal;          // RESOLVED per-frame display signal — never set externally
+    transientSignal: RefereeSignal | null;  // set by gameplay (TD / 1st down / incomplete); held while signalT > 0
+    signalT: number;     // remaining seconds for transient signals
+  }[] = [];
 
   // ─── INTRO PHASE STATE ──────────────────────────────────
   // Players run out of tunnels at each end zone with smoke particles before coin toss.
@@ -1344,6 +1360,7 @@ export class GameEngine {
         commentaryEnabled: true,
         hotSeatMode: false,
         onScreenKeyboard: 'auto',
+        refereeGender: 'random',
       },
       homeJersey: "Home",
       awayJersey: "Away",
@@ -2747,6 +2764,24 @@ export class GameEngine {
       ctx.fillText(mode.toUpperCase(), bx + bw / 2, by + 16); ctx.textAlign = "left";
     }
 
+    // ── Left column: Referee Gender cycle (y=360..392) ──
+    {
+      const ty = 360, tw = PW, gender = s.sliders.refereeGender ?? 'random';
+      ctx.fillStyle = "rgba(255,255,255,0.06)";
+      ctx.beginPath(); ctx.roundRect(LX, ty, tw, 32, 6); ctx.fill();
+      ctx.strokeStyle = "rgba(255,255,255,0.10)"; ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = "rgba(255,255,255,0.80)"; ctx.font = 'bold 11px Arial'; ctx.textAlign = "left";
+      ctx.fillText("Referees", LX + 10, ty + 14);
+      ctx.font = "10px Arial"; ctx.fillStyle = "rgba(255,255,255,0.40)";
+      ctx.fillText("On-field officials gender", LX + 10, ty + 26);
+      const bw = 84, bh = 22, bx = LX + tw - bw - 8, by = ty + 5;
+      const label = gender === 'random' ? 'RANDOM' : gender === 'male' ? 'MALE' : 'FEMALE';
+      ctx.fillStyle = gender === 'female' ? "#e85a9e" : gender === 'male' ? "#3a8fff" : "#FFE500";
+      ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, 5); ctx.fill();
+      ctx.fillStyle = gender === 'random' ? "#000" : "#fff"; ctx.font = 'bold 11px "Arial Black"'; ctx.textAlign = "center";
+      ctx.fillText(label, bx + bw / 2, by + 16); ctx.textAlign = "left";
+    }
+
     // ── Left column: Hot Seat Mode toggle (y=280..312) ──
     {
       const ty = 280, tw = PW, act = s.sliders.hotSeatMode;
@@ -2825,6 +2860,16 @@ export class GameEngine {
       const order: ('auto'|'on'|'off')[] = ['auto', 'on', 'off'];
       const i = order.indexOf(s.sliders.onScreenKeyboard);
       s.sliders.onScreenKeyboard = order[(i + 1) % 3]!;
+      return;
+    }
+    // Referee Gender cycle (left, y=360..392) — cycles random → male → female
+    if (my > 360 && my < 392 && mx >= LX && mx <= LX + PW) {
+      const order: ('random'|'male'|'female')[] = ['random', 'male', 'female'];
+      const cur = s.sliders.refereeGender ?? 'random';
+      const i = order.indexOf(cur);
+      s.sliders.refereeGender = order[(i + 1) % 3]!;
+      // Re-spawn refs so the change is visible immediately during the next play
+      this.refs = [];
       return;
     }
   }
@@ -10909,55 +10954,94 @@ export class GameEngine {
         r.flagY = r.y - arc - 4;
         r.flagAng += dt * 8;
       }
+      // Animation clock + signal-state resolution.
+      // Priority: flag (penalty) > transient signals (TD / 1st down / incomplete) > velocity-based idle/walk/run.
+      r.animT += dt;
+      if (r.signalT > 0) {
+        r.signalT = Math.max(0, r.signalT - dt);
+        if (r.signalT === 0) r.transientSignal = null;
+      }
+      const refSp = Math.hypot(r.vx, r.vy);
+      if (r.flagT > 0) {
+        r.signal = 'flag';                                          // penalty always wins display
+      } else if (r.transientSignal && r.signalT > 0) {
+        r.signal = r.transientSignal;                               // TD / 1st down / incomplete — survives flag end
+      } else if (refSp > 50) {
+        r.signal = 'run';
+      } else if (refSp > 12) {
+        r.signal = 'walk';
+      } else {
+        r.signal = 'idle';
+      }
     }
   }
 
   private spawnRefs() {
-    // Three officials: one near LOS, one mid-field, one downfield/back-judge
+    // Three officials: one near LOS, one mid-field, one downfield/back-judge.
+    // Gender per ref obeys the slider: 'male' / 'female' force one type, 'random'
+    // picks per-ref so users see a mix.
+    preloadRefereeSprites();
+    const pref = this.state.sliders.refereeGender;
+    const pickGender = (i: number): RefereeGender => {
+      if (pref === 'male') return 'male';
+      if (pref === 'female') return 'female';
+      // random: deterministic by index + Math.random so a game has a stable mix
+      return Math.random() < 0.5 ? 'male' : 'female';
+    };
+    const seed = (i: number, x: number, y: number, tx: number, ty: number) => ({
+      x, y, tx, ty, vx: 0, vy: 0,
+      flagT: 0, flagX: 0, flagY: 0, flagAng: 0,
+      gender: pickGender(i),
+      animT: Math.random() * 0.8,   // desync idle cycle so refs don't breathe in lockstep
+      signal: 'idle' as RefereeSignal,
+      transientSignal: null as RefereeSignal | null,
+      signalT: 0,
+    });
     this.refs = [
-      { x: PF_X0 + 250, y: 80,        tx: PF_X0 + 320, ty: 100,       vx: 0, vy: 0, flagT: 0, flagX: 0, flagY: 0, flagAng: 0 },
-      { x: PF_X0 + 600, y: FH - 80,   tx: PF_X0 + 540, ty: FH - 100,  vx: 0, vy: 0, flagT: 0, flagX: 0, flagY: 0, flagAng: 0 },
-      { x: PF_X0 + 880, y: FH / 2,    tx: PF_X0 + 920, ty: FH / 2 + 30, vx: 0, vy: 0, flagT: 0, flagX: 0, flagY: 0, flagAng: 0 },
+      seed(0, PF_X0 + 250, 80,      PF_X0 + 320, 100),
+      seed(1, PF_X0 + 600, FH - 80, PF_X0 + 540, FH - 100),
+      seed(2, PF_X0 + 880, FH / 2,  PF_X0 + 920, FH / 2 + 30),
     ];
   }
 
-  /** Render zebra-striped officials + flag arc when active. */
+  /** Render referees as 8-bit sprites (male/female), with procedural fallback while assets load. */
   private rRefs() {
     const ctx = this.ctx;
     if (this.refs.length === 0) return;
+    const prevSmoothing = ctx.imageSmoothingEnabled;
+    ctx.imageSmoothingEnabled = false;          // crisp pixel-art scaling
     for (const r of this.refs) {
-      // Body: alternating black/white horizontal stripes
       ctx.save();
       ctx.translate(r.x, r.y);
       // Shadow
       ctx.fillStyle = "rgba(0,0,0,0.35)";
       ctx.beginPath();
-      ctx.ellipse(0, 8, 10, 3, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 10, 10, 3, 0, 0, Math.PI * 2);
       ctx.fill();
-      // Pants (black)
-      ctx.fillStyle = "#222";
-      ctx.fillRect(-5, 2, 10, 8);
-      // Striped torso (B/W zebra)
-      for (let i = 0; i < 4; i++) {
-        ctx.fillStyle = i % 2 === 0 ? "#fff" : "#111";
-        ctx.fillRect(-7, -8 + i * 3, 14, 3);
+      const img = getRefereeFrame(r.gender, r.signal, r.animT);
+      if (img) {
+        // Sprite path
+        ctx.drawImage(img, -REF_RENDER_W / 2, -REF_RENDER_H / 2 - 2, REF_RENDER_W, REF_RENDER_H);
+      } else {
+        // Procedural fallback (pre-load): zebra stripes + cap so refs are still visible
+        ctx.fillStyle = "#222";
+        ctx.fillRect(-5, 2, 10, 8);
+        for (let i = 0; i < 4; i++) {
+          ctx.fillStyle = i % 2 === 0 ? "#fff" : "#111";
+          ctx.fillRect(-7, -8 + i * 3, 14, 3);
+        }
+        ctx.fillStyle = "#e0b48a";
+        ctx.beginPath();
+        ctx.arc(0, -12, 4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#111";
+        ctx.fillRect(-4, -16, 8, 2);
+        ctx.fillRect(-5, -14, 10, 1);
       }
-      // Head
-      ctx.fillStyle = "#e0b48a";
-      ctx.beginPath();
-      ctx.arc(0, -12, 4, 0, Math.PI * 2);
-      ctx.fill();
-      // Black cap
-      ctx.fillStyle = "#111";
-      ctx.fillRect(-4, -16, 8, 2);
-      ctx.fillRect(-5, -14, 10, 1);
-      // "REF" badge
-      ctx.fillStyle = "#ffe066";
-      ctx.font = 'bold 7px "Courier New",monospace';
-      ctx.textAlign = "center";
-      ctx.fillText("REF", 0, 16);
       ctx.restore();
 
+      // Restore smoothing for any non-sprite drawing that follows
+      ctx.imageSmoothingEnabled = prevSmoothing;
       // Flag arc (yellow flag thrown into the air)
       if (r.flagT > 0) {
         ctx.save();

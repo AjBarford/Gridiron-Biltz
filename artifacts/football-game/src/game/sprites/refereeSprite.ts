@@ -1,0 +1,91 @@
+// Referee sprite loader + animation helper.
+// PNG frames live in /public/assets/referees/ (20 files: 2 genders × 10 frames).
+// Frames extracted from the 24x24 reference sheet — labels cropped out, ~100x120 each.
+// The renderer draws them to canvas at REF_RENDER_W x REF_RENDER_H so they read at
+// player scale on the 960x540 field.
+
+export type RefereeGender = 'male' | 'female';
+export type RefereeSignal =
+  | 'idle'
+  | 'walk'
+  | 'run'
+  | 'flag'         // flag thrown — penalty
+  | 'touchdown'
+  | 'first_down'
+  | 'incomplete'
+  | 'blow_whistle';
+
+const FRAME_NAMES = [
+  'idle', 'idle2', 'walk', 'run',
+  'blow_whistle', 'flag_down', 'flag_up',
+  'first_down', 'touchdown', 'incomplete',
+] as const;
+type FrameName = typeof FRAME_NAMES[number];
+
+const cache: Record<string, HTMLImageElement> = {};
+let loadStarted = false;
+let loadedCount = 0;
+
+function assetUrl(gender: RefereeGender, frame: FrameName): string {
+  const base = (typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL) || '/';
+  return `${base}assets/referees/${gender}_${frame}.png`.replace('//', '/');
+}
+
+/** Kick off async preload of all 20 frames. Idempotent. */
+export function preloadRefereeSprites(): void {
+  if (loadStarted) return;
+  loadStarted = true;
+  for (const gender of ['male', 'female'] as const) {
+    for (const frame of FRAME_NAMES) {
+      const key = `${gender}_${frame}`;
+      const img = new Image();
+      img.onload = () => { loadedCount++; };
+      img.onerror = () => { /* swallow — renderer falls back to procedural */ };
+      img.src = assetUrl(gender, frame);
+      cache[key] = img;
+    }
+  }
+}
+
+/** True once all 20 frames have decoded. Renderer can fall back to procedural before. */
+export function refereeSpritesReady(): boolean {
+  return loadedCount >= FRAME_NAMES.length * 2;
+}
+
+/**
+ * Pick the current animation frame for a ref given signal + animation time.
+ * Returns the cached HTMLImageElement (or null if asset failed to load).
+ */
+export function getRefereeFrame(
+  gender: RefereeGender,
+  signal: RefereeSignal,
+  animT: number,
+): HTMLImageElement | null {
+  let frame: FrameName;
+  switch (signal) {
+    case 'flag':
+      // alternate flag_down / flag_up over 0.4s for a throwing-arc feel
+      frame = (animT % 0.4) < 0.2 ? 'flag_down' : 'flag_up';
+      break;
+    case 'touchdown':   frame = 'touchdown'; break;
+    case 'first_down':  frame = 'first_down'; break;
+    case 'incomplete':  frame = 'incomplete'; break;
+    case 'blow_whistle': frame = 'blow_whistle'; break;
+    case 'run':         frame = 'run'; break;
+    case 'walk':
+      // alternate walk / idle2 (mid-stride) at 6 fps
+      frame = Math.floor(animT * 6) % 2 === 0 ? 'walk' : 'idle2';
+      break;
+    case 'idle':
+    default:
+      // subtle breathing cycle every 0.8s
+      frame = (animT % 0.8) < 0.4 ? 'idle' : 'idle2';
+  }
+  const img = cache[`${gender}_${frame}`];
+  if (img && img.complete && img.naturalWidth > 0) return img;
+  return null;
+}
+
+/** On-canvas render size (target). Source is ~100x120 per crop. */
+export const REF_RENDER_W = 22;
+export const REF_RENDER_H = 28;

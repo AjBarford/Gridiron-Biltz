@@ -183,6 +183,8 @@ export interface GameSliders {
   hotSeatMode: boolean;
   commentaryEnabled: boolean;
   onScreenKeyboard: 'auto' | 'on' | 'off';
+  /** Random | Male Only | Female Only — controls ref gender assignment in spawnRefs() */
+  refereeGender: 'random' | 'male' | 'female';
 }
 
 /** Universal text-input field IDs (Career Mode name entry, etc.) */
