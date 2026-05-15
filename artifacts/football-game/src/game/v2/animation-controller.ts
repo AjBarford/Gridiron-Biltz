@@ -13,8 +13,12 @@
  *    auto-decay back to a movement loop after the duration elapses.
  *  - Movement loop is picked from velocity magnitude:
  *       |v| < 8       → 'idle'
- *       |v| < 110     → 'run'
- *       |v| ≥ 110     → 'sprint'
+ *       |v| < 160     → 'run'
+ *       |v| ≥ 160     → 'sprint'
+ *    Threshold raised from 110 → 160 alongside the 2026-05 BASE_SPD
+ *    retune: linemen now base out at 131-134 px/s, which used to live
+ *    above the old 110 cutoff and would lock OL into 'sprint' anim
+ *    even when they were just walking off the snap.
  *  - Backpedal triggers when defender's facing dot velocity is negative.
  */
 
@@ -64,7 +68,7 @@ export class AnimationController {
     // Backpedal detection — facing right but moving left (or vice versa)
     if (speed > 30 && Math.sign(vx) === -facing) { this.current = 'backpedal'; return; }
     if (speed < 8)        this.current = 'idle';
-    else if (speed < 110) this.current = 'run';
+    else if (speed < 160) this.current = 'run';
     else                  this.current = 'sprint';
   }
 }

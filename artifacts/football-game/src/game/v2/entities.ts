@@ -54,9 +54,16 @@ export interface AICtx {
   field: { left: number; right: number; top: number; bottom: number };
 }
 
-/** Default speed table — tuned later from real ratings. */
+/**
+ * Default speed table in px/s. Mirrors the legacy `BASE_SPD` retune
+ * (2026-05) so the v2 demo doesn't feel like a different game — values
+ * deliberately ~22% lower than first-pass numbers to give the eye time
+ * to read plays. Real per-player tuning will eventually flow from
+ * `ROSTER_DB_2026.spd`; these are just the role baselines for unrated
+ * entities.
+ */
 export const ROLE_BASE_SPEED: Record<EntityRole, number> = {
-  qb: 240, rb: 280, wr: 290, te: 250, ol: 200,
-  dl: 230, lb: 250, db: 285,
-  k: 200, p: 200, ref: 180,
+  qb: 188, rb: 218, wr: 226, te: 195, ol: 156,
+  dl: 179, lb: 201, db: 222,
+  k: 156, p: 156, ref: 140,
 };

@@ -98,7 +98,7 @@ export class EngineV2 {
     const mag = Math.hypot(mx, my);
     if (mag > 1) { mx /= mag; my /= mag; } // normalize diagonals
     const sprinting = snap.held.has('sprint');
-    const speed = user.maxSpeed * (sprinting ? 1.25 : 1.0);
+    const speed = user.maxSpeed * (sprinting ? 1.16 : 1.0);
     user.body.desiredVx = mx * speed;
     user.body.desiredVy = my * speed;
   }

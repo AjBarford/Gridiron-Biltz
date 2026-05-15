@@ -80,7 +80,7 @@ State in `FranchiseState` → localStorage `gridiron_franchise_v1` (v:2). Single
 
 - **Offense always attacks RIGHT**; camera lerp-follows ball carrier
 - Weather: Clear/Rain/Snow/Thin Air (DEN auto-sets Thin Air; +10% kick distance)
-- Sprint (Shift): Scramblers +45%, others +25%; stamina bar
+- Sprint (Shift): Scramblers +28%, others +16%; stamina bar (retuned 2026-05 from +45/+25 to fix "speed of light" pacing)
 - Gap blocking: A/B/C gaps, Smart Pass Protection (LT/RT edge, interior OL, TE, RB chip)
 - Player edits: `playerEdits[abbr][role][jerseyNum] → PlayerStyle`; localStorage v2
 - Viewport: `min(95vw, calc(95vh × 960/540))` — locked 16:9
@@ -210,3 +210,4 @@ Parallel modular engine in `src/game/v2/`. Gated behind `sliders.useV2Engine` (d
 - `practiceLabMode` early-returns from `doAI()` — don't add defensive logic before that check
 - `d2()` returns Euclidean distance directly (misleading name) — never wrap in `Math.sqrt()`
 - Play clock pill lives in down/distance bar at `x=822,y=52` (NOT centered — would overlap "& 10 · OWN 25" text)
+- **Speed knobs (4 sites, all in `GameEngine.ts`)**: `BASE_SPD` table (~L173) sets px/s per role · `getSpeedMult()` (~L1348) reads `speedThreshold` slider, range 0.70-1.10 (default 0.90 — slider is a *threshold*, not a global accel) · `sprintBoost` (~L4727) `1.28` Scrambler / `1.16` other · `boostMult` (~L4739) `1.22` Power Boost. Touch all four together when retuning pace — they multiply.

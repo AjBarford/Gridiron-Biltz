@@ -153,7 +153,11 @@ const EZW = 100,
   PF_X0 = EZW,
   PF_X1 = FW - EZW;
 const GRAVITY = 900,
-  PASS_SPD = 560;
+  // Pass flight speed in px/s. Retuned 2026-05 from 560 → 440 (~22% drop)
+  // to match the parallel `BASE_SPD` slowdown — otherwise the ball flies
+  // at the old pace while receivers cover ~22% less ground during flight,
+  // making CPU lead-passes overshoot into coverage / out of bounds.
+  PASS_SPD = 440;
 const PW = 14,
   PH = 18;
 const BASE_FRICTION = 0.8;
@@ -167,20 +171,27 @@ const DIFF: Record<DiffKey, { speed: number; pursuit: number }> = {
   Champion: { speed: 0.92, pursuit: 0.88 },
   "Hall of Fame": { speed: 1.0, pursuit: 1.0 },
 };
+// Base movement speeds in PX/SECOND. Tuned 2026-05 for arcade-readable
+// pacing — previous values (WR 290 etc.) compounded with sprint 1.45×,
+// power-boost 1.45×, and speed slider 1.25× into ~760 px/s peak (full
+// 960-px canvas crossed in ~1.25 s). New values target ~3 s canvas cross
+// at full sprint+boost so plays are actually watchable. Relative ratios
+// between positions are preserved so AI/coverage logic still tunes the
+// same way.
 const BASE_SPD: Record<string, number> = {
-  WR: 290,
-  CB: 280,
-  RB: 268,
-  S: 272,
-  LB: 258,
-  QB: 232,
-  TE: 250,
-  DL: 230,
-  C: 172,
-  LG: 170,
-  RG: 170,
-  LT: 168,
-  RT: 168,
+  WR: 226,
+  CB: 218,
+  RB: 209,
+  S:  212,
+  LB: 201,
+  QB: 181,
+  TE: 195,
+  DL: 179,
+  C:  134,
+  LG: 133,
+  RG: 133,
+  LT: 131,
+  RT: 131,
 };
 const WGT: Record<string, number> = {
   C: 3.2,
@@ -1324,8 +1335,19 @@ export class GameEngine {
     if (key in sl && typeof sl[key] === "number") sl[key] = v;
   }
 
+  /**
+   * Master speed multiplier driven by the Speed Threshold slider (0-100).
+   *
+   * NEW range (2026-05 retune): 0.70× at slider=0, 0.90× at default
+   * slider=50, 1.10× at slider=100. Old formula went from 0.75× to
+   * 1.25× — the high end made gameplay literally faster than the eye
+   * could track. Tightened range keeps player choice but caps the
+   * "speed-of-light" failure mode the user hit. Default sits below 1.0
+   * so the slider is genuinely a *threshold* (raise to bring stars
+   * away from the pack) rather than a global accelerator.
+   */
   private getSpeedMult(): number {
-    return 1.0 + (this.state.sliders.speedThreshold - 50) / 200;
+    return 0.90 + (this.state.sliders.speedThreshold - 50) / 250;
   }
 
   // ─── STATE INIT ──────────────────────────────────────
@@ -4700,7 +4722,10 @@ export class GameEngine {
         this.keys.has("ShiftLeft") ||
         this.keys.has("ShiftRight")) &&
       p.stamina > 5;
-    const sprintBoost = p.style === "Scrambler" ? 1.45 : 1.25;
+    // Sprint boost — Scramblers get the bigger jump but both retuned
+    // down (was 1.45 / 1.25) so sprint feels like a meaningful gear,
+    // not a teleport. Keeps the Scrambler-vs-others gap proportional.
+    const sprintBoost = p.style === "Scrambler" ? 1.28 : 1.16;
     // Power Boost (R) — hold-momentary burst on top of sprint, costs 25 stamina + 3s CD
     if ((this.keysJP.has('r') || this.keysJP.has('R')) && p.boostCooldown <= 0 && p.stamina > 30) {
       p.boostTimer = 0.7;
@@ -4709,7 +4734,10 @@ export class GameEngine {
       this.spawnParts(p.x, p.y, 8, '#ff6644', 'hit');
       this.spawnParts(p.x, p.y, 4, '#ffffff', 'star');
     }
-    const boostMult = p.boostTimer > 0 ? 1.45 : 1.0;
+    // Power Boost — short burst on top of sprint. Was 1.45×, retuned
+    // to 1.22× so it stacks readably with sprint instead of doubling
+    // perceived speed.
+    const boostMult = p.boostTimer > 0 ? 1.22 : 1.0;
     const effectiveMax = (isSprinting ? p.maxSpeed * sprintBoost : p.maxSpeed) * boostMult;
     // Hit-Stick attempt: defender controlled, presses Space when carrier within 38px
     if (!p.isOffense && (this.keysJP.has(' ') || this.keysJP.has('Space')) && p.hitStickTimer <= 0) {
