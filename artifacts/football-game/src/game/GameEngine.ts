@@ -500,6 +500,15 @@ export class GameEngine {
   /** SMFE Phase B — set by doOffensePassAI when no receiver is open AND QB is mobile.
    *  Honored at the top of doOffenseAI to bypass the throw and force a scramble. */
   private _qbForceScramble = false;
+  /** Anti-repetition memory for CPU playcalling. Length-3 ring of play
+   *  IDs the CPU just used; selectCPUPlay rerolls if the natural pick
+   *  is in here AND the pool still has an alternative. Stops the
+   *  "Counter / Counter / Counter" feel users complained about. */
+  private _cpuRecentPlays: string[] = [];
+  /** Last CPU pass target id — small score penalty in doOffensePassAI
+   *  so the QB doesn't keep hammering the same WR when an equally-good
+   *  read exists elsewhere. */
+  private _cpuLastTargetId: number | null = null;
   /** s.phaseTimer at which the forced-scramble window expires (re-evaluate then). */
   private _qbScrambleEndAt = 0;
   private prevModalPhase: GamePhase = "match_prep";
@@ -1357,6 +1366,10 @@ export class GameEngine {
     this.tunnelScene = null;
     this.introSmoke = [];
     this.introT = 0;
+    // Reset CPU AI memory so play history / last target don't leak from a
+    // previous game when the user quits to menu and starts a new match.
+    this._cpuRecentPlays = [];
+    this._cpuLastTargetId = null;
     this.state = {
       phase: "landing",
       down: 1,
@@ -3630,14 +3643,42 @@ export class GameEngine {
       this.moveToward(carrier, sx - 40, FH / 2, carrier.maxSpeed * 0.35, dt);
       if (s.phaseTimer > timeToThrow + rnd(0, 0.6)) this.doOffensePassAI();
     } else {
-      const juke = Math.sin(s.phaseTimer * 3.2) * 65;
-      this.moveToward(
-        carrier,
-        PF_X1 + 200,
-        FH / 2 + juke,
-        carrier.maxSpeed * 0.87,
-        dt,
+      // ── POST-CATCH / RUN AFTER CATCH ──────────────────────────────
+      // Previous behavior dragged every carrier back toward FH/2 with a
+      // constant 65-px juke — receivers caught a ball on the sideline
+      // and immediately drifted into traffic. New rule: scan for any
+      // defender that's actually a threat (ahead of the carrier within
+      // ~180 px and roughly on his level). If none, hold the current
+      // y and BEELINE for the end zone — daylight is daylight, take it.
+      // If threats exist, juke (smaller amplitude than before) toward
+      // the side with fewer pursuers. Result feels like real RAC: open
+      // catches turn upfield and book it, contested ones cut.
+      const threats = this.players.filter(d =>
+        !d.isOffense && !d.isTackled &&
+        d.x > carrier.x - 30 && d.x < carrier.x + 180 &&
+        Math.abs(d.y - carrier.y) < 90,
       );
+      if (threats.length === 0) {
+        this.moveToward(
+          carrier,
+          PF_X1 + 60,
+          carrier.y,
+          carrier.maxSpeed * 0.95,
+          dt,
+        );
+      } else {
+        const above = threats.filter(d => d.y < carrier.y).length;
+        const below = threats.length - above;
+        const lateralBias = above <= below ? -55 : 55;
+        const juke = Math.sin(s.phaseTimer * 2.6) * 22;
+        this.moveToward(
+          carrier,
+          PF_X1 + 60,
+          clamp(carrier.y + lateralBias + juke, 70, FH - 70),
+          carrier.maxSpeed * 0.92,
+          dt,
+        );
+      }
     }
   }
   private doOffensePassAI() {
@@ -3696,14 +3737,33 @@ export class GameEngine {
       const depthFit = -Math.abs(dist - depthIdeal); // closer to ideal = higher
       // High-awareness QBs weight openness more; gunslingers force it into windows
       const sepWeight = arch === "Gunslinger" ? 0.6 : 1.2 + (awr - 70) / 100;
-      const score = depthFit + sep * sepWeight;
-      return { wr, dist, score };
+      // Anti-spot-repetition: small penalty for hitting the same target
+      // we just threw to. Not enough to override a genuinely better read,
+      // but breaks ties so the AI spreads the ball around instead of
+      // hammering the same WR play after play.
+      const repeatPenalty = (this._cpuLastTargetId === wr.id) ? 22 : 0;
+      const score = depthFit + sep * sepWeight - repeatPenalty;
+      return { wr, dist, sep, score };
     });
     scored.sort((a, b) => b.score - a.score);
-    // ELITE ADAPTIVE QB (Mahomes-style): 30% chance to pick 2nd-best receiver (chaos reads)
-    const bestPick = (arch === 'Elite Adaptive' && scored.length > 1 && Math.random() < 0.30)
-      ? scored[1]! : scored[0]!;
+    // ── WIDE-OPEN OVERRIDE ──────────────────────────────────────────────
+    // If any receiver has genuine daylight (sep > 55 px ≈ 5.5 yd cushion),
+    // throw to the MOST open one regardless of depth preference. A real QB
+    // doesn't force a covered route when a guy is uncovered downfield —
+    // and the user explicitly called out "if a receiver is open, throw to
+    // them". Sorted by raw sep so the most-open receiver always wins.
+    const wideOpen = scored.filter(o => o.sep > 55);
+    let bestPick: (typeof scored)[0];
+    if (wideOpen.length > 0) {
+      bestPick = wideOpen.reduce((a, b) => (a.sep > b.sep ? a : b));
+    } else if (arch === 'Elite Adaptive' && scored.length > 1 && Math.random() < 0.30) {
+      // Mahomes-style chaos read — only when nobody is truly open
+      bestPick = scored[1]!;
+    } else {
+      bestPick = scored[0]!;
+    }
     const target = bestPick.wr;
+    this._cpuLastTargetId = target.id;
 
     // ── SMFE Phase B — NO-ONE-OPEN SCRAMBLE DECISION ──
     // Compute the actual (un-squared) separation of the chosen receiver from his nearest defender.
@@ -9255,6 +9315,17 @@ export class GameEngine {
   // Smart CPU play selection — uses Down, Distance, Quarter, and OC style
   private selectCPUPlay(): (typeof PLAYS)[0] {
     const s = this.state;
+    // Anti-repetition picker: prefer something we haven't called in the
+    // last 3 plays, but fall back to the raw pool if the filter would
+    // leave nothing playable. Records the chosen play before returning.
+    const chooseUnique = (pool: typeof PLAYS): (typeof PLAYS)[0] => {
+      const fresh = pool.filter(p => !this._cpuRecentPlays.includes(p.id));
+      const eff = fresh.length >= Math.min(2, pool.length) ? fresh : pool;
+      const pick = eff[Math.floor(Math.random() * eff.length)] ?? pool[0]!;
+      this._cpuRecentPlays.push(pick.id);
+      if (this._cpuRecentPlays.length > 3) this._cpuRecentPlays.shift();
+      return pick;
+    };
     const behind =
       s.possession === "home"
         ? s.homeScore - s.awayScore
@@ -9297,7 +9368,7 @@ export class GameEngine {
     if (goalLine && shortYardage) {
       const powerRuns = ["hb_dive", "counter", "option", "power"];
       const pool = PLAYS.filter((p) => powerRuns.includes(p.id));
-      return pool[Math.floor(Math.random() * pool.length)] ?? runs[0];
+      return chooseUnique(pool.length ? pool : runs);
     }
     // Q4 desperation: Hail Mary on 4th & long deep / late
     if (
@@ -9312,7 +9383,7 @@ export class GameEngine {
       const clockRuns = PLAYS.filter((p) =>
         ["hb_dive", "stretch", "counter", "power", "inside_zone"].includes(p.id),
       );
-      return clockRuns[Math.floor(Math.random() * clockRuns.length)] ?? runs[0];
+      return chooseUnique(clockRuns.length ? clockRuns : runs);
     }
     // 3rd/4th & long → pass (style still biases short vs deep)
     if (s.down >= 3 && s.distance >= 7) {
@@ -9322,12 +9393,11 @@ export class GameEngine {
           : ocStyle === "West Coast" && shortPasses.length
             ? [...shortPasses, ...shortPasses, ...passes]
             : passes;
-      return longPool[Math.floor(Math.random() * longPool.length)];
+      return chooseUnique(longPool);
     }
     // Need score with time pressure → pass-heavy
     if (needsScore) {
-      const pool = [...passes, ...passes, ...runs];
-      return pool[Math.floor(Math.random() * pool.length)];
+      return chooseUnique([...passes, ...passes, ...runs]);
     }
     // ── Balanced early-down call, weighted by OC style ──
     // Build a pool by repeating buckets per style. Higher repeat = higher pick odds.
@@ -9356,7 +9426,7 @@ export class GameEngine {
         break;
     }
     if (!pool.length) pool = [...runs, ...passes];
-    return pool[Math.floor(Math.random() * pool.length)];
+    return chooseUnique(pool);
   }
 
   // Switch user-controlled defender (Tab key) — picks defender CLOSEST TO BALL

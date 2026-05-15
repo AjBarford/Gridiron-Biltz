@@ -37,7 +37,7 @@ Flow: `landing → guest_warning|favorite_team → tutorial → main_menu → pl
 - `ROSTER_DB_2026[abbr] = { coaching, players[] }`. `RatedPlayer`: `num, name, pos, ovr (0-99), arch, spd/awr/thp/tha/psr/...` (missing → 70).
 - `CoachingStaff.off`: Air Raid|West Coast|Balanced|Run Heavy|Vertical Attack|RPO-focused. `.def`: Blitz Heavy|Zone|Man|Hybrid. Plus `fourthDownAggression`, `tempo`, optional HC/OC/DC.
 - Accessors: `ALL_ROSTERS_2026[]`, `getTeamRoster`, `getDepthChart`, `getStarter(abbr,pos,injuredKeys?)`, `lookupRatings(abbr,role,num)` — exact #, falls back to highest-OVR starter.
-- **Canon overrides** (custom universe): NYG QB Dart + RB Skattebo + HC Harbaugh; TEN QB Ward + HC Saleh + OC Daboll; LVR QB Mendoza + QB2 Cousins; ATL QB Tagovailoa; MIA QB Willis; NOS QB Shough + RB Etienne; IND QB Jones; LAR WR Adams; DEN WR Waddle; CIN DL Lawrence; BAL RB Hickerson; HOU RB2 Montgomery. Tyreek Hill removed (FA).
+- **Canon overrides** (custom universe — see top of `roster2026.ts` for full list): NYG=Dart/Skattebo/Harbaugh, TEN=Ward/Saleh/Daboll, LVR=Mendoza+Cousins, ATL=Tagovailoa, MIA=Willis, NOS=Shough+Etienne, IND=Jones, LAR=Adams, DEN=Waddle, CIN=Lawrence, BAL=Hickerson, HOU=Montgomery. Tyreek Hill removed (FA).
 
 ## CPU AI
 
@@ -50,6 +50,7 @@ State in `FranchiseState` → localStorage `gridiron_franchise_v1` (v:2). Single
 
 - **Sim realism** (`creditOffense()` 5 layers): per-game caps · season caps (passYds 6800/passTD 60/rushYds 2200/recYds 2300) · `ratingMult(ovr)` 0.70× @60 → 1.20× @99 · `gameScriptMult` (20% off / 70% norm / 10% breakout) · `capAdd()` soft taper. Targets historical maxes (Manning '13, Dickerson '84, Calvin '12).
 - 6 slots → Era → Role (Coach/GM/Owner/Legend) → Team. Schedule 17 wks (15 in-conf + 2 cross). `simGame()` = top-22 OVR avg ± HFA ± spread. Playoffs 7-seed/conf wks 18-21 → champion → rookie draft.
+- **Hot Seat** (`s.sliders.hotSeatMode`): `evaluateHotSeat(fr,on)` at SB completion week 21; firing threshold modulated by `lockerRoomControl`.
 - Draft: 7 rounds / 224 picks; scout 5 pts/wk cap 120; CPU pick = `0.7×trueOvr + 0.3×scoutedOvr`. `CANON_PROSPECTS[]` seeds real rookies.
 - **Phases**: `franchise_hub|_standings|_schedule|_results|_playoffs|_champion|_draft_lobby|_draft|_draft_class_edit|_slot_select|_new_era|_new_role|_new_team|_owner|_gm|_coach|_gameplan|_staff_choice|_staff_preset|_staff_create|_staff_summary`
 
@@ -61,10 +62,6 @@ State in `FranchiseState` → localStorage `gridiron_franchise_v1` (v:2). Single
 - `s.practiceMode=true`; `s.practiceLabMode` early-returns from `doAI()`. `s.practiceSituation` holds sub-scenario.
 - XP mults: 2min×1.6 · situational×1.5 · redzone×1.4 · lab×1.3 · special×1.2 · scrimmage×1.0. Never affects franchise records.
 - Minigames: 2-Min Challenge wired; QB Accuracy + WR Catch Lab COMING SOON.
-
-## Hot Seat
-
-`s.sliders.hotSeatMode` toggle. Coach risks firing if win% < threshold (modulated by `lockerRoomControl`). `evaluateHotSeat(fr,on)` at SB completion in week 21.
 
 ## Broadcast / Presentation
 
@@ -156,33 +153,13 @@ Procedural 16-bit, no sheets, frames cached in offscreen canvases. `paletteForTe
 
 ## Staff Identity (Franchise)
 
-Wizard runs after `franchise_new_role`, before `franchise_new_team`.
-- Custom: `_new_role → _staff_choice → _staff_preset → _staff_create → _staff_summary → _new_team`
-- Existing: `_staff_choice → _new_team` (inherits from team's `coaching`)
-- March-to-October: skips wizard
+Wizard runs after `franchise_new_role`, before `franchise_new_team`. **Custom path**: `_new_role → _staff_choice → _staff_preset → _staff_create → _staff_summary → _new_team`. **Existing path**: `_staff_choice → _new_team` (inherits team `coaching`). March-to-October mode skips the wizard. Persistence: `_staffDraft` transient on engine, committed in `checkNewTeamClick` → `fr.staffProfile` (optional, old saves migrate); inherited drafts pull `name` from `coaching.hc/ocName/dcName`.
 
-**Preset Picker** (`franchise_staff_preset`): 4×3 grid filtered by `_allowedStaffRoles()`. Card = 56×72 portrait + label + role pills + tagline. "🛠 BUILD FROM SCRATCH" enters wizard with role-default draft. Picking → `applyPresetToDraft` (preserves user names). 12 presets: Old-School Coach · Players' Coach · Defensive Mastermind · QB Whisperer · Innovator · Disciplinarian · Air Raid Architect · Smashmouth OC · Blitz-Crazy DC · Zone Master DC · Analytics GM · Old-Money Owner.
-
-**Portrait** (`staffPortrait.ts`): NES/Tecmo Bowl style 32×40. Layered: bg → clothing → neck (+tattoos) → head → hair (10×8 colors) → eyebrows (5) → eyes (6) → nose → mouth → facial hair (5) → accessory (none/glasses/sunglasses/visor/cap/headset).
-
-**Wizard (5 steps)**: 0.Identity (Role · 6 free-text · Age 28-72 · Background · Personality · 🎲) — `staffDisplayName(p)` resolves displayName → first+last → name → '(unnamed)'; `_syncStaffName()` mirrors into legacy `d.name` for sim/AI · 1.Appearance (2-col, 13 rows; `staffAppearanceWithDefaults(a)` fills v1 saves) · 2.Philosophy (Off 6 · Def 5 · Identity 5) · 3.Attributes (10 ratings ±1, bars red<70/yellow 70-84/green 85+, live OVR + RESET FROM PRESET) · 4.Control Level (Full / Coach Only / Coordinator Only / Owner Only / Sim).
-
-`StaffAttributes` (10, range 40-99): playCallingIQ · adaptability · leadership · playerDevelopment · scoutingAccuracy · draftStrategy · capManagement · riskManagement · lockerRoomControl · mediaHandling. `buildAttributesFor(bg,personality)` = `BACKGROUND_PRESETS` baseline + `PERSONALITY_DELTAS`.
-
-Persistence: `_staffDraft` transient on engine; committed in `checkNewTeamClick` → `fr.staffProfile`. Inherited drafts get `name` from `coaching.hc/ocName/dcName`. `FranchiseState.staffProfile` optional (old saves migrate).
-
-**Sim/AI integration** — user `staffProfile` read by 8 hooks (CPU teams unchanged, keep `ROSTER_DB_2026[abbr].coaching`). All user-side bias gated on `abbr === TEAMS[fr.userTeamIdx]?.abbr`:
-
-| Hook | Reads | Effect |
-|---|---|---|
-| `creditOffense` | `philosophy.off` + `playCallingIQ` | air_raid +18%, run_heavy +20% × IQ ±5% |
-| `awardWeeklyScoutPoints` | `scoutingAccuracy` | up to +50% pts/wk |
-| `signFreeAgent` | `capManagement` | up to 20% discount (Owner mode) |
-| `cpuPickProspect` | `draftStrategy` | noise on user auto-picks (99→±2, 40→±6) |
-| `evaluateHotSeat` | `lockerRoomControl` | firing threshold .250–.453 |
-| `selectCPUPlay` (off) | `philosophy.off` | maps to OffensiveStyle |
-| Defensive playbook picker | `philosophy.def` | maps to blitz_heavy/zone/man_press/hybrid/turnover_focused |
-| `rFranchiseHub` header | `name`, `role` | shows staff name + role label |
+- **Preset Picker** (`franchise_staff_preset`): 4×3 grid filtered by `_allowedStaffRoles()`. Card = 56×72 portrait + label + role pills + tagline. "🛠 BUILD FROM SCRATCH" enters wizard with role-default draft. `applyPresetToDraft` preserves user names. 12 presets (Old-School/Players' Coach, Defensive Mastermind, QB Whisperer, Innovator, Disciplinarian, Air Raid Architect, Smashmouth OC, Blitz-Crazy/Zone Master DC, Analytics GM, Old-Money Owner).
+- **Portrait** (`staffPortrait.ts`): NES/Tecmo Bowl 32×40. Layers: bg → clothing → neck (+tattoos) → head → hair (10×8) → eyebrows (5) → eyes (6) → nose → mouth → facial hair (5) → accessory (none/glasses/sunglasses/visor/cap/headset).
+- **Wizard 5 steps**: 0.Identity (Role · 6 free-text · Age 28-72 · Background · Personality · 🎲; `staffDisplayName(p)` resolves displayName→first+last→name→'(unnamed)'; `_syncStaffName()` mirrors to legacy `d.name`) · 1.Appearance (2-col, 13 rows; `staffAppearanceWithDefaults(a)` fills v1 saves) · 2.Philosophy (Off 6 · Def 5 · Identity 5) · 3.Attributes (10 ratings ±1, bars red<70/yellow<85/green; live OVR + RESET FROM PRESET) · 4.Control Level (Full / Coach Only / Coordinator Only / Owner Only / Sim).
+- **`StaffAttributes`** (10, range 40-99): playCallingIQ · adaptability · leadership · playerDevelopment · scoutingAccuracy · draftStrategy · capManagement · riskManagement · lockerRoomControl · mediaHandling. `buildAttributesFor(bg,personality)` = `BACKGROUND_PRESETS` baseline + `PERSONALITY_DELTAS`.
+- **Sim/AI integration** — user `staffProfile` read by 8 hooks (CPU teams keep `ROSTER_DB_2026[abbr].coaching`). All gated on `abbr === TEAMS[fr.userTeamIdx]?.abbr`. Hooks: `creditOffense` (philosophy.off + IQ → ±20%) · `awardWeeklyScoutPoints` (scoutingAccuracy +50%) · `signFreeAgent` (capManagement -20%, Owner) · `cpuPickProspect` (draftStrategy noise ±2..±6) · `evaluateHotSeat` (lockerRoomControl threshold .250-.453) · `selectCPUPlay` (philosophy.off → OffensiveStyle) · defensive picker (philosophy.def → blitz/zone/man/hybrid/turnover) · `rFranchiseHub` header label.
 
 ## Awards
 
