@@ -11,4 +11,7 @@ export * from './physics';
 export * from './collision-layers';
 export * from './behavior-tree';
 export * from './animation-controller';
+export * from './entities';
+export * from './behaviors';
+export * from './world';
 export * from './engine';

@@ -64,11 +64,17 @@ src/game/v2/
 - [x] **Wire `Game.tsx`** to mount `EngineV2` when flag is on (toggle via
        `?v2=1` URL param or `localStorage.gridiron_use_v2_engine=1` —
        persisted slider TBD when settings UI ships)
-- [ ] **Input system**: implement keyboard + gamepad polling with rebinding
-- [ ] **Physics**: AABB body + sweep/resolve, no defender ghosting
+- [x] **Input system**: keyboard + gamepad polling, canvas-relative aim,
+       sprint/pass/etc. action mapping (`input.ts`)
+- [x] **Physics**: AABB body + accel-limited integrate + mass-weighted
+       resolve + layer matrix (defender vs OL hard-collides; no ghosting
+       in collision matrix). Demo proves bodies push apart correctly.
+- [x] **Demo world**: `seedDemoWorld()` spawns user HB + 3 LBs with
+       `pursueCarrier()` BT — playable smoke test of full v2 loop
 - [ ] **Behavior trees**: port QB target selection (fix repeat-target bug),
        safety pursuit (fix idle safety), RB lane choice (fix RB AI),
-       blocking gap discipline (fix ghosting)
+       blocking gap discipline (fix ghosting). `pursueCarrier` shipped
+       as the first reference BT (`behaviors.ts`).
 - [ ] **Drop animation**: receiver must be within arms-reach of ball
        at z<22 before drop animation plays (fix drop-too-far bug)
 - [ ] **Animation controller**: drive 18-state SpriteAnim from physics
