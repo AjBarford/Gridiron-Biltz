@@ -61,7 +61,9 @@ src/game/v2/
 
 - [x] Module scaffolding compiles and ships behind feature flag
 - [x] `useV2Engine` slider added (`types.ts`)
-- [ ] **Wire `Game.tsx`** to mount `EngineV2` when flag is on
+- [x] **Wire `Game.tsx`** to mount `EngineV2` when flag is on (toggle via
+       `?v2=1` URL param or `localStorage.gridiron_use_v2_engine=1` —
+       persisted slider TBD when settings UI ships)
 - [ ] **Input system**: implement keyboard + gamepad polling with rebinding
 - [ ] **Physics**: AABB body + sweep/resolve, no defender ghosting
 - [ ] **Behavior trees**: port QB target selection (fix repeat-target bug),

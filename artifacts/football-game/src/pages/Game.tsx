@@ -1,9 +1,27 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { GameEngine } from '../game/GameEngine';
+import { EngineV2 } from '../game/v2';
 import MobileControls, { isMobileDevice } from '../components/MobileControls';
 
 export const CANVAS_W = 960;
 export const CANVAS_H = 540;
+
+/**
+ * Boot-time check for the v2 engine flag. Read from URL param `?v2=1`
+ * or localStorage key `gridiron_use_v2_engine=1`. We can't read the
+ * `sliders.useV2Engine` GameEngine field at boot because GameEngine
+ * itself is what we'd be replacing. Once a settings UI ships, this
+ * helper can be deleted in favor of a persisted slider value.
+ */
+function shouldUseV2Engine(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get('v2') === '1') return true;
+    if (window.localStorage.getItem('gridiron_use_v2_engine') === '1') return true;
+  } catch { /* SSR / private mode — fall through */ }
+  return false;
+}
 
 export default function Game() {
   const canvasRef  = useRef<HTMLCanvasElement>(null);
@@ -56,6 +74,24 @@ export default function Game() {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    // ── v2 engine branch — parallel build, opt-in at boot ────────────────
+    // When `?v2=1` or localStorage flag is set, mount the new modular
+    // engine instead of the legacy one. v2 owns its own RAF loop and
+    // input listeners; we don't touch text-input/mobile-controls plumbing
+    // because those are legacy-only until we port them.
+    if (shouldUseV2Engine()) {
+      const v2 = new EngineV2({ canvas });
+      v2.start();
+      // We deliberately don't set `engineRef` (it's typed for legacy
+      // GameEngine) or `setEngineReady(true)` so MobileControls and
+      // text-input sync stay dormant — they'd misbehave against v2's
+      // empty entity world.
+      // eslint-disable-next-line no-console
+      console.info('[Gridiron] v2 engine active. Set ?v2=0 or remove gridiron_use_v2_engine to return to legacy.');
+      return () => { v2.stop(); };
+    }
+
+    // ── Legacy engine (default) ──────────────────────────────────────────
     const engine = new GameEngine(canvas, ctx);
     engineRef.current = engine;
     setEngineReady(true);
