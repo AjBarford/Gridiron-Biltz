@@ -508,7 +508,7 @@ function leaderRows(fr: FranchiseState): LeaderRow[] {
 
 export function leadersByCategory(
   fr: FranchiseState,
-  cat: 'passYds' | 'passTD' | 'rushYds' | 'rushTD' | 'recYds' | 'recTD' | 'sacks' | 'ints',
+  cat: 'passYds'  | 'passTD' | 'rushYds' | 'rushTD' | 'recYds' | 'recTD' | 'sacks' | 'ints',
   limit = 10,
 ): LeaderRow[] {
   return leaderRows(fr)

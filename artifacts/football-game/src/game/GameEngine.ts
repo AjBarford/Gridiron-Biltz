@@ -676,6 +676,7 @@ export class GameEngine {
             "main_menu",
             "play_now_sub",
             "coming_soon",
+            "customization_hub",
             "team_select",
             "match_prep",
             "sliders",
@@ -866,6 +867,7 @@ export class GameEngine {
           "main_menu",
           "play_now_sub",
           "coming_soon",
+          "customization_hub",
           "team_select",
           "match_prep",
           "sliders",
@@ -929,6 +931,7 @@ export class GameEngine {
         "favorite_team",
         "tutorial",
         "coming_soon",
+        "customization_hub",
         "settings_menu",
         "practice_setup",
         "practice_eval",
@@ -971,6 +974,10 @@ export class GameEngine {
     }
     if (ph === "coming_soon") {
       this.state.phase = "main_menu";
+      return;
+    }
+    if (ph === "customization_hub") {
+      this.checkCustomizationHubClick(x, y);
       return;
     }
     if (ph === "settings_menu") {
@@ -2120,6 +2127,10 @@ export class GameEngine {
         )
           this.state.phase = "main_menu";
         break;
+      case "customization_hub":
+        this.menuAnimT += dt;
+        if (this.keysJP.has("Escape")) this.state.phase = "main_menu";
+        break;
       case "practice_setup":
         this.menuAnimT += dt;
         if (this.keysJP.has("Escape")) this.state.phase = "main_menu";
@@ -2420,6 +2431,14 @@ export class GameEngine {
         } else if (id === "career") {
           this._careerSlots = loadCareerSlots();
           this.state.phase = "career_hub";
+          this.menuAnimT = 0;
+        } else if (id === "customization") {
+          // Phase 1 of the customization suite — opens the editor hub.
+          // The hub currently exposes one fully-functional tile (Edit
+          // Players, which reuses the existing player_customize screen);
+          // remaining tiles surface "Coming Soon" affordances so the
+          // user can see the planned layout without dead clicks.
+          this.state.phase = "customization_hub";
           this.menuAnimT = 0;
         } else {
           this.state.comingSoonText = buttons[i][1];
@@ -6112,7 +6131,7 @@ export class GameEngine {
       'sliders', 'player_customize',
       'career_hub', 'career_slot_menu', 'career_create', 'career_home',
       'player_profile', 'practice_setup', 'practice_eval', 'minigames_menu',
-      'coming_soon',
+      'coming_soon', 'customization_hub',
       'franchise_hub', 'franchise_standings', 'franchise_schedule',
       'franchise_results', 'franchise_playoffs', 'franchise_champion',
       'franchise_stats', 'franchise_freeagency',
@@ -6194,6 +6213,10 @@ export class GameEngine {
     if (ph === "coming_soon") {
       this.rMainMenu();
       this.rComingSoon();
+      return;
+    }
+    if (ph === "customization_hub") {
+      this.rCustomizationHub();
       return;
     }
     if (ph === "team_select") {
@@ -8847,6 +8870,153 @@ export class GameEngine {
   }
 
   // ─── PLAYER CUSTOMIZE ────────────────────────────────
+  // ─── PHASE: CUSTOMIZATION HUB ────────────────────────────────────
+  // Phase 1 entry point for the full Madden-style editor suite. Renders
+  // a 2x4 tile grid mirroring the Main Menu's visual language. Only the
+  // "Edit Players" tile is wired this session — the other six are visible
+  // but marked COMING SOON so the user can see the planned shape of the
+  // suite without dead clicks. Each tile is hit-tested in
+  // checkCustomizationHubClick; keep that geometry in sync with this one.
+  private _customizationTiles(): { id: string; label: string; sub: string; ready: boolean }[] {
+    return [
+      { id: "edit_players", label: "Edit Players",       sub: "Names · numbers · styles", ready: true  },
+      { id: "edit_teams",   label: "Edit Teams",         sub: "Branding · stadium · colors", ready: false },
+      { id: "edit_coaches", label: "Edit Coaches",       sub: "Strategy · personality", ready: false },
+      { id: "trades",       label: "Player Swap & Trades", sub: "Move players between teams", ready: false },
+      { id: "league",       label: "League Setup",       sub: "Divisions · schedule · cap", ready: false },
+      { id: "saves",        label: "Rosters & Save Files", sub: "Up to 15 slots", ready: false },
+      { id: "share",        label: "Share / Import / Export", sub: "Trade files with friends", ready: false },
+      { id: "back",         label: "Back",               sub: "Return to Main Menu", ready: true  },
+    ];
+  }
+
+  private rCustomizationHub() {
+    const ctx = this.ctx, cx = CW / 2, cy = CH / 2;
+    // Background — matches main menu's dark gradient + faint field stripes
+    const grad = ctx.createLinearGradient(0, 0, 0, CH);
+    grad.addColorStop(0, "#060b14");
+    grad.addColorStop(1, "#0c1628");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, CW, CH);
+    // Yardline texture (very subtle, just enough to brand the screen as football)
+    ctx.fillStyle = "rgba(40,90,40,0.10)";
+    for (let i = 0; i < 10; i++) {
+      const x = (CW / 10) * i;
+      ctx.fillRect(x, CH * 0.45, 1, CH * 0.55);
+    }
+
+    // Title block
+    ctx.fillStyle = "#FFE500";
+    ctx.font = 'bold 30px "Courier New",monospace';
+    ctx.textAlign = "center";
+    ctx.fillText("CUSTOMIZATION", cx, 70);
+    ctx.fillStyle = "#aab";
+    ctx.font = '12px "Courier New",monospace';
+    ctx.fillText("Roster · Team · Coach · League Editor", cx, 92);
+    ctx.fillStyle = "#667";
+    ctx.font = '10px "Courier New",monospace';
+    ctx.fillText("Phase 1 — Player editor available · more sections coming soon", cx, 108);
+
+    // 2x4 tile grid (matches Main Menu button geometry)
+    const tiles = this._customizationTiles();
+    for (let i = 0; i < tiles.length; i++) {
+      const col = i < 4 ? 0 : 1, row = i % 4;
+      const bx = col === 0 ? cx - 380 : cx + 20;
+      const by = cy - 130 + row * 72;
+      const w = 360, h = 64;
+      const t = tiles[i];
+      const isBack = t.id === "back";
+      // Card background
+      ctx.fillStyle = t.ready
+        ? (isBack ? "rgba(140,40,40,0.20)" : "rgba(40,80,140,0.25)")
+        : "rgba(30,36,52,0.55)";
+      ctx.fillRect(bx, by, w, h);
+      // Left accent bar — bright for ready tiles, dim for stubs
+      ctx.fillStyle = t.ready ? (isBack ? "#cc5544" : "#FFE500") : "#3a4258";
+      ctx.fillRect(bx, by, 4, h);
+      // Border
+      ctx.strokeStyle = t.ready ? (isBack ? "#cc5544" : "#FFE500") : "#2a3040";
+      ctx.lineWidth = t.ready ? 2 : 1;
+      ctx.strokeRect(bx, by, w, h);
+      // Label
+      ctx.fillStyle = t.ready ? "#fff" : "#778";
+      ctx.font = 'bold 18px "Courier New",monospace';
+      ctx.textAlign = "left";
+      ctx.fillText(t.label, bx + 18, by + 28);
+      // Subtitle
+      ctx.fillStyle = t.ready ? "#aab" : "#556";
+      ctx.font = '10px "Courier New",monospace';
+      ctx.fillText(t.sub, bx + 18, by + 48);
+      // COMING SOON badge for stubs
+      if (!t.ready) {
+        ctx.fillStyle = "rgba(120,90,30,0.55)";
+        ctx.fillRect(bx + w - 110, by + 18, 96, 22);
+        ctx.strokeStyle = "rgba(255,200,60,0.4)";
+        ctx.lineWidth = 1;
+        ctx.strokeRect(bx + w - 110, by + 18, 96, 22);
+        ctx.fillStyle = "#ffd76b";
+        ctx.font = 'bold 9px "Courier New",monospace';
+        ctx.textAlign = "center";
+        ctx.fillText("COMING SOON", bx + w - 62, by + 33);
+      } else if (!isBack) {
+        // READY badge on active tiles
+        ctx.fillStyle = "rgba(40,140,80,0.40)";
+        ctx.fillRect(bx + w - 70, by + 18, 56, 22);
+        ctx.strokeStyle = "rgba(120,255,180,0.5)";
+        ctx.lineWidth = 1;
+        ctx.strokeRect(bx + w - 70, by + 18, 56, 22);
+        ctx.fillStyle = "#9fffc4";
+        ctx.font = 'bold 10px "Courier New",monospace';
+        ctx.textAlign = "center";
+        ctx.fillText("OPEN", bx + w - 42, by + 33);
+      }
+    }
+
+    // Footer hint
+    ctx.fillStyle = "#556";
+    ctx.font = '10px "Courier New",monospace';
+    ctx.textAlign = "center";
+    ctx.fillText("ESC or Back · Returns to Main Menu", cx, CH - 18);
+  }
+
+  private checkCustomizationHubClick(mx: number, my: number) {
+    const cx = CW / 2, cy = CH / 2;
+    const tiles = this._customizationTiles();
+    for (let i = 0; i < tiles.length; i++) {
+      const col = i < 4 ? 0 : 1, row = i % 4;
+      const bx = col === 0 ? cx - 380 : cx + 20;
+      const by = cy - 130 + row * 72;
+      const w = 360, h = 64;
+      if (mx < bx || mx > bx + w || my < by || my > by + h) continue;
+      const t = tiles[i];
+      if (t.id === "back") {
+        this.state.phase = "main_menu";
+        this.menuAnimT = 0;
+        return;
+      }
+      if (t.id === "edit_players") {
+        // Seed the editor with the user's favorite team — the existing
+        // player_customize screen reads getCustomizeTeam() which picks
+        // homeTeam (controlledTeam='home'). Set prevModalPhase so its
+        // BACK button returns to the hub instead of match_prep.
+        const s = this.state;
+        const fav = TEAMS[s.favoriteTeamIdx] ?? TEAMS[0]!;
+        s.homeTeam = fav;
+        if (!s.awayTeam) s.awayTeam = TEAMS[(s.favoriteTeamIdx + 8) % TEAMS.length]!;
+        s.controlledTeam = "home";
+        this.prevModalPhase = "customization_hub";
+        s.phase = "player_customize";
+        return;
+      }
+      // All other tiles are stubs — route through the existing Coming
+      // Soon overlay so the user sees a consistent affordance. Setting
+      // comingSoonText keeps the label specific to what they clicked.
+      this.state.comingSoonText = t.label;
+      this.state.phase = "coming_soon";
+      return;
+    }
+  }
+
   // Helper: which team is the user editing? Use controlled team if set,
   // otherwise fall back to the favorite team or the first selected team.
   private getCustomizeTeam(): NFLTeam {
