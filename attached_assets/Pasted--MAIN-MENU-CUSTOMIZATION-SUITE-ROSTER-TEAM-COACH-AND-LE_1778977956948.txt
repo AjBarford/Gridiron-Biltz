@@ -1,0 +1,264 @@
+# MAIN MENU CUSTOMIZATION SUITE (ROSTER, TEAM, COACH, AND LEAGUE EDITOR)
+## Replit AI Implementation Specification for a 2-D Retro Football Game
+
+Analyze the existing Customization button and all related menus before making changes. Preserve any current working functionality and expand it into a complete, bug-free editing suite inspired by sports games such as Madden NFL, MLB The Show, and NHL.
+
+This customization suite is available only from the Main Menu. It is not accessible inside Franchise Mode or Career Mode, although custom rosters and leagues created here can be loaded and used when starting new saves.
+
+---
+
+# 🎮 MAIN MENU INTEGRATION
+
+text MAIN MENU ├─ Play Now ├─ Franchise ├─ Career Mode ├─ Practice Mode ├─ Customization   ← Fully functional editor suite ├─ Settings └─ Exit 
+
+Selecting Customization opens a clean, beginner-friendly hub.
+
+---
+
+# 🛠️ CUSTOMIZATION HUB MENU
+
+text CUSTOMIZATION ├─ Edit Players ├─ Edit Teams ├─ Edit Coaches ├─ Player Swap & Trades ├─ League Setup ├─ Rosters & Save Files ├─ Share / Import / Export └─ Back 
+
+Navigation must be simple and consistent with the rest of the game.
+
+---
+
+# 👤 EDIT PLAYERS
+
+Users can select any player and modify:
+
+## Identity
+- First name
+- Last name
+- Jersey number
+- Age
+- Height
+- Weight
+- Handedness
+
+## Team Information
+- Current team
+- Position
+- Depth chart slot
+
+## Ratings
+- Overall
+- Potential
+- Speed
+- Acceleration
+- Agility
+- Strength
+- Awareness
+- Stamina
+- Toughness
+- Throw Accuracy
+- Arm Strength
+- Catching
+- Route Running
+- Blocking ratings
+- Coverage ratings
+- Tackling
+- Kicking ratings
+
+## Contracts
+- Salary
+- Contract length
+- Years remaining
+- Bonus information
+
+## Appearance and Equipment
+- Skin tone and portrait/head
+- Helmet
+- Facemask
+- Visor
+- Jersey fit
+- Sleeves
+- Gloves
+- Wristbands
+- Towels
+- Socks
+- Cleats
+
+## Traits and Archetype
+- Position archetype
+- Development trait
+- Injury tendency
+- Leadership
+
+## Player Card Access
+The user can open a read-only player card at any time from the editor.
+
+---
+
+# 🔄 PLAYER SWAP AND TRADES
+
+Users can:
+- Move a player to another team
+- Swap two players
+- Trade a player for draft picks
+- Trade a player for "nothing"
+- Release a player to free agency
+
+The system automatically updates:
+- Team rosters
+- Depth charts
+- Salary commitments
+- Draft pick ownership
+
+---
+
+# 🏈 EDIT TEAMS
+
+Users can edit:
+
+## Identity
+- Team name
+- Nickname
+- City
+- Abbreviation
+
+## Branding
+- Primary and secondary colors
+- Logos
+- Uniform sets
+
+## Home Venue
+- Stadium name
+- Stadium style
+- Field surface
+
+## Team Settings
+- Offensive philosophy
+- Defensive philosophy
+- Playbook selection
+
+---
+
+# 👔 EDIT COACHES
+
+Users can edit:
+
+## Head Coach Identity
+- First and last name
+- Age
+- Portrait/appearance
+
+## Strategy and Personality
+- Aggressiveness
+- Run/pass balance
+- Fourth-down tendency
+- Clock management
+- Player development focus
+
+## Coordinators (Optional)
+- Offensive coordinator
+- Defensive coordinator
+
+---
+
+# 🌍 LEAGUE SETUP
+
+Users can configure league-wide settings:
+
+- Number of teams
+- Conferences and divisions
+- Schedule length
+- Playoff format
+- Draft order and number of rounds
+- Salary cap settings
+- Free agency rules
+
+---
+
+# 💾 ROSTERS & SAVE FILES
+
+Support up to:
+- 15 roster files
+- 15 league files
+
+Each save slot stores:
+- Players
+- Teams
+- Coaches
+- Contracts
+- Draft picks
+- League structure
+- Team branding
+
+Save files can be renamed and overwritten.
+
+---
+
+# 📤 SHARE / IMPORT / EXPORT
+
+Users can:
+- Export roster and league files
+- Import files from other users
+- Share creations
+
+Imported files must be validated before loading.
+
+---
+
+# 🏈 USING CUSTOM ROSTERS IN GAME MODES
+
+Custom rosters and leagues can be selected for:
+- Play Now
+- Season Mode
+- New Franchise saves
+- New Career Mode saves
+- Practice Mode
+
+These custom files are loaded at the start of a new save and become the foundation of that save.
+
+---
+
+# 🚫 MODE RESTRICTIONS
+
+## Franchise Mode
+- No access to the full customization suite.
+- Standard franchise management systems continue separately.
+
+## Career Mode
+- No editing of players, teams, or coaches.
+- The mode can be started using any custom roster and league created in the Main Menu.
+
+## Online Play
+- Custom leagues and rosters are not used unless explicitly supported by future online systems.
+
+---
+
+# 💾 SAVE CONFIRMATION SYSTEM
+
+When leaving an editor after making changes, show a confirmation dialog only if unsaved changes exist:
+
+text Save changes to this roster? [ Save ] [ Don't Save ] [ Cancel ] 
+
+Do not display this prompt unnecessarily.
+
+---
+
+# 🧠 DATA INTEGRITY REQUIREMENTS
+
+The system must:
+- Save reliably with no data loss.
+- Reload exactly as created.
+- Preserve depth charts, contracts, and draft picks.
+- Validate references when teams or players are moved.
+- Avoid corrupting Franchise, Career, or Play Now data.
+
+---
+
+# 🎮 USABILITY GOALS
+
+The editor should feel:
+- Simple and organized for new users.
+- Deep enough for advanced roster creators.
+- Fast to navigate with keyboard or controller.
+- Similar in structure to major sports game editors.
+
+---
+
+# 🏆 FINAL REQUIREMENT
+
+The existing Main Menu Customization button must become a fully functional, stable editing suite that allows users to create and save complete custom rosters and leagues, then use those files throughout the game (except online play). All features must work reliably, save correctly, and integrate with every applicable game mode without introducing bugs or interfering with existing systems.
