@@ -132,7 +132,7 @@ export interface DefPlay { id: DefPlayId; name: string; description: string; }
 export type GamePhase =
   | 'landing' | 'guest_warning' | 'favorite_team' | 'tutorial'
   | 'main_menu' | 'play_now_sub' | 'coming_soon' | 'settings_menu'
-  | 'customization_hub'
+  | 'customization_hub' | 'customization_player_editor'
   | 'team_select' | 'match_prep' | 'sliders' | 'player_customize'
   | 'commentary' | 'broadcast_intro' | 'tunnel_entrance' | 'intro' | 'coin_toss' | 'kickoff'
   | 'play_call' | 'pre_snap' | 'live' | 'pass_mode' | 'ball_in_air'
@@ -201,7 +201,8 @@ export interface GameSliders {
 export type TextFieldId =
   | ''
   | 'first' | 'last' | 'nick' | 'pron'
-  | 'staffFirst' | 'staffLast' | 'staffDisplay' | 'staffNick' | 'staffHome' | 'staffAlma';
+  | 'staffFirst' | 'staffLast' | 'staffDisplay' | 'staffNick' | 'staffHome' | 'staffAlma'
+  | 'cpe_name';
 
 export interface GameSettings {
   weather: Weather;

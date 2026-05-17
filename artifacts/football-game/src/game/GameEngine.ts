@@ -43,6 +43,18 @@ import {
   type Archetype,
 } from "./roster2026";
 import {
+  applyRatingOverride,
+  setOverride,
+  clearPlayerOverride,
+  clearTeamOverrides,
+  playerHasOverride,
+  teamHasOverrides,
+  computeOvr,
+  editableRatings,
+  RATING_LABELS,
+  type RatingOverride,
+} from "./playerOverrides";
+import {
   createFranchise,
   saveFranchise,
   loadFranchise,
@@ -376,10 +388,11 @@ function lookupRatings(
   const exact = team.players.find(
     (p) => p.num === num && roleMatchesPos(role, p.pos),
   );
-  if (exact) return exact;
+  if (exact) return applyRatingOverride(exact, abbr);
   const candidates = team.players.filter((p) => roleMatchesPos(role, p.pos));
   if (!candidates.length) return undefined;
-  return candidates.reduce((b, p) => (p.ovr > b.ovr ? p : b), candidates[0]);
+  const best = candidates.reduce((b, p) => (p.ovr > b.ovr ? p : b), candidates[0]);
+  return applyRatingOverride(best, abbr);
 }
 // Read a numeric rating with a 70 (league-avg) fallback.
 function rate(p: Player | undefined, key: keyof RatedPlayer, fallback = 70): number {
@@ -538,6 +551,17 @@ export class GameEngine {
   // Customize screen UI state (which position tab is selected)
   private customizePosTab: PlayerRole = 'QB';
 
+  // ─── Phase 2 Player Editor (customization_player_editor) state ───
+  // Three sub-views live inside one phase so the entire editor shares the
+  // same gear/back-stack behavior. `_cpeView` selects which pane renders.
+  // The editor reads ROSTER_DB_2026 live (franchise canon roster) and writes
+  // through playerOverrides.ts so changes appear in gameplay on the next snap.
+  private _cpeView: 'team' | 'roster' | 'edit' = 'team';
+  private _cpeTeamAbbr: string | null = null;
+  private _cpePos: Position = 'QB';
+  private _cpeEditingNum: number | null = null;
+  private _cpeRosterScroll: number = 0;
+
   // Referees on the field — 3 zebra-striped officials that drift around,
   // dodge the ball carrier, and throw a yellow flag when a penalty fires.
   private refs: {
@@ -677,6 +701,7 @@ export class GameEngine {
             "play_now_sub",
             "coming_soon",
             "customization_hub",
+            "customization_player_editor",
             "team_select",
             "match_prep",
             "sliders",
@@ -868,6 +893,7 @@ export class GameEngine {
           "play_now_sub",
           "coming_soon",
           "customization_hub",
+          "customization_player_editor",
           "team_select",
           "match_prep",
           "sliders",
@@ -932,6 +958,7 @@ export class GameEngine {
         "tutorial",
         "coming_soon",
         "customization_hub",
+        "customization_player_editor",
         "settings_menu",
         "practice_setup",
         "practice_eval",
@@ -978,6 +1005,10 @@ export class GameEngine {
     }
     if (ph === "customization_hub") {
       this.checkCustomizationHubClick(x, y);
+      return;
+    }
+    if (ph === "customization_player_editor") {
+      this.checkPlayerEditorClick(x, y);
       return;
     }
     if (ph === "settings_menu") {
@@ -1174,6 +1205,16 @@ export class GameEngine {
     if (clean.length > max) clean = clean.slice(0, max);
     this._writeTextField(id, clean);
     this._syncCareerName();
+    // Player Editor: name edits must write through to the override store on
+    // every keystroke. Without this hook the engine's text buffer updates
+    // but `_cpeGetPlayer(...).name` (the value the editor renders) never
+    // moves, so typing looks like a no-op.
+    if (id === 'cpe_name' && this._cpeTeamAbbr && this._cpeEditingNum != null) {
+      const trimmed = clean.trim();
+      if (trimmed.length > 0) {
+        setOverride(this._cpeTeamAbbr, this._cpePos, this._cpeEditingNum, { name: trimmed });
+      }
+    }
   }
 
   /** Tell the engine a hardware keyboard exists (drives Auto on-screen kbd). */
@@ -2130,6 +2171,20 @@ export class GameEngine {
       case "customization_hub":
         this.menuAnimT += dt;
         if (this.keysJP.has("Escape")) this.state.phase = "main_menu";
+        break;
+      case "customization_player_editor":
+        this.menuAnimT += dt;
+        if (this.keysJP.has("Escape")) {
+          // Step back one view; ESC at the top view returns to the hub.
+          if (this._cpeView === "edit") {
+            this._cpeView = "roster";
+            this.state.activeTextField = "";
+          } else if (this._cpeView === "roster") {
+            this._cpeView = "team";
+          } else {
+            this.state.phase = "customization_hub";
+          }
+        }
         break;
       case "practice_setup":
         this.menuAnimT += dt;
@@ -6131,7 +6186,7 @@ export class GameEngine {
       'sliders', 'player_customize',
       'career_hub', 'career_slot_menu', 'career_create', 'career_home',
       'player_profile', 'practice_setup', 'practice_eval', 'minigames_menu',
-      'coming_soon', 'customization_hub',
+      'coming_soon', 'customization_hub', 'customization_player_editor',
       'franchise_hub', 'franchise_standings', 'franchise_schedule',
       'franchise_results', 'franchise_playoffs', 'franchise_champion',
       'franchise_stats', 'franchise_freeagency',
@@ -6217,6 +6272,10 @@ export class GameEngine {
     }
     if (ph === "customization_hub") {
       this.rCustomizationHub();
+      return;
+    }
+    if (ph === "customization_player_editor") {
+      this.rPlayerEditor();
       return;
     }
     if (ph === "team_select") {
@@ -8870,6 +8929,671 @@ export class GameEngine {
   }
 
   // ─── PLAYER CUSTOMIZE ────────────────────────────────
+  // ═══════════════════════════════════════════════════════════════════
+  // PHASE: CUSTOMIZATION PLAYER EDITOR (Phase 2 — Madden/NBA style)
+  // ═══════════════════════════════════════════════════════════════════
+  // Three sub-views in one phase. All persistence flows through
+  // playerOverrides.ts; the engine never holds a draft copy — every adjust
+  // writes immediately so a tab-out doesn't lose work. OVR is recomputed
+  // from position-relevant ratings on every edit (Madden formula).
+
+  private _cpeAllPositions(): Position[] {
+    return [
+      'QB', 'RB', 'WR', 'TE',
+      'LT', 'LG', 'C', 'RG', 'RT',
+      'LE', 'DT', 'RE',
+      'MLB', 'OLB',
+      'CB', 'FS', 'SS',
+      'K', 'P',
+    ];
+  }
+
+  // Merged view of a single player — base entry from ROSTER_DB_2026 with
+  // any saved override applied. Returns undefined if the team/player
+  // doesn't exist.
+  private _cpeGetPlayer(abbr: string, pos: Position, num: number): RatedPlayer | undefined {
+    const team = ROSTER_DB_2026[abbr];
+    if (!team) return undefined;
+    const base = team.players.find(p => p.pos === pos && p.num === num);
+    if (!base) return undefined;
+    return applyRatingOverride(base, abbr);
+  }
+
+  // Roster filtered by current position, sorted by OVR desc. Override-aware
+  // so a buffed scrub correctly bubbles up the depth chart preview.
+  private _cpeRoster(abbr: string, pos: Position): RatedPlayer[] {
+    const team = ROSTER_DB_2026[abbr];
+    if (!team) return [];
+    return team.players
+      .filter(p => p.pos === pos)
+      .map(p => applyRatingOverride(p, abbr))
+      .sort((a, b) => b.ovr - a.ovr);
+  }
+
+  // Write a single rating change. Recomputes OVR from the post-patch state
+  // so the user sees the new OVR immediately in the header + roster list.
+  private _cpeSetRating(abbr: string, pos: Position, num: number, key: keyof RatingOverride, value: number): void {
+    const cur = this._cpeGetPlayer(abbr, pos, num);
+    if (!cur) return;
+    const v = Math.max(40, Math.min(99, Math.round(value)));
+    const patched = { ...cur, [key]: v } as RatedPlayer;
+    const ovr = computeOvr(patched);
+    setOverride(abbr, pos, num, { [key]: v, ovr } as RatingOverride);
+  }
+
+  // Same as above but for name/archetype (no OVR side-effect).
+  private _cpeSetField<K extends keyof RatingOverride>(abbr: string, pos: Position, num: number, key: K, value: RatingOverride[K]): void {
+    setOverride(abbr, pos, num, { [key]: value } as RatingOverride);
+  }
+
+  // ── Render: top-level dispatch ──────────────────────────────────────
+  private rPlayerEditor(): void {
+    const ctx = this.ctx;
+    const grad = ctx.createLinearGradient(0, 0, 0, CH);
+    grad.addColorStop(0, '#060b14');
+    grad.addColorStop(1, '#0c1628');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, CW, CH);
+
+    if (this._cpeView === 'team') {
+      this._rCpeTeamSelect();
+    } else if (this._cpeView === 'roster') {
+      this._rCpeRosterList();
+    } else {
+      this._rCpePlayerEdit();
+    }
+  }
+
+  // ── View A: Team Select ─────────────────────────────────────────────
+  // 32 teams in an 8x4 grid. Each chip shows abbr, name, team colors, and
+  // a small yellow dot if the team has any saved overrides.
+  private _rCpeTeamSelect(): void {
+    const ctx = this.ctx, cx = CW / 2;
+
+    ctx.fillStyle = '#FFE500';
+    ctx.font = 'bold 24px "Courier New",monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('EDIT PLAYERS — SELECT TEAM', cx, 44);
+    ctx.fillStyle = '#aab';
+    ctx.font = '11px "Courier New",monospace';
+    ctx.fillText('Pick any of the 32 franchises · yellow dot = modified roster', cx, 64);
+
+    const cols = 8, rows = 4;
+    const cellW = 108, cellH = 64, gap = 6;
+    const gridW = cols * cellW + (cols - 1) * gap;
+    const x0 = (CW - gridW) / 2;
+    const y0 = 90;
+
+    for (let i = 0; i < TEAMS.length && i < 32; i++) {
+      const col = i % cols, row = Math.floor(i / cols);
+      const tx = x0 + col * (cellW + gap);
+      const ty = y0 + row * (cellH + gap);
+      const team = TEAMS[i]!;
+      const modified = teamHasOverrides(team.abbr);
+
+      // Team color background
+      ctx.fillStyle = team.primary;
+      ctx.fillRect(tx, ty, cellW, cellH);
+      ctx.fillStyle = team.secondary;
+      ctx.fillRect(tx, ty + cellH - 5, cellW, 5);
+
+      // Abbr
+      ctx.fillStyle = team.textColor;
+      ctx.font = 'bold 18px "Courier New",monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(team.abbr, tx + cellW / 2, ty + 26);
+      // Short name
+      ctx.font = '9px "Courier New",monospace';
+      ctx.fillText(team.name.toUpperCase().slice(0, 14), tx + cellW / 2, ty + 44);
+
+      // Modified indicator
+      if (modified) {
+        ctx.fillStyle = '#FFE500';
+        ctx.beginPath();
+        ctx.arc(tx + cellW - 8, ty + 8, 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Border
+      ctx.strokeStyle = 'rgba(255,229,0,0.35)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(tx + 0.5, ty + 0.5, cellW - 1, cellH - 1);
+    }
+
+    // Back button (footer)
+    this._drawCpeFooterButton(cx - 60, CH - 38, 120, 28, '◀  BACK', '#cc5544');
+  }
+
+  // ── View B: Roster List ─────────────────────────────────────────────
+  // Left rail: 19 position pills (3 cols, 7 rows-ish). Right panel: scrollable
+  // list of players at the selected position with #/name/OVR/arch.
+  private _rCpeRosterList(): void {
+    const ctx = this.ctx, cx = CW / 2;
+    const abbr = this._cpeTeamAbbr;
+    if (!abbr) { this._cpeView = 'team'; return; }
+    const team = TEAMS.find(t => t.abbr === abbr);
+    if (!team) { this._cpeView = 'team'; return; }
+
+    // Header: team chip
+    ctx.fillStyle = team.primary;
+    ctx.fillRect(0, 0, CW, 50);
+    ctx.fillStyle = team.secondary;
+    ctx.fillRect(0, 50, CW, 4);
+    ctx.fillStyle = team.textColor;
+    ctx.font = 'bold 22px "Courier New",monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(`${team.city.toUpperCase()} ${team.name.toUpperCase()} — ROSTER`, cx, 32);
+
+    // Sub-header
+    ctx.fillStyle = '#aab';
+    ctx.font = '10px "Courier New",monospace';
+    ctx.fillText('Pick a position, then a player to edit', cx, 72);
+
+    // ── Position rail (left, 4 cols × 5 rows) ─────────────────────────
+    const positions = this._cpeAllPositions();
+    const pCols = 4, pRowH = 30, pW = 50, pGap = 4;
+    const railX = 16, railY = 90;
+    positions.forEach((pos, i) => {
+      const col = i % pCols, row = Math.floor(i / pCols);
+      const px = railX + col * (pW + pGap);
+      const py = railY + row * pRowH;
+      const active = pos === this._cpePos;
+      ctx.fillStyle = active ? '#FFE500' : '#141924';
+      ctx.fillRect(px, py, pW, pRowH - 4);
+      ctx.strokeStyle = active ? '#FFE500' : '#2a3040';
+      ctx.lineWidth = active ? 2 : 1;
+      ctx.strokeRect(px, py, pW, pRowH - 4);
+      ctx.fillStyle = active ? '#000' : '#aab';
+      ctx.font = 'bold 11px "Courier New",monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(pos, px + pW / 2, py + 17);
+    });
+
+    // ── Player list panel ─────────────────────────────────────────────
+    const roster = this._cpeRoster(abbr, this._cpePos);
+    const panelX = railX + pCols * (pW + pGap) + 14;
+    const panelY = 90;
+    const panelW = CW - panelX - 16;
+    const panelH = CH - panelY - 56;
+
+    ctx.fillStyle = '#0d1322';
+    ctx.fillRect(panelX, panelY, panelW, panelH);
+    ctx.strokeStyle = '#2a3a5e';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(panelX, panelY, panelW, panelH);
+
+    if (roster.length === 0) {
+      ctx.fillStyle = '#667';
+      ctx.font = 'italic 12px "Courier New",monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(`No ${this._cpePos} entries on the ${team.name}.`,
+        panelX + panelW / 2, panelY + panelH / 2);
+    } else {
+      const rowH = 36;
+      const visible = Math.floor((panelH - 12) / rowH);
+      const startIdx = Math.max(0, Math.min(this._cpeRosterScroll, Math.max(0, roster.length - visible)));
+      this._cpeRosterScroll = startIdx;
+      for (let i = 0; i < Math.min(visible, roster.length - startIdx); i++) {
+        const rp = roster[startIdx + i];
+        const ry = panelY + 6 + i * rowH;
+        const edited = playerHasOverride(abbr, rp.pos, rp.num);
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.025)' : 'rgba(255,255,255,0.05)';
+        ctx.fillRect(panelX + 6, ry, panelW - 12, rowH - 4);
+
+        // OVR badge (color-coded)
+        const ovrColor = rp.ovr >= 90 ? '#22ee44' : rp.ovr >= 80 ? '#eecc22' : rp.ovr >= 70 ? '#aab' : '#778';
+        ctx.fillStyle = ovrColor;
+        ctx.fillRect(panelX + 12, ry + 4, 40, 24);
+        ctx.fillStyle = '#000';
+        ctx.font = 'bold 14px "Courier New",monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(String(rp.ovr), panelX + 32, ry + 21);
+
+        // Jersey + name + arch
+        ctx.fillStyle = team.secondary;
+        ctx.font = 'bold 14px "Courier New",monospace';
+        ctx.textAlign = 'left';
+        ctx.fillText(`#${rp.num}`, panelX + 60, ry + 21);
+        ctx.fillStyle = '#fff';
+        ctx.fillText(rp.name, panelX + 100, ry + 16);
+        ctx.fillStyle = '#778';
+        ctx.font = '10px "Courier New",monospace';
+        ctx.fillText(String(rp.arch).replace(/_/g, ' '), panelX + 100, ry + 28);
+
+        // EDITED chip
+        if (edited) {
+          ctx.fillStyle = 'rgba(255,229,0,0.20)';
+          ctx.fillRect(panelX + panelW - 92, ry + 6, 76, 20);
+          ctx.strokeStyle = '#FFE500';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(panelX + panelW - 92, ry + 6, 76, 20);
+          ctx.fillStyle = '#FFE500';
+          ctx.font = 'bold 9px "Courier New",monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText('EDITED', panelX + panelW - 54, ry + 19);
+        }
+
+        // EDIT arrow
+        ctx.fillStyle = '#666';
+        ctx.font = 'bold 14px "Courier New",monospace';
+        ctx.textAlign = 'right';
+        ctx.fillText('▶', panelX + panelW - 16, ry + 22);
+      }
+
+      // Scroll hint
+      if (roster.length > visible) {
+        ctx.fillStyle = '#556';
+        ctx.font = '9px "Courier New",monospace';
+        ctx.textAlign = 'right';
+        ctx.fillText(`${startIdx + 1}-${startIdx + visible} of ${roster.length} · scroll wheel or ▲▼`,
+          panelX + panelW - 8, panelY + panelH - 6);
+        // Up/down arrows
+        ctx.fillStyle = startIdx > 0 ? '#FFE500' : '#445';
+        ctx.font = 'bold 14px "Courier New",monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('▲', panelX + panelW - 16, panelY + panelH - 36);
+        ctx.fillStyle = startIdx + visible < roster.length ? '#FFE500' : '#445';
+        ctx.fillText('▼', panelX + panelW - 16, panelY + panelH - 20);
+      }
+    }
+
+    // Footer: BACK + RESET TEAM
+    this._drawCpeFooterButton(16, CH - 38, 130, 28, '◀  TEAMS', '#cc5544');
+    this._drawCpeFooterButton(CW - 186, CH - 38, 170, 28, '↺ RESET TEAM', '#884444');
+  }
+
+  // ── View C: Player Edit ─────────────────────────────────────────────
+  // Header: jersey, name (editable), pos, OVR (live).
+  // Left: name field, archetype cycler.
+  // Right: rating ± rows for all editable ratings at this position.
+  // Footer: BACK / RESET PLAYER.
+  private _rCpePlayerEdit(): void {
+    const ctx = this.ctx, cx = CW / 2;
+    const abbr = this._cpeTeamAbbr;
+    const num = this._cpeEditingNum;
+    if (!abbr || num == null) { this._cpeView = 'roster'; return; }
+    const player = this._cpeGetPlayer(abbr, this._cpePos, num);
+    if (!player) { this._cpeView = 'roster'; return; }
+    const team = TEAMS.find(t => t.abbr === abbr);
+    if (!team) return;
+
+    // Header band (team color)
+    ctx.fillStyle = team.primary;
+    ctx.fillRect(0, 0, CW, 64);
+    ctx.fillStyle = team.secondary;
+    ctx.fillRect(0, 64, CW, 4);
+
+    // OVR pill (left)
+    const ovr = player.ovr;
+    const ovrColor = ovr >= 90 ? '#22ee44' : ovr >= 80 ? '#eecc22' : ovr >= 70 ? '#aab' : '#778';
+    ctx.fillStyle = ovrColor;
+    ctx.fillRect(14, 12, 56, 40);
+    ctx.fillStyle = '#000';
+    ctx.font = 'bold 24px "Courier New",monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(String(ovr), 42, 38);
+    ctx.font = 'bold 8px "Courier New",monospace';
+    ctx.fillText('OVR', 42, 48);
+
+    // Jersey + name + pos
+    ctx.fillStyle = team.textColor;
+    ctx.font = 'bold 28px "Courier New",monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText(`#${player.num}`, 80, 40);
+
+    // Editable name — render an input-style box. Click to focus, type via
+    // the universal text-input bridge (TextFieldId='cpe_name').
+    const nameBoxX = 150, nameBoxY = 16, nameBoxW = 360, nameBoxH = 32;
+    const focused = this.state.activeTextField === 'cpe_name';
+    ctx.fillStyle = focused ? 'rgba(255,255,255,0.18)' : 'rgba(0,0,0,0.25)';
+    ctx.fillRect(nameBoxX, nameBoxY, nameBoxW, nameBoxH);
+    ctx.strokeStyle = focused ? '#FFE500' : 'rgba(255,255,255,0.35)';
+    ctx.lineWidth = focused ? 2 : 1;
+    ctx.strokeRect(nameBoxX, nameBoxY, nameBoxW, nameBoxH);
+    ctx.fillStyle = team.textColor;
+    ctx.font = 'bold 18px "Courier New",monospace';
+    ctx.fillText(player.name + (focused ? '_' : ''), nameBoxX + 10, nameBoxY + 22);
+
+    // Pos + team
+    ctx.font = 'bold 12px "Courier New",monospace';
+    ctx.fillText(`${player.pos} · ${team.city.toUpperCase()} ${team.name.toUpperCase()}`, 530, 30);
+
+    // ── Left column: archetype cycler ──────────────────────────────
+    const colLY = 90;
+    ctx.fillStyle = '#FFE500';
+    ctx.font = 'bold 13px "Courier New",monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText('ARCHETYPE', 24, colLY);
+
+    // Archetype cycler box
+    const archBoxX = 24, archBoxY = colLY + 8, archBoxW = 240, archBoxH = 40;
+    ctx.fillStyle = '#0d1322';
+    ctx.fillRect(archBoxX, archBoxY, archBoxW, archBoxH);
+    ctx.strokeStyle = '#2a3a5e';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(archBoxX, archBoxY, archBoxW, archBoxH);
+    // ◀ arrow
+    ctx.fillStyle = '#FFE500';
+    ctx.font = 'bold 18px "Courier New",monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('◀', archBoxX + 16, archBoxY + 26);
+    // Label
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 12px "Courier New",monospace';
+    ctx.fillText(String(player.arch).replace(/_/g, ' ').toUpperCase(),
+      archBoxX + archBoxW / 2, archBoxY + 26);
+    // ▶ arrow
+    ctx.fillStyle = '#FFE500';
+    ctx.font = 'bold 18px "Courier New",monospace';
+    ctx.fillText('▶', archBoxX + archBoxW - 16, archBoxY + 26);
+
+    // Tendencies (read-only chips for now — Phase 2 MVP)
+    ctx.fillStyle = '#FFE500';
+    ctx.font = 'bold 13px "Courier New",monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText('TENDENCIES', 24, colLY + 80);
+    ctx.fillStyle = '#778';
+    ctx.font = '10px "Courier New",monospace';
+    const tends = player.tend ?? [];
+    if (tends.length === 0) {
+      ctx.fillText('— none —', 24, colLY + 102);
+    } else {
+      let tx = 24, ty = colLY + 100;
+      for (const t of tends) {
+        const label = String(t).replace(/_/g, ' ');
+        const w = ctx.measureText(label).width + 12;
+        if (tx + w > archBoxW + 24) { tx = 24; ty += 22; }
+        ctx.fillStyle = 'rgba(255,229,0,0.15)';
+        ctx.fillRect(tx, ty - 12, w, 18);
+        ctx.strokeStyle = 'rgba(255,229,0,0.4)';
+        ctx.strokeRect(tx, ty - 12, w, 18);
+        ctx.fillStyle = '#ffd76b';
+        ctx.fillText(label, tx + 6, ty + 1);
+        tx += w + 4;
+      }
+    }
+
+    // Hint
+    ctx.fillStyle = '#556';
+    ctx.font = '9px "Courier New",monospace';
+    ctx.fillText('Tendency editing coming in a later phase.', 24, colLY + 180);
+
+    // ── Right column: rating ± grid ────────────────────────────────
+    const ratings = editableRatings(player.pos);
+    const gridX = 290;
+    const gridY = colLY;
+    const rowH = 30;
+
+    ctx.fillStyle = '#FFE500';
+    ctx.font = 'bold 13px "Courier New",monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText('ATTRIBUTES', gridX, gridY);
+    ctx.fillStyle = '#556';
+    ctx.font = '9px "Courier New",monospace';
+    ctx.fillText('±1 single click · hold Shift for ±5', gridX, gridY + 14);
+
+    ratings.forEach((key, i) => {
+      const y = gridY + 30 + i * rowH;
+      const raw = (player as unknown as Record<string, unknown>)[key as string];
+      const v = typeof raw === 'number' ? raw : 70;
+      const label = RATING_LABELS[key as string] ?? String(key);
+
+      // Row background
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.025)' : 'rgba(255,255,255,0.05)';
+      ctx.fillRect(gridX, y, 640, rowH - 4);
+
+      // Label
+      ctx.fillStyle = '#aab';
+      ctx.font = 'bold 11px "Courier New",monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText(label.toUpperCase(), gridX + 8, y + 17);
+
+      // Value bar
+      const barX = gridX + 160, barY = y + 8, barW = 280, barH = 10;
+      ctx.fillStyle = '#0a0e18';
+      ctx.fillRect(barX, barY, barW, barH);
+      const fillW = Math.round((v / 99) * barW);
+      const barColor = v >= 90 ? '#22ee44' : v >= 80 ? '#eecc22' : v >= 70 ? '#88aacc' : v >= 60 ? '#aa8844' : '#cc4444';
+      ctx.fillStyle = barColor;
+      ctx.fillRect(barX, barY, fillW, barH);
+      ctx.strokeStyle = '#2a3a5e';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(barX, barY, barW, barH);
+
+      // Numeric value
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 14px "Courier New",monospace';
+      ctx.textAlign = 'right';
+      ctx.fillText(String(v), gridX + 470, y + 19);
+
+      // ± buttons (4: -5, -1, +1, +5)
+      const btns = ['-5', '-1', '+1', '+5'];
+      btns.forEach((b, j) => {
+        const bx = gridX + 488 + j * 38;
+        ctx.fillStyle = b.startsWith('-') ? '#5c2828' : '#285c28';
+        ctx.fillRect(bx, y + 4, 34, 20);
+        ctx.strokeStyle = b.startsWith('-') ? '#aa4444' : '#44aa44';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(bx, y + 4, 34, 20);
+        ctx.fillStyle = '#fff';
+        ctx.font = 'bold 11px "Courier New",monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(b, bx + 17, y + 18);
+      });
+    });
+
+    // Footer
+    this._drawCpeFooterButton(16, CH - 38, 130, 28, '◀  ROSTER', '#cc5544');
+    this._drawCpeFooterButton(CW - 186, CH - 38, 170, 28, '↺ RESET PLAYER', '#884444');
+  }
+
+  private _drawCpeFooterButton(x: number, y: number, w: number, h: number, label: string, color: string): void {
+    const ctx = this.ctx;
+    ctx.fillStyle = 'rgba(0,0,0,0.5)';
+    ctx.fillRect(x, y, w, h);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x, y, w, h);
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 11px "Courier New",monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, x + w / 2, y + h / 2 + 1);
+    ctx.textBaseline = 'alphabetic';
+  }
+
+  // ── Click router for the editor ─────────────────────────────────────
+  private checkPlayerEditorClick(mx: number, my: number): void {
+    if (this._cpeView === 'team') this._cpeTeamClick(mx, my);
+    else if (this._cpeView === 'roster') this._cpeRosterClick(mx, my);
+    else this._cpeEditClick(mx, my);
+  }
+
+  private _cpeTeamClick(mx: number, my: number): void {
+    // Back footer
+    const bx = CW / 2 - 60, by = CH - 38;
+    if (mx > bx && mx < bx + 120 && my > by && my < by + 28) {
+      this.state.phase = 'customization_hub';
+      return;
+    }
+    // Team grid (mirror render geometry)
+    const cols = 8, cellW = 108, cellH = 64, gap = 6;
+    const gridW = cols * cellW + (cols - 1) * gap;
+    const x0 = (CW - gridW) / 2, y0 = 90;
+    for (let i = 0; i < TEAMS.length && i < 32; i++) {
+      const col = i % cols, row = Math.floor(i / cols);
+      const tx = x0 + col * (cellW + gap);
+      const ty = y0 + row * (cellH + gap);
+      if (mx > tx && mx < tx + cellW && my > ty && my < ty + cellH) {
+        this._cpeTeamAbbr = TEAMS[i]!.abbr;
+        this._cpePos = 'QB';
+        this._cpeRosterScroll = 0;
+        this._cpeView = 'roster';
+        return;
+      }
+    }
+  }
+
+  private _cpeRosterClick(mx: number, my: number): void {
+    // Back footer
+    if (mx > 16 && mx < 146 && my > CH - 38 && my < CH - 10) {
+      this._cpeView = 'team';
+      return;
+    }
+    // Reset team
+    if (mx > CW - 186 && mx < CW - 16 && my > CH - 38 && my < CH - 10) {
+      if (this._cpeTeamAbbr) {
+        clearTeamOverrides(this._cpeTeamAbbr);
+      }
+      return;
+    }
+
+    // Position rail (mirror render geometry)
+    const positions = this._cpeAllPositions();
+    const pCols = 4, pRowH = 30, pW = 50, pGap = 4;
+    const railX = 16, railY = 90;
+    for (let i = 0; i < positions.length; i++) {
+      const col = i % pCols, row = Math.floor(i / pCols);
+      const px = railX + col * (pW + pGap);
+      const py = railY + row * pRowH;
+      if (mx > px && mx < px + pW && my > py && my < py + pRowH - 4) {
+        this._cpePos = positions[i];
+        this._cpeRosterScroll = 0;
+        return;
+      }
+    }
+
+    // Player rows
+    const abbr = this._cpeTeamAbbr;
+    if (!abbr) return;
+    const roster = this._cpeRoster(abbr, this._cpePos);
+    const panelX = railX + pCols * (pW + pGap) + 14;
+    const panelY = 90;
+    const panelW = CW - panelX - 16;
+    const panelH = CH - panelY - 56;
+    const rowH = 36;
+    const visible = Math.floor((panelH - 12) / rowH);
+    const startIdx = this._cpeRosterScroll;
+
+    // Scroll arrows
+    if (roster.length > visible) {
+      const arrowX = panelX + panelW - 24;
+      // Up
+      if (mx > arrowX && mx < arrowX + 16 && my > panelY + panelH - 44 && my < panelY + panelH - 28) {
+        this._cpeRosterScroll = Math.max(0, startIdx - 1);
+        return;
+      }
+      // Down
+      if (mx > arrowX && mx < arrowX + 16 && my > panelY + panelH - 28 && my < panelY + panelH - 12) {
+        this._cpeRosterScroll = Math.min(roster.length - visible, startIdx + 1);
+        return;
+      }
+    }
+
+    for (let i = 0; i < Math.min(visible, roster.length - startIdx); i++) {
+      const rp = roster[startIdx + i];
+      const ry = panelY + 6 + i * rowH;
+      if (mx > panelX + 6 && mx < panelX + panelW - 6 && my > ry && my < ry + rowH - 4) {
+        this._cpeEditingNum = rp.num;
+        this._cpeView = 'edit';
+        // Focus the name field so iOS/native keyboard pops on tap
+        this.state.activeTextField = 'cpe_name';
+        this.setActiveTextFieldText(rp.name);
+        return;
+      }
+    }
+  }
+
+  private _cpeEditClick(mx: number, my: number): void {
+    const abbr = this._cpeTeamAbbr;
+    const num = this._cpeEditingNum;
+    if (!abbr || num == null) return;
+    const pos = this._cpePos;
+    const player = this._cpeGetPlayer(abbr, pos, num);
+    if (!player) return;
+
+    // Back to roster
+    if (mx > 16 && mx < 146 && my > CH - 38 && my < CH - 10) {
+      this._cpeView = 'roster';
+      this.state.activeTextField = '';
+      return;
+    }
+    // Reset this player
+    if (mx > CW - 186 && mx < CW - 16 && my > CH - 38 && my < CH - 10) {
+      clearPlayerOverride(abbr, pos, num);
+      this.state.activeTextField = '';
+      return;
+    }
+
+    // Name field — focus
+    const nameBoxX = 150, nameBoxY = 16, nameBoxW = 360, nameBoxH = 32;
+    if (mx > nameBoxX && mx < nameBoxX + nameBoxW && my > nameBoxY && my < nameBoxY + nameBoxH) {
+      this.state.activeTextField = 'cpe_name';
+      this.setActiveTextFieldText(player.name);
+      return;
+    }
+
+    // Archetype cycler (Phase 2 MVP: cycle through known archetypes for this player's base position group)
+    const colLY = 90;
+    const archBoxX = 24, archBoxY = colLY + 8, archBoxW = 240, archBoxH = 40;
+    if (my > archBoxY && my < archBoxY + archBoxH) {
+      const archList = this._cpeArchetypesFor(pos);
+      if (archList.length > 0) {
+        const curIdx = archList.indexOf(player.arch);
+        // ◀ on left third
+        if (mx > archBoxX && mx < archBoxX + 32) {
+          const next = archList[(curIdx <= 0 ? archList.length - 1 : curIdx - 1)];
+          this._cpeSetField(abbr, pos, num, 'arch', next);
+          return;
+        }
+        // ▶ on right third
+        if (mx > archBoxX + archBoxW - 32 && mx < archBoxX + archBoxW) {
+          const next = archList[(curIdx + 1) % archList.length];
+          this._cpeSetField(abbr, pos, num, 'arch', next);
+          return;
+        }
+      }
+    }
+
+    // Rating ± buttons
+    const ratings = editableRatings(pos);
+    const gridX = 290, gridY = colLY, rowH = 30;
+    for (let i = 0; i < ratings.length; i++) {
+      const y = gridY + 30 + i * rowH;
+      if (my < y + 4 || my > y + 24) continue;
+      const key = ratings[i];
+      const raw = (player as unknown as Record<string, unknown>)[key as string];
+      const v = typeof raw === 'number' ? raw : 70;
+      const deltas = [-5, -1, 1, 5];
+      for (let j = 0; j < 4; j++) {
+        const bx = gridX + 488 + j * 38;
+        if (mx > bx && mx < bx + 34) {
+          this._cpeSetRating(abbr, pos, num, key, v + deltas[j]);
+          return;
+        }
+      }
+    }
+  }
+
+  // Map a position to the archetype list it can validly hold. Pulls from the
+  // Archetype union via known label tables — keeps the cycler safe (no
+  // wandering into archetypes that wouldn't make sense for the position).
+  private _cpeArchetypesFor(pos: Position): Archetype[] {
+    if (pos === 'QB') return ['Scrambler', 'Field General', 'Gunslinger', 'Mobile Passer', 'Vetran', 'Elite Adaptive'];
+    if (pos === 'RB') return ['Power', 'Elusive', 'Receiving'];
+    if (pos === 'WR') return ['Deep Threat', 'Route Technician', 'Possession'];
+    if (pos === 'TE') return ['Vertical', 'Blocking', 'Receiving'];
+    if (pos === 'LT' || pos === 'RT' || pos === 'LG' || pos === 'RG' || pos === 'C') {
+      return ['Pass Protector', 'Run Blocker', 'Athletic'];
+    }
+    if (pos === 'LE' || pos === 'RE' || pos === 'DT' || pos === 'MLB' || pos === 'OLB' ||
+        pos === 'CB' || pos === 'FS' || pos === 'SS') {
+      return ['Pass Rusher', 'Run Stopper', 'Ball Hawk', 'Hybrid'];
+    }
+    if (pos === 'K' || pos === 'P') return ['Power Leg', 'Accuracy', 'Directional'];
+    return [];
+  }
+
   // ─── PHASE: CUSTOMIZATION HUB ────────────────────────────────────
   // Phase 1 entry point for the full Madden-style editor suite. Renders
   // a 2x4 tile grid mirroring the Main Menu's visual language. Only the
@@ -8995,17 +9719,17 @@ export class GameEngine {
         return;
       }
       if (t.id === "edit_players") {
-        // Seed the editor with the user's favorite team — the existing
-        // player_customize screen reads getCustomizeTeam() which picks
-        // homeTeam (controlledTeam='home'). Set prevModalPhase so its
-        // BACK button returns to the hub instead of match_prep.
-        const s = this.state;
-        const fav = TEAMS[s.favoriteTeamIdx] ?? TEAMS[0]!;
-        s.homeTeam = fav;
-        if (!s.awayTeam) s.awayTeam = TEAMS[(s.favoriteTeamIdx + 8) % TEAMS.length]!;
-        s.controlledTeam = "home";
-        this.prevModalPhase = "customization_hub";
-        s.phase = "player_customize";
+        // Phase 2 editor — Madden/NBA style. Reads ROSTER_DB_2026 directly
+        // (the franchise canon roster) and lets the user edit name, archetype,
+        // and all numeric ratings per player. Overrides persist via
+        // playerOverrides.ts and are merged into lookupRatings transparently
+        // so gameplay sees the new values on the very next snap.
+        this._cpeView = "team";
+        this._cpeTeamAbbr = TEAMS[this.state.favoriteTeamIdx]?.abbr ?? null;
+        this._cpePos = "QB";
+        this._cpeEditingNum = null;
+        this._cpeRosterScroll = 0;
+        this.state.phase = "customization_player_editor";
         return;
       }
       // All other tiles are stubs — route through the existing Coming
