@@ -18,7 +18,13 @@ import type {
   TextFieldId,
   Vec2,
 } from "./types";
-import { applyAllCoachOverridesInPlace, coachCustomized, setCoachOverride, clearCoachOverride, getCoachOverride } from './coachOverrides';
+import { applyAllCoachOverridesInPlace, coachCustomized, setCoachOverride, clearCoachOverride, getCoachOverride, invalidateCoachCache } from './coachOverrides';
+import {
+  getRosterSlots, saveCurrentToSlot, applySlot, deleteSlot,
+  exportCurrentAsJSON, importFromJSON, exportSlotAsJSON,
+  getActiveSlotLabel, getActiveSlotIdx, setActiveSlotIdx, resetToBaseRoster,
+  MAX_SLOTS,
+} from './rosterSaves';
 import type { CompletedTrade } from './franchise';
 import { TEAMS } from "./teams";
 import { PLAYS, DEF_PLAYS } from "./plays";
@@ -54,6 +60,7 @@ import {
   computeOvr,
   editableRatings,
   RATING_LABELS,
+  invalidatePlayerCache,
   type RatingOverride,
 } from "./playerOverrides";
 import {
@@ -65,6 +72,7 @@ import {
   bumpColorChannel,
   hexToRgb as cteHexToRgb,
   COLOR_PALETTE,
+  invalidateTeamCache,
 } from "./teamOverrides";
 import {
   createFranchise,
@@ -669,6 +677,16 @@ export class GameEngine {
   // Coach editor
   private _cceView: 'team' | 'edit' = 'team';
   private _cceAbbr: string | null = null;
+  // Roster saves screen
+  private _rsvSlots: ReturnType<typeof getRosterSlots> = [];
+  private _rsvEditIdx: number = -1;   // -1 = not naming a slot
+  private _rsvEditName: string = '';
+  private _rsvMsg: string = '';
+  private _rsvMsgTimer: number = 0;
+  // Team wheel overlay (franchise hub)
+  private _frTeamWheelOpen: boolean = false;
+  // Export / Import bridge (polled by Game.tsx each frame)
+  private _pendingExport: string | null = null;
 
   // Referees on the field — 3 zebra-striped officials that drift around,
   // dodge the ball carrier, and throw a yellow flag when a penalty fires.
@@ -856,6 +874,8 @@ export class GameEngine {
             "franchise_coaching_carousel",
             "franchise_trade",
             "customization_coach_editor",
+            "customization_saves",
+            "customization_roster_select",
             "settings_menu",
             "practice_setup",
             "practice_eval",
@@ -1052,6 +1072,8 @@ export class GameEngine {
           "franchise_coaching_carousel",
           "franchise_trade",
           "customization_coach_editor",
+          "customization_saves",
+          "customization_roster_select",
           "practice_setup",
           "practice_eval",
           "player_profile",
@@ -1231,6 +1253,8 @@ export class GameEngine {
     if (ph === "franchise_stats") { this.checkFranchiseStatsClick(x, y); return; }
     if (ph === "player_profile")  { this.checkPlayerProfileClick(x, y); return; }
     if (ph === "customization_coach_editor") { this.checkCoachEditorClick(x, y); return; }
+    if (ph === "customization_saves")        { this.checkRosterSavesClick(x, y); return; }
+    if (ph === "customization_roster_select") { this.checkRosterSelectClick(x, y); return; }
     if (ph === "career_hub")       { this.checkCareerHubClick(x, y); return; }
     if (ph === "career_slot_menu") { this.checkCareerSlotMenuClick(x, y); return; }
     if (ph === "career_create")    { this.checkCareerCreateClick(x, y); return; }
@@ -1320,6 +1344,7 @@ export class GameEngine {
    *  allow digits, commas, and ampersands ("San Francisco, CA", "Texas A&M"); all
    *  other fields are restricted to letters/space/`'`/`-`/`.`. */
   private _sanitizeFieldText(id: TextFieldId, raw: string): string {
+    if (id === 'cce_age') return raw.replace(/[^0-9]/g, '').slice(0, 3);
     const wide = id === 'staffHome' || id === 'staffAlma';
     return wide ? raw.replace(/[^a-zA-Z0-9'\-., &]/g, '')
                 : raw.replace(/[^a-zA-Z'\-. ]/g, '');
@@ -1366,6 +1391,7 @@ export class GameEngine {
     if (id === 'pron') return 32;
     if (id === 'staffDisplay' || id === 'staffHome') return 30;
     if (id === 'staffAlma') return 40;
+    if (id === 'cce_age') return 3;
     return 25;
   }
   private _readTextField(id: TextFieldId): string {
@@ -1395,6 +1421,20 @@ export class GameEngine {
           ? (sp > -1 ? full.slice(0, sp) : full)
           : (sp > -1 ? full.slice(sp + 1) : '');
       }
+      case 'cce_name': {
+        const abbr = this._cceAbbr ?? '';
+        if (!abbr) return '';
+        const ov = getCoachOverride(abbr);
+        const db = ROSTER_DB_2026[abbr];
+        return ov.hcName ?? db?.coaching.hc ?? '';
+      }
+      case 'cce_age': {
+        const abbr = this._cceAbbr ?? '';
+        if (!abbr) return '';
+        const ov = getCoachOverride(abbr);
+        return ov.hcAge != null ? String(ov.hcAge) : '';
+      }
+      case 'rsv_name': return this._rsvEditName;
       default:      return '';
     }
   }
@@ -1445,6 +1485,22 @@ export class GameEngine {
         }
         break;
       }
+      case 'cce_name': {
+        const abbr = this._cceAbbr ?? '';
+        if (!abbr) break;
+        setCoachOverride(abbr, { hcName: val });
+        const db = ROSTER_DB_2026[abbr];
+        if (db && val.length > 0) db.coaching.hc = val;
+        break;
+      }
+      case 'cce_age': {
+        const abbr = this._cceAbbr ?? '';
+        if (!abbr) break;
+        const n = parseInt(val, 10);
+        if (!isNaN(n) && n >= 20 && n <= 80) setCoachOverride(abbr, { hcAge: n });
+        break;
+      }
+      case 'rsv_name': this._rsvEditName = val; break;
     }
   }
   /** Keeps legacy `staffDraft.name` synced with the new free-text fields so all
@@ -6282,6 +6338,8 @@ export class GameEngine {
         "franchise_coaching_carousel",
         "franchise_trade",
         "customization_coach_editor",
+        "customization_saves",
+        "customization_roster_select",
       ].includes(ph)
     ) {
       cam.x = FW / 2;
@@ -6410,6 +6468,7 @@ export class GameEngine {
       'franchise_roster', 'franchise_boxscores', 'franchise_depthchart',
       'franchise_coaching_carousel',
       'franchise_trade', 'customization_coach_editor',
+      'customization_saves', 'customization_roster_select',
     ] as GamePhase[];
     return ok.includes(ph);
   }
@@ -6607,6 +6666,8 @@ export class GameEngine {
     else if (ph === "minigames_menu") this.rMinigamesMenu();
     else if (ph === "customization_team_editor") this.rTeamEditor();
     else if (ph === "customization_coach_editor") this.rCoachEditor();
+    else if (ph === "customization_saves")         this.rCustomizationSaves();
+    else if (ph === "customization_roster_select") this.rCustomizationRosterSelect();
     else if (ph === "career_hub")       this.rCareerHub();
     else if (ph === "career_slot_menu") this.rCareerSlotMenu();
     else if (ph === "career_create")    this.rCareerCreate();
@@ -9863,8 +9924,8 @@ export class GameEngine {
       { id: "edit_coaches", label: "Edit Coaches",       sub: "Strategy · personality", ready: true  },
       { id: "trades",       label: "Player Swap & Trades", sub: "Move players between teams", ready: false },
       { id: "league",       label: "League Setup",       sub: "Divisions · schedule · cap", ready: false },
-      { id: "saves",        label: "Rosters & Save Files", sub: "Up to 15 slots", ready: false },
-      { id: "share",        label: "Share / Import / Export", sub: "Trade files with friends", ready: false },
+      { id: "saves",        label: "Rosters & Save Files", sub: "Save, load & export rosters", ready: true  },
+      { id: "share",        label: "Share / Import / Export", sub: "Trade files with friends", ready: true  },
       { id: "back",         label: "Back",               sub: "Return to Main Menu", ready: true  },
     ];
   }
@@ -9986,6 +10047,13 @@ export class GameEngine {
         this._cceView = "team";
         this._cceAbbr = null;
         return void (this.state.phase = "customization_coach_editor");
+      }
+      if (t.id === "saves" || t.id === "share") {
+        this._rsvSlots = getRosterSlots();
+        this._rsvEditIdx = -1;
+        this._rsvMsg = '';
+        this.state.activeTextField = '';
+        return void (this.state.phase = "customization_saves");
       }
       if (t.id === "edit_players") {
         // Phase 2 editor — Madden/NBA style. Reads ROSTER_DB_2026 directly
@@ -13150,7 +13218,8 @@ export class GameEngine {
     out.push({ id: 'trades',     label: '🔄  TRADES' });
     out.push({ id: 'roster',     label: '👥  ROSTER' });
     out.push({ id: 'depthchart', label: '📋  DEPTH CHART' });
-    out.push({ id: 'wheel',      label: '🛞  TEAM WHEEL' });
+    out.push({ id: 'wheel',       label: '🛞  TEAM WHEEL' });
+    out.push({ id: 'roster_file', label: `💾  ROSTER FILE (${getActiveSlotLabel()})` });
     out.push({ id: 'boxscores',  label: '📊  BOX SCORES' });
     out.push({ id: 'results',    label: '📰  LAST RESULTS' });
     if (fr.week >= 18) out.push({ id: 'playoffs', label: '🏈  PLAYOFF BRACKET' });
@@ -13214,6 +13283,14 @@ export class GameEngine {
       this._ftStep = 0; this._ftTargetIdx = -1;
       this._ftOffering = []; this._ftWanting = []; this._ftResult = null;
       this.state.phase = "franchise_trade"; return;
+    }
+    if (id === 'roster_file') {
+      this._rsvSlots = getRosterSlots();
+      this._rsvEditIdx = -1;
+      this._rsvMsg = '';
+      this.state.activeTextField = '';
+      this.state.phase = 'customization_roster_select';
+      return;
     }
     if (id === 'results')   { this.state.phase = "franchise_results";   return; }
     if (id === 'playoffs')  { this.state.phase = "franchise_playoffs";  return; }
@@ -15904,6 +15981,10 @@ export class GameEngine {
       ctx.fillStyle = '#d4af37'; ctx.font = 'bold 16px Arial'; ctx.textAlign = 'center';
       ctx.fillText(`EDIT COACHES — ${teamObj?.city ?? ''} ${teamObj?.name ?? ''} (${abbr})`, CW / 2, 30);
 
+      // ── STRATEGY SECTION ──────────────────────────────────────────────
+      ctx.fillStyle = 'rgba(255,229,0,0.5)'; ctx.font = 'bold 9px Arial'; ctx.textAlign = 'left';
+      ctx.fillText('STRATEGY', 62, 50);
+
       const LX = 60, labelW = 160;
       const drawRow = (label: string, y: number, options: string[], current: string) => {
         ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.font = '11px Arial'; ctx.textAlign = 'right';
@@ -15914,7 +15995,8 @@ export class GameEngine {
           const active = current === opt;
           ctx.fillStyle = active ? '#d4af37' : 'rgba(255,255,255,0.10)';
           ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, 4); ctx.fill();
-          ctx.fillStyle = active ? '#000' : 'rgba(255,255,255,0.65)'; ctx.font = active ? 'bold 9px Arial' : '9px Arial';
+          ctx.fillStyle = active ? '#000' : 'rgba(255,255,255,0.65)';
+          ctx.font = active ? 'bold 9px Arial' : '9px Arial';
           ctx.textAlign = 'center';
           ctx.fillText(opt.toUpperCase(), bx + bw / 2, by + 14);
         });
@@ -15924,41 +16006,109 @@ export class GameEngine {
       const DEF_STYLES: import('./roster2026').DefensiveStyle[] = ['Blitz Heavy','Zone Coverage','Man Coverage','Hybrid'];
       const TEMPOS: import('./roster2026').Tempo[] = ['Slow','Average','Fast'];
 
-      drawRow('Offensive Style', 62,  OFF_STYLES, ov.off ?? co.off ?? 'Balanced');
-      drawRow('Defensive Style', 100, DEF_STYLES, ov.def ?? co.def ?? 'Zone Coverage');
-      drawRow('Tempo',           138, TEMPOS,      ov.tempo ?? co.tempo ?? 'Average');
+      drawRow('Offensive Style', 57,  OFF_STYLES, ov.off ?? co.off ?? 'Balanced');
+      drawRow('Defensive Style', 88, DEF_STYLES, ov.def ?? co.def ?? 'Zone Coverage');
+      drawRow('Tempo',           119, TEMPOS,     ov.tempo ?? co.tempo ?? 'Average');
 
       // 4th Down Aggression slider
       const fd4 = ov.fourthDownAggression ?? co.fourthDownAggression ?? 50;
-      const slY = 178, slX = LX + labelW + 12, slW = 400, slH = 8;
+      const slY = 152, slX = LX + labelW + 12, slW = 400, slH = 8;
       ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.font = '11px Arial'; ctx.textAlign = 'right';
       ctx.fillText('4th Down Aggression', LX + labelW, slY + 12);
       ctx.fillStyle = 'rgba(255,255,255,0.15)'; ctx.beginPath(); ctx.roundRect(slX, slY, slW, slH, 4); ctx.fill();
       ctx.fillStyle = '#d4af37'; ctx.beginPath(); ctx.roundRect(slX, slY, slW * (fd4 / 100), slH, 4); ctx.fill();
-      const kx = slX + slW * (fd4 / 100);
-      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(kx, slY + slH / 2, 8, 0, Math.PI * 2); ctx.fill();
+      const kx4 = slX + slW * (fd4 / 100);
+      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(kx4, slY + slH / 2, 8, 0, Math.PI * 2); ctx.fill();
       const label4th = fd4 < 34 ? 'Conservative' : fd4 < 67 ? 'Moderate' : 'Aggressive';
       ctx.fillStyle = '#e8d06a'; ctx.font = '10px Arial'; ctx.textAlign = 'left';
-      ctx.fillText(`${fd4}  (${label4th})`, kx + 14, slY + 12);
+      ctx.fillText(`${fd4}  (${label4th})`, kx4 + 14, slY + 12);
 
-      // Coaching staff names (read-only)
-      const names = [co.hc, co.ocName, co.dcName].filter(Boolean);
-      if (names.length) {
-        ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.font = '10px Arial'; ctx.textAlign = 'center';
-        ctx.fillText(names.join(' · '), CW / 2, 214);
+      // ── IDENTITY SECTION ──────────────────────────────────────────────
+      const idY = 186;
+      ctx.fillStyle = 'rgba(212,175,55,0.30)'; ctx.fillRect(40, idY, CW - 80, 1);
+      ctx.fillStyle = 'rgba(255,229,0,0.5)'; ctx.font = 'bold 9px Arial'; ctx.textAlign = 'left';
+      ctx.fillText('COACH IDENTITY', 62, idY + 13);
+
+      // Portrait picker — 8 skin-tone circles
+      const SKIN_TONES = ['#FDBCB4','#F1C27D','#E0AC69','#C68642','#8D5524','#4A3728','#2C1B10','#F8D5C2'];
+      const curPortrait = ov.portrait ?? 0;
+      const circR = 15, circGap = 10;
+      const totalCW = SKIN_TONES.length * (circR * 2 + circGap) - circGap;
+      const c0x = CW / 2 - totalCW / 2 + circR;
+      const circY = idY + 40;
+      SKIN_TONES.forEach((color, i) => {
+        const cx2 = c0x + i * (circR * 2 + circGap);
+        // Shadow
+        ctx.fillStyle = 'rgba(0,0,0,0.3)';
+        ctx.beginPath(); ctx.arc(cx2 + 1, circY + 2, circR, 0, Math.PI * 2); ctx.fill();
+        // Face circle
+        ctx.fillStyle = color;
+        ctx.beginPath(); ctx.arc(cx2, circY, circR, 0, Math.PI * 2); ctx.fill();
+        // Selected ring
+        if (i === curPortrait) {
+          ctx.strokeStyle = '#FFE500'; ctx.lineWidth = 2.5;
+          ctx.beginPath(); ctx.arc(cx2, circY, circR + 4, 0, Math.PI * 2); ctx.stroke();
+          ctx.lineWidth = 1;
+        }
+        // Simple face — eyes
+        ctx.fillStyle = 'rgba(0,0,0,0.4)';
+        ctx.fillRect(cx2 - 5, circY - 5, 3, 3); ctx.fillRect(cx2 + 2, circY - 5, 3, 3);
+        // Chin arc
+        ctx.beginPath(); ctx.arc(cx2, circY + 3, 6, 0, Math.PI); ctx.fill();
+      });
+      ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.font = '8px Arial'; ctx.textAlign = 'center';
+      ctx.fillText('APPEARANCE', CW / 2, circY + circR + 13);
+
+      // HC Name text field
+      const nfY = idY + 80, nfX = CW / 2 - 180, nfW = 240, nfH = 26;
+      const nameFocused = this.state.activeTextField === 'cce_name';
+      ctx.fillStyle = 'rgba(255,255,255,0.45)'; ctx.font = '10px Arial'; ctx.textAlign = 'right';
+      ctx.fillText('HC NAME', nfX - 8, nfY + 17);
+      ctx.fillStyle = nameFocused ? 'rgba(212,175,55,0.18)' : 'rgba(255,255,255,0.07)';
+      ctx.beginPath(); ctx.roundRect(nfX, nfY, nfW, nfH, 4); ctx.fill();
+      ctx.strokeStyle = nameFocused ? '#d4af37' : 'rgba(255,255,255,0.22)'; ctx.lineWidth = 1.2; ctx.stroke();
+      const nameVal = this._readTextField('cce_name');
+      ctx.fillStyle = nameVal ? '#fff' : 'rgba(255,255,255,0.28)'; ctx.font = '13px Arial'; ctx.textAlign = 'left';
+      ctx.fillText(nameVal || 'Enter name…', nfX + 8, nfY + 18);
+      if (nameFocused) {
+        ctx.fillStyle = '#FFE500';
+        ctx.fillRect(nfX + 8 + ctx.measureText(nameVal).width, nfY + 5, 1.5, 16);
       }
 
-      // RESET button
-      const rw = 110, rh2 = 24, rx = CW / 2 - rw - 8, ry = 228;
+      // Age text field
+      const afX = nfX + nfW + 20, afW = 70;
+      const ageFocused = this.state.activeTextField === 'cce_age';
+      ctx.fillStyle = 'rgba(255,255,255,0.45)'; ctx.font = '10px Arial'; ctx.textAlign = 'right';
+      ctx.fillText('AGE', afX - 8, nfY + 17);
+      ctx.fillStyle = ageFocused ? 'rgba(212,175,55,0.18)' : 'rgba(255,255,255,0.07)';
+      ctx.beginPath(); ctx.roundRect(afX, nfY, afW, nfH, 4); ctx.fill();
+      ctx.strokeStyle = ageFocused ? '#d4af37' : 'rgba(255,255,255,0.22)'; ctx.lineWidth = 1.2; ctx.stroke();
+      const ageVal = this._readTextField('cce_age');
+      ctx.fillStyle = ageVal ? '#fff' : 'rgba(255,255,255,0.28)'; ctx.font = '13px Arial'; ctx.textAlign = 'center';
+      ctx.fillText(ageVal || '—', afX + afW / 2, nfY + 18);
+      if (ageFocused) {
+        ctx.fillStyle = '#FFE500';
+        ctx.fillRect(afX + afW / 2 + ctx.measureText(ageVal).width / 2 + 2, nfY + 5, 1.5, 16);
+      }
+
+      // Current staff names label (OC / DC)
+      const dcRow = [co.ocName, co.dcName].filter(Boolean);
+      if (dcRow.length) {
+        ctx.fillStyle = 'rgba(255,255,255,0.3)'; ctx.font = '9px Arial'; ctx.textAlign = 'center';
+        ctx.fillText(dcRow.join(' · '), CW / 2, nfY + nfH + 14);
+      }
+
+      // RESET button (bottom)
+      const rw = 110, rh2 = 24, rx = CW / 2 - rw - 8, ry = 468;
       ctx.fillStyle = 'rgba(255,80,80,0.25)'; ctx.beginPath(); ctx.roundRect(rx, ry, rw, rh2, 4); ctx.fill();
       ctx.strokeStyle = 'rgba(255,80,80,0.5)'; ctx.lineWidth = 1; ctx.strokeRect(rx + 0.5, ry + 0.5, rw - 1, rh2 - 1);
       ctx.fillStyle = '#f08080'; ctx.font = 'bold 10px Arial'; ctx.textAlign = 'center';
       ctx.fillText('RESET TO DEFAULT', rx + rw / 2, ry + 16);
 
-      // SAVE / DONE button
-      const sw = 110, sw2h = 24, sX = CW / 2 + 8, sY = 228;
-      ctx.fillStyle = 'rgba(40,160,80,0.30)'; ctx.beginPath(); ctx.roundRect(sX, sY, sw, sw2h, 4); ctx.fill();
-      ctx.strokeStyle = 'rgba(40,160,80,0.6)'; ctx.strokeRect(sX + 0.5, sY + 0.5, sw - 1, sw2h - 1);
+      // SAVE & BACK button (bottom)
+      const sw = 110, sX = CW / 2 + 8, sY = 468;
+      ctx.fillStyle = 'rgba(40,160,80,0.30)'; ctx.beginPath(); ctx.roundRect(sX, sY, sw, sX > 0 ? 24 : 24, 4); ctx.fill();
+      ctx.strokeStyle = 'rgba(40,160,80,0.6)'; ctx.strokeRect(sX + 0.5, sY + 0.5, sw - 1, 23);
       ctx.fillStyle = '#40e080'; ctx.font = 'bold 10px Arial';
       ctx.fillText('SAVE & BACK', sX + sw / 2, sY + 16);
     }
@@ -15967,13 +16117,16 @@ export class GameEngine {
   private checkCoachEditorClick(mx: number, my: number) {
     // BACK
     if (mx > 14 && mx < 96 && my > 12 && my < 38) {
-      if (this._cceView === 'edit') { this._cceView = 'team'; this._cceAbbr = null; }
-      else { this.state.phase = 'customization_hub'; }
+      if (this._cceView === 'edit') {
+        this._cceView = 'team'; this._cceAbbr = null;
+        this.state.activeTextField = '';
+      } else {
+        this.state.phase = 'customization_hub';
+      }
       return;
     }
 
     if (this._cceView === 'team') {
-      // Team picker grid
       const cols = 8, tw = 108, th = 40, gapX = 6, gapY = 6;
       const gridW = cols * tw + (cols - 1) * gapX;
       const gx0 = (CW - gridW) / 2, gy0 = 58;
@@ -15983,11 +16136,11 @@ export class GameEngine {
         if (mx > bx && mx < bx + tw && my > by && my < by + th) {
           this._cceAbbr = TEAMS[i]?.abbr ?? null;
           this._cceView = 'edit';
+          this.state.activeTextField = '';
           return;
         }
       }
     } else {
-      // Edit view — hit-test style buttons and slider
       const abbr = this._cceAbbr ?? '';
       const db = ROSTER_DB_2026[abbr]; if (!db) return;
       const co = db.coaching;
@@ -16008,36 +16161,437 @@ export class GameEngine {
       const DEF_STYLES: import('./roster2026').DefensiveStyle[] = ['Blitz Heavy','Zone Coverage','Man Coverage','Hybrid'];
       const TEMPOS: import('./roster2026').Tempo[] = ['Slow','Average','Fast'];
 
-      hitRow(62,  OFF_STYLES, ov.off ?? co.off ?? 'Balanced', (v) => { setCoachOverride(abbr, { off: v as import('./roster2026').OffensiveStyle }); db.coaching.off = v as import('./roster2026').OffensiveStyle; });
-      hitRow(100, DEF_STYLES, ov.def ?? co.def ?? 'Zone Coverage', (v) => { setCoachOverride(abbr, { def: v as import('./roster2026').DefensiveStyle }); db.coaching.def = v as import('./roster2026').DefensiveStyle; });
-      hitRow(138, TEMPOS,     ov.tempo ?? co.tempo ?? 'Average', (v) => { setCoachOverride(abbr, { tempo: v as import('./roster2026').Tempo }); db.coaching.tempo = v as import('./roster2026').Tempo; });
+      hitRow(57, OFF_STYLES, ov.off ?? co.off ?? 'Balanced', (v) => { setCoachOverride(abbr, { off: v as import('./roster2026').OffensiveStyle }); db.coaching.off = v as import('./roster2026').OffensiveStyle; });
+      hitRow(88, DEF_STYLES, ov.def ?? co.def ?? 'Zone Coverage', (v) => { setCoachOverride(abbr, { def: v as import('./roster2026').DefensiveStyle }); db.coaching.def = v as import('./roster2026').DefensiveStyle; });
+      hitRow(119, TEMPOS,    ov.tempo ?? co.tempo ?? 'Average', (v) => { setCoachOverride(abbr, { tempo: v as import('./roster2026').Tempo }); db.coaching.tempo = v as import('./roster2026').Tempo; });
 
-      // 4th Down slider drag (y=178..186)
+      // 4th Down slider drag
       const slX = LX + labelW + 12, slW = 400;
-      if (my > 170 && my < 196 && mx > slX && mx < slX + slW) {
+      if (my > 144 && my < 170 && mx > slX && mx < slX + slW) {
         const val = Math.round(Math.max(0, Math.min(100, (mx - slX) / slW * 100)));
         setCoachOverride(abbr, { fourthDownAggression: val });
         db.coaching.fourthDownAggression = val;
         return;
       }
 
-      // RESET button (rx = CW/2 - 118)
-      const rw = 110, rh2 = 24, rx = CW / 2 - rw - 8, ry = 228;
-      if (mx > rx && mx < rx + rw && my > ry && my < ry + rh2) {
-        clearCoachOverride(abbr);
-        // Restore original from canon
-        const canon = ROSTER_DB_2026[abbr];
-        if (canon) { /* overrides cleared — canon values already in db.coaching since we edited them. Reload from a fresh import is complex; just note user must refresh for full canonical reset */ }
+      // Portrait circles (at circY = 186 + 40 = 226)
+      const idY = 186;
+      const SKIN_TONES = ['#FDBCB4','#F1C27D','#E0AC69','#C68642','#8D5524','#4A3728','#2C1B10','#F8D5C2'];
+      const circR = 15, circGap = 10;
+      const totalCW = SKIN_TONES.length * (circR * 2 + circGap) - circGap;
+      const c0x = CW / 2 - totalCW / 2 + circR;
+      const circY = idY + 40;
+      for (let i = 0; i < SKIN_TONES.length; i++) {
+        const cx2 = c0x + i * (circR * 2 + circGap);
+        const dist = Math.sqrt((mx - cx2) ** 2 + (my - circY) ** 2);
+        if (dist <= circR + 6) {
+          setCoachOverride(abbr, { portrait: i });
+          return;
+        }
+      }
+
+      // HC Name field (at nfY = idY + 80 = 266)
+      const nfY = idY + 80, nfX = CW / 2 - 180, nfW = 240, nfH = 26;
+      if (mx > nfX && mx < nfX + nfW && my > nfY && my < nfY + nfH) {
+        this.state.activeTextField = 'cce_name';
         return;
       }
 
-      // SAVE & BACK
-      const sw = 110, sX = CW / 2 + 8, sY = 228;
-      if (mx > sX && mx < sX + sw && my > sY && my < sY + 24) {
-        this._cceView = 'team'; this._cceAbbr = null;
+      // Age field (at afX = nfX + nfW + 20)
+      const afX = nfX + nfW + 20, afW = 70;
+      if (mx > afX && mx < afX + afW && my > nfY && my < nfY + nfH) {
+        this.state.activeTextField = 'cce_age';
         return;
       }
+
+      // RESET button (ry = 468)
+      const rw = 110, rh2 = 24, rx = CW / 2 - rw - 8, ry = 468;
+      if (mx > rx && mx < rx + rw && my > ry && my < ry + rh2) {
+        clearCoachOverride(abbr);
+        this.state.activeTextField = '';
+        return;
+      }
+
+      // SAVE & BACK (sY = 468)
+      const sw = 110, sX = CW / 2 + 8, sY = 468;
+      if (mx > sX && mx < sX + sw && my > sY && my < sY + 24) {
+        this._cceView = 'team'; this._cceAbbr = null;
+        this.state.activeTextField = '';
+        return;
+      }
+
+      // Click outside both text fields → blur
+      if (this.state.activeTextField === 'cce_name' || this.state.activeTextField === 'cce_age') {
+        const inName = mx > nfX && mx < nfX + nfW && my > nfY && my < nfY + nfH;
+        const inAge  = mx > afX && mx < afX + afW && my > nfY && my < nfY + nfH;
+        if (!inName && !inAge) this.state.activeTextField = '';
+      }
     }
+  }
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // CUSTOMIZATION SAVES — manage 5 roster snapshot slots
+  // ══════════════════════════════════════════════════════════════════════════
+
+  private _drawSaveBg(title: string) {
+    const ctx = this.ctx;
+    ctx.fillStyle = '#07111f'; ctx.fillRect(0, 0, CW, CH);
+    ctx.fillStyle = '#d4af37'; ctx.fillRect(0, 0, CW, 3);
+    ctx.fillStyle = '#1a2840'; ctx.fillRect(0, 3, CW, 48);
+    // BACK button
+    ctx.fillStyle = 'rgba(170,200,255,0.12)'; ctx.beginPath(); ctx.roundRect(14, 12, 72, 26, 4); ctx.fill();
+    ctx.strokeStyle = 'rgba(212,175,55,0.35)'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = '#aac8ff'; ctx.font = 'bold 11px Arial'; ctx.textAlign = 'left';
+    ctx.fillText('◄ BACK', 26, 30);
+    // Title
+    ctx.fillStyle = '#d4af37'; ctx.font = 'bold 16px Arial'; ctx.textAlign = 'center';
+    ctx.fillText(title, CW / 2, 33);
+    // Active roster label
+    const activeLabel = getActiveSlotLabel();
+    ctx.fillStyle = 'rgba(255,229,0,0.55)'; ctx.font = '9px Arial';
+    ctx.fillText(`Active: ${activeLabel}`, CW - 10, 33);
+    ctx.textAlign = 'left';
+  }
+
+  private rCustomizationSaves() {
+    const ctx = this.ctx;
+    this._drawSaveBg('ROSTER SAVES');
+    if (this._rsvMsgTimer > 0) this._rsvMsgTimer -= 1 / 60;
+
+    const slots = this._rsvSlots.length === MAX_SLOTS ? this._rsvSlots : getRosterSlots();
+    const CARD_H = 70, CARD_GAP = 8, CARD_X = 40, CARD_W = CW - 80, CARD_Y0 = 60;
+    const activeIdx = getActiveSlotIdx();
+
+    for (let i = 0; i < MAX_SLOTS; i++) {
+      const slot = slots[i];
+      const cy = CARD_Y0 + i * (CARD_H + CARD_GAP);
+      const isActive = activeIdx === i;
+      // Card bg
+      ctx.fillStyle = isActive ? 'rgba(212,175,55,0.12)' : 'rgba(255,255,255,0.04)';
+      ctx.beginPath(); ctx.roundRect(CARD_X, cy, CARD_W, CARD_H, 6); ctx.fill();
+      ctx.strokeStyle = isActive ? '#d4af37' : 'rgba(255,255,255,0.12)'; ctx.lineWidth = 1; ctx.stroke();
+
+      // Slot label
+      ctx.fillStyle = isActive ? '#d4af37' : 'rgba(255,255,255,0.5)';
+      ctx.font = 'bold 10px Arial'; ctx.textAlign = 'left';
+      ctx.fillText(`SLOT ${i + 1}`, CARD_X + 12, cy + 18);
+      if (isActive) { ctx.fillStyle = '#FFE500'; ctx.font = '8px Arial'; ctx.fillText('◀ ACTIVE', CARD_X + 64, cy + 18); }
+
+      if (this._rsvEditIdx === i) {
+        // Name-entry mode
+        const focused = this.state.activeTextField === 'rsv_name';
+        ctx.fillStyle = 'rgba(255,255,255,0.45)'; ctx.font = '10px Arial'; ctx.textAlign = 'left';
+        ctx.fillText('Name this slot:', CARD_X + 12, cy + 42);
+        const fx = CARD_X + 120, fw = 200, fh = 22;
+        ctx.fillStyle = focused ? 'rgba(212,175,55,0.2)' : 'rgba(255,255,255,0.08)';
+        ctx.beginPath(); ctx.roundRect(fx, cy + 28, fw, fh, 4); ctx.fill();
+        ctx.strokeStyle = focused ? '#d4af37' : 'rgba(255,255,255,0.2)'; ctx.lineWidth = 1; ctx.stroke();
+        ctx.fillStyle = this._rsvEditName ? '#fff' : 'rgba(255,255,255,0.3)';
+        ctx.font = '12px Arial'; ctx.textAlign = 'left';
+        ctx.fillText(this._rsvEditName || 'Enter name…', fx + 6, cy + 43);
+        if (focused) { ctx.fillStyle = '#FFE500'; ctx.fillRect(fx + 6 + ctx.measureText(this._rsvEditName).width, cy + 31, 1.5, 14); }
+        // Confirm / Cancel
+        const confirmX = CARD_X + 340, cancelX = CARD_X + 448;
+        const bY = cy + 27;
+        ctx.fillStyle = 'rgba(40,160,80,0.3)'; ctx.beginPath(); ctx.roundRect(confirmX, bY, 96, 24, 4); ctx.fill();
+        ctx.strokeStyle = 'rgba(40,200,80,0.5)'; ctx.lineWidth = 1; ctx.stroke();
+        ctx.fillStyle = '#40e080'; ctx.font = 'bold 10px Arial'; ctx.textAlign = 'center';
+        ctx.fillText('CONFIRM', confirmX + 48, bY + 16);
+        ctx.fillStyle = 'rgba(255,255,255,0.08)'; ctx.beginPath(); ctx.roundRect(cancelX, bY, 68, 24, 4); ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.2)'; ctx.lineWidth = 1; ctx.stroke();
+        ctx.fillStyle = '#aaa'; ctx.font = 'bold 10px Arial';
+        ctx.fillText('CANCEL', cancelX + 34, bY + 16);
+      } else if (slot) {
+        // Slot name + date
+        ctx.fillStyle = '#e8e8e8'; ctx.font = 'bold 12px Arial'; ctx.textAlign = 'left';
+        ctx.fillText(slot.name, CARD_X + 12, cy + 36);
+        const d = new Date(slot.savedAt);
+        const dStr = `${d.toLocaleDateString()} ${d.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}`;
+        ctx.fillStyle = 'rgba(255,255,255,0.4)'; ctx.font = '9px Arial';
+        ctx.fillText(dStr, CARD_X + 12, cy + 50);
+        // Action buttons
+        const btns = [
+          { label: 'LOAD', x: CARD_X + CARD_W - 268, col: '#4a9eff' },
+          { label: 'SAVE HERE', x: CARD_X + CARD_W - 198, col: '#d4af37' },
+          { label: 'EXPORT', x: CARD_X + CARD_W - 118, col: '#80d0ff' },
+          { label: 'DELETE', x: CARD_X + CARD_W - 50,  col: '#ff7070' },
+        ];
+        btns.forEach(btn => {
+          const bw = btn.label === 'SAVE HERE' ? 72 : btn.label === 'EXPORT' ? 60 : 40;
+          const bx = btn.x - bw, bY = cy + 22, bH = 24;
+          ctx.fillStyle = 'rgba(255,255,255,0.08)'; ctx.beginPath(); ctx.roundRect(bx, bY, bw, bH, 4); ctx.fill();
+          ctx.strokeStyle = btn.col + '66'; ctx.lineWidth = 1; ctx.stroke();
+          ctx.fillStyle = btn.col; ctx.font = 'bold 8px Arial'; ctx.textAlign = 'center';
+          ctx.fillText(btn.label, bx + bw / 2, bY + 15);
+        });
+      } else {
+        // Empty slot
+        ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.font = '11px Arial'; ctx.textAlign = 'left';
+        ctx.fillText('Empty', CARD_X + 12, cy + 36);
+        // Save Here button
+        const bx = CARD_X + CARD_W - 122, bY = cy + 22, bw = 80, bH = 24;
+        ctx.fillStyle = 'rgba(212,175,55,0.15)'; ctx.beginPath(); ctx.roundRect(bx, bY, bw, bH, 4); ctx.fill();
+        ctx.strokeStyle = 'rgba(212,175,55,0.4)'; ctx.lineWidth = 1; ctx.stroke();
+        ctx.fillStyle = '#d4af37'; ctx.font = 'bold 8px Arial'; ctx.textAlign = 'center';
+        ctx.fillText('SAVE HERE', bx + bw / 2, bY + 15);
+      }
+    }
+
+    // Bottom bar: Import + Export Current
+    const botY = CARD_Y0 + MAX_SLOTS * (CARD_H + CARD_GAP) + 6;
+    const importX = CW / 2 - 210, exportX = CW / 2 + 10, botBW = 190, botBH = 30;
+    ctx.fillStyle = 'rgba(64,100,220,0.25)'; ctx.beginPath(); ctx.roundRect(importX, botY, botBW, botBH, 6); ctx.fill();
+    ctx.strokeStyle = 'rgba(100,140,255,0.5)'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = '#aac8ff'; ctx.font = 'bold 11px Arial'; ctx.textAlign = 'center';
+    ctx.fillText('📂  IMPORT FROM FILE', importX + botBW / 2, botY + 20);
+    ctx.fillStyle = 'rgba(64,180,100,0.25)'; ctx.beginPath(); ctx.roundRect(exportX, botY, botBW, botBH, 6); ctx.fill();
+    ctx.strokeStyle = 'rgba(80,200,120,0.5)'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = '#80e0a0'; ctx.font = 'bold 11px Arial'; ctx.textAlign = 'center';
+    ctx.fillText('💾  EXPORT CURRENT', exportX + botBW / 2, botY + 20);
+
+    // Status message
+    if (this._rsvMsgTimer > 0) {
+      ctx.fillStyle = `rgba(64,220,100,${Math.min(1, this._rsvMsgTimer)})`;
+      ctx.font = 'bold 11px Arial'; ctx.textAlign = 'center';
+      ctx.fillText(this._rsvMsg, CW / 2, botY + botBH + 18);
+    }
+  }
+
+  private checkRosterSavesClick(mx: number, my: number) {
+    // BACK
+    if (mx > 14 && mx < 86 && my > 12 && my < 38) {
+      this._rsvEditIdx = -1;
+      this.state.activeTextField = '';
+      this.state.phase = 'customization_hub';
+      return;
+    }
+
+    const slots = this._rsvSlots.length === MAX_SLOTS ? this._rsvSlots : getRosterSlots();
+    const CARD_H = 70, CARD_GAP = 8, CARD_X = 40, CARD_W = CW - 80, CARD_Y0 = 60;
+    const OVR_CBS = {
+      invalidatePlayers: invalidatePlayerCache,
+      invalidateCoaches: invalidateCoachCache,
+      invalidateTeams: invalidateTeamCache,
+    };
+
+    for (let i = 0; i < MAX_SLOTS; i++) {
+      const slot = slots[i];
+      const cy = CARD_Y0 + i * (CARD_H + CARD_GAP);
+      if (my < cy || my > cy + CARD_H) continue;
+
+      if (this._rsvEditIdx === i) {
+        // In naming mode — check Confirm / Cancel
+        const confirmX = CARD_X + 340, cancelX = CARD_X + 448, bY = cy + 27;
+        if (mx > confirmX && mx < confirmX + 96 && my > bY && my < bY + 24) {
+          const name = this._rsvEditName.trim() || `Roster ${i + 1}`;
+          saveCurrentToSlot(i, name);
+          this._rsvSlots = getRosterSlots();
+          setActiveSlotIdx(i);
+          this._rsvEditIdx = -1;
+          this.state.activeTextField = '';
+          this._rsvMsg = `Saved to Slot ${i + 1}!`;
+          this._rsvMsgTimer = 2.5;
+          return;
+        }
+        if (mx > cancelX && mx < cancelX + 68 && my > bY && my < bY + 24) {
+          this._rsvEditIdx = -1;
+          this.state.activeTextField = '';
+          return;
+        }
+        // Name input field
+        const fx = CARD_X + 120, fw = 200;
+        if (mx > fx && mx < fx + fw && my > cy + 28 && my < cy + 50) {
+          this.state.activeTextField = 'rsv_name';
+        }
+        return;
+      }
+
+      if (slot) {
+        // Action button hit-tests (same layout as render)
+        const btns: { label: string; x: number }[] = [
+          { label: 'LOAD', x: CARD_X + CARD_W - 268 },
+          { label: 'SAVE HERE', x: CARD_X + CARD_W - 198 },
+          { label: 'EXPORT', x: CARD_X + CARD_W - 118 },
+          { label: 'DELETE', x: CARD_X + CARD_W - 50 },
+        ];
+        for (const btn of btns) {
+          const bw = btn.label === 'SAVE HERE' ? 72 : btn.label === 'EXPORT' ? 60 : 40;
+          const bx = btn.x - bw, bY = cy + 22, bH = 24;
+          if (mx > bx && mx < bx + bw && my > bY && my < bY + bH) {
+            if (btn.label === 'LOAD') {
+              const ok = applySlot(i, OVR_CBS);
+              if (ok) {
+                applyAllTeamOverridesInPlace(TEAMS);
+                applyAllCoachOverridesInPlace();
+                this._rsvSlots = getRosterSlots();
+                this._rsvMsg = `Slot ${i + 1} loaded!`;
+                this._rsvMsgTimer = 2.5;
+              }
+            } else if (btn.label === 'SAVE HERE') {
+              this._rsvEditIdx = i;
+              this._rsvEditName = slot.name;
+              this.state.activeTextField = 'rsv_name';
+            } else if (btn.label === 'EXPORT') {
+              const json = exportSlotAsJSON(i);
+              if (json) { this._pendingExport = json; }
+            } else if (btn.label === 'DELETE') {
+              deleteSlot(i);
+              this._rsvSlots = getRosterSlots();
+              this._rsvMsg = `Slot ${i + 1} deleted.`;
+              this._rsvMsgTimer = 2;
+            }
+            return;
+          }
+        }
+      } else {
+        // Empty — "SAVE HERE" button
+        const bx = CARD_X + CARD_W - 122, bY = cy + 22, bw = 80, bH = 24;
+        if (mx > bx && mx < bx + bw && my > bY && my < bY + bH) {
+          this._rsvEditIdx = i;
+          this._rsvEditName = '';
+          this.state.activeTextField = 'rsv_name';
+          return;
+        }
+      }
+    }
+
+    // Bottom bar
+    const botY = CARD_Y0 + MAX_SLOTS * (CARD_H + CARD_GAP) + 6;
+    const importX = CW / 2 - 210, exportX = CW / 2 + 10, botBW = 190, botBH = 30;
+    if (mx > importX && mx < importX + botBW && my > botY && my < botY + botBH) {
+      // Signal Game.tsx to open the file picker
+      this._pendingExport = '__IMPORT_REQUEST__';
+      return;
+    }
+    if (mx > exportX && mx < exportX + botBW && my > botY && my < botY + botBH) {
+      this._pendingExport = exportCurrentAsJSON('My Roster');
+      this._rsvMsg = 'Exporting…';
+      this._rsvMsgTimer = 2;
+      return;
+    }
+  }
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // ROSTER SELECT — choose base game or a saved slot for franchise/career
+  // ══════════════════════════════════════════════════════════════════════════
+
+  private rCustomizationRosterSelect() {
+    const ctx = this.ctx;
+    this._drawSaveBg('ROSTER SELECT');
+    ctx.fillStyle = 'rgba(255,255,255,0.4)'; ctx.font = '11px Arial'; ctx.textAlign = 'center';
+    ctx.fillText('Choose which roster to use in Franchise & Career Mode', CW / 2, 52);
+
+    const slots = this._rsvSlots.length === MAX_SLOTS ? this._rsvSlots : getRosterSlots();
+    const activeIdx = getActiveSlotIdx();
+    const ROWS = MAX_SLOTS + 1; // +1 for "Base Game" at index 0
+    const ROW_H = 58, ROW_GAP = 8, ROW_X = 120, ROW_W = CW - 240, ROW_Y0 = 68;
+
+    for (let i = 0; i < ROWS; i++) {
+      const isBase = i === 0;
+      const slotIdx = i - 1;
+      const slot = isBase ? null : slots[slotIdx];
+      const isActive = isBase ? activeIdx === null : activeIdx === slotIdx;
+      const isEmpty = !isBase && !slot;
+
+      const ry = ROW_Y0 + i * (ROW_H + ROW_GAP);
+      ctx.fillStyle = isActive ? 'rgba(212,175,55,0.18)' : isEmpty ? 'rgba(255,255,255,0.02)' : 'rgba(255,255,255,0.05)';
+      ctx.beginPath(); ctx.roundRect(ROW_X, ry, ROW_W, ROW_H, 8); ctx.fill();
+      ctx.strokeStyle = isActive ? '#d4af37' : isEmpty ? 'rgba(255,255,255,0.08)' : 'rgba(255,255,255,0.15)';
+      ctx.lineWidth = isActive ? 1.5 : 1; ctx.stroke();
+
+      if (isActive) {
+        ctx.fillStyle = '#FFE500'; ctx.font = 'bold 10px Arial'; ctx.textAlign = 'right';
+        ctx.fillText('✔ ACTIVE', ROW_X + ROW_W - 12, ry + ROW_H / 2 + 4);
+      }
+
+      ctx.textAlign = 'left';
+      if (isBase) {
+        ctx.fillStyle = isActive ? '#d4af37' : '#e8e8e8';
+        ctx.font = 'bold 14px Arial'; ctx.fillText('🎮  Base Game Roster', ROW_X + 20, ry + 22);
+        ctx.fillStyle = 'rgba(255,255,255,0.4)'; ctx.font = '10px Arial';
+        ctx.fillText('Default ratings — no custom overrides applied', ROW_X + 20, ry + 40);
+      } else if (slot) {
+        ctx.fillStyle = isActive ? '#d4af37' : '#e8e8e8';
+        ctx.font = 'bold 13px Arial'; ctx.fillText(`${slotIdx + 1}.  ${slot.name}`, ROW_X + 20, ry + 22);
+        const d = new Date(slot.savedAt);
+        ctx.fillStyle = 'rgba(255,255,255,0.4)'; ctx.font = '9px Arial';
+        ctx.fillText(`Saved ${d.toLocaleDateString()}`, ROW_X + 20, ry + 40);
+      } else {
+        ctx.fillStyle = 'rgba(255,255,255,0.2)';
+        ctx.font = '11px Arial'; ctx.fillText(`${slotIdx + 1}.  Empty slot`, ROW_X + 20, ry + ROW_H / 2 + 4);
+      }
+    }
+
+    ctx.fillStyle = 'rgba(255,255,255,0.3)'; ctx.font = '9px Arial'; ctx.textAlign = 'center';
+    ctx.fillText('Loading a roster applies its custom player / coach / team changes to all game modes.', CW / 2, ROW_Y0 + ROWS * (ROW_H + ROW_GAP) + 14);
+  }
+
+  private checkRosterSelectClick(mx: number, my: number) {
+    // BACK
+    if (mx > 14 && mx < 86 && my > 12 && my < 38) {
+      this.state.phase = 'customization_saves';
+      return;
+    }
+
+    const slots = this._rsvSlots.length === MAX_SLOTS ? this._rsvSlots : getRosterSlots();
+    const ROWS = MAX_SLOTS + 1;
+    const ROW_H = 58, ROW_GAP = 8, ROW_X = 120, ROW_W = CW - 240, ROW_Y0 = 68;
+    const OVR_CBS = {
+      invalidatePlayers: invalidatePlayerCache,
+      invalidateCoaches: invalidateCoachCache,
+      invalidateTeams: invalidateTeamCache,
+    };
+
+    for (let i = 0; i < ROWS; i++) {
+      const ry = ROW_Y0 + i * (ROW_H + ROW_GAP);
+      if (mx < ROW_X || mx > ROW_X + ROW_W || my < ry || my > ry + ROW_H) continue;
+
+      if (i === 0) {
+        // Base game roster
+        resetToBaseRoster(OVR_CBS);
+        applyAllTeamOverridesInPlace(TEAMS);
+        applyAllCoachOverridesInPlace();
+        this._rsvSlots = getRosterSlots();
+        this.state.phase = 'customization_saves';
+      } else {
+        const slotIdx = i - 1;
+        const slot = slots[slotIdx];
+        if (!slot) return; // empty slot — no action
+        applySlot(slotIdx, OVR_CBS);
+        applyAllTeamOverridesInPlace(TEAMS);
+        applyAllCoachOverridesInPlace();
+        this._rsvSlots = getRosterSlots();
+        this.state.phase = 'customization_saves';
+      }
+      return;
+    }
+  }
+
+  // ── Public export / import bridge (polled by Game.tsx each frame) ─────────
+
+  /** Non-null when the engine wants Game.tsx to trigger a file download or open a file picker. */
+  public getPendingExport(): string | null { return this._pendingExport; }
+  /** Call from Game.tsx after handling the pending export action. */
+  public clearPendingExport(): void { this._pendingExport = null; }
+  /** Called from Game.tsx when the user picks a JSON file to import. */
+  public receiveImportedJSON(json: string): void {
+    const OVR_CBS = {
+      invalidatePlayers: invalidatePlayerCache,
+      invalidateCoaches: invalidateCoachCache,
+      invalidateTeams: invalidateTeamCache,
+    };
+    const idx = importFromJSON(json, OVR_CBS);
+    if (idx >= 0) {
+      applyAllTeamOverridesInPlace(TEAMS);
+      applyAllCoachOverridesInPlace();
+      this._rsvSlots = getRosterSlots();
+      this._rsvMsg = `Imported to Slot ${idx + 1}!`;
+      this._rsvMsgTimer = 3;
+    } else {
+      this._rsvMsg = 'Import failed — invalid file format.';
+      this._rsvMsgTimer = 3;
+    }
+    this.state.phase = 'customization_saves';
   }
 
   // ── BOX SCORES ─────────────────────────────────────────────────────────────

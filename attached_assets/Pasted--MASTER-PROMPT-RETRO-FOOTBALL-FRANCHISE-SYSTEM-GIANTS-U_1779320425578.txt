@@ -1,0 +1,259 @@
+🏈🔥 MASTER PROMPT — RETRO FOOTBALL FRANCHISE SYSTEM (GIANTS / UNIVERSAL NFL ENGINE)
+
+Design and implement a retro-style American football video game system with deep player cards, franchise tracking, and full rookie-to-veteran progression.
+
+The entire system must feel like a classic arcade + modern simulation hybrid, inspired by old-school football games but with modern depth.
+
+⸻
+
+🎴 PLAYER CARD SYSTEM (CORE FEATURE)
+
+Each player must have a full retro-themed player card UI that always displays:
+
+🟥 TOP HEADER (Always Visible)
+
+* Player Display Name (Generic game name)
+* Real Name (in parentheses)
+* Team Name
+* Position
+* Overall Rating (OVR)
+* Player Archetype (e.g., “Power WR”, “Hybrid EDGE”)
+* Experience Tag:
+    * "R" = Rookie
+    * "VET" = Veteran
+    * "YR2+" = Year 2+ player
+
+⸻
+
+🧍 PLAYER BIO SECTION
+
+Must include:
+
+* Age
+* Height (ft/in)
+* Weight (lbs)
+* College (optional field)
+* Draft Year
+* Draft Round (if applicable)
+* Injury History (if any)
+* Durability Rating (Low / Medium / High)
+
+⸻
+
+🏟️ TEAM + SEASON COLUMN (RIGHT SIDE PANEL)
+
+A dedicated side panel showing:
+
+* Current Team
+* Jersey Number
+* Depth Chart Position (Starter / Backup / Rotational)
+* Season Stats (live updated):
+
+Offensive Stats (if applicable)
+
+* Passing Yards / TD / INT (QB)
+* Rushing Yards / TD (RB)
+* Receptions / Yards / TD (WR/TE)
+
+Defensive Stats
+
+* Tackles
+* Sacks
+* Interceptions
+* Pass Deflections
+* Forced Fumbles
+
+Special Stats (if applicable)
+
+* Kick Return Yards
+* Punt Return Yards
+* Blocks
+
+⸻
+
+📊 ATTRIBUTE BLOCK (CORE GAME ENGINE STATS)
+
+Each player must have structured ratings (0–99 scale):
+
+Physical
+
+* Speed
+* Acceleration
+* Strength
+* Agility
+* Stamina
+
+Offensive Skills
+
+* Throw Power (QB only)
+* Throw Accuracy (QB only)
+* Catching
+* Route Running
+* Carrying
+* Pass Blocking
+* Run Blocking
+
+Defensive Skills
+
+* Tackling
+* Block Shedding
+* Pass Rush
+* Man Coverage
+* Zone Coverage
+* Press Coverage
+
+Mental
+
+* Awareness
+* Play Recognition
+* Clutch Rating
+* Discipline
+
+⸻
+
+🧠 TRAITS + MOTIVATION SYSTEM (BOTTOM CARD SECTION)
+
+At the bottom of every player card include:
+
+🎯 Player Traits
+
+* Big Game Player
+* Injury Prone
+* Development Freak
+* Lockdown Defender
+* Red Zone Threat
+* Pocket Passer
+* Power Runner
+* Speedster
+* Glass Cannon (high risk/high reward)
+
+💭 Motivation System
+
+Each player has motivations affecting simulation outcomes:
+
+* Winning
+* Money
+* Loyalty
+* Fame
+* Development
+* Team Role
+
+⸻
+
+⚙️ ABILITIES SYSTEM (UNLOCKABLE / PASSIVE)
+
+Players may have abilities such as:
+
+* “Clutch Performer” (boost late game stats)
+* “Momentum Shift” (big plays after turnovers)
+* “Iron Wall” (OL reduces sack chance)
+* “Shutdown Corner” (reduces target completion %)
+* “Breakaway Speed” (extra yardage on long plays)
+
+⸻
+
+💰 CONTRACT SYSTEM PANEL (NEW FEATURE)
+
+Every player card must include a Contract Tab:
+
+* Contract Length (years)
+* Salary per year
+* Guaranteed Money
+* Bonus (signing / performance)
+* Cap Hit
+* Free Agency Year
+* Extension Eligibility
+* Holdout Risk (Low / Medium / High)
+
+⸻
+
+🏈 RETRO UI STYLE REQUIREMENTS
+
+The entire system must look like a retro football video game UI:
+
+Visual Style:
+
+* Pixel-inspired borders OR VHS scanline overlay
+* Neon green / amber / white text themes
+* Blocky stat boxes
+* CRT-style flicker optional toggle
+* Classic scoreboard fonts
+
+Layout Style:
+
+* Left: Player portrait + nameplate
+* Center: Attributes grid
+* Right: Stats + team + season tracking
+* Bottom: Traits + abilities + motivation
+* Top bar: Contract + overall rating strip
+
+⸻
+
+🧾 ROOKIE SYSTEM RULES
+
+If player experience = "R":
+
+* Display large “ROOKIE” badge on card
+* Show draft info prominently
+* Lower awareness but higher growth rate
+* Contract must be:
+    * Rookie deal only
+    * 3–4 years default
+    * Lower salary scale
+* Development rate must be visible:
+    * Slow / Medium / Fast / Superstar Growth
+
+⸻
+
+📈 STAT TRACKING SYSTEM (UNIVERSAL)
+
+All players must support:
+
+* Career stats (all seasons)
+* Season-by-season breakdown
+* Game-by-game tracking (optional expansion)
+* Team history (if traded)
+* Awards section:
+    * Pro Bowl
+    * MVP
+    * Rookie of the Year
+    * All-Pro
+
+⸻
+
+🧠 TEAM DATABASE STRUCTURE REQUIREMENT
+
+Players must be stored with:
+
+* Team ID
+* Depth chart role
+* Offensive/defensive scheme fit rating
+* Chemistry with teammates (0–100)
+* Coach trust rating
+
+⸻
+
+🧩 FINAL OUTPUT REQUIREMENT
+
+Every player in the system must render:
+
+* Fully structured retro player card
+* Contract panel
+* Stats panel
+* Attributes grid
+* Traits + abilities
+* Motivation system
+* Rookie/Veteran status badge
+* Team + season tracking column
+
+⸻
+
+🚀 RESULT
+
+This system creates a fully immersive retro football franchise engine where:
+
+* Players evolve over seasons
+* Contracts affect gameplay decisions
+* Traits influence simulation outcomes
+* Stats are persistent and dynamic
+* UI feels like a classic arcade football game but with modern depth

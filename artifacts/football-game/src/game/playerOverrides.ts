@@ -158,5 +158,11 @@ export const RATING_LABELS: Record<string, string> = {
   sta: 'Stamina', inj: 'Injury Resistance',
 };
 
+/** Force the in-memory cache to reload from localStorage on next access.
+ *  Called by the roster-save system when it restores a slot. */
+export function invalidatePlayerCache(): void {
+  cache = null;
+}
+
 // Re-export types so callers don't need a separate import.
 export type { Position, Tendency, Archetype, RatedPlayer };

@@ -342,7 +342,10 @@ export type GamePhase =
   // Career Mode phases
   | 'career_hub' | 'career_slot_menu' | 'career_create' | 'career_home'
   // Customization Phase 4
-  | 'customization_coach_editor';
+  | 'customization_coach_editor'
+  // Customization Phase 5 — Roster Saves & Roster Select
+  | 'customization_saves'
+  | 'customization_roster_select';
 
 // ── Per-player stat line tracked across the whole game ──
 export interface PlayerStatLine {
@@ -392,7 +395,9 @@ export type TextFieldId =
   | 'first' | 'last' | 'nick' | 'pron' 
   | 'staffFirst' | 'staffLast' | 'staffDisplay' | 'staffNick' | 'staffHome' | 'staffAlma' 
   | 'cpe_first' | 'cpe_last'
-  | 'cte_name' | 'cte_city';
+  | 'cte_name' | 'cte_city'
+  | 'cce_name' | 'cce_age'
+  | 'rsv_name';
 
 export interface GameSettings {
   weather: Weather;

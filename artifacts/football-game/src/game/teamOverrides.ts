@@ -107,6 +107,12 @@ export function bumpColorChannel(hex: string, channel: 'r' | 'g' | 'b', delta: n
   return rgbToHex(c.r, c.g, c.b);
 }
 
+/** Force the in-memory cache to reload from localStorage on next access.
+ *  Called by the roster-save system when it restores a slot. */
+export function invalidateTeamCache(): void {
+  cache = null;
+}
+
 /** Curated palette for the quick-pick color row in the editor. Mix of
  *  jersey-friendly hues — bold primaries plus a few neutrals. */
 export const COLOR_PALETTE: string[] = [

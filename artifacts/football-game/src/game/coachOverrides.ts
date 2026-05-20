@@ -8,6 +8,12 @@ export interface CoachOverride {
   def?: DefensiveStyle;
   tempo?: Tempo;
   fourthDownAggression?: number;
+  /** Head coach display name override (shown in coach editor + player cards). */
+  hcName?: string;
+  /** Head coach age (displayed in coach identity panel). */
+  hcAge?: number;
+  /** Portrait index 0-7 (maps to skin-tone palette in the editor). */
+  portrait?: number;
 }
 
 type CoachOverrideMap = Record<string, CoachOverride>;
@@ -55,9 +61,16 @@ export function applyAllCoachOverridesInPlace(): void {
   for (const [abbr, patch] of Object.entries(map)) {
     const db = ROSTER_DB_2026[abbr];
     if (!db) continue;
-    if (patch.off !== undefined)                db.coaching.off = patch.off;
-    if (patch.def !== undefined)                db.coaching.def = patch.def;
-    if (patch.tempo !== undefined)              db.coaching.tempo = patch.tempo;
+    if (patch.off !== undefined)                 db.coaching.off = patch.off;
+    if (patch.def !== undefined)                 db.coaching.def = patch.def;
+    if (patch.tempo !== undefined)               db.coaching.tempo = patch.tempo;
     if (patch.fourthDownAggression !== undefined) db.coaching.fourthDownAggression = patch.fourthDownAggression;
+    if (patch.hcName !== undefined && patch.hcName.length > 0) db.coaching.hc = patch.hcName;
   }
+}
+
+/** Force the in-memory cache to reload from localStorage on next access.
+ *  Called by the roster-save system when it restores a slot. */
+export function invalidateCoachCache(): void {
+  _cache = null;
 }
