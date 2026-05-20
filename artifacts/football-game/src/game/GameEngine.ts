@@ -96,7 +96,6 @@ import {
   awardWeeklyScoutPoints,
   cpuPickProspect,
   evaluateHotSeat,
-  playermorale,
   makePick,
   teamOnClock,
   currentRound,
@@ -2476,7 +2475,7 @@ export class GameEngine {
       case "franchise_coaching_carousel":
       case "franchise_trade":
       case "customization_coach_editor":
-        if (ph === 'franchise_trade' && this._ftResultTimer > 0) {
+        if (this.state.phase === 'franchise_trade' && this._ftResultTimer > 0) {
           this._ftResultTimer = Math.max(0, this._ftResultTimer - dt);
           if (this._ftResultTimer <= 0) { this._ftResult = null; this.state.phase = 'franchise_hub'; }
         }
@@ -15916,11 +15915,11 @@ export class GameEngine {
       };
 
       const OFF_STYLES: import('./roster2026').OffensiveStyle[] = ['Air Raid','West Coast','Balanced','Run Heavy','Vertical Attack','RPO-focused'];
-      const DEF_STYLES: import('./roster2026').DefensiveStyle[] = ['Blitz Heavy','Zone','Man','Hybrid'];
+      const DEF_STYLES: import('./roster2026').DefensiveStyle[] = ['Blitz Heavy','Zone Coverage','Man Coverage','Hybrid'];
       const TEMPOS: import('./roster2026').Tempo[] = ['Slow','Average','Fast'];
 
       drawRow('Offensive Style', 62,  OFF_STYLES, ov.off ?? co.off ?? 'Balanced');
-      drawRow('Defensive Style', 100, DEF_STYLES, ov.def ?? co.def ?? 'Zone');
+      drawRow('Defensive Style', 100, DEF_STYLES, ov.def ?? co.def ?? 'Zone Coverage');
       drawRow('Tempo',           138, TEMPOS,      ov.tempo ?? co.tempo ?? 'Average');
 
       // 4th Down Aggression slider
@@ -16000,11 +15999,11 @@ export class GameEngine {
       };
 
       const OFF_STYLES: import('./roster2026').OffensiveStyle[] = ['Air Raid','West Coast','Balanced','Run Heavy','Vertical Attack','RPO-focused'];
-      const DEF_STYLES: import('./roster2026').DefensiveStyle[] = ['Blitz Heavy','Zone','Man','Hybrid'];
+      const DEF_STYLES: import('./roster2026').DefensiveStyle[] = ['Blitz Heavy','Zone Coverage','Man Coverage','Hybrid'];
       const TEMPOS: import('./roster2026').Tempo[] = ['Slow','Average','Fast'];
 
       hitRow(62,  OFF_STYLES, ov.off ?? co.off ?? 'Balanced', (v) => { setCoachOverride(abbr, { off: v as import('./roster2026').OffensiveStyle }); db.coaching.off = v as import('./roster2026').OffensiveStyle; });
-      hitRow(100, DEF_STYLES, ov.def ?? co.def ?? 'Zone',     (v) => { setCoachOverride(abbr, { def: v as import('./roster2026').DefensiveStyle }); db.coaching.def = v as import('./roster2026').DefensiveStyle; });
+      hitRow(100, DEF_STYLES, ov.def ?? co.def ?? 'Zone Coverage', (v) => { setCoachOverride(abbr, { def: v as import('./roster2026').DefensiveStyle }); db.coaching.def = v as import('./roster2026').DefensiveStyle; });
       hitRow(138, TEMPOS,     ov.tempo ?? co.tempo ?? 'Average', (v) => { setCoachOverride(abbr, { tempo: v as import('./roster2026').Tempo }); db.coaching.tempo = v as import('./roster2026').Tempo; });
 
       // 4th Down slider drag (y=178..186)
