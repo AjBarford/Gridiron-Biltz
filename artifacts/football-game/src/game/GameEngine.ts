@@ -153,6 +153,81 @@ import {
 } from "./sprites/refereeSprite";
 import { type StaffPreset, presetsForRole, applyPresetToDraft } from "./staffPresets";
 
+// ═══════════════════════════════════════════════════════════════════════════
+//  GRIDIRON BLITZ — FEATURE EXPANSION GUIDE
+//  ─────────────────────────────────────────────────────────────────────────
+//  This block is the single reference for adding major new features.
+//  Each section lists: what files to touch, what state to add, which of the
+//  5 wiring places (ESC ×2, gear, settings-eligible, render router, click
+//  router, update FSM) need updating, and any gotchas.
+//
+//  ── PLAYOFF MODE ──────────────────────────────────────────────────────────
+//  Entry: Main Menu tile "Playoff Mode" → new phase 'playoff_setup'
+//  Files: types.ts (add phases), GameEngine.ts (5 wiring places each),
+//         franchise.ts (playoff bracket already exists via playoffs[])
+//  Phases needed: 'playoff_setup' | 'playoff_bracket' | 'playoff_game'
+//  State to add: s.playoffSeeds (ranked by win%), s.playoffRound, s.playoffMatchup
+//  Flow: seed 12 teams → show bracket → simulate or play each round →
+//        SB winner → 'franchise_champion' (reuse existing)
+//  Gotcha: playoff bracket is partially built in franchise.ts generatePlayoffs()
+//          — reuse that, don't duplicate.
+//
+//  ── CAREER MODE — PLAYER LOCK ─────────────────────────────────────────────
+//  Entry: Career Home hub "PLAY" button or auto-trigger each week
+//  Files: GameEngine.ts (career phases), types.ts
+//  State to add: s.career.lockedPlayerId, s.career.playerLockActive
+//  How it works:
+//    1. In setupPlay(), find the career player in this.players by role+num.
+//    2. Set s.userControlledId = career player id (or closest role match).
+//    3. In applyInput(), gate user input to only the locked player.
+//    4. Camera lerp follows lockedPlayer.x instead of ball carrier.
+//    5. If career player is on defense: auto-control nearest to ball.
+//  Phases: add 'career_game' (extends live gameplay with lock logic)
+//  Gotcha: career.ts slot has pos/arch — map pos to PlayerRole for lookup.
+//          Use getStarter(abbr, pos) to find the player in the live lineup.
+//
+//  ── CAREER MODE — SEASON EXPANSION ───────────────────────────────────────
+//  Entry: Career Home → "SIM WEEK" or weekly schedule view
+//  Files: career.ts (new file for season logic), GameEngine.ts
+//  State to add: s.career.week, s.career.schedule (same Matchup[] shape),
+//                s.career.xp, s.career.level
+//  XP flow: awarded at end-play in doEndPlay() when career.playerLockActive.
+//           Multipliers per practice drill already defined in replit.md.
+//  Stats: write into fr.seasonStats (same key ${abbr}|${num}|${pos}) so
+//         existing rFranchiseStats leaderboards pick career player up for free.
+//  Phases needed: 'career_schedule' | 'career_results' | 'career_standings'
+//  Gotcha: Career saves in localStorage 'gridiron_career_v2' — don't touch
+//          franchise saves (different key).
+//
+//  ── FRANCHISE — EXPANDED FREE AGENCY ─────────────────────────────────────
+//  Entry: Franchise Hub → "FREE AGENCY" button (offseason only)
+//  Files: GameEngine.ts (rFranchiseFreeAgency already exists), franchise.ts
+//  TODO: add cap space tracking (budget - sum(top22 OVR × salaryScale))
+//        Wire cap check in signFreeAgent() before allowing the signing.
+//        UI: show cap space in rFranchiseFreeAgency header.
+//  Gotcha: staffProfile.capManagement (-20% cost) already hooks into
+//          signFreeAgent() — don't break that path.
+//
+//  ── FRANCHISE — INJURIES / FATIGUE ────────────────────────────────────────
+//  State: fr.injuries[] and fr.fatigue{} now typed (added to FranchiseState).
+//  TODO: in simGame(), roll injury risk (inj rating + random) for each starter.
+//        Add to fr.injuries[] with weeksOut. Depth chart auto-substitutes
+//        via getStarter(abbr, pos, fr.injuries.map(i=>i.playerKey)).
+//        Fatigue resets 20% each bye week; increases 10% each game played.
+//
+//  ── NEW GAME MODE STUBS ────────────────────────────────────────────────────
+//  Hall of Fame / Legacy Mode: track career totals in fr.history[], show
+//    HoF eligibility (5 seasons, 85+ OVR or multiple SB wins).
+//    Phase: 'hall_of_fame' — render gallery of inducted legends.
+//  Stadium Builder (Owner role): use fr.stadiumRating (already in FranchiseState).
+//    Upgrade tiers cost budget; each tier adds +1 HFA bonus in simGame().
+//  Mini-game expansion: QB Accuracy and WR Catch Lab are COMING SOON stubs
+//    in the Practice Hub. Wire 'minigame_qb_accuracy' / 'minigame_wr_catch'
+//    phases; each is a standalone drill scene. Use s.practiceMode=true.
+//  Trade system: fr.tradeOffers (already typed as TradeOffer[]) — wire UI in
+//    a new 'franchise_trade' phase. TradeOffer lives in franchise.ts.
+// ═══════════════════════════════════════════════════════════════════════════
+
 // ═══════════════════════════════════════════════════════
 //  CONSTANTS
 // ═══════════════════════════════════════════════════════
@@ -298,7 +373,7 @@ const NAMES: Record<string, string[]> = {
     "M. Garrett",
     "N. Bosa",
     "C. Jones",
-    "A. Donald",
+    "B. Bruns",
     "Q. Williams",
     "D. Tomlinson",
   ],
@@ -618,6 +693,7 @@ export class GameEngine {
   private wipeT = -1;                // -1 = idle, 0..0.45 = active
   private lastRenderedPhase: GamePhase | '' = '';
 
+
   // Kick meter state (private engine, not persisted to GameState render reads)
   private kickMeterNeedle = 50;
   private kickMeterFill = 0;
@@ -782,7 +858,7 @@ export class GameEngine {
       this.applySliderValue(this.activeSlider, x);
     this.updateHoverState(x, y);
   }
-
+  
   private updateHoverState(x: number, y: number) {
     const ph = this.state.phase;
     const prev = this.hoveredMenuBtn;
@@ -882,6 +958,8 @@ export class GameEngine {
       return;
     }
 
+    
+    
     if (y > 52 && y < 74 && x > CW - 72 && x < CW - 10) {
       if (
         ![
@@ -945,6 +1023,7 @@ export class GameEngine {
         return;
       }
     }
+
 
     if (
       [
@@ -1094,7 +1173,7 @@ export class GameEngine {
     if (ph === "franchise_gm")          { this.checkGMClick(x, y); return; }
     if (ph === "franchise_coach")       { this.checkCoachClick(x, y); return; }
     if (ph === "franchise_gameplan")    { this.checkGameplanClick(x, y); return; }
-    if (ph === "franchise_roster")      { this.checkFranchiseRosterClick(x, y); return; }
+    if (ph === "franchise_roster")      { this.checkFranchiseRosterViewClick(x, y); return; }
     if (ph === "franchise_boxscores")   { this.checkFranchiseBoxScoresClick(x, y); return; }
     if (ph === "franchise_depthchart")  { this.checkFranchiseDepthChartClick(x, y); return; }
     if (ph === "franchise_coaching_carousel") { this.checkFranchiseCoachingCarouselClick(x, y); return; }
@@ -1205,14 +1284,22 @@ export class GameEngine {
     if (clean.length > max) clean = clean.slice(0, max);
     this._writeTextField(id, clean);
     this._syncCareerName();
-    // Player Editor: name edits must write through to the override store on
-    // every keystroke. Without this hook the engine's text buffer updates
-    // but `_cpeGetPlayer(...).name` (the value the editor renders) never
-    // moves, so typing looks like a no-op.
-    if (id === 'cpe_name' && this._cpeTeamAbbr && this._cpeEditingNum != null) {
-      const trimmed = clean.trim();
-      if (trimmed.length > 0) {
-        setOverride(this._cpeTeamAbbr, this._cpePos, this._cpeEditingNum, { name: trimmed });
+    // Player Editor: first/last name edits write through to override storage on
+    // every keystroke so that `_cpeGetPlayer(...).name` (what the editor renders)
+    // immediately reflects what the user is typing. We split/rejoin on the first
+    // space so first-name edits preserve the last name and vice-versa.
+    if ((id === 'cpe_first' || id === 'cpe_last') &&
+        this._cpeTeamAbbr && this._cpeEditingNum != null) {
+      const cur = this._cpeGetPlayer(this._cpeTeamAbbr, this._cpePos, this._cpeEditingNum);
+      const existing = cur?.name ?? '';
+      const spIdx = existing.indexOf(' ');
+      const curFirst = spIdx > -1 ? existing.slice(0, spIdx) : existing;
+      const curLast  = spIdx > -1 ? existing.slice(spIdx + 1) : '';
+      const newFirst = id === 'cpe_first' ? clean : curFirst;
+      const newLast  = id === 'cpe_last'  ? clean : curLast;
+      const combined = `${newFirst}${newLast ? ' ' + newLast : ''}`.trim();
+      if (combined.length > 0) {
+        setOverride(this._cpeTeamAbbr, this._cpePos, this._cpeEditingNum, { name: combined });
       }
     }
   }
@@ -1806,6 +1893,7 @@ export class GameEngine {
         style,
         stamina: 100,
         tc,
+        age:10-66,
         ac,
         txc,
         gapAssignment: null,
@@ -9241,22 +9329,45 @@ export class GameEngine {
     ctx.textAlign = 'left';
     ctx.fillText(`#${player.num}`, 80, 40);
 
-    // Editable name — render an input-style box. Click to focus, type via
-    // the universal text-input bridge (TextFieldId='cpe_name').
-    const nameBoxX = 150, nameBoxY = 16, nameBoxW = 360, nameBoxH = 32;
-    const focused = this.state.activeTextField === 'cpe_name';
-    ctx.fillStyle = focused ? 'rgba(255,255,255,0.18)' : 'rgba(0,0,0,0.25)';
-    ctx.fillRect(nameBoxX, nameBoxY, nameBoxW, nameBoxH);
-    ctx.strokeStyle = focused ? '#FFE500' : 'rgba(255,255,255,0.35)';
-    ctx.lineWidth = focused ? 2 : 1;
-    ctx.strokeRect(nameBoxX, nameBoxY, nameBoxW, nameBoxH);
-    ctx.fillStyle = team.textColor;
-    ctx.font = 'bold 18px "Courier New",monospace';
-    ctx.fillText(player.name + (focused ? '_' : ''), nameBoxX + 10, nameBoxY + 22);
+    // Editable first + last name — two side-by-side input boxes wired to the
+    // universal text-input bridge. Typing in either box writes through via
+    // setActiveTextFieldText → setOverride so the player object is always live.
+    const spIdx   = player.name.indexOf(' ');
+    const dispFirst = spIdx > -1 ? player.name.slice(0, spIdx) : player.name;
+    const dispLast  = spIdx > -1 ? player.name.slice(spIdx + 1) : '';
+    const nameY = 12, nameH = 28;
 
-    // Pos + team
-    ctx.font = 'bold 12px "Courier New",monospace';
-    ctx.fillText(`${player.pos} · ${team.city.toUpperCase()} ${team.name.toUpperCase()}`, 530, 30);
+    const drawNameBox = (
+      bx: number, bw: number,
+      label: string, value: string,
+      fieldId: 'cpe_first' | 'cpe_last',
+    ) => {
+      const isFocused = this.state.activeTextField === fieldId;
+      // Label above box
+      ctx.fillStyle = 'rgba(255,229,0,0.75)';
+      ctx.font = '8px "Courier New",monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText(label, bx, nameY - 1);
+      // Box background + border
+      ctx.fillStyle = isFocused ? 'rgba(255,255,255,0.18)' : 'rgba(0,0,0,0.30)';
+      ctx.fillRect(bx, nameY + 2, bw, nameH);
+      ctx.strokeStyle = isFocused ? '#FFE500' : 'rgba(255,255,255,0.35)';
+      ctx.lineWidth = isFocused ? 2 : 1;
+      ctx.strokeRect(bx, nameY + 2, bw, nameH);
+      // Value text + cursor
+      ctx.fillStyle = team.textColor;
+      ctx.font = 'bold 15px "Courier New",monospace';
+      ctx.fillText(value + (isFocused ? '|' : ''), bx + 8, nameY + 20);
+    };
+
+    drawNameBox(150, 168, 'FIRST NAME', dispFirst, 'cpe_first');
+    drawNameBox(324, 178, 'LAST NAME',  dispLast,  'cpe_last');
+
+    // Pos + team (top-right)
+    ctx.fillStyle = team.textColor;
+    ctx.font = 'bold 11px "Courier New",monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText(`${player.pos} · ${team.city.toUpperCase()} ${team.name.toUpperCase()}`, 510, 30);
 
     // ── Left column: archetype cycler ──────────────────────────────
     const colLY = 90;
@@ -9496,9 +9607,13 @@ export class GameEngine {
       if (mx > panelX + 6 && mx < panelX + panelW - 6 && my > ry && my < ry + rowH - 4) {
         this._cpeEditingNum = rp.num;
         this._cpeView = 'edit';
-        // Focus the name field so iOS/native keyboard pops on tap
-        this.state.activeTextField = 'cpe_name';
-        this.setActiveTextFieldText(rp.name);
+        // Pre-fill the FIRST NAME field on entry so iOS/native keyboard pops.
+        // setActiveTextFieldText also fires the write-through hook, but since
+        // the value equals the existing name nothing changes in override storage.
+        const sp = rp.name.indexOf(' ');
+        const firstName = sp > -1 ? rp.name.slice(0, sp) : rp.name;
+        this.state.activeTextField = 'cpe_first';
+        this.setActiveTextFieldText(firstName);
         return;
       }
     }
@@ -9525,12 +9640,24 @@ export class GameEngine {
       return;
     }
 
-    // Name field — focus
-    const nameBoxX = 150, nameBoxY = 16, nameBoxW = 360, nameBoxH = 32;
-    if (mx > nameBoxX && mx < nameBoxX + nameBoxW && my > nameBoxY && my < nameBoxY + nameBoxH) {
-      this.state.activeTextField = 'cpe_name';
-      this.setActiveTextFieldText(player.name);
-      return;
+    // First / Last name fields — focus whichever box the tap lands in.
+    const nameY = 12, nameH = 28;
+    const firstBoxX = 150, firstBoxW = 168;
+    const lastBoxX  = 324, lastBoxW  = 178;
+    if (my > nameY + 2 && my < nameY + 2 + nameH) {
+      const sp = player.name.indexOf(' ');
+      const firstName = sp > -1 ? player.name.slice(0, sp) : player.name;
+      const lastName  = sp > -1 ? player.name.slice(sp + 1) : '';
+      if (mx > firstBoxX && mx < firstBoxX + firstBoxW) {
+        this.state.activeTextField = 'cpe_first';
+        this.setActiveTextFieldText(firstName);
+        return;
+      }
+      if (mx > lastBoxX && mx < lastBoxX + lastBoxW) {
+        this.state.activeTextField = 'cpe_last';
+        this.setActiveTextFieldText(lastName);
+        return;
+      }
     }
 
     // Archetype cycler (Phase 2 MVP: cycle through known archetypes for this player's base position group)
@@ -13164,6 +13291,7 @@ export class GameEngine {
     ctx.textAlign = "center";
     ctx.fillText("Click anywhere to return", CW / 2, CH - 8);
   }
+  
 
   // ── SCHEDULE RENDER (user team's slate) ────────────────────────────────
   private rFranchiseSchedule() {
@@ -14639,69 +14767,172 @@ export class GameEngine {
     ctx.textAlign = 'left';
   }
 
-  private checkFranchiseRosterClick(_mx: number, _my: number) {
+  // ── ROSTER VIEW CLICK HANDLER ─────────────────────────────────────────────
+  // rFranchiseRoster renders a read-only stat table. Any click goes back to hub.
+  // TODO(roster-drill): detect row, set state.profilePlayer, route to player_profile
+  //   once that screen is per-player (not league-leaders).
+  private checkFranchiseRosterViewClick(_mx: number, _my: number): void {
     this.state.phase = 'franchise_hub';
+  }
+
+  // ── DEPTH CHART CLICK HANDLER ─────────────────────────────────────────────
+  private checkFranchiseDepthChartClick(mx: number, my: number) {
+    const fr = this.state.franchise;
+    if (!fr) {
+      this.state.phase = 'franchise_hub';
+      return;
+    }
+
+    // Clicked bottom area → Go back
+    if (my > 480) {
+      this.state.phase = 'franchise_hub';
+      return;
+    }
+
+    // Clicking anywhere else (not the back strip) navigates back to the hub.
+    // TODO(depth-chart-drill): Store clicked row index, set state.profilePlayer,
+    // then route to 'player_profile' once that screen shows per-player data
+    // instead of the league leader list.
+    this.state.phase = 'franchise_hub';
+  }
+
+  // ====================== DEPTH CHART HELPERS ======================
+
+  private getPlayersByPos(players: RatedPlayer[], posGroup: string): RatedPlayer[] {
+    return players.filter(p => {
+      if (posGroup === 'DL') return ['LE', 'RE', 'DT'].includes(p.pos);
+      if (posGroup === 'LB') return ['MLB', 'OLB'].includes(p.pos);
+      if (posGroup === 'S')  return ['FS', 'SS'].includes(p.pos);
+      if (posGroup === 'OL') return ['LT','LG','C','RG','RT'].includes(p.pos);
+      return p.pos === posGroup;
+    });
+  }
+
+  private drawPlayerStatusIndicator(p: RatedPlayer, x: number, y: number, fr: FranchiseState) {
+    const abbr = TEAMS[fr.userTeamIdx]?.abbr ?? '';
+    const key = `${abbr}|${p.num}|${p.pos}`;
+
+    // Injury Indicator
+    const isInjured = fr.injuries?.some(i => i.playerKey === key) ?? false;
+    if (isInjured) {
+      this.ctx.fillStyle = '#FF3333';
+      this.ctx.font = 'bold 12px Arial';
+      this.ctx.fillText('◆', x, y);
+      return;
+    }
+
+    // Fatigue Indicator
+    const fatigue = fr.fatigue?.[key] ?? 50;
+    if (fatigue > 70) {
+      this.ctx.fillStyle = fatigue > 85 ? '#FF8800' : '#FFCC44';
+      this.ctx.font = 'bold 11px Arial';
+      this.ctx.fillText(fatigue > 85 ? '▼' : '▽', x, y);
+    }
   }
 
   // ── DEPTH CHART ────────────────────────────────────────────────────────────
-
   private rFranchiseDepthChart() {
-    const ctx = this.ctx, fr = this.state.franchise;
+    const ctx = this.ctx;
+    const fr = this.state.franchise;
     if (!fr) return;
-    const abbr = TEAMS[fr.userTeamIdx]?.abbr ?? '';
-    this._drawFranchiseBg('DEPTH CHART', abbr);
-    const roster = ROSTER_DB_2026[abbr];
-    if (!roster) return;
-    const POS_SLOTS: [string, number][] = [
-      ['QB',2],['RB',3],['WR',4],['TE',2],['OL',5],
-      ['DL',4],['LB',3],['CB',3],['S',2],['K',1],['P',1],
-    ];
-    const byPos: Record<string, typeof roster.players> = {};
-    for (const p of roster.players) {
-      (byPos[p.pos] = byPos[p.pos] ?? []).push(p);
-    }
-    for (const arr of Object.values(byPos)) arr.sort((a, b) => b.ovr - a.ovr);
-    // Two-column layout
-    const half = Math.ceil(POS_SLOTS.length / 2);
-    const colW = (CW - 60) / 2;
-    POS_SLOTS.forEach(([pos, depth], posI) => {
-      const isRight = posI >= half;
-      const colOff = isRight ? 30 + colW + 20 : 30;
-      const prevRows = POS_SLOTS.slice(isRight ? half : 0, posI).reduce((a, [, d]) => a + d + 1, 0);
-      const gy = 68 + prevRows * 20;
-      // Position header
-      ctx.fillStyle = 'rgba(255,200,50,0.15)'; ctx.fillRect(colOff, gy, colW - 10, 18);
-      ctx.fillStyle = '#FFE500'; ctx.font = 'bold 11px "Arial Black"'; ctx.textAlign = 'left';
-      ctx.fillText(pos, colOff + 6, gy + 13);
-      // Players
-      const pool = byPos[pos] ?? [];
-      for (let d = 0; d < depth; d++) {
-        const p = pool[d];
-        const py = gy + 18 + d * 20;
-        ctx.fillStyle = d % 2 === 0 ? 'rgba(255,255,255,0.04)' : 'transparent';
-        ctx.fillRect(colOff, py, colW - 10, 19);
-        ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.font = '9px Arial';
-        ctx.fillText(`#${d + 1}`, colOff + 6, py + 13);
-        if (p) {
-          const ovrC = p.ovr >= 85 ? '#7ef0a0' : p.ovr >= 70 ? '#FFE500' : '#fff';
-          ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.font = '11px Arial';
-          ctx.fillText(`${p.num}  ${p.name}`, colOff + 28, py + 13);
-          ctx.fillStyle = ovrC; ctx.textAlign = 'right';
-          ctx.fillText(String(p.ovr), colOff + colW - 14, py + 13);
-          ctx.textAlign = 'left';
-        } else {
-          ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.font = 'italic 10px Arial';
-          ctx.fillText('— OPEN —', colOff + 28, py + 13);
-        }
-      }
-    });
-    ctx.fillStyle = 'rgba(255,255,255,0.4)'; ctx.font = '11px Arial'; ctx.textAlign = 'center';
-    ctx.fillText('Click anywhere to go back', CW/2, CH - 10);
-    ctx.textAlign = 'left';
-  }
 
-  private checkFranchiseDepthChartClick(_mx: number, _my: number) {
-    this.state.phase = 'franchise_hub';
+    const abbr = TEAMS[fr.userTeamIdx]?.abbr ?? '';
+    const rosterDB = ROSTER_DB_2026[abbr];
+    if (!rosterDB) return;
+
+    this._drawFranchiseBg('DEPTH CHART', abbr);
+
+    const groups = [
+      { title: "OFFENSE", color: "#00FFAA", positions: [
+        { pos: "QB", depth: 3 }, { pos: "RB", depth: 4 },
+        { pos: "WR", depth: 5 }, { pos: "TE", depth: 3 },
+        { pos: "OL", depth: 5 }
+      ]},
+      { title: "DEFENSE", color: "#FF6666", positions: [
+        { pos: "DL", depth: 5 }, { pos: "LB", depth: 4 },
+        { pos: "CB", depth: 4 }, { pos: "S",  depth: 3 }
+      ]},
+      { title: "SPECIAL TEAMS", color: "#66CCFF", positions: [
+        { pos: "K", depth: 2 }, { pos: "P", depth: 2 }
+      ]}
+    ];
+
+    let y = 78;
+    const leftX = 48;
+    const colWidth = 460;
+
+    ctx.textAlign = 'left';
+
+    for (const group of groups) {
+      // Group Title
+      ctx.fillStyle = group.color;
+      ctx.font = 'bold 19px "Arial Black"';
+      ctx.fillText(group.title, leftX, y);
+      y += 32;
+
+      for (const slot of group.positions) {
+        const players = this.getPlayersByPos(rosterDB.players, slot.pos)
+          .sort((a, b) => b.ovr - a.ovr)
+          .slice(0, slot.depth);
+
+        // Position Header
+        ctx.fillStyle = 'rgba(255,255,255,0.09)';
+        ctx.fillRect(leftX - 12, y - 6, colWidth + 24, 26);
+
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = 'bold 15px Arial';
+        ctx.fillText(slot.pos, leftX, y + 17);
+
+        // Render Players
+        players.forEach((p, i) => {
+          const x = leftX + 88 + i * 172;
+          const isStarter = i === 0;
+
+          // Row Background
+          ctx.fillStyle = isStarter ? 'rgba(0, 255, 140, 0.25)' : 'rgba(255,255,255,0.08)';
+          ctx.fillRect(x - 8, y - 4, 160, 24);
+
+          if (isStarter) {
+            ctx.fillStyle = '#00FF88';
+            ctx.font = 'bold 11px Arial';
+            ctx.fillText('★', x - 3, y + 14);
+          }
+
+          ctx.fillStyle = '#EEEEEE';
+          ctx.font = '11px Arial';
+          ctx.fillText(`#${p.num} ${p.name}`, x + 18, y + 14);
+
+          // OVR
+          const ovrColor = p.ovr >= 88 ? '#00FFAA' : p.ovr >= 76 ? '#FFDD33' : '#CCCCCC';
+          ctx.fillStyle = ovrColor;
+          ctx.font = 'bold 13px Arial';
+          ctx.textAlign = 'right';
+          ctx.fillText(p.ovr.toString(), x + 145, y + 15);
+          ctx.textAlign = 'left';
+
+          // Status (Injury / Fatigue)
+          this.drawPlayerStatusIndicator(p, x + 152, y + 13, fr);
+        });
+
+        // Empty Slots
+        for (let i = players.length; i < slot.depth; i++) {
+          const x = leftX + 88 + i * 172;
+          ctx.fillStyle = 'rgba(180,180,180,0.4)';
+          ctx.font = 'italic 10px Arial';
+          ctx.fillText('— OPEN —', x + 20, y + 14);
+        }
+
+        y += 34;
+      }
+      y += 22; // Gap between groups
+    }
+
+    // Footer
+    ctx.fillStyle = 'rgba(255,255,255,0.65)';
+    ctx.font = '11px Arial';
+    ctx.textAlign = 'center';
+    ctx.fillText("CLICK any player row to open Player Card", CW/2, CH - 26);
+    ctx.fillText("ESC / Click background to return", CW/2, CH - 10);
   }
 
   // ── BOX SCORES ─────────────────────────────────────────────────────────────
@@ -15387,7 +15618,7 @@ export class GameEngine {
           const db = ROSTER_DB_2026[r.abbr];
           const player = db?.players.find(p => p.num === r.num && p.pos === r.pos);
           this.state.profilePlayer = {
-            name: r.name, abbr: r.abbr, pos: r.pos, num: r.num,
+            name: r.name, abbr: r.abbr, pos: r.pos, num: r.num, age: player?.age ?? 30,
             ovr: player?.ovr ?? 70,
           };
           this.state.phase = "player_profile";
@@ -18400,7 +18631,7 @@ export class GameEngine {
   ];
   private readonly _STAFF_NAMES_LAST = [
     'Belichick','Carroll','Reid','Shanahan','Harbaugh','Tomlin','McVay','LaFleur',
-    'Stefanski','Daboll','Saleh','Vrabel','Pederson','Sirianni','Campbell','McDermott',
+    'Stefanski','Daboll','Saleh','Vrabel','Pederson','Sirianni','Campbell','McDermott','Pike','Smith','Johnson','Williams','Anderson','Keller','Dungy','Cowher','Gruden','McAfee','Bruns'
   ];
   private _staffNameFirstIdx = 0;
   private _staffNameLastIdx  = 0;

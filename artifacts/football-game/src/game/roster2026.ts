@@ -69,6 +69,9 @@ export interface RatedPlayer {
   pos: Position;
   ovr: number;
   arch: Archetype;
+  age?: number;
+  clutch_factor?: number;
+  experience_years?: number;
   // Common
   spd?: number; acc?: number; agi?: number; str?: number; awr?: number;
   // QB
@@ -245,67 +248,443 @@ export const ROSTER_DB_2026: Record<string, TeamRoster2026> = {
     abbr: 'BUF', team: 'Buffalo B',
     coaching: { hc: 'Joe Brady', off: 'Vertical Attack', def: 'Hybrid', fourthDownAggression: 78, tempo: 'Fast', notes: 'Allen-led RPO + designed QB runs in red zone' },
     players: [
-      { num:17, name:'J. Allen',       pos:'QB',  ovr:96, arch:'Gunslinger',     spd:84, agi:78, str:96, awr:90, thp:99, tha:88, sta:92, inj:90, tend:['aggressive_deep','rpo_run','break_tackles','escape_pressure'] },
-      { num:11, name:'M. White',       pos:'QB',  ovr:69, arch:'Field General',  spd:62, awr:74, thp:80, tha:78, sta:80, inj:82, tend:['safe_decisions','check_down'] },
-      { num: 4, name:'J. Cook',        pos:'RB',  ovr:89, arch:'Elusive',        spd:91, acc:90, agi:90, str:78, cat:78, awr:82, sta:88, inj:84, tend:['cutback','home_run_hitter'] },
-      { num:26, name:'R. Davis',       pos:'RB',  ovr:75, arch:'Power',          spd:88, str:78, awr:74, sta:88, inj:87, tend:['break_tackles','pass_block'] },
-      { num:2, name:'D. Moore',     pos:'WR',  ovr:86, arch:'Possession',     spd:91, agi:93, acc:92, cat:91, rte:83, awr:83, inj:95, tend:['contested_catch'] },
-      { num:0, name:'K. Coleman',     pos:'WR',  ovr:77, arch:'Possession',     spd:87, agi:87, cat:84, acc:88, str:72, inj:88, rte:80, awr:73, tend:['contested_catch','red_zone_target'] },
-      { num:1, name:'C. Samuel',      pos:'WR',  ovr:80, arch:'Route Technician', spd:90, agi:90, cat:84, rte:84, awr:82, tend:['yac_threat','crisp_routes'] },
-      { num:11, name:'M. Hardman',      pos:'WR',  ovr:71, arch:'Route Technician', spd:95, agi:90, cat:80, acc:90, rte:80, awr:72, tend:['yac_threat','crisp_routes'] },
-      { num:19, name:'K. Shakir',      pos:'WR',  ovr:82, arch:'Possession',     spd:86, cat:88, rte:86, awr:84, tend:['crisp_routes'] },
-      { num:13, name:'J. Palmer',      pos:'WR',  ovr:74, arch:'Deep Threat',    spd:92, cat:74, rte:74, tend:['deep_threat'] },
-      { num:88, name:'D. Knox',        pos:'TE',  ovr:79, arch:'Receiving',      spd:80, str:80, cat:84, rte:80, awr:80, tend:['red_zone_target'] },
-      { num:85, name:'D. Kincaid',     pos:'TE',  ovr:82, arch:'Receiving',      spd:84, str:74, cat:88, rte:84, awr:80, tend:['yac_threat'] },
-      { num:79, name:'S. Brown',       pos:'LT',  ovr:88, arch:'Pass Protector', str:90, agi:80, awr:88, tend:['anchor'] },
-      { num:71, name:'D. Dawkins',     pos:'LG',  ovr:80, arch:'Run Blocker',    str:86, awr:80, tend:['pull_blocker'] },
-      { num:60, name:'C. McGovern',    pos:'C',   ovr:82, arch:'Pass Protector', str:82, awr:88, tend:['anchor'] },
-      { num:75, name:'O. Torrence',    pos:'RG',  ovr:79, arch:'Run Blocker',    str:88, awr:76, tend:['pull_blocker'] },
-      { num:78, name:'D. Brown',       pos:'RT',  ovr:82, arch:'Pass Protector', str:84, agi:74, awr:82, tend:['anchor'] },
-      { num:91, name:'E. Oliver',      pos:'DT',  ovr:88, arch:'Pass Rusher',    spd:84, str:88, tak:80, psr:90, awr:84, tend:['gap_shoot','bull_rush'] },
-      { num:55, name:'D. Jones',       pos:'DT',  ovr:78, arch:'Run Stopper',    str:90, tak:84, psr:72, awr:80, tend:['two_gap'] },
-      { num:97, name:'B. Chubb',     pos:'LE',  ovr:80, arch:'Pass Rusher',    spd:84, str:89, psr:84, awr:78, agi:78, inj:86, tend:['edge_speed'] },
-      { num:50, name:'G. Rousseau',    pos:'RE',  ovr:88, arch:'Pass Rusher',    spd:86, str:83, tak:80, psr:88, awr:92, tend:['edge_speed','bull_rush'] },
-      { num:54, name:'M. Milano',      pos:'MLB', ovr:88, arch:'Hybrid',         spd:86, str:80, tak:88, cov:84, awr:90, tend:['zone_drop','blitz_threat'] },
-      { num:49, name:'T. Bernard',     pos:'OLB', ovr:80, arch:'Run Stopper',    spd:82, str:84, tak:86, cov:74, awr:82, tend:['gap_shoot'] },
-      { num:24, name:'C. Benford',     pos:'CB',  ovr:84, arch:'Ball Hawk',      spd:90, agi:88, cov:86, tak:74, awr:84, tend:['press_man','jump_routes'] },
-      { num:29, name:'T. Johnson',     pos:'CB',  ovr:80, arch:'Hybrid',         spd:88, agi:84, cov:82, awr:80, tend:['zone_drop'] },
-      { num:31, name:'R. Elam',        pos:'CB',  ovr:74, arch:'Hybrid',         spd:90, cov:74, tend:['press_man'] },
-      { num: 3, name:'D. Hamlin',      pos:'FS',  ovr:80, arch:'Ball Hawk',      spd:86, tak:80, cov:84, awr:82, tend:['jump_routes'] },
-      { num:23, name:'T. Rapp',        pos:'SS',  ovr:78, arch:'Run Stopper',    spd:82, str:80, tak:88, cov:74, awr:84, tend:['big_hitter'] },
-      { num: 2, name:'T. Bass',        pos:'K',   ovr:87, arch:'Power Leg',      str:88, awr:86 },
-      { num: 9, name:'S. Martin',      pos:'P',   ovr:82, arch:'Directional',    str:84, awr:82 },
+      // ==================== QUARTERBACKS ====================
+      {
+        num: 17, name: 'Nathan Brooks', pos: 'QB',ovr: 97, arch: 'Gunslinger', age: 30, experience_years: 8, inj: 88, sta: 90, clutch_factor: 95, spd: 88, agi: 82, str: 92, awr: 92, thp: 98, tha: 89, tend: ['aggressive_deep', "rpo_run", "escape_pressure"]},
+      {num: 11, name: 'Ryan Whitaker', pos: 'QB', ovr: 72, arch: 'Field General', age: 28, experience_years: 6, inj: 82, sta: 78, clutch_factor: 74, spd: 65, awr: 78, thp: 84, tha: 80, tend: ['safe_decisions', 'check_down']
+      },
+      {num: 6, name: 'Tyler Brennan', pos: 'QB', ovr: 68, arch: 'Mobile Passer', age: 24, experience_years: 1,
+        inj: 85, sta: 88, clutch_factor: 70, spd: 84, thp: 86, tha: 74},
+      // ==================== RUNNING BACKS ====================
+      {
+        num: 4,
+        name: "Marcus Coleman",
+        pos: "RB",
+        ovr: 88,
+        arch: "Elusive",
+        age: 26,
+        experience_years: 4,
+        inj: 86,
+        sta: 89,
+        clutch_factor: 84,
+        spd: 92,
+        acc: 90,
+        agi: 91,
+        str: 78,
+        cat: 78,
+        awr: 82,
+        tend: ["cutback", "home_run_hitter"]
+      },
+      {
+        num: 26,
+        name: "Darius Powell",
+        pos: "RB",
+        ovr: 76,
+        arch: "Power",
+        age: 25,
+        experience_years: 3,
+        inj: 84,
+        sta: 87,
+        clutch_factor: 78,
+        spd: 86,
+        str: 82,
+        tend: ["break_tackles", "pass_block"]
+      },
+      {
+        num: 33,
+        name: "Jordan Ellis",
+        pos: "RB",
+        ovr: 74,
+        arch: "Receiving",
+        age: 23,
+        experience_years: 1,
+        inj: 80,
+        sta: 85,
+        clutch_factor: 72,
+        spd: 88,
+        cat: 82,
+        tend: ["pass_catcher"]
+      },
+
+      // ==================== WIDE RECEIVERS ====================
+      {
+        num: 2,
+        name: "Devin Moore",
+        pos: "WR",
+        ovr: 86,
+        arch: "Possession",
+        age: 27,
+        "experience_years": 5,
+        inj: 90,
+        sta: 88,
+        "clutch_factor": 85,
+        "spd": 90,
+        "agi": 91,
+        "acc": 92,
+        "cat": 90,
+        "rte": 84,
+        "awr": 85,
+        "tend": ["contested_catch", "red_zone_target"]
+      },
+      {
+        num: 10,
+        name: "Khalil Brooks",
+        pos: "WR",
+        ovr: 84,
+        arch: "Route Technician",
+        age: 26,
+        experience_years: 4,
+        inj: 88,
+        sta: 87,
+        clutch_factor: 82,
+        spd: 89,
+        cat: 86,
+        rte: 88,
+        awr: 84,
+        tend: ["yac_threat", "crisp_routes"]
+      },
+      { num: 0, name: "Keon Mitchell", pos: "WR", ovr: 80, arch: "Deep Threat", age: 24,
+        experience_years: 2,
+        inj: 82,
+        sta: 85,
+        clutch_factor: 80,
+        spd: 94,
+        cat: 78,
+        rte: 76,
+        tend: ["deep_threat"]
+      },
+      { num: 13, name: "Jamal Palmer", pos: 'WR', ovr: 76, arch: "Possession", age: 25, experience_years: 3, inj: 84, sta: 82, clutch_factor: 75, spd: 87, cat: 82, rte: 80
+      },
+      { num: 19, name: "Marcus Shakir", pos: "WR", ovr: 74, arch: "Route Technician", age: 27, experience_years: 4, inj: 80, sta: 83, clutch_factor: 72, spd: 88, rte: 82 },
+
+      // ==================== TIGHT ENDS ====================
+      { num: 88, name: "Derek Knox", pos: "TE", ovr: 82, arch: "Receiving", age: 29, experience_years: 7, inj: 85, sta: 80, clutch_factor: 83, spd: 78, str: 82, cat: 86, rte: 82, tend: ["red_zone_target"] },
+      { num: 85, name: "Dalton Kinney", pos: "TE", ovr: 80, arch: "Receiving", age: 26, experience_years: 4, inj: 82, sta: 84, clutch_factor: 78, spd: 82, cat: 85, rte: 80, tend: ["yac_threat"]
+      },
+
+      // OFFENSIVE LINE (Remade + Depth)
+      {num: 79, "name": "Spencer Dawson", "pos": "LT", ovr: 87, "arch": "Pass Protector", age: 28, experience_years: 6, inj: 88, sta: 86, clutch_factor: 82, "str": 90, "agi": 76, "awr": 88, tend: ["anchor"]},
+      {"num": 71, "name": "Dion Dawkins", "pos": "LG", ovr: 83, "arch": "Run Blocker", "age": 30, "experience_years": 8, inj: 84, sta: 83, clutch_factor: 79, "str": 88, "awr": 85, "tend": ["pull_blocker"]},
+      {"num": 60, "name": "Connor McGovern", "pos": "C", ovr: 83, arch: "Pass Protector", "age": 29, "experience_years": 7, inj: 86, sta: 84, clutch_factor: 80, "str": 85, "awr": 88, "tend": ["anchor"]},
+      {"num": 75, "name": "O'Cyrus Torrence", "pos": "RG", "ovr": 82, arch: "Run Blocker", age: 26, experience_years: 4, inj: 87, sta: 85, clutch_factor: 78, "str": 92, "awr": 80, "tend": ["pull_blocker"]},
+      {"num": 78, "name": "Spencer Brown", "pos": "RT", "ovr": 85, arch: "Pass Protector", age: 27, experience_years: 5, inj: 88, sta: 85, clutch_factor: 82, "str": 88, "agi": 74, "awr": 85, "tend": ["anchor"]},
+
+      // O-Line Depth
+      {num: 70, name: "Alec Anderson", pos: "LG", ovr: 76, "arch": "Run Blocker", age: 27, experience_years: 4, inj: 82, sta: 80, clutch_factor: 72, str: 86, awr: 78},
+      {num: 65, name: "Nick Broeker", pos: "RG", ovr: 74, arch: "Pass Protector", age: 25, experience_years: 2, inj: 80, sta: 82, clutch_factor: 70, str: 84, awr: 76},
+      {num: 67, name: "Travis Clayton", pos: "LT", ovr: 73, "arch": "Athletic", "age": 26, "experience_years": 3, inj: 78, sta: 81, "clutch_factor": 68, "str": 85, "agi": 72},
+      {"num": 64, "name": "Austin Corbett", "pos": "C", "ovr": 75, "arch": "Pass Protector", "age": 31, "experience_years": 9, inj: 80, sta: 78, "clutch_factor": 74, "str": 82, "awr": 84},
+
+      // ==================== DEFENSE ====================
+
+      // Defensive Line
+      {num: 50, name: "Greg Rousseau",pos: 'RE', ovr: 88, arch: "Pass Rusher", age: 27, "experience_years": 5, inj: 86, sta: 88, clutch_factor: 84, "spd": 86, str: 85, psr: 90, tak: 82, awr: 88, tend: ["edge_speed", "bull_rush"]},
+      {num: 91, name: "Michael Hoecht", pos: "DT", ovr: 82, arch: "Run Stopper", age: 28, experience_years: 6, inj: 84, sta: 85, clutch_factor: 78, "str": 90, tak: 84, psr: 78, awr: 82, tend: ["two_gap"]},
+      {"num": 94, "name": "T.J. Sanders", "pos": "DT", "ovr": 80, "arch": "Pass Rusher", "age": 24, experience_years: 2, inj: 82, sta: 87, clutch_factor: 76, "spd": 82, "str": 88, "psr": 85, "tend": ["gap_shoot"]},
+      {"num": 55, "name": "Bradley Chubb", "pos": "LE", "ovr": 84, "arch": "Pass Rusher", "age": 30, experience_years: 8, inj: 80, sta: 82, clutch_factor: 85, "spd": 84, "str": 86, "psr": 88, "tend": ["edge_speed"]},
+
+      // Linebackers
+      {num: 8, name: "Terrel Bernard", pos: "MLB", ovr: 86, arch: "Hybrid", "age": 27, experience_years: 5, inj: 85, sta: 88, clutch_factor: 82, spd: 84, tak: 88, "cov": 82, "awr": 87, "tend": ["zone_drop", "blitz_threat"]},
+      {num: 44, name: "Joe Andreessen", pos: "OLB", ovr: 80, arch: "Run Stopper", age: 26, experience_years: 3, inj: 84, sta: 86, "clutch_factor": 78, spd: 82, tak: 85, cov: 76, awr: 82},
+      {num: 35, name: "Jimmy Ciarlo", pos: "OLB", ovr: 76, "arch": "Hybrid", age: 25, experience_years: 2, inj: 80, sta: 83, clutch_factor: 74, "spd": 84, "tak": 80, "cov": 78},
+
+      // Secondary
+      {num: 47, name: "Christian Benford", pos: "CB", ovr: 85, arch: "Ball Hawk", age: 26, experience_years: 4, inj: 88, sta: 87, clutch_factor: 83, spd: 90, cov: 86, tak: 76, "awr": 85, "tend": ["press_man", "jump_routes"]},
+      {num: 24, name: "Cole Bishop", pos: "FS", ovr: 84, arch: "Ball Hawk", age: 24, experience_years: 3, inj: 85, sta: 88, clutch_factor: 85, spd: 88, tak: 82, cov: 86, awr: 84, tend: ["jump_routes"]},
+      {num: 23, name: "Dane Jackson", pos: "CB", ovr: 78, arch: "Hybrid", age: 29, experience_years: 6, inj: 82, sta: 80, clutch_factor: 76, spd: 88, cov: 80, awr: 82},
+      {num: 31, name: "Toriano Pride", pos: "SS", ovr: 80, arch: "Run Stopper", age: 25, experience_years: 3, inj: 83, sta: 85, clutch_factor: 79, spd: 86, tak: 84, cov: 78, tend: ["big_hitter"]},
+
+      // Special Teams
+      {num: 2, name: "Tyler Bass", pos: "K", ovr: 86, arch: "Power Leg", age: 28, experience_years: 6, inj: 90, sta: 85, clutch_factor: 88, str: 88, awr: 85},
+      {num: 9, name: "Sam Martin", pos: "P", ovr: 82, arch: 'Directional', age: 35, experience_years: 12, inj: 85, sta: 80, clutch_factor: 80, str: 82, awr: 84}
     ],
   },
   MIA: {
     abbr: 'MIA', team: 'Miami D',
     coaching: { hc: 'Mike McDaniel', off: 'West Coast', def: 'Zone Coverage', fourthDownAggression: 70, tempo: 'Fast', notes: 'Pre-snap motion + outside-zone identity, leans on speed' },
     players: [
-      { num: 7, name:'M. Willis',      pos:'QB',  ovr:80, arch:'Mobile Passer',  spd:91, agi:90, str:84, awr:78, thp:90, tha:80, sta:90, inj:88, tend:['scramble_often','rpo_run','escape_pressure'] },
-      { num:14, name:'Q. Ewers', pos:'QB', ovr:70, arch:'Mobile Passer', spd:88, agi:84, awr:74, thp:84, tha:78, tend:['scramble_often','rpo_run'] },
-      { num: 31, name:'D. Achane',      pos:'RB',  ovr:90, arch:'Elusive',        spd:99, acc:96, agi:94, str:70, cat:84, awr:80, sta:84, inj:74, tend:['home_run_hitter','cutback'] },
-      { num:21, name:'J. Wright',     pos:'RB',  ovr:73, arch:'Elusive',        spd:84, acc:80, agi:78, str:74, sta:80, inj:74, tend:['home_run_hitter'] },
-      { num:4, name:'T. Atwell',      pos:'WR',  ovr:78, arch:'Deep Threat',    spd:96, agi:90, cat:82, rte:78, awr:78, tend:['deep_threat','yac_threat'] },
-      { num:1, name:'J. Tolbert',    pos:'WR',  ovr:76, arch:'Possession',     spd:84, cat:80, rte:74, tend:['contested_catch'] },
-      { num:11, name:'M. Washington', pos:'WR',  ovr:78, arch:'Route Technician', spd:84, cat:86, rte:85, awr:82, tend:['crisp_routes'] },
-      { num:88, name:'G. Dulcich',      pos:'TE',  ovr:74, arch:'Receiving',       str:82, cat:74, rte:70, awr:78, tend:['block_tight'] },
-      { num:78, name:'T. Eichenberg',  pos:'LT',  ovr:74, arch:'Pass Protector', str:80, awr:74 },
-      { num:67, name:'L. Brewer',      pos:'LG',  ovr:72, arch:'Run Blocker',    str:80, awr:72 },
-      { num:65, name:'A. Brewer',      pos:'C',   ovr:78, arch:'Pass Protector', str:78, awr:84 },
-      { num:74, name:'L. Hunt',        pos:'RG',  ovr:75, arch:'Run Blocker',    str:82, awr:74 },
-      { num:73, name:'A. Jackson',     pos:'RT',  ovr:80, arch:'Pass Protector', str:84, agi:74, awr:82 },
-      { num:91, name:'E. Wilkins',     pos:'DT',  ovr:84, arch:'Run Stopper',    str:90, tak:86, psr:78, awr:84, tend:['two_gap'] },
-      { num:94, name:'C. Sieler',      pos:'DT',  ovr:80, arch:'Pass Rusher',    str:84, psr:84, tak:78, tend:['gap_shoot'] },
-      { num:97, name:'J. Phillips',    pos:'LE',  ovr:84, arch:'Pass Rusher',    spd:88, str:82, psr:88, awr:80, tend:['edge_speed'] },
-      { num:51, name:'B. Chubb',       pos:'RE',  ovr:86, arch:'Pass Rusher',    spd:86, str:86, psr:90, awr:82, tend:['edge_speed','bull_rush'] },
-      { num:55, name:'J. Baker',       pos:'MLB', ovr:84, arch:'Run Stopper',    spd:80, str:88, tak:90, cov:74, awr:86, tend:['big_hitter'] },
-      { num:44, name:'C. Long',        pos:'OLB', ovr:74, arch:'Hybrid',         spd:84, tak:80, cov:78, tend:['zone_drop'] },
-      { num: 4, name:'S. Duck',      pos:'CB',  ovr:78, arch:'Hybrid',         spd:90, agi:89, cov:80, tak:72, awr:90, tend:['press_man','jump_routes'] },
-      { num:25, name:'X. Howard',      pos:'CB',  ovr:80, arch:'Ball Hawk',      spd:86, cov:86, awr:88, tend:['jump_routes'] },
-      { num: 5, name:'L. Johnson.jr',   pos:'FS',  ovr:73, arch:'Ball Hawk',      spd:84, tak:74, cov:78, awr:76, tend:['jump_routes','zone_drop'] },
-      { num:23, name:'D. Trader.jr',       pos:'SS',  ovr:76, arch:'Hybrid',         spd:86, tak:78, cov:80 },
-      { num: 7, name:'R. Patterson',     pos:'K',   ovr:76, arch:'Accuracy',       str:78, awr:72 },
-      { num: 8, name:'B. Pinion',      pos:'P',   ovr:76, arch:'Power Leg',      str:88, awr:78 },
+      // ==================== QUARTERBACKS ====================
+      {
+        "num": 7,
+        "name": "Malik Donovan",
+        "pos": "QB",
+        "ovr": 82,
+        "arch": "Mobile Passer",
+        "age": 27,
+        "experience_years": 5,
+        "inj": 84,
+        "sta": 88,
+        "clutch_factor": 83,
+        "spd": 88,
+        "agi": 86,
+        "str": 82,
+        "awr": 80,
+        "thp": 92,
+        "tha": 82,
+        "tend": ["scramble_often", "rpo_run", "escape_pressure"]
+      },
+      {
+        "num": 14,
+        "name": "Quinn Ellis",
+        "pos": "QB",
+        "ovr": 74,
+        "arch": "Mobile Passer",
+        "age": 25,
+        "experience_years": 2,
+        "inj": 82,
+        "sta": 85,
+        "clutch_factor": 72,
+        "spd": 86,
+        "thp": 88,
+        "tha": 78
+      },
+      {
+        "num": 12,
+        "name": "Cam Harlan",
+        "pos": "QB",
+        "ovr": 70,
+        "arch": "Field General",
+        "age": 24,
+        "experience_years": 1,
+        "inj": 80,
+        "sta": 82,
+        "clutch_factor": 68,
+        "awr": 76,
+        "thp": 84,
+        "tha": 80
+      },
+
+      // ==================== RUNNING BACKS ====================
+      {
+        "num": 31,
+        "name": "Devon Archer",
+        "pos": "RB",
+        "ovr": 89,
+        "arch": "Elusive",
+        "age": 24,
+        "experience_years": 3,
+        "inj": 85,
+        "sta": 92,
+        "clutch_factor": 87,
+        "spd": 96,
+        "acc": 94,
+        "agi": 93,
+        "str": 74,
+        "cat": 82,
+        "awr": 82,
+        "tend": ["home_run_hitter", "cutback"]
+      },
+      {
+        "num": 21,
+        "name": "Jaylen Rhodes",
+        "pos": "RB",
+        "ovr": 76,
+        "arch": "Power",
+        "age": 23,
+        "experience_years": 2,
+        "inj": 82,
+        "sta": 86,
+        "clutch_factor": 74,
+        "spd": 87,
+        "str": 84,
+        "tend": ["break_tackles"]
+      },
+      {
+        "num": 35,
+        "name": "Ollie Grant",
+        "pos": "RB",
+        "ovr": 74,
+        "arch": "Receiving",
+        "age": 24,
+        "experience_years": 1,
+        "inj": 80,
+        "sta": 84,
+        "clutch_factor": 70,
+        "spd": 88,
+        "cat": 80
+      },
+
+      // ==================== WIDE RECEIVERS ====================
+      {
+        "num": 4, name: "Tutu Caldwell", pos: "WR", ovr: 80, arch: "Deep Threat", age: 27,
+        "experience_years": 5,
+        "inj": 83,
+        "sta": 85,
+        "clutch_factor": 78,
+        "spd": 94,
+        "agi": 90,
+        "cat": 82,
+        "rte": 80,
+        "tend": ["deep_threat", "yac_threat"]
+      },
+      {
+        "num": 11,
+        "name": "Malik Washington",
+        "pos": "WR",
+        "ovr": 78,
+        "arch": "Route Technician",
+        "age": 25,
+        "experience_years": 3,
+        "inj": 84,
+        "sta": 86,
+        "clutch_factor": 76,
+        "spd": 88,
+        "cat": 85,
+        "rte": 86,
+        "tend": ["crisp_routes"]
+      },
+      {
+        "num": 1,
+        "name": "Jalen Brooks",
+        "pos": "WR",
+        "ovr": 77,
+        "arch": "Possession",
+        "age": 26,
+        "experience_years": 4,
+        "inj": 82,
+        "sta": 84,
+        "clutch_factor": 80,
+        "spd": 86,
+        "cat": 84,
+        "rte": 82,
+        "tend": ["contested_catch"]
+      },
+      {
+        "num": 13,
+        "name": "Chris Bell",
+        "pos": "WR",
+        "ovr": 75,
+        "arch": "Deep Threat",
+        "age": 23,
+        "experience_years": 1,
+        "inj": 80,
+        "sta": 83,
+        "clutch_factor": 72,
+        "spd": 92,
+        "cat": 78
+      },
+
+      // ==================== TIGHT ENDS ====================
+      {
+        "num": 88,
+        "name": "Greg Dalton",
+        "pos": "TE",
+        "ovr": 76,
+        "arch": "Receiving",
+        "age": 26,
+        "experience_years": 4,
+        "inj": 82,
+        "sta": 80,
+        "clutch_factor": 75,
+        "spd": 80,
+        "str": 82,
+        "cat": 84,
+        "rte": 78
+      },
+      {
+        "num": 85,
+        "name": "Will Kramer",
+        "pos": "TE",
+        "ovr": 74,
+        "arch": "Blocking",
+        "age": 25,
+        "experience_years": 2,
+        "inj": 80,
+        "sta": 82,
+        "clutch_factor": 70,
+        "str": 85,
+        "cat": 76
+      },
+
+      // ==================== OFFENSIVE LINE ====================
+      {
+        "num": 78,
+        "name": "Patrick Lang",
+        "pos": "LT",
+        "ovr": 78,
+        "arch": "Pass Protector",
+        "age": 26,
+        "experience_years": 4,
+        "inj": 84,
+        "sta": 85,
+        "clutch_factor": 76,
+        "str": 86,
+        "awr": 80
+      },
+      {
+        "num": 67,
+        "name": "Jonah Rivera",
+        "pos": "LG",
+        "ovr": 76,
+        "arch": "Run Blocker",
+        "age": 25,
+        "experience_years": 3,
+        "inj": 82,
+        "sta": 83,
+        "clutch_factor": 74,
+        "str": 88
+      },
+      {
+        "num": 65,
+        "name": "Aaron Brewer",
+        "pos": "C",
+        "ovr": 79,
+        "arch": "Pass Protector",
+        "age": 28,
+        "experience_years": 6,
+        "inj": 85,
+        "sta": 84,
+        "clutch_factor": 78,
+        "str": 82,
+        "awr": 85
+      },
+      {
+        "num": 74,
+        "name": "Austin Jackson",
+        "pos": "RG",
+        "ovr": 77,
+        "arch": "Athletic",
+        "age": 27,
+        "experience_years": 5,
+        "inj": 83,
+        "sta": 82,
+        "clutch_factor": 75,
+        "str": 84,
+        "agi": 76
+      },
+      {
+        "num": 73,
+        "name": "Kadyn Proctor",
+        "pos": "RT",
+        "ovr": 80,
+        "arch": "Pass Protector", "age": 24, "experience_years": 2,
+        "inj": 86,
+        "sta": 87,
+        "clutch_factor": 79,
+        "str": 88,
+        "awr": 78. },
+      // Defensive Line / Edge
+      {"num": 44, "name": "Chop Robinson", "pos": "LE", "ovr": 84, "arch": "Pass Rusher", "age": 24, "experience_years": 2, "inj": 82, "sta": 88, "clutch_factor": 80, "spd": 88, "str": 82, "psr": 86, "tend": ["edge_speed"]},
+      {"num": 97, "name": "Josh Uche", "pos": "RE", "ovr": 82, "arch": "Pass Rusher", "age": 27, "experience_years": 5, "inj": 80, "sta": 84, "clutch_factor": 78, "spd": 86, "str": 84, "psr": 85, "tend": ["edge_speed", "bull_rush"]},
+      {"num": 91, "name": "Zach Sieler", "pos": "DT", "ovr": 84, "arch": "Run Stopper", "age": 30, "experience_years": 7, "inj": 88, "sta": 85, "clutch_factor": 82, "str": 90, "tak": 86, "awr": 85, "tend": ["two_gap"]},
+      {"num": 92, "name": "Kenneth Grant", "pos": "DT", "ovr": 80, "arch": "Pass Rusher", "age": 24, "experience_years": 1, "inj": 82, "sta": 87, "clutch_factor": 76, "str": 88, "psr": 82, "tend": ["gap_shoot"]},
+      {"num": 94, "name": "Jordan Phillips", "pos": "DT", "ovr": 78, "arch": "Run Stopper", "age": 28, "experience_years": 6, "inj": 80, "sta": 82, "clutch_factor": 74, "str": 92, "tak": 84},
+
+      // Linebackers
+      {"num": 55, "name": "Jordyn Brooks", "pos": "MLB", "ovr": 85, "arch": "Hybrid", "age": 28, "experience_years": 6, "inj": 84, "sta": 88, "clutch_factor": 83, "spd": 84, "tak": 88, "cov": 82, "awr": 86, "tend": ["zone_drop", "blitz_threat"]},
+      {"num": 52, "name": "Tyrel Dodson", "pos": "OLB", "ovr": 80, "arch": "Run Stopper", "age": 27, "experience_years": 5, "inj": 82, "sta": 85, "clutch_factor": 78, "spd": 82, "tak": 86, "cov": 76},
+      {"num": 51, "name": "Willie Gay", "pos": "OLB", "ovr": 78, "arch": "Hybrid", "age": 26, "experience_years": 4, "inj": 80, "sta": 83, "clutch_factor": 75, "spd": 84, "tak": 82, "cov": 78},
+
+      // Secondary
+      {"num": 23, "name": "Storm Duck", "pos": "CB", "ovr": 80, "arch": "Hybrid", "age": 25, "experience_years": 3, "inj": 82, "sta": 86, "clutch_factor": 78, "spd": 90, "cov": 82, "awr": 80, "tend": ["press_man"]},
+      {"num": 29, "name": "Marco Wilson", "pos": "CB", "ovr": 78, "arch": "Ball Hawk", "age": 26, "experience_years": 4, "inj": 80, "sta": 84, "clutch_factor": 76, "spd": 88, "cov": 80},
+      {"num": 24, "name": "Juju Brents", "pos": "CB", "ovr": 77, "arch": "Hybrid", "age": 25, "experience_years": 2, "inj": 81, "sta": 83, "clutch_factor": 74, "spd": 89, "cov": 79},
+      {"num": 25, "name": "Dante Trader Jr.", "pos": "FS", "ovr": 80, "arch": "Ball Hawk", "age": 24, "experience_years": 2, "inj": 83, "sta": 86, "clutch_factor": 81, "spd": 86, "tak": 80, "cov": 84, "tend": ["jump_routes"]},
+      {"num": 36, "name": "Zayne Anderson", "pos": "SS", "ovr": 78, "arch": "Run Stopper", "age": 27, "experience_years": 4, "inj": 80, "sta": 82, "clutch_factor": 77, "spd": 84, "tak": 84, "cov": 76, "tend": ["big_hitter"]},
+
+      // Special Teams
+      {"num": 7, "name": "Ryan Patterson", "pos": "K", "ovr": 78, "arch": "Accuracy", "age": 26, "experience_years": 3, "inj": 90, "sta": 85, "clutch_factor": 82, "awr": 78},
+      {"num": 8, "name": "Blake Pinion", "pos": "P", "ovr": 77, "arch": "Power Leg", "age": 29, "experience_years": 6, "inj": 85, "sta": 82, "clutch_factor": 75, "awr": 80}
     ],
   },
   NEP: {

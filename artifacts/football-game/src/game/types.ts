@@ -1,4 +1,5 @@
 import type { RatedPlayer, OffensiveStyle, Tempo } from './roster2026';
+import type { StaffProfile } from './staffProfile';
 
 export interface Vec2 { x: number; y: number; }
 
@@ -30,6 +31,7 @@ export interface Player {
   animFrame: number;
   animTimer: number;
   style: PlayerStyle;
+  age: number;
   stamina: number;
   gapAssignment: 'A'|'B'|'C'|null;
   // Carrier moves (set on the ball carrier, ignored on other players)
@@ -81,6 +83,183 @@ export interface Ball {
   inFlight: boolean; landed: boolean; incomplete: boolean; shadow: number;
 }
 
+// ── Enhanced Franchise Types (add near the bottom) ───────────────────────
+export interface PlayerContract {
+  years: number;
+  annualValue: number;      // millions
+  guaranteedPct: number;    // 0-100
+  signingBonus: number;
+  capHit: number;
+  computeStandings: (fr: FranchiseState) => TeamStanding[]
+  winPct: (s: TeamStanding) => number  
+  sortByStandings: (rows: TeamStanding[]) => TeamStanding[]
+  leadersByCategory: (fr: FranchiseState, cat: string, limit?: number) => LeaderRow[]
+}
+
+export interface FreeAgent {
+  player: RatedPlayer;
+  contractAsk: PlayerContract;
+  interest: number;         // 0-100 negotiation meter
+  signed: boolean;
+  signedTeamIdx?: number;
+}
+
+export interface OwnerEconomy {
+  cash: number;
+  revenue: number;
+  expenses: number;
+  ticketPrice: number;
+  fanEngagement: number;
+  stadiumLevel: number;     // 1-10
+  capacity: number;
+}
+
+export interface TeamHistory {
+  championships: number;
+  playoffAppearances: number;
+  totalWins: number;
+  totalLosses: number;
+  allTimeRecord: string;
+}
+
+export interface TeamStanding {
+  teamIdx: number;
+  wins: number; losses: number; ties: number;
+  pf: number; pa: number;
+  divWins: number; divLosses: number; divTies: number;
+  confWins: number; confLosses: number; confTies: number;
+}
+
+export interface LeaderRow {
+  player: RatedPlayer;
+  teamIdx: number;
+  stat: SeasonStat;
+  value: number;
+}
+
+// ==============================
+// TYPES v3.2 (FIXED CORE MODEL)
+// ==============================
+
+export type PlayerMoraleState =
+  | "Happy"
+  | "Neutral"
+  | "Frustrated"
+  | "Demanding"
+  | "Toxic";
+
+export interface PlayerMorale {
+  state: PlayerMoraleState;
+  value: number;
+}
+
+// ------------------------------
+// SEASON STATS (FIXED MISSING)
+// ------------------------------
+export interface SeasonStat {
+  season: number;
+  teamId: number;
+
+  passingYards?: number;
+  rushingYards?: number;
+  touchdowns?: number;
+  tackles?: number;
+
+  gamesPlayed: number;
+}
+
+// ------------------------------
+// CAREER HISTORY (PLAYER CARD FIX)
+// ------------------------------
+export interface PlayerCareer {
+  seasons: SeasonStat[];
+}
+
+// ------------------------------
+// CONTRACT / INJURY / RETIREMENT
+// ------------------------------
+export interface PlayerContract {
+  salary: number;
+  yearsLeft: number;
+}
+
+export interface Injury {
+  type: "Minor" | "Major" | "SeasonEnding";
+  gamesOut: number;
+  active: boolean;
+}
+
+export interface Player {
+  id: number;
+  name: string;
+  position?: string;   // career/franchise display only — not required on gameplay players
+  overall?: number;    // career/franchise display only — not required on gameplay players
+
+  morale?: PlayerMorale;
+  contract?: PlayerContract;
+
+  injury?: Injury;
+  retired?: boolean;
+
+  seasonStats?: SeasonStat;   // current season
+  career?: PlayerCareer;       // ALL TIME STATS ✔ FIXED
+}
+
+// ------------------------------
+// TEAM RECORD (FIXED NAME ISSUE)
+// ------------------------------
+export interface SeasonRecord {
+  wins: number;
+  losses: number;
+}
+
+export interface Team {
+  id: number;
+  name: string;
+  rating: number;
+
+  players: Player[];
+
+  record: SeasonRecord; // FIXED: was missing elsewhere
+
+  chemistry?: number;
+}
+
+// ------------------------------
+// GAME / MATCHUP FIX (YOUR ERROR)
+// ------------------------------
+export interface Matchup {
+  homeTeamId: number;
+  awayTeamId: number;
+  week: number;
+
+  homeScore?: number;
+  awayScore?: number;
+  played: boolean;
+}
+const applyModifiers = (base: number, morale: number) => {
+  return base + morale * 0.1;
+};
+// ------------------------------
+// FRANCHISE STATE
+// ------------------------------
+export interface FranchiseState {
+  season: number;
+  week: number;
+  champion: number | null;
+  userTeamIdx: number;
+  fired: boolean
+  playerMorales: PlayerMorale[];
+  ownerEconomy: OwnerEconomy;
+  teams: Team[];
+  staffProfile: StaffProfile | null
+  schedule: Matchup[];   // FIXED missing matchup system
+  playoffs: Matchup[];
+  draftClass: Player[];
+  freeAgents: Player[]
+  feed: string[];
+}
+
 export interface Particle {
   x: number; y: number;
   vx: number; vy: number;
@@ -90,7 +269,7 @@ export interface Particle {
   gravity: number;
 }
 
-export interface RosterPlayer { num: number; name: string; style?: PlayerStyle; }
+export interface RosterPlayer { num: number; name: string; age?: number; style?: PlayerStyle; }
 export interface NFLTeam {
   name: string; city: string; abbr: string;
   primary: string; secondary: string; textColor: string;
@@ -137,9 +316,9 @@ export type GamePhase =
   | 'commentary' | 'broadcast_intro' | 'tunnel_entrance' | 'intro' | 'coin_toss' | 'kickoff'
   | 'play_call' | 'pre_snap' | 'live' | 'pass_mode' | 'ball_in_air'
   | 'tackle_anim' | 'replay' | 'result' | 'touchdown' | 'turnover' | 'pause' | 'game_over'
-  | 'kick_meter'
+  | 'kick_meter' | 'penalty' | 'penalty_anim' |
   // Franchise Mode phases
-  | 'franchise_hub' | 'franchise_standings' | 'franchise_schedule'
+   'franchise_hub' | 'franchise_standings' | 'franchise_schedule'
   | 'franchise_results' | 'franchise_playoffs' | 'franchise_champion'
   | 'franchise_stats' | 'franchise_freeagency'
   | 'franchise_draft_lobby' | 'franchise_draft' | 'franchise_draft_class_edit'
@@ -200,9 +379,9 @@ export interface GameSliders {
 /** Universal text-input field IDs (Career Mode name entry, etc.) */
 export type TextFieldId =
   | ''
-  | 'first' | 'last' | 'nick' | 'pron'
-  | 'staffFirst' | 'staffLast' | 'staffDisplay' | 'staffNick' | 'staffHome' | 'staffAlma'
-  | 'cpe_name';
+  | 'first' | 'last' | 'nick' | 'pron' 
+  | 'staffFirst' | 'staffLast' | 'staffDisplay' | 'staffNick' | 'staffHome' | 'staffAlma' 
+  | 'cpe_first' | 'cpe_last';
 
 export interface GameSettings {
   weather: Weather;
@@ -391,7 +570,7 @@ export interface GameState {
   /** Seconds QB has been in pass_mode aiming — drives release timing quality bonus/penalty. */
   passAimTimer: number;
   // Player profile screen — set before navigating to 'player_profile' phase
-  profilePlayer: { name: string; abbr: string; pos: string; num: number; ovr: number } | null;
+  profilePlayer: { name: string; abbr: string; pos: string; age: number ; num: number; ovr: number } | null;
   // ── Career Mode ──
   /** Result of the last practice session evaluation — shown on practice_eval screen. */
   practiceEvalResult: {

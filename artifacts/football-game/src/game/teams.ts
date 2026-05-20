@@ -15,7 +15,7 @@ export const TEAMS: NFLTeam[] = [
     roster: { QB:[{num:10,name:'D. Maye'}], RB:[{num:38,name:'R. Stevenson'}] } },
   { name: 'New York J',      city: 'New York',      abbr: 'NYJ', primary: '#125740', secondary: '#ffffff', textColor: '#ffffff',
     roster: {
-      QB:[{num:7,name:'J. Fields',style:'Scrambler'}],
+      QB:[{num:7,name:'G. Smith',style:'Scrambler'}],
       RB:[{num:32,name:'B. Hall'}],
       WR:[{num:17,name:'G. Wilson'}],
       LB:[{num:56,name:'D. Davis'}],
@@ -34,7 +34,7 @@ export const TEAMS: NFLTeam[] = [
     roster: { QB:[{num:17,name:'D. Watson'}], DL:[{num:95,name:'M. Garrett',style:'Tank'}] } },
   { name: 'Pittsburgh S',    city: 'Pittsburgh',    abbr: 'PIT', primary: '#FFB612', secondary: '#101820', textColor: '#000000',
     roster: {
-      QB:[{num:3,name:'R. Wilson'}],
+      QB:[{num:8,name:'Aaron Rivers',age:42}],
       WR:[{num:14,name:'D. Metcalf',style:'Tank'},{num:19,name:'C. Austin'}],
       LB:[{num:90,name:'T. Watt',style:'Tank'}],
     } },
@@ -67,7 +67,7 @@ export const TEAMS: NFLTeam[] = [
     roster: { QB:[{num:10,name:'J. Herbert',style:'Cannon Arm'}], RB:[{num:30,name:'N. Harris'}] } },
   // NFC East
   { name: 'Dallas C',        city: 'Dallas',        abbr: 'DAL', primary: '#003594', secondary: '#869397', textColor: '#ffffff',
-    roster: { QB:[{num:4,name:'D. Prescott'}], WR:[{num:88,name:'C. Lamb'}], LB:[{num:11,name:'M. Parsons',style:'Tank'}] } },
+    roster: { QB:[{num:4,name:'D. Prescott'}], WR:[{num:88,name:'C. Lamb'}], LB:[{num:14,name:'G. Pickens',style:'Tank'}] } },
   { name: 'New York G',      city: 'New York',      abbr: 'NYG', primary: '#0B2265', secondary: '#A71930', textColor: '#ffffff',
     roster: {
       QB:[{num:6,name:'J. Dart',style:'Scrambler'}],
@@ -78,10 +78,10 @@ export const TEAMS: NFLTeam[] = [
   { name: 'Philadelphia E',  city: 'Philadelphia',  abbr: 'PHI', primary: '#004C54', secondary: '#A5ACAF', textColor: '#ffffff',
     roster: { QB:[{num:1,name:'J. Hurts',style:'Scrambler'}], RB:[{num:26,name:'S. Barkley'}], WR:[{num:18,name:'A.J. Brown'}] } },
   { name: 'Washington C',    city: 'Washington',    abbr: 'WAS', primary: '#5A1414', secondary: '#FFB612', textColor: '#ffffff',
-    roster: { QB:[{num:5,name:'J. Daniels',style:'Scrambler'}], WR:[{num:3,name:'T. McLaurin'}] } },
+    roster: { QB:[{num:5,name:'J. Daniels',style:'Scrambler'}], WR:[{num:17,name:'T. McLaurin'}] } },
   // NFC North
   { name: 'Chicago B',       city: 'Chicago',       abbr: 'CHI', primary: '#0B162A', secondary: '#C83803', textColor: '#ffffff',
-    roster: { QB:[{num:18,name:'C. Williams'}], WR:[{num:10,name:'D.J. Moore'}] } },
+    roster: { QB:[{num:18,name:'C. Williams'}], WR:[{num:15,name:'R. Odonze'}] } },
   { name: 'Detroit L',       city: 'Detroit',       abbr: 'DET', primary: '#0076B6', secondary: '#B0B7BC', textColor: '#ffffff',
     roster: { QB:[{num:16,name:'J. Goff'}], RB:[{num:0,name:'J. Gibbs'},{num:35,name:'C. Reynolds',style:'Tank'}] } },
   { name: 'Green Bay P',     city: 'Green Bay',     abbr: 'GBP', primary: '#203731', secondary: '#FFB612', textColor: '#ffffff',
@@ -105,7 +105,7 @@ export const TEAMS: NFLTeam[] = [
   // NFC West
   { name: 'Arizona C',       city: 'Arizona',       abbr: 'ARC', primary: '#97233F', secondary: '#FFB612', textColor: '#ffffff',
     roster: {
-      QB:[{num:1,name:'K. Murray',style:'Scrambler'}],
+      QB:[{num:1,name:'C. Beck',style:'Scrambler'}],
       RB:[{num:0,name:'J. Love',style:'Scrambler'}],
       WR:[{num:14,name:'M. Harrison Jr.'}],
     } },
