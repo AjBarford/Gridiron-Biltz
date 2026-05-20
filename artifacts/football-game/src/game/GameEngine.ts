@@ -12970,7 +12970,7 @@ export class GameEngine {
         const loser  = sb.homeScore >= sb.awayScore ? sb.awayIdx : sb.homeIdx;
         fr.champion = winner;
         fr.runnerUp = loser;
-        franchisePushFeed(fr, `🏆 ${TEAMS[winner]!.city} ${TEAMS[winner]!.name} win the Super Bowl!`);
+        franchisePushFeed(fr, `🏆 ${TEAMS[winner]!.city} ${TEAMS[winner]!.name} win The Big Game!`);
         // Staff Identity: evaluate Hot Seat at season end. lockerRoomControl
         // shifts the firing threshold; mode toggle in Settings gates the feature.
         evaluateHotSeat(fr, this.state.sliders.hotSeatMode);
@@ -14003,7 +14003,7 @@ export class GameEngine {
       { label: 'Wild Card',  round: 'WC' },
       { label: 'Divisional', round: 'DIV' },
       { label: 'Conf Champ', round: 'CONF' },
-      { label: 'Super Bowl', round: 'SB' },
+      { label: 'The Big Game', round: 'SB' },
     ];
     const colW = (CW - 40) / 4;
     for (let c = 0; c < rounds.length; c++) {
@@ -14051,7 +14051,7 @@ export class GameEngine {
     ctx.fillStyle = "#ffd700";
     ctx.font = "bold 26px sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText("🏆 SUPER BOWL CHAMPIONS 🏆", CW / 2, CH / 2 - 30);
+    ctx.fillText("🏆 BIG GAME CHAMPIONS 🏆", CW / 2, CH / 2 - 30);
     ctx.fillStyle = "#fff";
     ctx.font = "bold 38px sans-serif";
     ctx.fillText(`${t.city} ${t.name}`, CW / 2, CH / 2 + 18);
@@ -14232,7 +14232,7 @@ export class GameEngine {
     ctx.font = "11px sans-serif";
     ctx.textAlign = "center";
     if (fr.champion === null) {
-      ctx.fillText("Scout prospects during the season — earn 5 points per week. Draft starts after the Super Bowl.", CW / 2, CH - 14);
+      ctx.fillText("Scout prospects during the season — earn 5 points per week. Draft starts after The Big Game.", CW / 2, CH - 14);
     } else {
       // Big START DRAFT button
       const bx = CW / 2 - 110, by = CH - 56, bw = 220, bh = 42;
@@ -14301,7 +14301,7 @@ export class GameEngine {
     ctx.fillStyle = "#d4af37";
     ctx.font = "bold 22px sans-serif";
     ctx.textAlign = "left";
-    ctx.fillText(`${dc.year} NFL DRAFT`, 18, 32);
+    ctx.fillText(`${dc.year} BLF DRAFT`, 18, 32);
     ctx.fillStyle = "#fff";
     ctx.font = "bold 14px sans-serif";
     ctx.fillText(`ROUND ${currentRound(dc)}  •  PICK ${pickInRound(dc)}  /  OVERALL #${dc.pickIdx + 1} of 224`, 18, 56);
@@ -17169,7 +17169,7 @@ export class GameEngine {
         ctx.fillText(`${slot.position}  ·  ${slot.archetype}`, sx + 18, sy + 46);
 
         // Level badge
-        const lvlClr = slot.level === 'NFL' ? "#4488ff" : slot.level === 'College' ? "#ffaa22" : "#88cc44";
+        const lvlClr = slot.level === 'Big League Football' ? "#4488ff" : slot.level === 'College' ? "#ffaa22" : "#88cc44";
         ctx.fillStyle = lvlClr; ctx.font = 'bold 9px "Arial Black"';
         ctx.fillText(slot.level.toUpperCase(), sx + 18, sy + 63);
 

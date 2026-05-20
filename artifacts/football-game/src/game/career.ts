@@ -11,7 +11,7 @@ import { applyDNAToAttributes, normalizeAttrsToOvr, CAREER_START_OVR, defaultDNA
 export const CAREER_STORAGE_KEY = 'gridiron_career_v1';
 export const CAREER_SLOT_COUNT = 6;
 
-export type CareerLevel = 'High School' | 'College' | 'NFL';
+export type CareerLevel = 'High School' | 'College' | 'Big League Football';
 
 // Career position keys — intentionally simplified vs. the full Position union
 // so the career UI shows friendly labels (DE not LE/RE, LB not MLB/OLB, S not FS/SS).
@@ -488,7 +488,7 @@ export function createCareerSlot(
     position,
     archetype,
     ovr: computeCareerOvr(attributes),
-    level: 'NFL',
+    level: 'Big League Football',
     teamAbbr: team.abbr,
     teamName: `${team.city} ${team.name}`,
     teamCity: team.city,

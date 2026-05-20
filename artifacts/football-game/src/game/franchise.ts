@@ -13,9 +13,9 @@
 import { TEAMS } from './teams';
 import { ROSTER_DB_2026, type RatedPlayer, type Position, type Archetype, type CoachingStaff } from './roster2026';
 
-// ── Last season's Super Bowl champion (alt-universe 2025 result) ────────────
+// ── Last season's Big Game champion (alt-universe 2025 result) ────────────
 // Used by Franchise Hub "Defending champ" card before any history is built.
-export const PRIOR_CHAMPION_2025_ABBR = 'SEA'; // Seattle Seahawks won Super Bowl LX, February 2026
+export const PRIOR_CHAMPION_2025_ABBR = 'SEA'; // Seattle Seahawks won The Big Game, February 2026
 
 // ── Division / conference layout ────────────────────────────────────────────
 export const DIVISION_NAMES = [
@@ -115,7 +115,7 @@ export interface FranchiseState {
   signings: Record<string, RatedPlayer[]>;
   /** Defending champion abbr (carried into next season). */
   defendingChampAbbr: string;
-  /** Optional: rookie draft class (lazy-generated after Super Bowl). */
+  /** Optional: rookie draft class (lazy-generated after The Big Game). */
   draftClass?: DraftClass;
   /** Optional: user-edited custom prospects (override draftClass.prospects when set). */
   customDraftClass?: Prospect[];
@@ -1134,7 +1134,7 @@ export function phaseLabel(week: number): string {
   if (week === 18) return 'Wild Card';
   if (week === 19) return 'Divisional';
   if (week === 20) return 'Conference Championship';
-  if (week === 21) return 'Super Bowl';
+  if (week === 21) return 'The Big Game';
   return 'Offseason';
 }
 
