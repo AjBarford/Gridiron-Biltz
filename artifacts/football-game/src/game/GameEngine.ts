@@ -55,6 +55,16 @@ import {
   type RatingOverride,
 } from "./playerOverrides";
 import {
+  getTeamOverride,
+  setTeamOverride,
+  clearTeamOverride,
+  teamCustomized,
+  applyAllTeamOverridesInPlace,
+  bumpColorChannel,
+  hexToRgb as cteHexToRgb,
+  COLOR_PALETTE,
+} from "./teamOverrides";
+import {
   createFranchise,
   saveFranchise,
   loadFranchise,
@@ -637,6 +647,13 @@ export class GameEngine {
   private _cpeEditingNum: number | null = null;
   private _cpeRosterScroll: number = 0;
 
+  // ─── Phase 3 Team Editor (customization_team_editor) state ───
+  // Two sub-views: 'team' = 32-team picker grid, 'edit' = single team editor.
+  // No draft buffer — every adjust writes to localStorage immediately and
+  // mutates TEAMS in place so the change is visible everywhere.
+  private _cteView: 'team' | 'edit' = 'team';
+  private _cteAbbr: string | null = null;
+
   // Referees on the field — 3 zebra-striped officials that drift around,
   // dodge the ball carrier, and throw a yellow flag when a penalty fires.
   private refs: {
@@ -740,6 +757,11 @@ export class GameEngine {
     void canvas;
     this.ctx = ctx;
     this.loadPlayerEdits();
+    // Phase 3: re-apply saved team branding overrides to TEAMS in place
+    // BEFORE initState() runs (initState picks home/away from TEAMS, so any
+    // saved name/color edits must already be live when the user lands on
+    // team-select or sees broadcast intros).
+    applyAllTeamOverridesInPlace(TEAMS);
     this.initState();
     this.loadPlaybookPrefs();
     this.setupListeners();
@@ -778,6 +800,7 @@ export class GameEngine {
             "coming_soon",
             "customization_hub",
             "customization_player_editor",
+            "customization_team_editor",
             "team_select",
             "match_prep",
             "sliders",
@@ -972,6 +995,7 @@ export class GameEngine {
           "coming_soon",
           "customization_hub",
           "customization_player_editor",
+          "customization_team_editor",
           "team_select",
           "match_prep",
           "sliders",
@@ -1038,6 +1062,7 @@ export class GameEngine {
         "coming_soon",
         "customization_hub",
         "customization_player_editor",
+        "customization_team_editor",
         "settings_menu",
         "practice_setup",
         "practice_eval",
@@ -1088,6 +1113,10 @@ export class GameEngine {
     }
     if (ph === "customization_player_editor") {
       this.checkPlayerEditorClick(x, y);
+      return;
+    }
+    if (ph === "customization_team_editor") {
+      this.checkTeamEditorClick(x, y);
       return;
     }
     if (ph === "settings_menu") {
@@ -1282,26 +1311,11 @@ export class GameEngine {
     let clean = this._sanitizeFieldText(id, raw);
     const max = this._fieldMaxLen(id);
     if (clean.length > max) clean = clean.slice(0, max);
+    // All persistence + cross-field sync lives in _writeTextField (single
+    // source of truth for the hidden-input bridge). Career name aggregate
+    // and staff display still need the post-write sync hooks.
     this._writeTextField(id, clean);
     this._syncCareerName();
-    // Player Editor: first/last name edits write through to override storage on
-    // every keystroke so that `_cpeGetPlayer(...).name` (what the editor renders)
-    // immediately reflects what the user is typing. We split/rejoin on the first
-    // space so first-name edits preserve the last name and vice-versa.
-    if ((id === 'cpe_first' || id === 'cpe_last') &&
-        this._cpeTeamAbbr && this._cpeEditingNum != null) {
-      const cur = this._cpeGetPlayer(this._cpeTeamAbbr, this._cpePos, this._cpeEditingNum);
-      const existing = cur?.name ?? '';
-      const spIdx = existing.indexOf(' ');
-      const curFirst = spIdx > -1 ? existing.slice(0, spIdx) : existing;
-      const curLast  = spIdx > -1 ? existing.slice(spIdx + 1) : '';
-      const newFirst = id === 'cpe_first' ? clean : curFirst;
-      const newLast  = id === 'cpe_last'  ? clean : curLast;
-      const combined = `${newFirst}${newLast ? ' ' + newLast : ''}`.trim();
-      if (combined.length > 0) {
-        setOverride(this._cpeTeamAbbr, this._cpePos, this._cpeEditingNum, { name: combined });
-      }
-    }
   }
 
   /** Tell the engine a hardware keyboard exists (drives Auto on-screen kbd). */
@@ -1348,6 +1362,19 @@ export class GameEngine {
       case 'staffNick':    return sd?.nickname    ?? '';
       case 'staffHome':    return sd?.hometown    ?? '';
       case 'staffAlma':    return sd?.almaMater   ?? '';
+      case 'cte_name':     return this._cteAbbr ? (TEAMS.find(t => t.abbr === this._cteAbbr)?.name ?? '') : '';
+      case 'cte_city':     return this._cteAbbr ? (TEAMS.find(t => t.abbr === this._cteAbbr)?.city ?? '') : '';
+      case 'cpe_first':
+      case 'cpe_last': {
+        if (!this._cteAbbr && (!this._cpeTeamAbbr || this._cpeEditingNum == null)) return '';
+        const p = this._cpeTeamAbbr && this._cpeEditingNum != null
+          ? this._cpeGetPlayer(this._cpeTeamAbbr, this._cpePos, this._cpeEditingNum) : undefined;
+        const full = p?.name ?? '';
+        const sp = full.indexOf(' ');
+        return id === 'cpe_first'
+          ? (sp > -1 ? full.slice(0, sp) : full)
+          : (sp > -1 ? full.slice(sp + 1) : '');
+      }
       default:      return '';
     }
   }
@@ -1365,6 +1392,39 @@ export class GameEngine {
       case 'staffNick':    if (sd) { sd.nickname    = val; } break;
       case 'staffHome':    if (sd) { sd.hometown    = val; } break;
       case 'staffAlma':    if (sd) { sd.almaMater   = val; } break;
+      case 'cte_name':
+      case 'cte_city': {
+        // Phase 3 team-branding write-through. Empty value is allowed mid-edit
+        // (user clearing the field) — we only persist when the field is non-empty
+        // so we don't store empty strings, but we mirror the change to TEAMS so
+        // the HUD reflects the live edit immediately.
+        if (!this._cteAbbr) break;
+        const team = TEAMS.find(t => t.abbr === this._cteAbbr);
+        if (team) {
+          if (id === 'cte_name') team.name = val;
+          else                   team.city = val;
+        }
+        if (val.length > 0) {
+          setTeamOverride(this._cteAbbr, id === 'cte_name' ? { name: val } : { city: val });
+        }
+        break;
+      }
+      case 'cpe_first':
+      case 'cpe_last': {
+        if (!this._cpeTeamAbbr || this._cpeEditingNum == null) break;
+        const p = this._cpeGetPlayer(this._cpeTeamAbbr, this._cpePos, this._cpeEditingNum);
+        const cur = p?.name ?? '';
+        const sp = cur.indexOf(' ');
+        const curFirst = sp > -1 ? cur.slice(0, sp) : cur;
+        const curLast  = sp > -1 ? cur.slice(sp + 1) : '';
+        const newFirst = id === 'cpe_first' ? val : curFirst;
+        const newLast  = id === 'cpe_last'  ? val : curLast;
+        const combined = `${newFirst}${newLast ? ' ' + newLast : ''}`.trim();
+        if (combined.length > 0) {
+          setOverride(this._cpeTeamAbbr, this._cpePos, this._cpeEditingNum, { name: combined });
+        }
+        break;
+      }
     }
   }
   /** Keeps legacy `staffDraft.name` synced with the new free-text fields so all
@@ -2269,6 +2329,18 @@ export class GameEngine {
             this.state.activeTextField = "";
           } else if (this._cpeView === "roster") {
             this._cpeView = "team";
+          } else {
+            this.state.phase = "customization_hub";
+          }
+        }
+        break;
+      case "customization_team_editor":
+        this.menuAnimT += dt;
+        if (this.keysJP.has("Escape")) {
+          // Step back one view; ESC at top view returns to the hub.
+          if (this._cteView === "edit") {
+            this._cteView = "team";
+            this.state.activeTextField = "";
           } else {
             this.state.phase = "customization_hub";
           }
@@ -6274,7 +6346,7 @@ export class GameEngine {
       'sliders', 'player_customize',
       'career_hub', 'career_slot_menu', 'career_create', 'career_home',
       'player_profile', 'practice_setup', 'practice_eval', 'minigames_menu',
-      'coming_soon', 'customization_hub', 'customization_player_editor',
+      'coming_soon', 'customization_hub', 'customization_player_editor', 'customization_team_editor',
       'franchise_hub', 'franchise_standings', 'franchise_schedule',
       'franchise_results', 'franchise_playoffs', 'franchise_champion',
       'franchise_stats', 'franchise_freeagency',
@@ -6479,6 +6551,7 @@ export class GameEngine {
     else if (ph === "practice_setup") this.rPracticeSetup();
     else if (ph === "practice_eval")  this.rPracticeEval();
     else if (ph === "minigames_menu") this.rMinigamesMenu();
+    else if (ph === "customization_team_editor") this.rTeamEditor();
     else if (ph === "career_hub")       this.rCareerHub();
     else if (ph === "career_slot_menu") this.rCareerSlotMenu();
     else if (ph === "career_create")    this.rCareerCreate();
@@ -9731,7 +9804,7 @@ export class GameEngine {
   private _customizationTiles(): { id: string; label: string; sub: string; ready: boolean }[] {
     return [
       { id: "edit_players", label: "Edit Players",       sub: "Names · numbers · styles", ready: true  },
-      { id: "edit_teams",   label: "Edit Teams",         sub: "Branding · stadium · colors", ready: false },
+      { id: "edit_teams",   label: "Edit Teams",         sub: "Branding · names · colors", ready: true  },
       { id: "edit_coaches", label: "Edit Coaches",       sub: "Strategy · personality", ready: false },
       { id: "trades",       label: "Player Swap & Trades", sub: "Move players between teams", ready: false },
       { id: "league",       label: "League Setup",       sub: "Divisions · schedule · cap", ready: false },
@@ -9845,6 +9918,15 @@ export class GameEngine {
         this.menuAnimT = 0;
         return;
       }
+      if (t.id === "edit_teams") {
+        // Phase 3 — Team Branding Editor. Reads TEAMS directly, persists
+        // overrides via teamOverrides.ts. applyAllTeamOverridesInPlace is
+        // called at engine boot AND right after every save, so live games,
+        // intros, and HUD pick up changes with zero call-site edits.
+        this._cteView = "team";
+        this._cteAbbr = null;
+        return void (this.state.phase = "customization_team_editor");
+      }
       if (t.id === "edit_players") {
         // Phase 2 editor — Madden/NBA style. Reads ROSTER_DB_2026 directly
         // (the franchise canon roster) and lets the user edit name, archetype,
@@ -9873,6 +9955,366 @@ export class GameEngine {
   private getCustomizeTeam(): NFLTeam {
     const s = this.state;
     return s.controlledTeam === "away" ? s.awayTeam : s.homeTeam;
+  }
+
+  // ═══════════════════════════════════════════════════════════════════
+  // PHASE 3: TEAM BRANDING EDITOR (customization_team_editor)
+  // ═══════════════════════════════════════════════════════════════════
+  // Two sub-views in one phase: team picker grid → single-team editor.
+  // Reads TEAMS directly; writes through teamOverrides.ts on every adjust
+  // AND mutates TEAMS in place so the new branding is visible everywhere
+  // (intro, scoreboard, team-select, broadcast) on the very next render.
+
+  // Geometry helpers ------------------------------------------------------
+
+  private _cteEditTeam(): NFLTeam | null {
+    if (!this._cteAbbr) return null;
+    return TEAMS.find(t => t.abbr === this._cteAbbr) ?? null;
+  }
+
+  private _cteSetColor(slot: 'primary' | 'secondary' | 'textColor', hex: string): void {
+    if (!this._cteAbbr) return;
+    setTeamOverride(this._cteAbbr, { [slot]: hex });
+    applyAllTeamOverridesInPlace(TEAMS);
+  }
+
+  private _cteBumpChannel(slot: 'primary' | 'secondary' | 'textColor', ch: 'r' | 'g' | 'b', delta: number): void {
+    const team = this._cteEditTeam(); if (!team) return;
+    const cur = team[slot];
+    this._cteSetColor(slot, bumpColorChannel(cur, ch, delta));
+  }
+
+  // Render dispatch -------------------------------------------------------
+
+  private rTeamEditor(): void {
+    const ctx = this.ctx;
+    const grad = ctx.createLinearGradient(0, 0, 0, CH);
+    grad.addColorStop(0, '#060b14');
+    grad.addColorStop(1, '#0c1628');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, CW, CH);
+    if (this._cteView === 'team') this._rCteTeamSelect();
+    else this._rCteEdit();
+  }
+
+  // View A: 32-team picker grid ------------------------------------------
+
+  private _rCteTeamSelect(): void {
+    const ctx = this.ctx, cx = CW / 2;
+    ctx.fillStyle = '#FFE500';
+    ctx.font = 'bold 24px "Courier New",monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('EDIT TEAMS — SELECT FRANCHISE', cx, 44);
+    ctx.fillStyle = '#aab';
+    ctx.font = '11px "Courier New",monospace';
+    ctx.fillText('Pick any of the 32 franchises · yellow dot = modified branding', cx, 64);
+
+    const cols = 8, cellW = 108, cellH = 64, gap = 6;
+    const gridW = cols * cellW + (cols - 1) * gap;
+    const x0 = (CW - gridW) / 2;
+    const y0 = 90;
+    for (let i = 0; i < TEAMS.length && i < 32; i++) {
+      const col = i % cols, row = Math.floor(i / cols);
+      const tx = x0 + col * (cellW + gap);
+      const ty = y0 + row * (cellH + gap);
+      const team = TEAMS[i]!;
+      const modified = teamCustomized(team.abbr);
+      ctx.fillStyle = team.primary;
+      ctx.fillRect(tx, ty, cellW, cellH);
+      ctx.fillStyle = team.secondary;
+      ctx.fillRect(tx, ty + cellH - 5, cellW, 5);
+      ctx.fillStyle = team.textColor;
+      ctx.font = 'bold 18px "Courier New",monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(team.abbr, tx + cellW / 2, ty + 26);
+      ctx.font = '9px "Courier New",monospace';
+      ctx.fillText(team.name.toUpperCase().slice(0, 14), tx + cellW / 2, ty + 44);
+      if (modified) {
+        ctx.fillStyle = '#FFE500';
+        ctx.beginPath();
+        ctx.arc(tx + cellW - 8, ty + 8, 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.strokeStyle = 'rgba(255,255,255,0.15)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(tx + 0.5, ty + 0.5, cellW - 1, cellH - 1);
+    }
+
+    // Footer: BACK button
+    ctx.fillStyle = 'rgba(140,40,40,0.30)';
+    ctx.fillRect(cx - 80, CH - 46, 160, 32);
+    ctx.strokeStyle = '#cc5544';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(cx - 80, CH - 46, 160, 32);
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 14px "Courier New",monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('◄ BACK', cx, CH - 26);
+  }
+
+  // View B: single-team editor -------------------------------------------
+
+  private _rCteEdit(): void {
+    const ctx = this.ctx, cx = CW / 2;
+    const team = this._cteEditTeam();
+    if (!team) { this._cteView = 'team'; return; }
+    const ov = getTeamOverride(team.abbr);
+
+    // Header band uses primary as the chrome — the user sees their changes live.
+    ctx.fillStyle = team.primary;
+    ctx.fillRect(0, 0, CW, 60);
+    ctx.fillStyle = team.secondary;
+    ctx.fillRect(0, 56, CW, 4);
+    ctx.fillStyle = team.textColor;
+    ctx.font = 'bold 22px "Courier New",monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText(team.abbr, 18, 38);
+    ctx.font = '12px "Courier New",monospace';
+    ctx.fillText(`${team.city} ${team.name}`, 70, 38);
+
+    ctx.fillStyle = '#aab';
+    ctx.font = '10px "Courier New",monospace';
+    ctx.textAlign = 'right';
+    ctx.fillText(ov ? 'MODIFIED · click RESET to revert' : 'No overrides yet', CW - 14, 38);
+
+    // ── LEFT COLUMN: Name + City text fields ──────────────────────────
+    const af = this.state.activeTextField;
+    const drawTextField = (
+      x: number, y: number, label: string, value: string, fid: 'cte_name' | 'cte_city',
+    ) => {
+      ctx.fillStyle = '#9aa';
+      ctx.font = '10px "Courier New",monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText(label, x, y - 4);
+      const active = af === fid;
+      ctx.fillStyle = active ? 'rgba(255,229,0,0.10)' : 'rgba(20,28,44,0.85)';
+      ctx.fillRect(x, y, 280, 30);
+      ctx.strokeStyle = active ? '#FFE500' : '#3a4258';
+      ctx.lineWidth = active ? 2 : 1;
+      ctx.strokeRect(x, y, 280, 30);
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 14px "Courier New",monospace';
+      ctx.fillText(value, x + 8, y + 21);
+      if (active) {
+        const tw = ctx.measureText(value).width;
+        if (Math.floor(this.menuAnimT * 2) % 2 === 0) {
+          ctx.fillStyle = '#FFE500';
+          ctx.fillRect(x + 8 + tw + 2, y + 7, 2, 16);
+        }
+      }
+    };
+    drawTextField(40, 100, 'TEAM NAME (e.g. "Buffalo B")', team.name, 'cte_name');
+    drawTextField(40, 150, 'CITY (e.g. "Buffalo")', team.city, 'cte_city');
+
+    ctx.fillStyle = '#667';
+    ctx.font = '9px "Courier New",monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText('ABBR is locked — used as the team key everywhere.', 40, 198);
+    ctx.fillStyle = '#9aa';
+    ctx.font = '11px "Courier New",monospace';
+    ctx.fillText(`ABBR · ${team.abbr}`, 40, 214);
+
+    // ── RIGHT COLUMN: 3 color editors stacked ─────────────────────────
+    const colors: { slot: 'primary' | 'secondary' | 'textColor'; label: string }[] = [
+      { slot: 'primary',    label: 'PRIMARY' },
+      { slot: 'secondary',  label: 'SECONDARY' },
+      { slot: 'textColor',  label: 'NUMBER / TEXT' },
+    ];
+    for (let i = 0; i < colors.length; i++) {
+      const c = colors[i]!;
+      const y = 90 + i * 110;
+      this._drawCteColorRow(360, y, c.label, c.slot, team[c.slot]);
+    }
+
+    // ── FOOTER: RESET + BACK pill buttons ─────────────────────────────
+    ctx.fillStyle = ov ? 'rgba(180,80,40,0.30)' : 'rgba(40,46,60,0.40)';
+    ctx.fillRect(cx - 180, CH - 42, 160, 30);
+    ctx.strokeStyle = ov ? '#d96a3a' : '#454c5c';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(cx - 180, CH - 42, 160, 30);
+    ctx.fillStyle = ov ? '#ffd0b0' : '#778';
+    ctx.font = 'bold 12px "Courier New",monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('↻ RESET TEAM', cx - 100, CH - 22);
+
+    ctx.fillStyle = 'rgba(140,40,40,0.30)';
+    ctx.fillRect(cx + 20, CH - 42, 160, 30);
+    ctx.strokeStyle = '#cc5544';
+    ctx.strokeRect(cx + 20, CH - 42, 160, 30);
+    ctx.fillStyle = '#fff';
+    ctx.fillText('◄ BACK TO LIST', cx + 100, CH - 22);
+  }
+
+  // Single color row with swatch, hex, R/G/B bumpers, and a palette strip.
+  private _drawCteColorRow(
+    x: number, y: number, label: string,
+    slot: 'primary' | 'secondary' | 'textColor', hex: string,
+  ): void {
+    const ctx = this.ctx;
+    // Label
+    ctx.fillStyle = '#9aa';
+    ctx.font = 'bold 11px "Courier New",monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText(label, x, y);
+    // Swatch
+    ctx.fillStyle = hex;
+    ctx.fillRect(x, y + 6, 48, 36);
+    ctx.strokeStyle = '#3a4258';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x + 0.5, y + 6.5, 47, 35);
+    // Hex readout
+    const rgb = cteHexToRgb(hex);
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 12px "Courier New",monospace';
+    ctx.fillText(hex.toUpperCase(), x + 56, y + 20);
+    ctx.fillStyle = '#778';
+    ctx.font = '9px "Courier New",monospace';
+    ctx.fillText(`R${rgb.r} G${rgb.g} B${rgb.b}`, x + 56, y + 38);
+
+    // R/G/B bumpers — three columns of − / +. Step of 16 per click.
+    const channels: ('r' | 'g' | 'b')[] = ['r', 'g', 'b'];
+    const channelHues: Record<string, string> = { r: '#e35f5f', g: '#5fcc7a', b: '#5f8de8' };
+    for (let i = 0; i < 3; i++) {
+      const ch = channels[i]!;
+      const bx = x + 160 + i * 76;
+      const by = y + 6;
+      ctx.fillStyle = channelHues[ch]!;
+      ctx.font = 'bold 11px "Courier New",monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(ch.toUpperCase(), bx + 32, by - 2);
+      // − button
+      ctx.fillStyle = 'rgba(40,50,70,0.85)';
+      ctx.fillRect(bx, by, 30, 30);
+      ctx.strokeStyle = '#3a4258';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(bx + 0.5, by + 0.5, 29, 29);
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 16px "Courier New",monospace';
+      ctx.fillText('−', bx + 15, by + 21);
+      // + button
+      ctx.fillStyle = 'rgba(40,50,70,0.85)';
+      ctx.fillRect(bx + 34, by, 30, 30);
+      ctx.strokeRect(bx + 34.5, by + 0.5, 29, 29);
+      ctx.fillStyle = '#fff';
+      ctx.fillText('+', bx + 49, by + 21);
+    }
+
+    // Palette strip below — 12 quick-pick swatches
+    const palCellW = 24, palCellH = 18, palGap = 2;
+    for (let i = 0; i < COLOR_PALETTE.length; i++) {
+      const px = x + i * (palCellW + palGap);
+      const py = y + 56;
+      ctx.fillStyle = COLOR_PALETTE[i]!;
+      ctx.fillRect(px, py, palCellW, palCellH);
+      ctx.strokeStyle = (COLOR_PALETTE[i]!.toLowerCase() === hex.toLowerCase()) ? '#FFE500' : '#222';
+      ctx.lineWidth = (COLOR_PALETTE[i]!.toLowerCase() === hex.toLowerCase()) ? 2 : 1;
+      ctx.strokeRect(px + 0.5, py + 0.5, palCellW - 1, palCellH - 1);
+    }
+  }
+
+  // Click router ---------------------------------------------------------
+
+  private checkTeamEditorClick(mx: number, my: number): void {
+    if (this._cteView === 'team') return this._checkCteTeamSelectClick(mx, my);
+    return this._checkCteEditClick(mx, my);
+  }
+
+  private _checkCteTeamSelectClick(mx: number, my: number): void {
+    const cx = CW / 2;
+    // BACK button
+    if (mx >= cx - 80 && mx <= cx + 80 && my >= CH - 46 && my <= CH - 14) {
+      this.state.phase = 'customization_hub';
+      return;
+    }
+    // 32-team grid hit test (mirrors render geometry)
+    const cols = 8, cellW = 108, cellH = 64, gap = 6;
+    const gridW = cols * cellW + (cols - 1) * gap;
+    const x0 = (CW - gridW) / 2;
+    const y0 = 90;
+    for (let i = 0; i < TEAMS.length && i < 32; i++) {
+      const col = i % cols, row = Math.floor(i / cols);
+      const tx = x0 + col * (cellW + gap);
+      const ty = y0 + row * (cellH + gap);
+      if (mx >= tx && mx <= tx + cellW && my >= ty && my <= ty + cellH) {
+        this._cteAbbr = TEAMS[i]!.abbr;
+        this._cteView = 'edit';
+        this.state.activeTextField = '';
+        return;
+      }
+    }
+  }
+
+  private _checkCteEditClick(mx: number, my: number): void {
+    const cx = CW / 2;
+    const team = this._cteEditTeam();
+    if (!team) { this._cteView = 'team'; return; }
+
+    // Text field focus: NAME (40,100,280,30) and CITY (40,150,280,30)
+    if (mx >= 40 && mx <= 320) {
+      if (my >= 100 && my <= 130) { this.state.activeTextField = 'cte_name'; return; }
+      if (my >= 150 && my <= 180) { this.state.activeTextField = 'cte_city'; return; }
+    }
+
+    // Color rows: 3 stacked at x=360, y=90 + i*110
+    const slots: ('primary' | 'secondary' | 'textColor')[] = ['primary', 'secondary', 'textColor'];
+    for (let i = 0; i < 3; i++) {
+      const slot = slots[i]!;
+      const y = 90 + i * 110;
+      // Bumpers: x=360+160+col*76, y=y+6, − at +0, + at +34, each 30×30
+      const channels: ('r' | 'g' | 'b')[] = ['r', 'g', 'b'];
+      for (let c = 0; c < 3; c++) {
+        const ch = channels[c]!;
+        const bx = 360 + 160 + c * 76;
+        const by = y + 6;
+        if (my >= by && my <= by + 30) {
+          if (mx >= bx && mx <= bx + 30) {
+            this._cteBumpChannel(slot, ch, -16);
+            this.state.activeTextField = '';
+            return;
+          }
+          if (mx >= bx + 34 && mx <= bx + 64) {
+            this._cteBumpChannel(slot, ch, +16);
+            this.state.activeTextField = '';
+            return;
+          }
+        }
+      }
+      // Palette strip: 12 swatches at x=360 + i*(24+2), y=y+56, 24×18
+      const palY = y + 56;
+      if (my >= palY && my <= palY + 18) {
+        for (let p = 0; p < COLOR_PALETTE.length; p++) {
+          const px = 360 + p * 26;
+          if (mx >= px && mx <= px + 24) {
+            this._cteSetColor(slot, COLOR_PALETTE[p]!);
+            this.state.activeTextField = '';
+            return;
+          }
+        }
+      }
+    }
+
+    // RESET button (cx-180, CH-42, 160×30)
+    if (mx >= cx - 180 && mx <= cx - 20 && my >= CH - 42 && my <= CH - 12) {
+      if (this._cteAbbr) {
+        clearTeamOverride(this._cteAbbr);
+        // Re-seed TEAMS from the source-of-truth defaults. Since we mutate
+        // in place, we have to undo our own mutation — easiest path is a
+        // hard page reload prompt OR restore from the canonical TEAMS source.
+        // Simpler: just call applyAllTeamOverridesInPlace; the cleared team
+        // will no longer get its override applied, BUT its prior mutated
+        // values stay. So we need to reload from disk. Cheapest: full reload.
+        if (typeof window !== 'undefined' && typeof window.location !== 'undefined') {
+          window.location.reload();
+        }
+      }
+      return;
+    }
+    // BACK button (cx+20, CH-42, 160×30)
+    if (mx >= cx + 20 && mx <= cx + 180 && my >= CH - 42 && my <= CH - 12) {
+      this.state.activeTextField = '';
+      this._cteView = 'team';
+      return;
+    }
   }
 
   private rPlayerCustomize() {
