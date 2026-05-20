@@ -13148,10 +13148,11 @@ export class GameEngine {
       out.push({ id: 'gameplan', label: `🎯  WEEKLY GAMEPLAN${fr.weeklyFocus && fr.weeklyFocus !== 'balanced' ? ' ✓' : ''}` });
     }
     out.push({ id: 'trades',     label: '🔄  TRADES' });
-    out.push({ id: 'roster',    label: '👥  ROSTER STATS' });
-    out.push({ id: 'depthchart',label: '📋  DEPTH CHART' });
-    out.push({ id: 'boxscores', label: '📊  BOX SCORES' });
-    out.push({ id: 'results',   label: '📰  LAST RESULTS' });
+    out.push({ id: 'roster',     label: '👥  ROSTER' });
+    out.push({ id: 'depthchart', label: '📋  DEPTH CHART' });
+    out.push({ id: 'wheel',      label: '🛞  TEAM WHEEL' });
+    out.push({ id: 'boxscores',  label: '📊  BOX SCORES' });
+    out.push({ id: 'results',    label: '📰  LAST RESULTS' });
     if (fr.week >= 18) out.push({ id: 'playoffs', label: '🏈  PLAYOFF BRACKET' });
     if (fr.champion !== null && fr.draftClass && !fr.draftClass.completed) {
       out.push({ id: 'coaching', label: '🎙  COACHING CAROUSEL' });
@@ -13191,6 +13192,7 @@ export class GameEngine {
     if (id === 'freeagency'){ this.state.phase = "franchise_freeagency";return; }
     if (id === 'roster')     { this._frTeamViewIdx = fr.userTeamIdx; this.state.phase = "franchise_roster";    return; }
     if (id === 'depthchart') { this._frTeamViewIdx = fr.userTeamIdx; this.state.phase = "franchise_depthchart"; return; }
+    if (id === 'wheel')      { this._frTeamWheelOpen = true; return; }
     if (id === 'boxscores')  { this.state.phase = "franchise_boxscores"; return; }
     if (id === 'coaching')   { this.state.phase = "franchise_coaching_carousel"; return; }
     if (id === 'draft') {
@@ -13984,9 +13986,7 @@ export class GameEngine {
   }
 
   private checkFranchiseResultsClick(mx: number, my: number) {
-    if (mx > 14 && mx < 96 && my > 12 && my < 38) {
-      this.state.phase = "franchise_hub";
-    }
+    this.state.phase = "franchise_hub";
   }
 
   // ── PLAYOFF BRACKET RENDER ─────────────────────────────────────────────
@@ -15324,6 +15324,9 @@ export class GameEngine {
     ctx.fillStyle = '#aac8ff'; ctx.font = 'bold 18px Arial'; ctx.textAlign = 'center';
     ctx.fillText('◄', 26, selY + 15);
     ctx.fillText('►', CW - 26, selY + 15);
+    ctx.fillStyle = '#0c1320'; ctx.beginPath(); ctx.roundRect(52, 54, 116, 24, 4); ctx.fill();
+    ctx.strokeStyle = '#d4af37'; ctx.strokeRect(52.5, 54.5, 115, 23);
+    ctx.fillStyle = '#d4af37'; ctx.font = 'bold 10px Arial'; ctx.fillText('TEAM WHEEL', 110, 70);
     ctx.fillStyle = '#fff'; ctx.font = 'bold 13px Arial';
     ctx.fillText(`${team?.city ?? ''} ${team?.name ?? ''}  (${abbr})`, CW / 2, selY + 15);
 
@@ -15530,6 +15533,9 @@ export class GameEngine {
     ctx.fillStyle = '#aac8ff'; ctx.font = 'bold 18px Arial'; ctx.textAlign = 'center';
     ctx.fillText('◄', 26, selY + 15);
     ctx.fillText('►', CW - 26, selY + 15);
+    ctx.fillStyle = '#0c1320'; ctx.beginPath(); ctx.roundRect(52, 54, 116, 24, 4); ctx.fill();
+    ctx.strokeStyle = '#d4af37'; ctx.strokeRect(52.5, 54.5, 115, 23);
+    ctx.fillStyle = '#d4af37'; ctx.font = 'bold 10px Arial'; ctx.fillText('TEAM WHEEL', 110, 70);
     ctx.fillStyle = '#fff'; ctx.font = 'bold 13px Arial';
     ctx.fillText(`${team?.city ?? ''} ${team?.name ?? ''}  (${abbr})`, CW / 2, selY + 15);
 
