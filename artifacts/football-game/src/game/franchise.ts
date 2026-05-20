@@ -137,6 +137,8 @@ export interface FranchiseState {
   trainingBoost?: string;
   /** GM mode: pending trade offers from CPU teams. */
   tradeOffers?: TradeOffer[];
+  /** Completed user-initiated trades — applied to ROSTER_DB_2026 on hub visit. */
+  completedTrades?: CompletedTrade[];
   /** Slot this save occupies (0-5) — used for save/load UI. */
   slotNum?: number;
   /** User-visible save label. */
@@ -151,6 +153,15 @@ export interface FranchiseState {
   injuries?: Array<{ playerKey: string; weeksOut: number; severity: 'minor' | 'major' }>;
   /** Per-player fatigue (0=fresh, 100=exhausted). Key = `${abbr}|${num}|${pos}`. */
   fatigue?: Record<string, number>;
+}
+
+export interface CompletedTrade {
+  fromAbbr: string;
+  toAbbr: string;
+  playerNum: number;
+  playerPos: string;
+  playerName: string;
+  playerOvr: number;
 }
 
 export interface TradeOffer {

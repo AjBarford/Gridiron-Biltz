@@ -331,6 +331,8 @@ export type GamePhase =
   // New roster / staff screens
   | 'franchise_roster' | 'franchise_boxscores' | 'franchise_depthchart'
   | 'franchise_coaching_carousel'
+  // Trades
+  | 'franchise_trade'
   // Practice Mode
   | 'practice_setup' | 'practice' | 'practice_eval'
   // Minigames
@@ -338,7 +340,9 @@ export type GamePhase =
   // Player profile overlay
   | 'player_profile'
   // Career Mode phases
-  | 'career_hub' | 'career_slot_menu' | 'career_create' | 'career_home';
+  | 'career_hub' | 'career_slot_menu' | 'career_create' | 'career_home'
+  // Customization Phase 4
+  | 'customization_coach_editor';
 
 // ── Per-player stat line tracked across the whole game ──
 export interface PlayerStatLine {
@@ -374,6 +378,12 @@ export interface GameSliders {
    * See `src/game/v2/README.md` for the v2 architecture.
    */
   useV2Engine: boolean;
+  /**
+   * Auto-Trade mode. When true, incoming CPU trade offers are automatically
+   * accepted/rejected during week simulation based on value delta.
+   * When false (Manual), offers queue in the GM panel for user review.
+   */
+  autoTrade: boolean;
 }
 
 /** Universal text-input field IDs (Career Mode name entry, etc.) */
