@@ -20,7 +20,8 @@ import type {
 } from "./types";
 import { applyAllCoachOverridesInPlace, coachCustomized, setCoachOverride, clearCoachOverride, getCoachOverride, invalidateCoachCache } from './coachOverrides';
 import {
-  getRosterSlots, saveCurrentToSlot, applySlot, deleteSlot,
+  getRosterSlots, saveCurrentToSlot, applySlot,
+  deleteSlot as deleteRosterSlot,
   exportCurrentAsJSON, importFromJSON, exportSlotAsJSON,
   getActiveSlotLabel, getActiveSlotIdx, setActiveSlotIdx, resetToBaseRoster,
   MAX_SLOTS,
@@ -16435,7 +16436,7 @@ export class GameEngine {
               const json = exportSlotAsJSON(i);
               if (json) { this._pendingExport = json; }
             } else if (btn.label === 'DELETE') {
-              deleteSlot(i);
+              deleteRosterSlot(i);
               this._rsvSlots = getRosterSlots();
               this._rsvMsg = `Slot ${i + 1} deleted.`;
               this._rsvMsgTimer = 2;

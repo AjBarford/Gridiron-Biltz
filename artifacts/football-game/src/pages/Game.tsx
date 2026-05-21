@@ -3,6 +3,17 @@ import { GameEngine } from '../game/GameEngine';
 import { EngineV2 } from '../game/v2';
 import MobileControls, { isMobileDevice } from '../components/MobileControls';
 
+/** Trigger a browser file-download without navigating away. */
+function triggerDownload(content: string, filename: string) {
+  const blob = new Blob([content], { type: 'application/json' });
+  const url  = URL.createObjectURL(blob);
+  const a    = document.createElement('a');
+  a.href     = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 export const CANVAS_W = 960;
 export const CANVAS_H = 540;
 
@@ -24,10 +35,11 @@ function shouldUseV2Engine(): boolean {
 }
 
 export default function Game() {
-  const canvasRef  = useRef<HTMLCanvasElement>(null);
-  const engineRef  = useRef<GameEngine | null>(null);
-  const inputRef   = useRef<HTMLInputElement>(null);
-  const lastFieldId = useRef<string>('');
+  const canvasRef   = useRef<HTMLCanvasElement>(null);
+  const engineRef   = useRef<GameEngine | null>(null);
+  const inputRef    = useRef<HTMLInputElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const lastFieldId  = useRef<string>('');
   const [engineReady, setEngineReady] = useState(false);
 
   // Start with static detection; upgrades to true on first real touch event.
@@ -114,6 +126,19 @@ export default function Game() {
       engine.update(dt);
       engine.render();
       syncTextField();
+
+      // Poll for pending export / import request from the engine
+      const pending = engine.getPendingExport();
+      if (pending) {
+        engine.clearPendingExport();
+        if (pending === '__IMPORT_REQUEST__') {
+          fileInputRef.current?.click();
+        } else {
+          const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+          triggerDownload(pending, `gridiron_roster_${ts}.json`);
+        }
+      }
+
       animId = requestAnimationFrame(loop);
     }
     animId = requestAnimationFrame(loop);
@@ -225,6 +250,26 @@ export default function Game() {
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
+      />
+
+      {/* Hidden file input — used for roster JSON import */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".json,application/json"
+        style={{ display: 'none' }}
+        onChange={(e) => {
+          const file = e.currentTarget.files?.[0];
+          if (!file || !engineRef.current) return;
+          const reader = new FileReader();
+          reader.onload = (ev) => {
+            const text = ev.target?.result;
+            if (typeof text === 'string') engineRef.current?.receiveImportedJSON(text);
+          };
+          reader.readAsText(file);
+          // Reset so the same file can be picked again
+          e.currentTarget.value = '';
+        }}
       />
 
       {/* Hidden text input — bridges native virtual keyboards to the canvas.
