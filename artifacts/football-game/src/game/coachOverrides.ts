@@ -1,5 +1,6 @@
 import { ROSTER_DB_2026 } from './roster2026';
 import type { OffensiveStyle, DefensiveStyle, Tempo } from './roster2026';
+import type { StaffAppearance } from './staffProfile';
 
 const COACH_OVERRIDE_KEY = 'gridiron_coach_overrides_v1';
 
@@ -12,8 +13,10 @@ export interface CoachOverride {
   hcName?: string;
   /** Head coach age (displayed in coach identity panel). */
   hcAge?: number;
-  /** Portrait index 0-7 (maps to skin-tone palette in the editor). */
+  /** Portrait index 0-7 (legacy skin-tone picker — superseded by appearance). */
   portrait?: number;
+  /** Full pixel-art portrait appearance set via the coach editor. */
+  appearance?: StaffAppearance;
 }
 
 type CoachOverrideMap = Record<string, CoachOverride>;

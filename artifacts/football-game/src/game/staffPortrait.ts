@@ -139,7 +139,7 @@ export function drawStaffPortrait(
 type Fill = (cx: number, cy: number, cw: number, ch: number, color: string) => void;
 
 function drawHair(idx: number, fill: Fill, color: string): void {
-  const i = ((idx % 10) + 10) % 10;
+  const i = ((idx % 11) + 11) % 11;
   switch (i) {
     case 0: // Short crew
       fill(9, 6, 14, 3, color); fill(8, 8, 1, 3, color); fill(23, 8, 1, 3, color);
@@ -178,6 +178,12 @@ function drawHair(idx: number, fill: Fill, color: string): void {
       for (let r = 0; r < 6; r += 2) fill(9 + r, 7, 1, 3, color);
       for (let r = 0; r < 6; r += 2) fill(17 + r, 7, 1, 3, color);
       fill(9, 6, 14, 1, color);
+      break;
+    case 10: // Bold / Shaved Head — tight stubble across full scalp silhouette
+      fill(10, 7, 12, 2, color);    // crown dome
+      fill(9,  8, 14, 1, color);    // crown edge
+      fill(8,  9,  2, 14, color);   // left temple side
+      fill(22, 9,  2, 14, color);   // right temple side
       break;
   }
 }

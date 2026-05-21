@@ -68,7 +68,7 @@ export interface StaffAppearance {
   heightIn: number;        // 60-84
   weightLb: number;        // 140-340
   faceIdx: number;         // 0-7
-  hairIdx: number;         // 0-9
+  hairIdx: number;         // 0-10  (10 = Bold/Shaved)
   facialHair: FacialHair;
   skinTone: number;        // 0-7
   clothing: ClothingStyle;
