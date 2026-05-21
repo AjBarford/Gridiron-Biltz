@@ -314,7 +314,7 @@ export type GamePhase =
   | 'customization_hub' | 'customization_player_editor' | 'customization_team_editor'
   | 'team_select' | 'match_prep' | 'sliders' | 'player_customize'
   | 'commentary' | 'broadcast_intro' | 'tunnel_entrance' | 'intro' | 'coin_toss' | 'kickoff'
-  | 'play_call' | 'pre_snap' | 'live' | 'pass_mode' | 'ball_in_air'
+  | 'play_call' | 'huddle' | 'pre_snap' | 'live' | 'pass_mode' | 'ball_in_air'
   | 'tackle_anim' | 'replay' | 'result' | 'touchdown' | 'turnover' | 'pause' | 'game_over'
   | 'kick_meter' | 'penalty' | 'penalty_anim' |
   // Franchise Mode phases
@@ -500,6 +500,8 @@ export interface GameState {
   pausePrevPhase: GamePhase;
   commentaryStep: number;
   coinTossWinner: 'home' | 'away' | null;
+  coinTossUserPick: 'heads' | 'tails' | null;
+  coinTossElect: 'receive' | 'kick' | null;
   kickingTeam: 'home' | 'away';
   // Special teams
   kickMeterType: 'punt' | 'fg';

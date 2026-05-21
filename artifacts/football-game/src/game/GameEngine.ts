@@ -850,6 +850,7 @@ export class GameEngine {
             "tunnel_entrance",
             "intro",
             "coin_toss",
+            "huddle",
             "replay",
             "game_over",
             "kick_meter",
@@ -1047,6 +1048,7 @@ export class GameEngine {
           "commentary",
           "intro",
           "coin_toss",
+          "huddle",
           "replay",
           "kickoff",
           "game_over",
@@ -1208,13 +1210,54 @@ export class GameEngine {
       // Any click in tunnel scene = skip
       this._endTunnelEntrance();
     }
-    if (ph === "coin_toss" && this.state.coinTossWinner) {
-      // New game starts here — clear per-game fatigue and injured-out list
-      this._playerFatigue.clear();
-      this.injuredOut.clear();
-      this._lastHitSeverity = 0;
-      this.state.phase = "kickoff";
+    if (ph === "coin_toss") {
+      const s = this.state;
+      // Phase A: pick heads or tails
+      if (!s.coinTossUserPick) {
+        const cx2 = CW / 2;
+        // HEADS button: left of center
+        if (x > cx2 - 180 && x < cx2 - 20 && y > 315 && y < 359) {
+          s.coinTossUserPick = "heads";
+          s.phaseTimer = 0;
+        }
+        // TAILS button: right of center
+        if (x > cx2 + 20 && x < cx2 + 180 && y > 315 && y < 359) {
+          s.coinTossUserPick = "tails";
+          s.phaseTimer = 0;
+        }
+        return;
+      }
+      // Phase C: user won — pick receive or kick
+      if (s.coinTossWinner && !s.coinTossElect && s.coinTossWinner === s.controlledTeam) {
+        const cx2 = CW / 2;
+        // RECEIVE button: CW/2-185 to CW/2-20
+        if (x > cx2 - 185 && x < cx2 - 20 && y > 330 && y < 374) {
+          s.coinTossElect = "receive";
+          s.possession = s.coinTossWinner;
+          s.kickingTeam = s.coinTossWinner === "home" ? "away" : "home";
+        }
+        // KICK button: CW/2+20 to CW/2+185
+        if (x > cx2 + 20 && x < cx2 + 185 && y > 330 && y < 374) {
+          s.coinTossElect = "kick";
+          s.possession = s.coinTossWinner === "home" ? "away" : "home";
+          s.kickingTeam = s.coinTossWinner;
+        }
+        return;
+      }
+      // Phase D: advance to kickoff
+      if (s.coinTossWinner && s.coinTossElect) {
+        this._playerFatigue.clear();
+        this.injuredOut.clear();
+        this._lastHitSeverity = 0;
+        s.phase = "kickoff";
+        s.phaseTimer = 0;
+      }
+      return;
+    }
+    if (ph === "huddle") {
+      this.state.phase = "pre_snap";
       this.state.phaseTimer = 0;
+      return;
     }
     if (ph === "kickoff" && this.state.phaseTimer > 1.5) {
       this.endKickoff();
@@ -1705,6 +1748,8 @@ export class GameEngine {
       pausePrevPhase: "play_call",
       commentaryStep: 0,
       coinTossWinner: null,
+      coinTossUserPick: null,
+      coinTossElect: null,
       kickingTeam: "away",
       kickMeterType: "punt",
       kickMeterPhase: 0,
@@ -2347,7 +2392,7 @@ export class GameEngine {
         dls[3].stuntPartner = dls[2].id;
       }
     }
-    s.phase = "pre_snap";
+    s.phase = "huddle";
     s.phaseTimer = 0;
     const hz = CW / 2 / this.camera.zoom;
     this.camera.x = clamp(QB.x, hz + 20, FW - hz - 20);
@@ -2484,6 +2529,9 @@ export class GameEngine {
         break;
       case "play_call":
         this.doPlayCall(dt);
+        break;
+      case "huddle":
+        this.doHuddle(dt);
         break;
       case "pre_snap":
         this.doPreSnap(dt);
@@ -3372,18 +3420,61 @@ export class GameEngine {
     }
   }
 
+  // ─── PHASE: HUDDLE ───────────────────────────────────
+  private doHuddle(dt: number) {
+    const s = this.state;
+    s.phaseTimer += dt;
+    const userOnOffense = s.possession === s.controlledTeam;
+    if (userOnOffense) {
+      if (this.keysJP.has(" ") || this.keysJP.has("Enter")) {
+        s.phase = "pre_snap";
+        s.phaseTimer = 0;
+        return;
+      }
+      if (s.phaseTimer > 1.2) {
+        s.phase = "pre_snap";
+        s.phaseTimer = 0;
+      }
+    } else {
+      if (s.phaseTimer > 0.5) {
+        s.phase = "pre_snap";
+        s.phaseTimer = 0;
+      }
+    }
+  }
+
   // ─── PHASE: COIN TOSS ────────────────────────────────
   private doCoinToss(dt: number) {
     const s = this.state;
+    // Phase A: waiting for user to call heads or tails — no timer advance
+    if (!s.coinTossUserPick) return;
+
     s.phaseTimer += dt;
+
+    // Phase B: coin flipping — resolve winner after 1.2 s
     if (s.phaseTimer > 1.2 && !s.coinTossWinner) {
-      s.coinTossWinner = Math.random() < 0.5 ? "home" : "away";
-      s.possession = s.coinTossWinner;
-      s.kickingTeam = s.coinTossWinner === "home" ? "away" : "home";
+      const result = Math.random() < 0.5 ? "heads" : "tails";
+      const userWon = result === s.coinTossUserPick;
+      s.coinTossWinner = userWon
+        ? s.controlledTeam
+        : s.controlledTeam === "home"
+          ? "away"
+          : "home";
+      if (!userWon) {
+        // CPU always elects to receive
+        s.coinTossElect = "receive";
+        s.possession = s.coinTossWinner;
+        s.kickingTeam = s.coinTossWinner === "home" ? "away" : "home";
+      }
     }
+
+    // Phase D: election resolved — advance on Space/Enter or after 6 s
     if (
       s.coinTossWinner &&
-      (s.phaseTimer > 4.5 || this.keysJP.has(" ") || this.keysJP.has("Enter"))
+      s.coinTossElect &&
+      (s.phaseTimer > 6.0 ||
+        this.keysJP.has(" ") ||
+        this.keysJP.has("Enter"))
     ) {
       s.phase = "kickoff";
       s.phaseTimer = 0;
@@ -3402,10 +3493,15 @@ export class GameEngine {
   }
   private endKickoff() {
     const s = this.state;
-    s.fieldPosition = 20;
+    // Vary the return starting position: short kick 25-35, deep kick 15-25
+    const deepKick = Math.random() < 0.45;
+    const returnYards = deepKick
+      ? 15 + Math.floor(Math.random() * 11)   // 15–25 (touchback territory)
+      : 25 + Math.floor(Math.random() * 11);   // 25–35 (normal return)
+    s.fieldPosition = returnYards;
     s.down = 1;
     s.distance = 10;
-    s.firstDownMarker = 30;
+    s.firstDownMarker = returnYards + 10;
     s.phase = "play_call";
     s.phaseTimer = 0;
     this.players = [];
@@ -5563,6 +5659,12 @@ export class GameEngine {
           const ip = this.intercept(p, carrier, spd * 0.9, ds.pursuit);
           const yOff = isRunPlay ? (p.id % 2 === 0 ? -28 : 28) : 0;
           this.moveToward(p, ip.x, ip.y + yOff, spd * 0.9, dt);
+        } else {
+          // No carrier yet (pass play, QB still in pocket): drop into zone
+          const QB = this.players.find(q => q.role === "QB" && q.isOffense);
+          const zoneX = QB ? QB.x + 55 : PF_X0 + this.state.fieldPosition * YARD + 80;
+          const zoneY = p.y < FH / 2 ? FH * 0.34 : FH * 0.66;
+          this.moveToward(p, zoneX, zoneY, spd * 0.52, dt);
         }
       } else if (p.role === "CB") {
         const cid = p.coverTarget,
@@ -5580,6 +5682,19 @@ export class GameEngine {
         } else if (carrier) {
           const ip = this.intercept(p, carrier, spd * 0.88, ds.pursuit);
           this.moveToward(p, ip.x, ip.y, spd * 0.88, dt);
+        } else {
+          // No ball in air, no carrier: track deepest threat / play centerfield
+          const deepThreat = this.players
+            .filter(q => q.isOffense && !q.isTackled &&
+              (q.role === "WR" || q.role === "TE") && q.routeActive)
+            .sort((a, b) => b.x - a.x)[0];
+          if (deepThreat) {
+            this.moveToward(p, deepThreat.x - 28, deepThreat.y, spd * 0.68, dt);
+          } else {
+            // Centerfield: drift to deep coverage zone
+            const deepX = PF_X0 + this.state.fieldPosition * YARD + 195;
+            this.moveToward(p, deepX, FH / 2, spd * 0.42, dt);
+          }
         }
       }
     }
@@ -6683,6 +6798,7 @@ export class GameEngine {
     this.rPlayerOutBanner();
     if (this.state.showStats) this.rStatsOverlay();
     if (ph === "play_call") this.rPlayCall();
+    else if (ph === "huddle") this.rHuddle();
     else if (ph === "pre_snap") this.rPreSnap();
     else if (ph === "pass_mode") this.rPassMode();
     else if (ph === "result") this.rResult();
@@ -10779,25 +10895,72 @@ export class GameEngine {
 
   // ─── COIN TOSS ───────────────────────────────────────
   private rCoinToss() {
-    const ctx = this.ctx,
-      s = this.state;
+    const ctx = this.ctx, s = this.state;
     const grad = ctx.createLinearGradient(0, 0, 0, CH);
     grad.addColorStop(0, "#080c14");
     grad.addColorStop(1, "#101828");
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, CW, CH);
+
     ctx.fillStyle = "#FFE500";
     ctx.font = 'bold 28px "Courier New",monospace';
     ctx.textAlign = "center";
     ctx.fillText("COIN TOSS", CW / 2, 60);
-    const t = s.phaseTimer,
-      cx2 = CW / 2,
-      cy2 = 200;
+
+    const t = s.phaseTimer;
+    const cx2 = CW / 2, cy2 = 190;
+
+    // ── Phase A: waiting for user to pick H/T ──────────────────────────
+    if (!s.coinTossUserPick) {
+      // Static coin
+      ctx.fillStyle = "#c8a020";
+      ctx.beginPath();
+      ctx.ellipse(cx2, cy2, 48, 32, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#fff8";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(cx2, cy2, 48, 32, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = "#fff";
+      ctx.font = 'bold 20px "Courier New",monospace';
+      ctx.fillText("?", cx2, cy2 + 7);
+
+      ctx.fillStyle = "#cce0ff";
+      ctx.font = '16px "Courier New",monospace';
+      ctx.fillText("Call it! Pick your side:", cx2, 272);
+
+      // HEADS button
+      const bty = 285, bh = 44;
+      ctx.fillStyle = "#1a3a6a";
+      (ctx as any).roundRect ? ctx.beginPath() : ctx.beginPath();
+      ctx.roundRect(cx2 - 180, bty, 155, bh, 8);
+      ctx.fill();
+      ctx.strokeStyle = "#4488cc";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = "#88ccff";
+      ctx.font = 'bold 17px "Courier New",monospace';
+      ctx.fillText("HEADS", cx2 - 102, bty + 28);
+
+      // TAILS button
+      ctx.fillStyle = "#1a3a6a";
+      ctx.beginPath();
+      ctx.roundRect(cx2 + 25, bty, 155, bh, 8);
+      ctx.fill();
+      ctx.strokeStyle = "#4488cc";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = "#88ccff";
+      ctx.font = 'bold 17px "Courier New",monospace';
+      ctx.fillText("TAILS", cx2 + 102, bty + 28);
+      return;
+    }
+
+    // ── Phase B/C/D: coin flipping ──────────────────────────────────────
     const ry = s.coinTossWinner ? 32 : Math.abs(Math.sin(t * 8)) * 32 + 4;
     const coinColor = s.coinTossWinner
-      ? s.coinTossWinner === "home"
-        ? s.homeTeam.primary
-        : s.awayTeam.primary
+      ? s.coinTossWinner === "home" ? s.homeTeam.primary : s.awayTeam.primary
       : "#c8a020";
     ctx.fillStyle = coinColor;
     ctx.beginPath();
@@ -10813,35 +10976,133 @@ export class GameEngine {
       ctx.font = 'bold 18px "Courier New",monospace';
       ctx.fillText("?", cx2, cy2 + 7);
     }
-    if (s.coinTossWinner) {
-      const winner = s.coinTossWinner === "home" ? s.homeTeam : s.awayTeam;
-      const receiver = s.possession === "home" ? s.homeTeam : s.awayTeam;
-      const kicker2 = s.kickingTeam === "home" ? s.homeTeam : s.awayTeam;
-      const a = Math.min(1, (t - 1.2) * 2);
-      ctx.globalAlpha = a;
-      ctx.fillStyle = winner.secondary;
-      ctx.font = 'bold 20px "Courier New",monospace';
-      ctx.fillText(`${winner.name.toUpperCase()} WINS THE TOSS!`, CW / 2, 295);
+
+    ctx.fillStyle = "#8899aa";
+    ctx.font = '13px "Courier New",monospace';
+    ctx.fillText(`You called: ${s.coinTossUserPick.toUpperCase()}`, cx2, 242);
+
+    if (!s.coinTossWinner) return;
+
+    const userWon = s.coinTossWinner === s.controlledTeam;
+    const winner = s.coinTossWinner === "home" ? s.homeTeam : s.awayTeam;
+    const a = Math.min(1, (t - 1.2) * 2);
+    ctx.globalAlpha = a;
+
+    ctx.fillStyle = userWon ? "#FFE500" : winner.secondary;
+    ctx.font = 'bold 20px "Courier New",monospace';
+    ctx.fillText(
+      userWon ? "🏆 YOU WIN THE TOSS!" : `${winner.name.toUpperCase()} WINS THE TOSS!`,
+      cx2, 275
+    );
+
+    if (userWon && !s.coinTossElect) {
+      // ── Phase C: user picks receive or kick ───────────────────────────
+      ctx.globalAlpha = 1;
       ctx.fillStyle = "#cce0ff";
       ctx.font = '14px "Courier New",monospace';
-      ctx.fillText("They elect to RECEIVE", CW / 2, 328);
-      ctx.fillStyle = "#aaa";
-      ctx.font = '13px "Courier New",monospace';
-      ctx.fillText(
-        `${receiver.name} receives · ${kicker2.name} kicks`,
-        CW / 2,
-        355,
-      );
+      ctx.fillText("Your choice:", cx2, 308);
+
+      const bty = 320, bh = 44;
+      // RECEIVE
+      ctx.fillStyle = "#1a4a2a";
+      ctx.beginPath();
+      ctx.roundRect(cx2 - 185, bty, 158, bh, 8);
+      ctx.fill();
+      ctx.strokeStyle = "#44cc88";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = "#88ffcc";
+      ctx.font = 'bold 15px "Courier New",monospace';
+      ctx.fillText("RECEIVE", cx2 - 107, bty + 28);
+
+      // KICK
+      ctx.fillStyle = "#4a1a1a";
+      ctx.beginPath();
+      ctx.roundRect(cx2 + 27, bty, 158, bh, 8);
+      ctx.fill();
+      ctx.strokeStyle = "#cc4444";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = "#ffcccc";
+      ctx.font = 'bold 15px "Courier New",monospace';
+      ctx.fillText("KICK", cx2 + 107, bty + 28);
+    } else if (s.coinTossElect) {
+      // ── Phase D: summary ─────────────────────────────────────────────
+      const receiver = s.possession === "home" ? s.homeTeam : s.awayTeam;
+      const kicker2 = s.kickingTeam === "home" ? s.homeTeam : s.awayTeam;
+      ctx.fillStyle = "#cce0ff";
+      ctx.font = '14px "Courier New",monospace';
+      ctx.fillText(`${receiver.name} receives · ${kicker2.name} kicks`, cx2, 312);
       ctx.fillStyle = "#00ddff";
       ctx.font = 'bold 12px "Courier New",monospace';
       const ctrl = s.controlledTeam === "home" ? s.homeTeam : s.awayTeam;
-      ctx.fillText(`YOU CONTROL: ${ctrl.name.toUpperCase()}`, CW / 2, 390);
+      ctx.fillText(`YOU CONTROL: ${ctrl.name.toUpperCase()}`, cx2, 340);
       ctx.globalAlpha = 0.5 + Math.sin(t * 4) * 0.25;
       ctx.fillStyle = "#FFE500";
       ctx.font = '11px "Courier New",monospace';
-      ctx.fillText("[SPACE / CLICK] to continue to KICKOFF", CW / 2, 440);
-      ctx.globalAlpha = 1;
+      ctx.fillText("[SPACE / CLICK] to continue to KICKOFF", cx2, 395);
+    } else {
+      // ── CPU won — auto-elects receive ────────────────────────────────
+      const receiver = s.possession === "home" ? s.homeTeam : s.awayTeam;
+      const kicker2 = s.kickingTeam === "home" ? s.homeTeam : s.awayTeam;
+      ctx.fillStyle = "#cce0ff";
+      ctx.font = '14px "Courier New",monospace';
+      ctx.fillText("They elect to RECEIVE", cx2, 308);
+      ctx.fillStyle = "#aaa";
+      ctx.font = '13px "Courier New",monospace';
+      ctx.fillText(`${receiver.name} receives · ${kicker2.name} kicks`, cx2, 335);
+      ctx.fillStyle = "#00ddff";
+      ctx.font = 'bold 12px "Courier New",monospace';
+      const ctrl = s.controlledTeam === "home" ? s.homeTeam : s.awayTeam;
+      ctx.fillText(`YOU CONTROL: ${ctrl.name.toUpperCase()}`, cx2, 362);
+      ctx.globalAlpha = 0.5 + Math.sin(t * 4) * 0.25;
+      ctx.fillStyle = "#FFE500";
+      ctx.font = '11px "Courier New",monospace';
+      ctx.fillText("[SPACE / CLICK] to continue to KICKOFF", cx2, 415);
     }
+    ctx.globalAlpha = 1;
+  }
+
+  // ─── PHASE: HUDDLE ───────────────────────────────────
+  private rHuddle() {
+    const ctx = this.ctx, s = this.state;
+    const t = s.phaseTimer;
+    const play = s.selectedPlay;
+
+    // Bottom banner gradient
+    const grad = ctx.createLinearGradient(0, CH - 130, 0, CH);
+    grad.addColorStop(0, "rgba(0,0,0,0)");
+    grad.addColorStop(1, "rgba(0,0,20,0.90)");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, CH - 130, CW, 130);
+
+    // Play name
+    if (play) {
+      ctx.fillStyle = "#FFE500";
+      ctx.font = 'bold 22px "Courier New",monospace';
+      ctx.textAlign = "center";
+      ctx.fillText(play.name.toUpperCase(), CW / 2, CH - 75);
+      ctx.fillStyle = "#88aacc";
+      ctx.font = '12px "Courier New",monospace';
+      ctx.fillText(play.isRun ? "■ RUN PLAY" : "● PASS PLAY", CW / 2, CH - 55);
+    }
+
+    // Skip hint (fades in)
+    const alpha = Math.min(1, t * 4);
+    ctx.globalAlpha = alpha * (0.45 + Math.sin(t * 5) * 0.2);
+    ctx.fillStyle = "#aabbdd";
+    ctx.font = '11px "Courier New",monospace';
+    ctx.fillText("[SPACE] to snap", CW / 2, CH - 22);
+    ctx.globalAlpha = 1;
+
+    // HUDDLE indicator top-left (blinks)
+    if (Math.sin(t * 7) > 0) {
+      ctx.fillStyle = "#FFE500";
+      ctx.font = 'bold 13px "Courier New",monospace';
+      ctx.textAlign = "left";
+      ctx.fillText("● HUDDLE", 18, 38);
+    }
+    ctx.textAlign = "center";
   }
 
   // ─── KICK METER ──────────────────────────────────────
@@ -12247,6 +12508,9 @@ export class GameEngine {
     if (s.phaseTimer > 4.5 || skip) {
       s.phase = "coin_toss";
       s.phaseTimer = 0;
+      s.coinTossWinner = null;
+      s.coinTossUserPick = null;
+      s.coinTossElect = null;
       this.introSmoke = [];
     }
   }
