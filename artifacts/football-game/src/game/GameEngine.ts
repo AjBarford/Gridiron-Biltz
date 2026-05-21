@@ -711,6 +711,13 @@ export class GameEngine {
   // Set of injured players keyed `${'home'|'away'}|${role}|${num}` — they sit out the rest of the game.
   private injuredOut: Set<string> = new Set();
 
+  // Cross-play fatigue map: key = `${teamSide}|${role}|${num}`, value = stamina 22-100.
+  // Drains each play by position; cleared at game start (coin_toss → kickoff).
+  private _playerFatigue: Map<string, number> = new Map();
+
+  // Hit severity [0-1] written by checkTackle(), consumed by the injury risk calc same frame.
+  private _lastHitSeverity = 0;
+
   // ─── REPLAY SYSTEM ──────────────────────────────────────
   // Ring buffer of player+ball snapshots captured during gameplay.
   // After a TD or sack we re-play the last few seconds at 0.7× speed
@@ -1202,6 +1209,10 @@ export class GameEngine {
       this._endTunnelEntrance();
     }
     if (ph === "coin_toss" && this.state.coinTossWinner) {
+      // New game starts here — clear per-game fatigue and injured-out list
+      this._playerFatigue.clear();
+      this.injuredOut.clear();
+      this._lastHitSeverity = 0;
       this.state.phase = "kickoff";
       this.state.phaseTimer = 0;
     }
@@ -2029,7 +2040,7 @@ export class GameEngine {
         animFrame: 0,
         animTimer: 0,
         style,
-        stamina: 100,
+        stamina: this._playerFatigue.get(`${teamSide}|${role}|${playerNum}`) ?? 100,
         tc,
         age:10-66,
         ac,
@@ -3495,13 +3506,26 @@ export class GameEngine {
         const oppScore = s.possession === "home" ? s.awayScore : s.homeScore;
         const diff = ourScore - oppScore;
         const lateGame = s.quarter >= 4;
-        // Base go-for-it chance from aggression, modified by distance + situation
-        let goChance = aggr / 100;            // 0.66 NEP/CAP → 0.90 NYG → 0.96 DET
-        if (s.distance >= 5) goChance *= 0.45; // long yardage hurts
-        if (s.distance <= 2) goChance *= 1.30; // short yardage easy call
-        if (lateGame && diff <= -7) goChance = Math.max(goChance, 0.85); // desperate
-        if (lateGame && diff >= 7) goChance *= 0.40;                     // closing out
-        goChance = clamp(goChance, 0.05, 0.97);
+        // 4th Down Decision Formula (spec):
+        // Score = (WinProbGain×0.5) + (CoachAggression×0.2) + (FieldPosFactor×0.2) − (TurnoverRisk×0.3)
+        // Score > ~0.5 → go for it
+        const winProbGain = clamp(
+          (s.fieldPosition / 100) *
+          Math.max(0, 1 - s.distance / 15) *
+          (lateGame && diff <= -7 ? 1.4 : 1.0),   // desperation multiplier
+          0, 1
+        );
+        const fieldPosFactor = s.fieldPosition / 100;
+        const turnoverRisk   = clamp(s.distance / 12, 0, 1);
+        const situMod        = (lateGame && diff >= 7) ? -0.25 : 0; // protecting lead → kick
+        const fourthScore =
+          winProbGain * 0.5 +
+          (aggr / 100) * 0.2 +
+          fieldPosFactor * 0.2 -
+          turnoverRisk * 0.3 +
+          situMod;
+        // Small noise keeps it unpredictable (±4%)
+        const goChance = clamp(fourthScore + (Math.random() - 0.5) * 0.08, 0.03, 0.97);
         // Single roll. If we don't "go", deterministically pick FG vs punt:
         //   - FG if in FG range
         //   - else punt if not in opponent territory deep enough (< own 45 = fieldPos < 55)
@@ -4507,6 +4531,17 @@ export class GameEngine {
         // SMFE Phase D — sideline penalty (toe-tap territory): -8% across the board
         if (isSideline) catchProb = clamp(catchProb - 0.08, 0.05, 0.97);
 
+        // ── Momentum OVR modifier ──
+        // Offensive team at high momentum gets a catch probability lift (up to +8%).
+        // Defensive team at high momentum makes catches harder (down to -8%).
+        // Net swing is ±8% over the full momentum delta range.
+        {
+          const offMom = s.possession === 'home' ? s.momentumHome : s.momentumAway;
+          const defMom = s.possession === 'home' ? s.momentumAway : s.momentumHome;
+          const momBonus = (offMom - defMom) / 100 * 0.08;
+          catchProb = clamp(catchProb + momBonus, 0.04, 0.97);
+        }
+
         if (Math.random() < catchProb) {
           bestRec.isCarrier = true;
           bestRec.isUserControlled = userOnOffense;
@@ -4854,18 +4889,29 @@ export class GameEngine {
       }
     }
 
-    // ── Injury chance: ~2% per play on tackled non-QB carriers ──
+    // ── Risk-based injury system: InjuryChance = HitSeverity × Fatigue × Durability × PositionRisk ──
     {
       const c = this.players.find((p) => p.isCarrier && p.isTackled);
-      if (c && c.role !== "QB" && Math.random() < 0.02) {
-        const team = c.isOffense ? s.possession : (s.possession === "home" ? "away" : "home");
-        const teamName = team === "home" ? s.homeTeam.abbr : s.awayTeam.abbr;
-        s.playerOutText = `🚑 ${teamName} ${c.role} #${c.number} ${c.name} has left the game`;
-        s.playerOutTimer = 4.5;
-        // Mark this jersey as out so they don't appear on the next snap
-        this.injuredOut.add(`${team}|${c.role}|${c.number}`);
+      if (c && c.role !== "QB") {
+        // Position risk multiplier (heavy-contact positions are most vulnerable)
+        const POS_RISK: Record<string, number> = { RB: 1.5, LB: 1.4, DL: 1.2, WR: 1.1, TE: 1.1 };
+        const injDurability = rate(c, 'inj', 70);                          // higher = more durable
+        const injBase = Math.max(0.15, 1 - injDurability / 100);           // 0.15 (elite) → 0.65 (fragile)
+        const fatigueFactor = 1 + Math.max(0, (60 - c.stamina) / 60);     // spikes below 60 stamina
+        const posRisk = POS_RISK[c.role] ?? 1.0;
+        const hitSev = this._lastHitSeverity;                               // 0.2-1.0 from checkTackle
+        const injChance = clamp(injBase * fatigueFactor * posRisk * hitSev * 0.10, 0, 0.22);
+        if (Math.random() < injChance) {
+          const team = c.isOffense ? s.possession : (s.possession === "home" ? "away" : "home");
+          const teamName = team === "home" ? s.homeTeam.abbr : s.awayTeam.abbr;
+          s.playerOutText = `🚑 ${teamName} ${c.role} #${c.number} ${c.name} has left the game`;
+          s.playerOutTimer = 4.5;
+          this.injuredOut.add(`${team}|${c.role}|${c.number}`);
+        }
       }
     }
+    // ── Drain per-play fatigue for all active players ──
+    this._drainPostPlayFatigue();
     // Check for penalty flag
     const pen = this.checkPenalty(gainYds);
     if (pen) {
@@ -6151,6 +6197,15 @@ export class GameEngine {
   private checkTackle() {
     const carrier = this.players.find((p) => p.isCarrier && !p.isTackled);
     if (!carrier) return;
+    const s = this.state;
+    // Defensive coach style affects tackling effectiveness
+    const defTeamSide: 'home' | 'away' = carrier.isOffense === (s.possession === 'home') ? 'away' : 'home';
+    const dTeamObj = defTeamSide === 'home' ? s.homeTeam : s.awayTeam;
+    const dCoachStyle = ROSTER_DB_2026[dTeamObj.abbr]?.coaching?.def ?? 'Zone Coverage';
+    const styleBonus = dCoachStyle === 'Blitz Heavy' ? 0.06 : dCoachStyle === 'Zone Coverage' ? -0.03 : 0;
+    // Defensive momentum bonus: high momentum → defenders tackle more reliably (up to +6%)
+    const dMom = defTeamSide === 'home' ? s.momentumHome : s.momentumAway;
+    const tackleMomBonus = dMom > 50 ? (dMom - 50) / 50 * 0.06 : 0;
     for (const def of this.players.filter(
       (p) => !p.isOffense && !p.isTackled,
     )) {
@@ -6158,6 +6213,8 @@ export class GameEngine {
       const defSpd = Math.sqrt(def.vx ** 2 + def.vy ** 2);
       const wRatio = def.weight / carrier.weight;
       const tackle = wRatio * (0.55 + (defSpd / (carrier.maxSpeed + 1)) * 0.45);
+      // Store hit severity for risk-based injury calculation this frame
+      this._lastHitSeverity = clamp(defSpd / Math.max(carrier.maxSpeed, 1), 0.2, 1.0);
       // Tank momentum-based break: faster = higher break chance (up to 55% at full speed)
       if (carrier.style === "Tank") {
         const speedRatio = clamp(
@@ -6191,7 +6248,7 @@ export class GameEngine {
       const boostBonus = def.boostTimer > 0 ? 0.10 : 0;
       // Hit-Stick: active timing window guarantees the tackle attempt clears the threshold
       const isHitStick = def.hitStickTimer > 0;
-      if (tackle + boostBonus > 0.38 || isHitStick) {
+      if (tackle + boostBonus + tackleMomBonus + styleBonus > 0.38 || isHitStick) {
         // Classify the tackle type (wrap=default, hitstick/dive/shoulder = special)
         let tackleType: 'wrap' | 'hitstick' | 'dive' | 'shoulder' = 'wrap';
         if (isHitStick) tackleType = 'hitstick';
@@ -8038,6 +8095,56 @@ export class GameEngine {
     ctx.fillStyle = "#000";
     ctx.font = 'bold 14px "Courier New",monospace';
     ctx.fillText("PLAY AGAIN  [CLICK]", CW / 2, CH / 2 + 119);
+
+    // ── POST-GAME STANDOUTS ──────────────────────────────────────────────
+    const allStats = Object.values(s.gameStats);
+    if (allStats.length > 0) {
+      const topQB = allStats
+        .filter(l => l.role === 'QB' && l.passAtt > 0)
+        .sort((a, b) => b.passYds - a.passYds)[0];
+      const topRusher = allStats
+        .filter(l => l.rushAtt > 0)
+        .sort((a, b) => b.rushYds - a.rushYds)[0];
+      const topRec = allStats
+        .filter(l => l.rec > 0)
+        .sort((a, b) => b.recYds - a.recYds)[0];
+      const topDef = allStats
+        .filter(l => (l.tackles + l.sacks) > 0)
+        .sort((a, b) => (b.tackles + b.sacks * 2) - (a.tackles + a.sacks * 2))[0];
+
+      const SX = CW / 2, SY = CH / 2 + 148;
+      const panelH = 12 + [topQB, topRusher, topRec, topDef].filter(Boolean).length * 14;
+      ctx.fillStyle = 'rgba(0,0,0,0.72)';
+      ctx.fillRect(SX - 220, SY - 4, 440, panelH + 4);
+      ctx.strokeStyle = '#333';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(SX - 220, SY - 4, 440, panelH + 4);
+
+      ctx.font = 'bold 8px "Courier New",monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#FFE500';
+      ctx.fillText('GAME STANDOUTS', SX, SY + 7);
+
+      const standRow = (icon: string, label: string, name: string, stat: string, y: number) => {
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#888';
+        ctx.font = '8px "Courier New",monospace';
+        ctx.fillText(`${icon} ${label}`, SX - 215, y);
+        ctx.fillStyle = '#eee';
+        ctx.fillText(name, SX - 150, y);
+        ctx.textAlign = 'right';
+        ctx.fillStyle = '#FFE500';
+        ctx.font = 'bold 8px "Courier New",monospace';
+        ctx.fillText(stat, SX + 215, y);
+        ctx.textAlign = 'center';
+      };
+
+      let ry = SY + 20;
+      if (topQB)     { standRow('★', 'QB ', topQB.name,    `${topQB.passYds}YDS  ${topQB.passTD}TD  ${topQB.passInt}INT`, ry); ry += 14; }
+      if (topRusher) { standRow('▶', 'RUN', topRusher.name, `${topRusher.rushYds}YDS  ${topRusher.rushTD}TD`, ry); ry += 14; }
+      if (topRec)    { standRow('●', 'REC', topRec.name,    `${topRec.recYds}YDS  ${topRec.rec}REC  ${topRec.recTD}TD`, ry); ry += 14; }
+      if (topDef)    { standRow('■', 'DEF', topDef.name,    `${topDef.tackles}TK  ${topDef.sacks}SK  ${topDef.ints}INT`, ry); }
+    }
   }
 
   private rPause() {
@@ -12571,6 +12678,32 @@ export class GameEngine {
   // ═══════════════════════════════════════════════════════
   //  HELPERS — momentum, refs, celebrations, persistence
   // ═══════════════════════════════════════════════════════
+
+  /**
+   * Drain per-play fatigue for every player on the current snap.
+   * Stored in `_playerFatigue` (persists across plays within a game).
+   * Heavier-contact roles drain faster; carriers/tackled players drain extra.
+   * Called once at the end of every play result.
+   */
+  private _drainPostPlayFatigue() {
+    const DRAIN: Partial<Record<string, number>> = {
+      QB: 5, RB: 18, WR: 12, TE: 10,
+      C: 8, LG: 8, RG: 8, LT: 8, RT: 8,
+      LB: 15, DL: 12, CB: 10, S: 8,
+    };
+    const s = this.state;
+    for (const p of this.players) {
+      // Determine which side this player is on
+      const teamSide: 'home' | 'away' =
+        p.isOffense === (s.possession === 'home') ? 'home' : 'away';
+      const key = `${teamSide}|${p.role}|${p.number}`;
+      const baseDrain = DRAIN[p.role] ?? 8;
+      // Ball carrier and tackled players took the biggest physical hit
+      const extra = (p.isCarrier || p.isTackled) ? 5 : 0;
+      const cur = this._playerFatigue.get(key) ?? 100;
+      this._playerFatigue.set(key, Math.max(22, cur - baseDrain - extra));
+    }
+  }
 
   /** Add momentum to one team. When the meter fills, trigger Heat Check. */
   private addMomentum(team: 'home' | 'away', pts: number) {

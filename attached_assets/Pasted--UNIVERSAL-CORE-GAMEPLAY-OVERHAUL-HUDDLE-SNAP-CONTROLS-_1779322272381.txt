@@ -1,0 +1,349 @@
+
+🏈 UNIVERSAL CORE GAMEPLAY OVERHAUL (HUDDLE, SNAP, CONTROLS, KICKOFFS, COIN TOSS)
+
+🚨 CRITICAL RULE (NON-NEGOTIABLE)
+
+All systems below must function universally across every mode:
+
+* Play Now
+* Franchise
+* Career
+* Practice (when applicable)
+* Multiplayer (if enabled)
+
+No mode-specific rewrites unless explicitly stated. All mechanics share the same core engine.
+
+⸻
+
+🧍 1. HUDDLE + SNAP SYSTEM (REAL FOOTBALL FLOW)
+
+🎯 GOAL
+
+Replace instant snap gameplay with a structured pre-snap sequence that mirrors real NFL pacing and retro football games.
+
+⸻
+
+🧠 GAME FLOW
+
+Play Selected
+   ↓
+Offense Huddle Phase
+   ↓
+Break Huddle Animation
+   ↓
+Players Jog to Positions
+   ↓
+Defense Aligns
+   ↓
+Pre-Snap Adjustment Window
+   ↓
+User Snap Input
+   ↓
+Play Begins (Physics + AI Active)
+
+⸻
+
+🟦 HUDDLE PHASE
+
+* Offense gathers around QB after play selection
+* 1–2 second animation (skippable in settings)
+* Optional play art display (toggle setting)
+* Coach AI may override play in Franchise/Career (if enabled)
+
+⸻
+
+🟨 ALIGNMENT PHASE
+
+* Players move into assigned positions
+* Defensive AI mirrors offensive formation
+* Motion allowed if already supported in engine
+
+⸻
+
+🟥 PRE-SNAP CONTROL WINDOW
+
+User can:
+
+* Flip play direction (if supported)
+* Call audibles (if system exists)
+* Adjust hot routes (simplified version allowed)
+* Shift formation (left/right/inside/outside)
+
+⸻
+
+🟩 SNAP SYSTEM
+
+Supported inputs:
+
+* PC: Space / Enter
+* Controller: A / X
+* Mobile: Dedicated SNAP button
+
+Rules:
+
+* Snap only works when both teams are set
+* Snap triggers full AI + physics activation
+* No auto-snap unless optional setting is enabled
+
+⸻
+
+🎮 2. IMPROVED PLAYER CONTROL SYSTEM (GLOBAL FIX)
+
+🎯 GOAL
+
+Fix inconsistent input, missed controls, and mobile responsiveness issues.
+
+⸻
+
+⚙️ INPUT ARCHITECTURE (MANDATORY FIX)
+
+All input MUST go through a unified system:
+
+InputManager → GameActionMapper → PlayerController
+
+No direct UI-to-game logic bypass is allowed.
+
+⸻
+
+🕹️ PC CONTROLS
+
+* WASD → movement
+* Shift → sprint
+* Space → context action (catch / tackle / jump)
+
+⸻
+
+📱 MOBILE CONTROLS (FIXED SYSTEM)
+
+REQUIRED SYSTEM:
+
+* Virtual joystick (left side)
+* Action buttons (right side)
+* Smooth drag movement (NOT tap-only)
+
+⸻
+
+MOBILE BUTTONS
+
+* 🏃 Sprint
+* 🏈 Catch / Interact
+* 🛡️ Tackle / Hit
+* 🎯 Pass / Throw
+* 🔄 Switch Player
+
+⸻
+
+⚠️ MOBILE RELIABILITY FIXES
+
+* Minimum touch hitbox: 48px
+* Input buffering (prevents missed taps)
+* Debounce system (100–150ms)
+* No double-tap dependency
+* Joystick supports:
+    * diagonal movement
+    * smooth acceleration
+    * snap release control
+
+⸻
+
+🔁 PLAYER SWITCHING FIX
+
+* Always selects nearest valid player
+* Instant response (no delay)
+* No timing-based switching requirement
+
+⸻
+
+🏈 3. KICKOFF + RETURN SYSTEM (FULL SPECIAL TEAMS)
+
+🎯 GOAL
+
+Add full kickoff gameplay loop with return logic.
+
+⸻
+
+🟢 KICKOFF FLOW
+
+Coin Toss Result
+   ↓
+Kick / Receive Decision
+   ↓
+Kickoff Setup
+   ↓
+Kick Animation
+   ↓
+Ball Physics Flight
+   ↓
+Catch / Bounce Decision
+   ↓
+Return Play Begins
+
+⸻
+
+🏈 KICK INPUT SYSTEM
+
+* Hold = power charge
+* Release = kick execution
+
+Kick Types:
+
+* Normal kick
+* Squib kick
+* Onside kick
+
+⸻
+
+🧠 KICK PHYSICS
+
+Ball influenced by:
+
+* Power rating
+* Kick accuracy
+* Wind/weather (if enabled)
+* Arc height
+* Spin
+
+⸻
+
+🏃 RETURNER AI
+
+Returners must:
+
+* Decide fair catch vs return
+* Follow blockers
+* Identify lanes dynamically
+* Cut based on pursuit angles
+* Prioritize ball security
+
+⸻
+
+🧱 COVER TEAM AI
+
+* Maintain lane discipline
+* Use pursuit angles
+* Contain edges
+* Tackle priority on returner
+* Prevent broken returns through spacing AI
+
+⸻
+
+🪙 4. COIN TOSS SYSTEM (USER CONTROLLED)
+
+🎯 GOAL
+
+Make coin toss interactive and strategic.
+
+⸻
+
+🪙 FLOW
+
+Coin Flip Animation
+   ↓
+User chooses Heads or Tails
+   ↓
+Result revealed
+   ↓
+Winner selects:
+   - Receive
+   - Kick
+   - Direction
+   - Deferral (optional)
+
+⸻
+
+🧠 CPU LOGIC
+
+CPU will:
+
+* Prefer receiving first
+* Kick only under strategic conditions
+* Choose direction based on wind/field position
+* Make realistic NFL-style decisions
+
+⸻
+
+🧠 5. AI DEFENSIVE IMPROVEMENTS (REQUIRED BEHAVIOR FIX)
+
+🚨 FIXED PROBLEMS:
+
+* Linebackers standing idle
+* Safeties not reacting
+* Slow pursuit logic
+
+⸻
+
+🧱 LINEBACKER AI RULE
+
+Linebackers MUST ALWAYS be in a state:
+
+* Run support
+* Zone drop
+* Blitz assignment
+* Spy assignment
+
+NO IDLE STATE ALLOWED
+
+if linebacker.state == "idle":
+    linebacker.state = "zoneDrop"
+
+⸻
+
+🛡️ SAFETY AI RULE
+
+Safeties must:
+
+* Track deepest threat at all times
+* React immediately when ball is thrown
+* Move into run support if no deep threat exists
+
+if ballInAir:
+    state = "trackBall"
+else if runDetected:
+    state = "runSupport"
+else:
+    maintainZone()
+
+⸻
+
+⚡ DEFENSIVE SPEED REACTION FIX
+
+* Reduce delay in pursuit triggers
+* Increase awareness radius
+* Improve angle pursuit logic
+* No “late reaction standing still” behavior
+
+⸻
+
+🔧 6. SYSTEM INTEGRATION RULES
+
+These systems must integrate with:
+
+* Existing play calling system
+* AI coaching system
+* Physics engine
+* Player switching system
+* Save system
+* Franchise progression
+
+⸻
+
+🚫 MUST NOT BREAK
+
+* Pause menu
+* Existing animations
+* Game saves
+* Franchise data
+* UI layout
+
+⸻
+
+🏆 FINAL DESIGN GOAL
+
+After implementation, the game must feel like:
+
+* “Football has real pre-snap flow now”
+* “Controls work perfectly on every device”
+* “Kickoffs feel like real NFL special teams plays”
+* “Coin toss decisions actually matter”
+* “Defenders always react like real football players”
+* “Nothing feels instant, broken, or unresponsive anymore”
