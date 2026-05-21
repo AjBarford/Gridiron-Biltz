@@ -158,7 +158,7 @@ import {
 import {
   type StaffProfile, type StaffRole, type StaffBackground, type StaffPersonality,
   type OffPhilosophy, type DefPhilosophy, type TeamIdentity, type ControlLevel,
-  type BodyType, type ClothingStyle, type FacialHair, type StaffAttributes,
+  type BodyType, type ClothingStyle, type FacialHair, type StaffAttributes, type StaffAppearance,
   STAFF_ROLE_LABEL, STAFF_ROLE_ICON, BACKGROUND_LABEL, PERSONALITY_LABEL,
   OFF_PHILO_LABEL, DEF_PHILO_LABEL, IDENTITY_LABEL, CONTROL_LABEL,
   BODY_LABEL, CLOTHING_LABEL, FACIAL_HAIR_LABEL,
@@ -698,6 +698,7 @@ export class GameEngine {
   // Coach editor
   private _cceView: 'team' | 'edit' = 'team';
   private _cceAbbr: string | null = null;
+  private _cceAppear: StaffAppearance = defaultStaffAppearance();
   // Roster saves screen
   private _rsvSlots: ReturnType<typeof getRosterSlots> = [];
   private _rsvEditIdx: number = -1;   // -1 = not naming a slot
@@ -16874,43 +16875,46 @@ export class GameEngine {
       ctx.fillText(`${fd4}  (${label4th})`, kx4 + 14, slY + 12);
 
       // ── IDENTITY SECTION ──────────────────────────────────────────────
-      const idY = 186;
-      ctx.fillStyle = 'rgba(212,175,55,0.30)'; ctx.fillRect(40, idY, CW - 80, 1);
+      ctx.fillStyle = 'rgba(212,175,55,0.30)'; ctx.fillRect(40, 186, CW - 80, 1);
       ctx.fillStyle = 'rgba(255,229,0,0.5)'; ctx.font = 'bold 9px Arial'; ctx.textAlign = 'left';
-      ctx.fillText('COACH IDENTITY', 62, idY + 13);
+      ctx.fillText('COACH IDENTITY', 62, 199);
 
-      // Portrait picker — 8 skin-tone circles
-      const SKIN_TONES = ['#FDBCB4','#F1C27D','#E0AC69','#C68642','#8D5524','#4A3728','#2C1B10','#F8D5C2'];
-      const curPortrait = ov.portrait ?? 0;
-      const circR = 15, circGap = 10;
-      const totalCW = SKIN_TONES.length * (circR * 2 + circGap) - circGap;
-      const c0x = CW / 2 - totalCW / 2 + circR;
-      const circY = idY + 40;
-      SKIN_TONES.forEach((color, i) => {
-        const cx2 = c0x + i * (circR * 2 + circGap);
-        // Shadow
-        ctx.fillStyle = 'rgba(0,0,0,0.3)';
-        ctx.beginPath(); ctx.arc(cx2 + 1, circY + 2, circR, 0, Math.PI * 2); ctx.fill();
-        // Face circle
-        ctx.fillStyle = color;
-        ctx.beginPath(); ctx.arc(cx2, circY, circR, 0, Math.PI * 2); ctx.fill();
-        // Selected ring
-        if (i === curPortrait) {
-          ctx.strokeStyle = '#FFE500'; ctx.lineWidth = 2.5;
-          ctx.beginPath(); ctx.arc(cx2, circY, circR + 4, 0, Math.PI * 2); ctx.stroke();
-          ctx.lineWidth = 1;
-        }
-        // Simple face — eyes
-        ctx.fillStyle = 'rgba(0,0,0,0.4)';
-        ctx.fillRect(cx2 - 5, circY - 5, 3, 3); ctx.fillRect(cx2 + 2, circY - 5, 3, 3);
-        // Chin arc
-        ctx.beginPath(); ctx.arc(cx2, circY + 3, 6, 0, Math.PI); ctx.fill();
-      });
+      // Live pixel-art portrait preview
+      const ap = staffAppearanceWithDefaults(this._cceAppear);
+      drawStaffPortrait(ctx, 40, 204, 80, 100, ap);
       ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.font = '8px Arial'; ctx.textAlign = 'center';
-      ctx.fillText('APPEARANCE', CW / 2, circY + circR + 13);
+      ctx.fillText('LIVE PREVIEW', 80, 200);
 
-      // HC Name text field
-      const nfY = idY + 80, nfX = CW / 2 - 180, nfW = 240, nfH = 26;
+      // Appearance cycler rows (8 rows × 28px, starting y=204)
+      const CY0 = 204, CY_GAP = 28, CLABX = 276, CBOXX = 280, CBOXW = 190, CBOXH = 24;
+      const HSN = ['Crew','Spikes','Side Part','Slick','Long','Buzz','Receding','Afro','Mohawk','Cornrows','Bold'];
+      const cyclerRows: [string, string][] = [
+        ['Skin Tone',   `Tone ${ap.skinTone + 1}`],
+        ['Hair Style',  HSN[ap.hairIdx] ?? `Style ${ap.hairIdx + 1}`],
+        ['Hair Color',  STAFF_HAIR_COLOR_LABEL[ap.hairColor ?? 'brown']],
+        ['Facial Hair', FACIAL_HAIR_LABEL[ap.facialHair]],
+        ['Accessory',   ACCESSORY_LABEL[ap.accessory ?? 'none']],
+        ['Eye Color',   STAFF_EYE_COLOR_LABEL[ap.eyeColor ?? 'brown']],
+        ['Eyebrow',     EYEBROW_LABEL[ap.eyebrowStyle ?? 'natural']],
+        ['Clothing',    CLOTHING_LABEL[ap.clothing]],
+      ];
+      cyclerRows.forEach(([label, value], i) => {
+        const ry = CY0 + i * CY_GAP;
+        ctx.fillStyle = 'rgba(255,255,255,0.40)'; ctx.font = '9px Arial'; ctx.textAlign = 'right';
+        ctx.fillText(label.toUpperCase(), CLABX, ry + 16);
+        ctx.fillStyle = 'rgba(255,255,255,0.08)';
+        ctx.beginPath(); ctx.roundRect(CBOXX, ry, CBOXW, CBOXH, 4); ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.18)'; ctx.lineWidth = 1; ctx.stroke();
+        ctx.fillStyle = '#aac8ff'; ctx.font = 'bold 12px Arial'; ctx.textAlign = 'center';
+        ctx.fillText('◄', CBOXX + 12, ry + 16);
+        ctx.fillStyle = '#fff'; ctx.font = 'bold 9px Arial';
+        ctx.fillText(value.toUpperCase().slice(0, 20), CBOXX + CBOXW / 2, ry + 16);
+        ctx.fillStyle = '#aac8ff'; ctx.font = 'bold 12px Arial';
+        ctx.fillText('▶', CBOXX + CBOXW - 12, ry + 16);
+      });
+
+      // HC Name text field (y=432 — after 8 rows: 204 + 8*28 = 428)
+      const nfY = 432, nfX = CW / 2 - 180, nfW = 240, nfH = 26;
       const nameFocused = this.state.activeTextField === 'cce_name';
       ctx.fillStyle = 'rgba(255,255,255,0.45)'; ctx.font = '10px Arial'; ctx.textAlign = 'right';
       ctx.fillText('HC NAME', nfX - 8, nfY + 17);
@@ -16941,23 +16945,16 @@ export class GameEngine {
         ctx.fillRect(afX + afW / 2 + ctx.measureText(ageVal).width / 2 + 2, nfY + 5, 1.5, 16);
       }
 
-      // Current staff names label (OC / DC)
-      const dcRow = [co.ocName, co.dcName].filter(Boolean);
-      if (dcRow.length) {
-        ctx.fillStyle = 'rgba(255,255,255,0.3)'; ctx.font = '9px Arial'; ctx.textAlign = 'center';
-        ctx.fillText(dcRow.join(' · '), CW / 2, nfY + nfH + 14);
-      }
-
-      // RESET button (bottom)
-      const rw = 110, rh2 = 24, rx = CW / 2 - rw - 8, ry = 468;
+      // RESET button
+      const rw = 110, rh2 = 24, rx = CW / 2 - rw - 8, ry = 466;
       ctx.fillStyle = 'rgba(255,80,80,0.25)'; ctx.beginPath(); ctx.roundRect(rx, ry, rw, rh2, 4); ctx.fill();
       ctx.strokeStyle = 'rgba(255,80,80,0.5)'; ctx.lineWidth = 1; ctx.strokeRect(rx + 0.5, ry + 0.5, rw - 1, rh2 - 1);
       ctx.fillStyle = '#f08080'; ctx.font = 'bold 10px Arial'; ctx.textAlign = 'center';
       ctx.fillText('RESET TO DEFAULT', rx + rw / 2, ry + 16);
 
-      // SAVE & BACK button (bottom)
-      const sw = 110, sX = CW / 2 + 8, sY = 468;
-      ctx.fillStyle = 'rgba(40,160,80,0.30)'; ctx.beginPath(); ctx.roundRect(sX, sY, sw, sX > 0 ? 24 : 24, 4); ctx.fill();
+      // SAVE & BACK button
+      const sw = 110, sX = CW / 2 + 8, sY = 466;
+      ctx.fillStyle = 'rgba(40,160,80,0.30)'; ctx.beginPath(); ctx.roundRect(sX, sY, sw, 24, 4); ctx.fill();
       ctx.strokeStyle = 'rgba(40,160,80,0.6)'; ctx.strokeRect(sX + 0.5, sY + 0.5, sw - 1, 23);
       ctx.fillStyle = '#40e080'; ctx.font = 'bold 10px Arial';
       ctx.fillText('SAVE & BACK', sX + sw / 2, sY + 16);
@@ -16987,6 +16984,7 @@ export class GameEngine {
           this._cceAbbr = TEAMS[i]?.abbr ?? null;
           this._cceView = 'edit';
           this.state.activeTextField = '';
+          this._cceAppear = getCoachOverride(this._cceAbbr ?? '').appearance ?? defaultStaffAppearance();
           return;
         }
       }
@@ -17024,53 +17022,64 @@ export class GameEngine {
         return;
       }
 
-      // Portrait circles (at circY = 186 + 40 = 226)
-      const idY = 186;
-      const SKIN_TONES = ['#FDBCB4','#F1C27D','#E0AC69','#C68642','#8D5524','#4A3728','#2C1B10','#F8D5C2'];
-      const circR = 15, circGap = 10;
-      const totalCW = SKIN_TONES.length * (circR * 2 + circGap) - circGap;
-      const c0x = CW / 2 - totalCW / 2 + circR;
-      const circY = idY + 40;
-      for (let i = 0; i < SKIN_TONES.length; i++) {
-        const cx2 = c0x + i * (circR * 2 + circGap);
-        const dist = Math.sqrt((mx - cx2) ** 2 + (my - circY) ** 2);
-        if (dist <= circR + 6) {
-          setCoachOverride(abbr, { portrait: i });
+      // Appearance cycler rows (8 rows, y0=204, gap=28, box x=280 w=190)
+      const CY0c = 204, CY_GAPc = 28, CBOXXc = 280, CBOXWc = 190, CBOXHc = 24;
+      for (let i = 0; i < 8; i++) {
+        const ry = CY0c + i * CY_GAPc;
+        if (my >= ry && my <= ry + CBOXHc) {
+          const isNext = mx >= CBOXXc + CBOXWc - 24 && mx <= CBOXXc + CBOXWc;
+          const isPrev = mx >= CBOXXc && mx <= CBOXXc + 24;
+          if (!isNext && !isPrev) break;
+          const dir = isNext ? 1 : -1;
+          const a = this._cceAppear;
+          switch (i) {
+            case 0: a.skinTone = (a.skinTone + dir + 8) % 8; break;
+            case 1: a.hairIdx = (a.hairIdx + dir + 11) % 11; break;
+            case 2: a.hairColor = staffCycle(STAFF_HAIR_COLORS, (a.hairColor ?? 'brown') as StaffHairColor, dir as 1 | -1); break;
+            case 3: a.facialHair = staffCycle(FACIAL_HAIRS, a.facialHair, dir as 1 | -1); break;
+            case 4: a.accessory = staffCycle(ACCESSORIES, (a.accessory ?? 'none') as StaffAccessory, dir as 1 | -1); break;
+            case 5: a.eyeColor = staffCycle(STAFF_EYE_COLORS, (a.eyeColor ?? 'brown') as StaffEyeColor, dir as 1 | -1); break;
+            case 6: a.eyebrowStyle = staffCycle(EYEBROW_STYLES, (a.eyebrowStyle ?? 'natural') as StaffEyebrowStyle, dir as 1 | -1); break;
+            case 7: a.clothing = staffCycle(CLOTHING_STYLES, a.clothing, dir as 1 | -1); break;
+          }
+          this._cceAppear = { ...a };
+          setCoachOverride(abbr, { appearance: { ...this._cceAppear } });
           return;
         }
       }
 
-      // HC Name field (at nfY = idY + 80 = 266)
-      const nfY = idY + 80, nfX = CW / 2 - 180, nfW = 240, nfH = 26;
+      // HC Name field (y=432)
+      const nfY = 432, nfX = CW / 2 - 180, nfW = 240, nfH = 26;
       if (mx > nfX && mx < nfX + nfW && my > nfY && my < nfY + nfH) {
         this.state.activeTextField = 'cce_name';
         return;
       }
 
-      // Age field (at afX = nfX + nfW + 20)
+      // Age field
       const afX = nfX + nfW + 20, afW = 70;
       if (mx > afX && mx < afX + afW && my > nfY && my < nfY + nfH) {
         this.state.activeTextField = 'cce_age';
         return;
       }
 
-      // RESET button (ry = 468)
-      const rw = 110, rh2 = 24, rx = CW / 2 - rw - 8, ry = 468;
+      // RESET button (y=466)
+      const rw = 110, rh2 = 24, rx = CW / 2 - rw - 8, ry = 466;
       if (mx > rx && mx < rx + rw && my > ry && my < ry + rh2) {
         clearCoachOverride(abbr);
+        this._cceAppear = defaultStaffAppearance();
         this.state.activeTextField = '';
         return;
       }
 
-      // SAVE & BACK (sY = 468)
-      const sw = 110, sX = CW / 2 + 8, sY = 468;
+      // SAVE & BACK (y=466)
+      const sw = 110, sX = CW / 2 + 8, sY = 466;
       if (mx > sX && mx < sX + sw && my > sY && my < sY + 24) {
         this._cceView = 'team'; this._cceAbbr = null;
         this.state.activeTextField = '';
         return;
       }
 
-      // Click outside both text fields → blur
+      // Click outside text fields → blur
       if (this.state.activeTextField === 'cce_name' || this.state.activeTextField === 'cce_age') {
         const inName = mx > nfX && mx < nfX + nfW && my > nfY && my < nfY + nfH;
         const inAge  = mx > afX && mx < afX + afW && my > nfY && my < nfY + nfH;
@@ -21712,7 +21721,7 @@ export class GameEngine {
         //  12 Tattoos    | (no right neighbor)
         const a = d.appearance;
         if (i===0)       a.bodyType    = staffCycle(STAFF_BODY_TYPES, a.bodyType, dir);
-        else if (i===1)  a.hairIdx     = (a.hairIdx + dir + 10) % 10;
+        else if (i===1)  a.hairIdx     = (a.hairIdx + dir + 11) % 11;
         else if (i===2)  a.heightIn    = Math.max(60, Math.min(84, a.heightIn + dir));
         else if (i===3)  a.hairColor   = staffCycle(STAFF_HAIR_COLORS, (a.hairColor    ?? 'brown') as StaffHairColor, dir);
         else if (i===4)  a.weightLb    = Math.max(140, Math.min(340, a.weightLb + dir*5));
