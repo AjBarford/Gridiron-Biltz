@@ -76,6 +76,21 @@ import {
   invalidateTeamCache,
 } from "./teamOverrides";
 import {
+  getJerseyOverride,
+  setJerseyOverride,
+  clearJerseyTypeOverride,
+  jerseyCustomized,
+  RIVALRY_TEAMS,
+  type JerseyColors,
+} from "./jerseyOverrides";
+import {
+  getStadiumOverride,
+  setStadiumOverride,
+  clearStadiumOverride,
+  stadiumCustomized,
+  TEAM_HISTORY_DEFAULTS,
+} from "./stadiumOverrides";
+import {
   createFranchise,
   saveFranchise,
   loadFranchise,
@@ -556,6 +571,8 @@ function applyJersey(
   team: NFLTeam,
   jersey: JerseyType,
 ): { tc: string; ac: string; txc: string } {
+  const ov = getJerseyOverride(team.abbr, jersey);
+  if (ov) return { tc: ov.jersey, ac: ov.accent, txc: ov.text };
   switch (jersey) {
     case "Home":
       return { tc: team.primary, ac: team.secondary, txc: team.textColor };
@@ -660,10 +677,13 @@ export class GameEngine {
 
   // ─── Phase 3 Team Editor (customization_team_editor) state ───
   // Two sub-views: 'team' = 32-team picker grid, 'edit' = single team editor.
+  // The edit view has 3 tabs: branding / uniforms / stadium.
   // No draft buffer — every adjust writes to localStorage immediately and
   // mutates TEAMS in place so the change is visible everywhere.
   private _cteView: 'team' | 'edit' = 'team';
   private _cteAbbr: string | null = null;
+  private _cteTab: 'branding' | 'uniforms' | 'stadium' = 'branding';
+  private _jEdType: JerseyType = 'Home';
   // Shared team-browser index for Roster Stats + Depth Chart (null = user team)
   private _frTeamViewIdx: number | null = null;
   // Phase to return to from player_profile overlay
@@ -1463,8 +1483,9 @@ export class GameEngine {
       case 'staffNick':    return sd?.nickname    ?? '';
       case 'staffHome':    return sd?.hometown    ?? '';
       case 'staffAlma':    return sd?.almaMater   ?? '';
-      case 'cte_name':     return this._cteAbbr ? (TEAMS.find(t => t.abbr === this._cteAbbr)?.name ?? '') : '';
-      case 'cte_city':     return this._cteAbbr ? (TEAMS.find(t => t.abbr === this._cteAbbr)?.city ?? '') : '';
+      case 'cte_name':         return this._cteAbbr ? (TEAMS.find(t => t.abbr === this._cteAbbr)?.name ?? '') : '';
+      case 'cte_city':         return this._cteAbbr ? (TEAMS.find(t => t.abbr === this._cteAbbr)?.city ?? '') : '';
+      case 'cte_stadium_name': return this._cteAbbr ? (getStadiumOverride(this._cteAbbr)?.name ?? this._cteDefaultStadiumName(this._cteAbbr)) : '';
       case 'cpe_first':
       case 'cpe_last': {
         if (!this._cteAbbr && (!this._cpeTeamAbbr || this._cpeEditingNum == null)) return '';
@@ -1522,6 +1543,11 @@ export class GameEngine {
         if (val.length > 0) {
           setTeamOverride(this._cteAbbr, id === 'cte_name' ? { name: val } : { city: val });
         }
+        break;
+      }
+      case 'cte_stadium_name': {
+        if (!this._cteAbbr) break;
+        if (val.length > 0) setStadiumOverride(this._cteAbbr, { name: val });
         break;
       }
       case 'cpe_first':
@@ -10143,8 +10169,8 @@ export class GameEngine {
   // checkCustomizationHubClick; keep that geometry in sync with this one.
   private _customizationTiles(): { id: string; label: string; sub: string; ready: boolean }[] {
     return [
-      { id: "edit_players", label: "Edit Players",       sub: "Names · numbers · styles", ready: true  },
-      { id: "edit_teams",   label: "Edit Teams",         sub: "Branding · names · colors", ready: true  },
+      { id: "edit_players", label: "Edit Players",       sub: "Names · numbers · ratings · styles", ready: true  },
+      { id: "edit_teams",   label: "Edit Teams & Jerseys", sub: "Branding · uniforms · stadium · history", ready: true  },
       { id: "edit_coaches", label: "Edit Coaches",       sub: "Strategy · personality", ready: true  },
       { id: "trades",       label: "Player Swap & Trades", sub: "Move players between teams", ready: false },
       { id: "league",       label: "League Setup",       sub: "Divisions · schedule · cap", ready: false },
@@ -10404,15 +10430,18 @@ export class GameEngine {
     ctx.fillText('◄ BACK', cx, CH - 26);
   }
 
-  // View B: single-team editor -------------------------------------------
+  // View B: single-team editor (tab-based: BRANDING | UNIFORMS | STADIUM) ----
 
   private _rCteEdit(): void {
     const ctx = this.ctx, cx = CW / 2;
     const team = this._cteEditTeam();
     if (!team) { this._cteView = 'team'; return; }
-    const ov = getTeamOverride(team.abbr);
+    const brandOv   = !!getTeamOverride(team.abbr);
+    const jerseyOv  = jerseyCustomized(team.abbr);
+    const stadiumOv = stadiumCustomized(team.abbr);
+    const anyOv     = brandOv || jerseyOv || stadiumOv;
 
-    // Header band uses primary as the chrome — the user sees their changes live.
+    // Header band uses primary as the chrome — live changes visible immediately.
     ctx.fillStyle = team.primary;
     ctx.fillRect(0, 0, CW, 60);
     ctx.fillStyle = team.secondary;
@@ -10423,14 +10452,53 @@ export class GameEngine {
     ctx.fillText(team.abbr, 18, 38);
     ctx.font = '12px "Courier New",monospace';
     ctx.fillText(`${team.city} ${team.name}`, 70, 38);
-
     ctx.fillStyle = '#aab';
     ctx.font = '10px "Courier New",monospace';
     ctx.textAlign = 'right';
-    ctx.fillText(ov ? 'MODIFIED · click RESET to revert' : 'No overrides yet', CW - 14, 38);
+    ctx.fillText(anyOv ? 'MODIFIED · click RESET to revert' : 'No overrides yet', CW - 14, 38);
 
-    // ── LEFT COLUMN: Name + City text fields ──────────────────────────
+    // Tab strip (y=62–88)
+    const TABS = [
+      { id: 'branding' as const, label: 'BRANDING' },
+      { id: 'uniforms' as const, label: 'UNIFORMS' },
+      { id: 'stadium'  as const, label: 'STADIUM & HISTORY' },
+    ];
+    const tabW = Math.floor((CW - 40) / TABS.length);
+    for (let i = 0; i < TABS.length; i++) {
+      const t = TABS[i]!;
+      const tx = 20 + i * tabW;
+      const active = this._cteTab === t.id;
+      const modified = (t.id === 'branding' && brandOv) || (t.id === 'uniforms' && jerseyOv) || (t.id === 'stadium' && stadiumOv);
+      ctx.fillStyle = active ? 'rgba(255,229,0,0.12)' : 'rgba(20,28,44,0.55)';
+      ctx.fillRect(tx, 62, tabW - 4, 26);
+      ctx.strokeStyle = active ? '#FFE500' : '#3a4258';
+      ctx.lineWidth = active ? 2 : 1;
+      ctx.strokeRect(tx, 62, tabW - 4, 26);
+      ctx.fillStyle = active ? '#FFE500' : '#778';
+      ctx.font = 'bold 10px "Courier New",monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(t.label, tx + (tabW - 4) / 2, 80);
+      if (modified) {
+        ctx.fillStyle = '#FFE500';
+        ctx.beginPath();
+        ctx.arc(tx + tabW - 10, 70, 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Dispatch to active tab
+    if (this._cteTab === 'branding')  this._rCteBrandingTab(team);
+    else if (this._cteTab === 'uniforms') this._rCteUniformsTab(team);
+    else                               this._rCteStadiumTab(team);
+  }
+
+  // ── BRANDING TAB: name/city text fields + 3 color editors ──────────────
+
+  private _rCteBrandingTab(team: NFLTeam): void {
+    const ctx = this.ctx, cx = CW / 2;
+    const ov = getTeamOverride(team.abbr);
     const af = this.state.activeTextField;
+
     const drawTextField = (
       x: number, y: number, label: string, value: string, fid: 'cte_name' | 'cte_city',
     ) => {
@@ -10455,18 +10523,17 @@ export class GameEngine {
         }
       }
     };
-    drawTextField(40, 100, 'TEAM NAME (e.g. "Buffalo B")', team.name, 'cte_name');
-    drawTextField(40, 150, 'CITY (e.g. "Buffalo")', team.city, 'cte_city');
+    drawTextField(40, 104, 'TEAM NAME (e.g. "Buffalo B")', team.name, 'cte_name');
+    drawTextField(40, 154, 'CITY (e.g. "Buffalo")', team.city, 'cte_city');
 
     ctx.fillStyle = '#667';
     ctx.font = '9px "Courier New",monospace';
     ctx.textAlign = 'left';
-    ctx.fillText('ABBR is locked — used as the team key everywhere.', 40, 198);
+    ctx.fillText('ABBR is locked — used as the team key everywhere.', 40, 202);
     ctx.fillStyle = '#9aa';
     ctx.font = '11px "Courier New",monospace';
-    ctx.fillText(`ABBR · ${team.abbr}`, 40, 214);
+    ctx.fillText(`ABBR · ${team.abbr}`, 40, 218);
 
-    // ── RIGHT COLUMN: 3 color editors stacked ─────────────────────────
     const colors: { slot: 'primary' | 'secondary' | 'textColor'; label: string }[] = [
       { slot: 'primary',    label: 'PRIMARY' },
       { slot: 'secondary',  label: 'SECONDARY' },
@@ -10474,11 +10541,10 @@ export class GameEngine {
     ];
     for (let i = 0; i < colors.length; i++) {
       const c = colors[i]!;
-      const y = 90 + i * 110;
-      this._drawCteColorRow(360, y, c.label, c.slot, team[c.slot]);
+      this._drawCteColorRow(360, 94 + i * 110, c.label, c.slot, team[c.slot]);
     }
 
-    // ── FOOTER: RESET + BACK pill buttons ─────────────────────────────
+    // Footer
     ctx.fillStyle = ov ? 'rgba(180,80,40,0.30)' : 'rgba(40,46,60,0.40)';
     ctx.fillRect(cx - 180, CH - 42, 160, 30);
     ctx.strokeStyle = ov ? '#d96a3a' : '#454c5c';
@@ -10487,7 +10553,239 @@ export class GameEngine {
     ctx.fillStyle = ov ? '#ffd0b0' : '#778';
     ctx.font = 'bold 12px "Courier New",monospace';
     ctx.textAlign = 'center';
-    ctx.fillText('↻ RESET TEAM', cx - 100, CH - 22);
+    ctx.fillText('↻ RESET BRANDING', cx - 100, CH - 22);
+
+    ctx.fillStyle = 'rgba(140,40,40,0.30)';
+    ctx.fillRect(cx + 20, CH - 42, 160, 30);
+    ctx.strokeStyle = '#cc5544';
+    ctx.strokeRect(cx + 20, CH - 42, 160, 30);
+    ctx.fillStyle = '#fff';
+    ctx.fillText('◄ BACK TO LIST', cx + 100, CH - 22);
+  }
+
+  // ── UNIFORMS TAB: jersey type selector + 3 color editors ───────────────
+
+  private _rCteUniformsTab(team: NFLTeam): void {
+    const ctx = this.ctx, cx = CW / 2;
+
+    // Guard: rivalry tab only valid for the 8 designated teams
+    if (this._jEdType === 'Rivalry' && !RIVALRY_TEAMS.has(team.abbr)) this._jEdType = 'Home';
+
+    // Jersey type tab row
+    const jerseyTypes: JerseyType[] = ['Home', 'Away', 'Alt', 'Throwback', 'Rush'];
+    if (RIVALRY_TEAMS.has(team.abbr)) jerseyTypes.push('Rivalry');
+    const tabsX0 = 30;
+    const tabW = Math.floor((CW - 60) / jerseyTypes.length);
+    for (let i = 0; i < jerseyTypes.length; i++) {
+      const jt = jerseyTypes[i]!;
+      const tx = tabsX0 + i * tabW;
+      const active = this._jEdType === jt;
+      const hasOv = !!getJerseyOverride(team.abbr, jt);
+      ctx.fillStyle = active ? 'rgba(255,229,0,0.14)' : 'rgba(20,28,44,0.60)';
+      ctx.fillRect(tx, 94, tabW - 4, 26);
+      ctx.strokeStyle = active ? '#FFE500' : '#3a4258';
+      ctx.lineWidth = active ? 2 : 1;
+      ctx.strokeRect(tx, 94, tabW - 4, 26);
+      ctx.fillStyle = active ? '#FFE500' : '#778';
+      ctx.font = 'bold 10px "Courier New",monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(jt.toUpperCase(), tx + (tabW - 4) / 2, 112);
+      if (hasOv) {
+        ctx.fillStyle = '#FFE500';
+        ctx.beginPath();
+        ctx.arc(tx + tabW - 9, 100, 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Live jersey preview swatch
+    const cols = this._getJerseyColors(team);
+    const pvX = 30, pvW = CW - 60, pvY = 128, pvH = 38;
+    ctx.fillStyle = cols.jersey;
+    ctx.fillRect(pvX, pvY, pvW, pvH);
+    ctx.fillStyle = cols.accent;
+    ctx.fillRect(pvX, pvY, 14, pvH);
+    ctx.fillStyle = 'rgba(0,0,0,0.15)';
+    ctx.fillRect(pvX + 14, pvY, pvW - 14, pvH);
+    ctx.fillStyle = cols.text;
+    ctx.font = 'bold 24px "Courier New",monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('21', cx, pvY + pvH - 6);
+    ctx.fillStyle = 'rgba(255,255,255,0.30)';
+    ctx.font = '9px "Courier New",monospace';
+    ctx.fillText(this._jEdType.toUpperCase() + ' UNIFORM · live preview', cx, pvY + pvH + 12);
+
+    // 3 color editors
+    const rowY = [178, 268, 358];
+    const rowLabels = ['JERSEY COLOR', 'ACCENT COLOR', 'TEXT / NUMBER'];
+    const rowHexes  = [cols.jersey, cols.accent, cols.text];
+    for (let i = 0; i < 3; i++) {
+      this._drawCteColorRow(40, rowY[i]!, rowLabels[i]!, 'primary', rowHexes[i]!);
+    }
+
+    // Footer
+    const hasOvCur = jerseyCustomized(team.abbr);
+    ctx.fillStyle = hasOvCur ? 'rgba(180,80,40,0.30)' : 'rgba(40,46,60,0.40)';
+    ctx.fillRect(cx - 180, CH - 42, 160, 30);
+    ctx.strokeStyle = hasOvCur ? '#d96a3a' : '#454c5c';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(cx - 180, CH - 42, 160, 30);
+    ctx.fillStyle = hasOvCur ? '#ffd0b0' : '#778';
+    ctx.font = 'bold 12px "Courier New",monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('↻ RESET THIS JERSEY', cx - 100, CH - 22);
+
+    ctx.fillStyle = 'rgba(140,40,40,0.30)';
+    ctx.fillRect(cx + 20, CH - 42, 160, 30);
+    ctx.strokeStyle = '#cc5544';
+    ctx.strokeRect(cx + 20, CH - 42, 160, 30);
+    ctx.fillStyle = '#fff';
+    ctx.fillText('◄ BACK TO LIST', cx + 100, CH - 22);
+  }
+
+  // ── STADIUM & HISTORY TAB ──────────────────────────────────────────────
+
+  private _rCteStadiumTab(team: NFLTeam): void {
+    const ctx = this.ctx, cx = CW / 2;
+    const ov  = getStadiumOverride(team.abbr);
+    const def = TEAM_HISTORY_DEFAULTS[team.abbr];
+    const af  = this.state.activeTextField;
+
+    const stadName     = ov?.name          ?? this._cteDefaultStadiumName(team.abbr);
+    const surface      = ov?.surface       ?? def?.surface      ?? 'grass';
+    const roofType     = ov?.roofType      ?? def?.roofType     ?? 'open';
+    const founded      = ov?.founded       ?? def?.founded      ?? 1960;
+    const championships = ov?.championships ?? def?.championships ?? 0;
+    const capacity     = ov?.capacity      ?? def?.capacity     ?? 65000;
+
+    // Stadium name text field
+    ctx.fillStyle = '#9aa';
+    ctx.font = '10px "Courier New",monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText('STADIUM NAME', 40, 102);
+    const nameActive = af === 'cte_stadium_name';
+    ctx.fillStyle = nameActive ? 'rgba(255,229,0,0.10)' : 'rgba(20,28,44,0.85)';
+    ctx.fillRect(40, 108, 560, 30);
+    ctx.strokeStyle = nameActive ? '#FFE500' : '#3a4258';
+    ctx.lineWidth = nameActive ? 2 : 1;
+    ctx.strokeRect(40, 108, 560, 30);
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 14px "Courier New",monospace';
+    ctx.fillText(stadName, 48, 129);
+    if (nameActive) {
+      const tw = ctx.measureText(stadName).width;
+      if (Math.floor(this.menuAnimT * 2) % 2 === 0) {
+        ctx.fillStyle = '#FFE500';
+        ctx.fillRect(48 + tw + 2, 115, 2, 16);
+      }
+    }
+
+    // Surface toggle (y=152–188)
+    ctx.fillStyle = '#9aa';
+    ctx.font = '10px "Courier New",monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText('PLAYING SURFACE', 40, 152);
+    const surfs: Array<'grass' | 'turf'> = ['grass', 'turf'];
+    for (let i = 0; i < surfs.length; i++) {
+      const s = surfs[i]!;
+      const bx = 40 + i * 110;
+      ctx.fillStyle = surface === s ? 'rgba(255,229,0,0.14)' : 'rgba(20,28,44,0.60)';
+      ctx.fillRect(bx, 158, 104, 28);
+      ctx.strokeStyle = surface === s ? '#FFE500' : '#3a4258';
+      ctx.lineWidth = surface === s ? 2 : 1;
+      ctx.strokeRect(bx, 158, 104, 28);
+      ctx.fillStyle = surface === s ? '#FFE500' : '#778';
+      ctx.font = 'bold 11px "Courier New",monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(s === 'grass' ? 'GRASS' : 'TURF', bx + 52, 177);
+    }
+
+    // Roof type toggle (y=200–236)
+    ctx.fillStyle = '#9aa';
+    ctx.font = '10px "Courier New",monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText('ROOF TYPE', 40, 200);
+    const roofs: Array<'open' | 'retractable' | 'closed'> = ['open', 'retractable', 'closed'];
+    for (let i = 0; i < roofs.length; i++) {
+      const r = roofs[i]!;
+      const bx = 40 + i * 116;
+      ctx.fillStyle = roofType === r ? 'rgba(255,229,0,0.14)' : 'rgba(20,28,44,0.60)';
+      ctx.fillRect(bx, 206, 110, 28);
+      ctx.strokeStyle = roofType === r ? '#FFE500' : '#3a4258';
+      ctx.lineWidth = roofType === r ? 2 : 1;
+      ctx.strokeRect(bx, 206, 110, 28);
+      ctx.fillStyle = roofType === r ? '#FFE500' : '#778';
+      ctx.font = 'bold 10px "Courier New",monospace';
+      ctx.textAlign = 'center';
+      const rLabel = r === 'open' ? 'OPEN AIR' : r === 'retractable' ? 'RETRACTABLE' : 'DOME';
+      ctx.fillText(rLabel, bx + 55, 225);
+    }
+
+    // History bumpers (y=252–286)
+    const drawBumper = (bx: number, by: number, label: string, value: number | string, isNum: boolean) => {
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#9aa';
+      ctx.font = '10px "Courier New",monospace';
+      ctx.fillText(label, bx, by);
+      if (isNum) {
+        ctx.fillStyle = 'rgba(40,50,70,0.85)';
+        ctx.fillRect(bx, by + 6, 28, 28);
+        ctx.strokeStyle = '#3a4258'; ctx.lineWidth = 1;
+        ctx.strokeRect(bx + 0.5, by + 6.5, 27, 27);
+        ctx.fillStyle = '#fff'; ctx.font = 'bold 15px "Courier New",monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('−', bx + 14, by + 25);
+        ctx.fillStyle = '#fff'; ctx.font = 'bold 14px "Courier New",monospace';
+        ctx.fillText(String(value), bx + 68, by + 27);
+        ctx.fillStyle = 'rgba(40,50,70,0.85)';
+        ctx.fillRect(bx + 106, by + 6, 28, 28);
+        ctx.strokeStyle = '#3a4258';
+        ctx.strokeRect(bx + 106.5, by + 6.5, 27, 27);
+        ctx.fillStyle = '#fff'; ctx.font = 'bold 15px "Courier New",monospace';
+        ctx.fillText('+', bx + 120, by + 25);
+      } else {
+        ctx.fillStyle = '#fff'; ctx.font = 'bold 14px "Courier New",monospace';
+        ctx.textAlign = 'left';
+        ctx.fillText(String(value), bx, by + 24);
+      }
+    };
+    drawBumper(40,  250, 'FOUNDED',       founded,       true);
+    drawBumper(220, 250, 'CHAMPIONSHIPS', championships, true);
+    drawBumper(420, 250, 'CAPACITY (k)',  Math.round(capacity / 1000), true);
+
+    // Visual preview strip
+    const pvY = 302;
+    ctx.fillStyle = surface === 'grass' ? '#2d6a3a' : '#7a9a62';
+    ctx.fillRect(40, pvY, 200, 48);
+    ctx.fillStyle = roofType === 'closed' ? '#2a2a44' : roofType === 'retractable' ? '#2a3850' : '#4a78aa';
+    ctx.fillRect(248, pvY, 200, 48);
+    ctx.fillStyle = 'rgba(255,255,255,0.75)';
+    ctx.font = 'bold 12px "Courier New",monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(surface === 'grass' ? 'GRASS' : 'TURF', 140, pvY + 20);
+    ctx.fillText(roofType === 'closed' ? 'DOME' : roofType === 'retractable' ? 'RETRACTABLE' : 'OPEN AIR', 348, pvY + 20);
+    ctx.fillStyle = 'rgba(255,255,255,0.45)';
+    ctx.font = '9px "Courier New",monospace';
+    ctx.fillText(`capacity ${(capacity / 1000).toFixed(0)}k`, 140, pvY + 38);
+    ctx.fillText(roofType === 'closed' ? 'climate-controlled' : roofType === 'retractable' ? 'can close' : 'open sky', 348, pvY + 38);
+
+    // Summary line
+    ctx.fillStyle = '#556';
+    ctx.font = '10px "Courier New",monospace';
+    ctx.textAlign = 'left';
+    const champStr = championships === 0 ? 'no championships' : `${championships} championship${championships !== 1 ? 's' : ''}`;
+    ctx.fillText(`${team.city} ${team.name} · Est. ${founded} · ${champStr}`, 40, 370);
+
+    // Footer
+    ctx.fillStyle = ov ? 'rgba(180,80,40,0.30)' : 'rgba(40,46,60,0.40)';
+    ctx.fillRect(cx - 180, CH - 42, 160, 30);
+    ctx.strokeStyle = ov ? '#d96a3a' : '#454c5c';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(cx - 180, CH - 42, 160, 30);
+    ctx.fillStyle = ov ? '#ffd0b0' : '#778';
+    ctx.font = 'bold 12px "Courier New",monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('↻ RESET STADIUM', cx - 100, CH - 22);
 
     ctx.fillStyle = 'rgba(140,40,40,0.30)';
     ctx.fillRect(cx + 20, CH - 42, 160, 30);
@@ -10564,6 +10862,51 @@ export class GameEngine {
     }
   }
 
+  // Jersey color helpers --------------------------------------------------
+
+  private _cteDefaultStadiumName(abbr: string): string {
+    const map: Record<string, string> = {
+      NYG: 'MetLife Stadium', NYJ: 'MetLife Stadium',
+      GB: 'Lambeau Field', DAL: 'AT&T Stadium', DEN: 'Empower Field',
+      KC: 'Arrowhead Stadium', SF: "Levi's Stadium", LAR: 'SoFi Stadium',
+      LAC: 'SoFi Stadium', PHI: 'Lincoln Financial', NE: 'Gillette Stadium',
+      CHI: 'Soldier Field', PIT: 'Acrisure Stadium', BUF: 'Highmark Stadium',
+      MIA: 'Hard Rock Stadium', SEA: 'Lumen Field', BAL: 'M&T Bank Stadium',
+      MIN: 'U.S. Bank Stadium', DET: 'Ford Field', LV: 'Allegiant Stadium',
+      CIN: 'Paycor Stadium', CLE: 'Cleveland Browns Stadium', HOU: 'NRG Stadium',
+      IND: 'Lucas Oil Stadium', JAX: 'EverBank Stadium', TEN: 'Nissan Stadium',
+      ATL: 'Mercedes-Benz Stadium', CAR: 'Bank of America Stadium',
+      NO: 'Caesars Superdome', TB: 'Raymond James Stadium',
+      ARI: 'State Farm Stadium', WAS: 'Northwest Stadium',
+    };
+    const team = TEAMS.find(t => t.abbr === abbr);
+    return map[abbr] ?? `${team?.city ?? abbr} Stadium`;
+  }
+
+  private _getJerseyColors(team: NFLTeam): JerseyColors {
+    const ov = getJerseyOverride(team.abbr, this._jEdType);
+    if (ov) return ov;
+    switch (this._jEdType) {
+      case 'Home':     return { jersey: team.primary, accent: team.secondary, text: team.textColor };
+      case 'Away':     return { jersey: '#ffffff', accent: team.primary, text: team.primary };
+      case 'Alt':      return { jersey: team.secondary, accent: team.primary, text: '#ffffff' };
+      case 'Throwback': return { jersey: muteColor(team.primary, 0.55), accent: muteColor(team.secondary, 0.55), text: '#fff5e0' };
+      case 'Rivalry':  return { jersey: '#0a0a0a', accent: team.primary, text: '#ffffff' };
+      case 'Rush':     return { jersey: team.primary, accent: team.primary, text: team.textColor };
+    }
+  }
+
+  private _setJerseyColor(team: NFLTeam, slot: 'jersey' | 'accent' | 'text', hex: string): void {
+    const cur = this._getJerseyColors(team);
+    cur[slot] = hex;
+    setJerseyOverride(team.abbr, this._jEdType, cur);
+  }
+
+  private _bumpJerseyChannel(team: NFLTeam, slot: 'jersey' | 'accent' | 'text', ch: 'r' | 'g' | 'b', delta: number): void {
+    const cur = this._getJerseyColors(team);
+    this._setJerseyColor(team, slot, bumpColorChannel(cur[slot], ch, delta));
+  }
+
   // Click router ---------------------------------------------------------
 
   private checkTeamEditorClick(mx: number, my: number): void {
@@ -10601,70 +10944,191 @@ export class GameEngine {
     const team = this._cteEditTeam();
     if (!team) { this._cteView = 'team'; return; }
 
-    // Text field focus: NAME (40,100,280,30) and CITY (40,150,280,30)
-    if (mx >= 40 && mx <= 320) {
-      if (my >= 100 && my <= 130) { this.state.activeTextField = 'cte_name'; return; }
-      if (my >= 150 && my <= 180) { this.state.activeTextField = 'cte_city'; return; }
+    // Tab strip click (y=62–88)
+    if (my >= 62 && my <= 88) {
+      const tabW = Math.floor((CW - 40) / 3);
+      const TABS: Array<'branding' | 'uniforms' | 'stadium'> = ['branding', 'uniforms', 'stadium'];
+      for (let i = 0; i < TABS.length; i++) {
+        const tx = 20 + i * tabW;
+        if (mx >= tx && mx <= tx + tabW - 4) {
+          this._cteTab = TABS[i]!;
+          this.state.activeTextField = '';
+          return;
+        }
+      }
     }
 
-    // Color rows: 3 stacked at x=360, y=90 + i*110
+    // Shared BACK button (cx+20, CH-42, 160×30)
+    if (mx >= cx + 20 && mx <= cx + 180 && my >= CH - 42 && my <= CH - 12) {
+      this.state.activeTextField = '';
+      this._cteView = 'team';
+      return;
+    }
+
+    // Dispatch to active tab click handler
+    if (this._cteTab === 'branding')  this._checkCteBrandingClick(mx, my, team);
+    else if (this._cteTab === 'uniforms') this._checkCteUniformsClick(mx, my, team);
+    else                               this._checkCteStadiumClick(mx, my, team);
+  }
+
+  private _checkCteBrandingClick(mx: number, my: number, team: NFLTeam): void {
+    const cx = CW / 2;
+    const ov = getTeamOverride(team.abbr);
+
+    // Text field focus
+    if (mx >= 40 && mx <= 320) {
+      if (my >= 104 && my <= 134) { this.state.activeTextField = 'cte_name'; return; }
+      if (my >= 154 && my <= 184) { this.state.activeTextField = 'cte_city'; return; }
+    }
+
+    // Color rows: 3 stacked at x=360, y=94 + i*110
     const slots: ('primary' | 'secondary' | 'textColor')[] = ['primary', 'secondary', 'textColor'];
     for (let i = 0; i < 3; i++) {
       const slot = slots[i]!;
-      const y = 90 + i * 110;
-      // Bumpers: x=360+160+col*76, y=y+6, − at +0, + at +34, each 30×30
+      const y = 94 + i * 110;
       const channels: ('r' | 'g' | 'b')[] = ['r', 'g', 'b'];
       for (let c = 0; c < 3; c++) {
         const ch = channels[c]!;
         const bx = 360 + 160 + c * 76;
         const by = y + 6;
         if (my >= by && my <= by + 30) {
-          if (mx >= bx && mx <= bx + 30) {
-            this._cteBumpChannel(slot, ch, -16);
-            this.state.activeTextField = '';
-            return;
-          }
-          if (mx >= bx + 34 && mx <= bx + 64) {
-            this._cteBumpChannel(slot, ch, +16);
-            this.state.activeTextField = '';
-            return;
-          }
+          if (mx >= bx && mx <= bx + 30) { this._cteBumpChannel(slot, ch, -16); this.state.activeTextField = ''; return; }
+          if (mx >= bx + 34 && mx <= bx + 64) { this._cteBumpChannel(slot, ch, +16); this.state.activeTextField = ''; return; }
         }
       }
-      // Palette strip: 12 swatches at x=360 + i*(24+2), y=y+56, 24×18
       const palY = y + 56;
       if (my >= palY && my <= palY + 18) {
         for (let p = 0; p < COLOR_PALETTE.length; p++) {
           const px = 360 + p * 26;
-          if (mx >= px && mx <= px + 24) {
-            this._cteSetColor(slot, COLOR_PALETTE[p]!);
-            this.state.activeTextField = '';
-            return;
-          }
+          if (mx >= px && mx <= px + 24) { this._cteSetColor(slot, COLOR_PALETTE[p]!); this.state.activeTextField = ''; return; }
         }
       }
     }
 
-    // RESET button (cx-180, CH-42, 160×30)
+    // RESET button
     if (mx >= cx - 180 && mx <= cx - 20 && my >= CH - 42 && my <= CH - 12) {
-      if (this._cteAbbr) {
+      if (ov && this._cteAbbr) {
         clearTeamOverride(this._cteAbbr);
-        // Re-seed TEAMS from the source-of-truth defaults. Since we mutate
-        // in place, we have to undo our own mutation — easiest path is a
-        // hard page reload prompt OR restore from the canonical TEAMS source.
-        // Simpler: just call applyAllTeamOverridesInPlace; the cleared team
-        // will no longer get its override applied, BUT its prior mutated
-        // values stay. So we need to reload from disk. Cheapest: full reload.
-        if (typeof window !== 'undefined' && typeof window.location !== 'undefined') {
-          window.location.reload();
-        }
+        if (typeof window !== 'undefined') window.location.reload();
       }
       return;
     }
-    // BACK button (cx+20, CH-42, 160×30)
-    if (mx >= cx + 20 && mx <= cx + 180 && my >= CH - 42 && my <= CH - 12) {
+  }
+
+  private _checkCteUniformsClick(mx: number, my: number, team: NFLTeam): void {
+    const cx = CW / 2;
+
+    // Jersey type tabs (y=94–120)
+    if (my >= 94 && my <= 120) {
+      const jerseyTypes: JerseyType[] = ['Home', 'Away', 'Alt', 'Throwback', 'Rush'];
+      if (RIVALRY_TEAMS.has(team.abbr)) jerseyTypes.push('Rivalry');
+      const tabW = Math.floor((CW - 60) / jerseyTypes.length);
+      for (let i = 0; i < jerseyTypes.length; i++) {
+        const tx = 30 + i * tabW;
+        if (mx >= tx && mx <= tx + tabW - 4) {
+          this._jEdType = jerseyTypes[i]!;
+          return;
+        }
+      }
+    }
+
+    // 3 color rows at x=40, y=178 / 268 / 358
+    const rowY = [178, 268, 358];
+    const rowSlots: Array<'jersey' | 'accent' | 'text'> = ['jersey', 'accent', 'text'];
+    for (let i = 0; i < 3; i++) {
+      const slot = rowSlots[i]!;
+      const y = rowY[i]!;
+      const channels: ('r' | 'g' | 'b')[] = ['r', 'g', 'b'];
+      for (let c = 0; c < 3; c++) {
+        const ch = channels[c]!;
+        const bx = 40 + 160 + c * 76;
+        const by = y + 6;
+        if (my >= by && my <= by + 30) {
+          if (mx >= bx && mx <= bx + 30) { this._bumpJerseyChannel(team, slot, ch, -16); return; }
+          if (mx >= bx + 34 && mx <= bx + 64) { this._bumpJerseyChannel(team, slot, ch, +16); return; }
+        }
+      }
+      const palY = y + 56;
+      if (my >= palY && my <= palY + 18) {
+        for (let p = 0; p < COLOR_PALETTE.length; p++) {
+          const px = 40 + p * 26;
+          if (mx >= px && mx <= px + 24) { this._setJerseyColor(team, slot, COLOR_PALETTE[p]!); return; }
+        }
+      }
+    }
+
+    // RESET button — clears the current jersey type override
+    if (mx >= cx - 180 && mx <= cx - 20 && my >= CH - 42 && my <= CH - 12) {
+      clearJerseyTypeOverride(team.abbr, this._jEdType);
+      return;
+    }
+  }
+
+  private _checkCteStadiumClick(mx: number, my: number, team: NFLTeam): void {
+    const cx = CW / 2;
+    const ov  = getStadiumOverride(team.abbr);
+    const def = TEAM_HISTORY_DEFAULTS[team.abbr];
+
+    // Stadium name text field (40,108,560,30)
+    if (mx >= 40 && mx <= 600 && my >= 108 && my <= 138) {
+      this.state.activeTextField = 'cte_stadium_name';
+      return;
+    }
+
+    // Surface toggles (y=158, each 110px wide)
+    if (my >= 158 && my <= 186) {
+      const surfs: Array<'grass' | 'turf'> = ['grass', 'turf'];
+      for (let i = 0; i < surfs.length; i++) {
+        if (mx >= 40 + i * 110 && mx <= 40 + i * 110 + 104) {
+          setStadiumOverride(team.abbr, { surface: surfs[i]! });
+          return;
+        }
+      }
+    }
+
+    // Roof type toggles (y=206, each 116px wide)
+    if (my >= 206 && my <= 234) {
+      const roofs: Array<'open' | 'retractable' | 'closed'> = ['open', 'retractable', 'closed'];
+      for (let i = 0; i < roofs.length; i++) {
+        if (mx >= 40 + i * 116 && mx <= 40 + i * 116 + 110) {
+          setStadiumOverride(team.abbr, { roofType: roofs[i]! });
+          return;
+        }
+      }
+    }
+
+    // History bumpers at (40,250), (220,250), (420,250)
+    const cur = {
+      founded:       ov?.founded       ?? def?.founded       ?? 1960,
+      championships: ov?.championships ?? def?.championships ?? 0,
+      capacity:      ov?.capacity      ?? def?.capacity      ?? 65000,
+    };
+    const bumpers: Array<{ bx: number; key: keyof typeof cur; min: number; max: number; step: number }> = [
+      { bx: 40,  key: 'founded',       min: 1860, max: 2026, step: 1 },
+      { bx: 220, key: 'championships', min: 0,    max: 50,   step: 1 },
+      { bx: 420, key: 'capacity',      min: 10000, max: 200000, step: 1000 },
+    ];
+    if (my >= 256 && my <= 284) {
+      for (const b of bumpers) {
+        // − button: bx, by+6, 28×28
+        if (mx >= b.bx && mx <= b.bx + 28) {
+          const newVal = Math.max(b.min, cur[b.key] - b.step);
+          setStadiumOverride(team.abbr, { [b.key]: newVal });
+          return;
+        }
+        // + button: bx+106, by+6, 28×28
+        if (mx >= b.bx + 106 && mx <= b.bx + 134) {
+          const newVal = Math.min(b.max, cur[b.key] + b.step);
+          setStadiumOverride(team.abbr, { [b.key]: newVal });
+          return;
+        }
+      }
+    }
+
+    // RESET button
+    if (mx >= cx - 180 && mx <= cx - 20 && my >= CH - 42 && my <= CH - 12) {
+      if (ov) clearStadiumOverride(team.abbr);
       this.state.activeTextField = '';
-      this._cteView = 'team';
       return;
     }
   }
@@ -11801,21 +12265,9 @@ export class GameEngine {
   }
 
   private getStadiumName(team: NFLTeam): string {
-    const map: Record<string, string> = {
-      NYG: "MetLife Stadium", NYJ: "MetLife Stadium",
-      GB: "Lambeau Field", DAL: "AT&T Stadium", DEN: "Empower Field",
-      KC: "Arrowhead Stadium", SF: "Levi's Stadium", LAR: "SoFi Stadium",
-      LAC: "SoFi Stadium", PHI: "Lincoln Financial", NE: "Gillette Stadium",
-      CHI: "Soldier Field", PIT: "Acrisure Stadium", BUF: "Highmark Stadium",
-      MIA: "Hard Rock Stadium", SEA: "Lumen Field", BAL: "M&T Bank Stadium",
-      MIN: "U.S. Bank Stadium", DET: "Ford Field", LV: "Allegiant Stadium",
-      CIN: "Paycor Stadium", CLE: "Cleveland Browns Stadium", HOU: "NRG Stadium",
-      IND: "Lucas Oil Stadium", JAX: "EverBank Stadium", TEN: "Nissan Stadium",
-      ATL: "Mercedes-Benz Stadium", CAR: "Bank of America Stadium",
-      NO: "Caesars Superdome", TB: "Raymond James Stadium",
-      ARI: "State Farm Stadium", WAS: "Northwest Stadium",
-    };
-    return map[team.abbr] ?? `${team.city} Stadium`;
+    const ov = getStadiumOverride(team.abbr);
+    if (ov?.name) return ov.name;
+    return this._cteDefaultStadiumName(team.abbr);
   }
 
   private doBroadcastIntro(dt: number) {

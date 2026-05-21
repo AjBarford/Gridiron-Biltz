@@ -395,7 +395,7 @@ export type TextFieldId =
   | 'first' | 'last' | 'nick' | 'pron' 
   | 'staffFirst' | 'staffLast' | 'staffDisplay' | 'staffNick' | 'staffHome' | 'staffAlma' 
   | 'cpe_first' | 'cpe_last'
-  | 'cte_name' | 'cte_city'
+  | 'cte_name' | 'cte_city' | 'cte_stadium_name'
   | 'cce_name' | 'cce_age'
   | 'rsv_name';
 
