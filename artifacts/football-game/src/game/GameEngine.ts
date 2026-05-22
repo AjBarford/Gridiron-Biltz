@@ -47,6 +47,7 @@ import {
 } from "./tunnel/tunnelScene";
 import {
   ROSTER_DB_2026,
+  getTeamRoster,
   type RatedPlayer,
   type Position,
   type Archetype,
@@ -20400,6 +20401,549 @@ export class GameEngine {
     }
   }
 
+  // ═════════════════════════════════════════════════════════════════════════
+  //  CAREER ENTRY FLOW — Steps 5-8: Roster · Start Location · Stars · Teams
+  // ═════════════════════════════════════════════════════════════════════════
+
+  // ── STEP 5 (idx 4): Roster Choice ─────────────────────────────────────────
+  private _rCareerCreateStepRoster(): void {
+    const ctx = this.ctx, s = this.state;
+    const bg = ctx.createLinearGradient(0, 0, 0, CH);
+    bg.addColorStop(0, '#07101e'); bg.addColorStop(1, '#0b1828');
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, CW, CH);
+    ctx.fillStyle = 'rgba(30,80,30,0.05)';
+    for (let gi = 0; gi < 14; gi++) ctx.fillRect(Math.floor(CW / 14) * gi, 0, 1, CH);
+
+    this._rWizardHeader('BUILD YOUR PLAYER', 'STEP 5 OF 9  \u00b7  ROSTER');
+    this._rWizardDots(4, 9);
+
+    ctx.fillStyle = '#d4af37'; ctx.font = 'bold 17px "Arial Black"'; ctx.textAlign = 'center';
+    ctx.fillText('CHOOSE YOUR STARTING ROSTER', CW / 2, 67);
+
+    const CARDS: { id: 'default'|'custom'|'community'; label: string; icon: string; sub: string; desc: string[]; on: boolean }[] = [
+      { id: 'default',   label: 'DEFAULT ROSTER',  icon: '\u{1F4CB}', sub: '2026 STANDARD SEASON',
+        desc: ['Official ratings for all 32 BLF teams', 'Authentic depth charts & archetypes', 'Balanced competitive environment'], on: true },
+      { id: 'custom',    label: 'CUSTOM ROSTER',   icon: '\u270F\uFE0F', sub: 'YOUR MODIFICATIONS',
+        desc: ['Includes all your player edits', 'Trades & rating overrides applied', 'Personalized team compositions'], on: true },
+      { id: 'community', label: 'COMMUNITY',        icon: '\u{1F310}', sub: 'COMING SOON',
+        desc: ['Import fan-made rosters', 'Trending edits from the community', 'Unlock when available'], on: false },
+    ];
+    const cW = 270, cH = 310, cY = 72, cXs = [50, 345, 640];
+    CARDS.forEach((card, ci) => {
+      const cx = cXs[ci]!;
+      const sel = s.careerRosterChoice === card.id;
+      ctx.globalAlpha = card.on ? 1 : 0.42;
+      ctx.fillStyle = sel ? 'rgba(20,50,80,0.88)' : 'rgba(15,25,45,0.70)';
+      ctx.beginPath(); ctx.roundRect(cx, cY, cW, cH, 10); ctx.fill();
+      ctx.strokeStyle = sel ? '#d4af37' : 'rgba(255,255,255,0.10)';
+      ctx.lineWidth = sel ? 2.5 : 1;
+      ctx.beginPath(); ctx.roundRect(cx, cY, cW, cH, 10); ctx.stroke();
+      ctx.font = '36px Arial'; ctx.textAlign = 'center';
+      ctx.fillText(card.icon, cx + cW / 2, cY + 56);
+      ctx.fillStyle = sel ? '#d4af37' : '#fff';
+      ctx.font = 'bold 13px "Arial Black"'; ctx.textAlign = 'center';
+      ctx.fillText(card.label, cx + cW / 2, cY + 88);
+      ctx.fillStyle = sel ? '#90cff0' : 'rgba(255,255,255,0.42)';
+      ctx.font = 'bold 10px Arial'; ctx.fillText(card.sub, cx + cW / 2, cY + 108);
+      ctx.fillStyle = 'rgba(255,255,255,0.58)'; ctx.font = '10px Arial'; ctx.textAlign = 'left';
+      card.desc.forEach((ln, li) => ctx.fillText('\u00B7 ' + ln, cx + 14, cY + 134 + li * 22));
+      if (sel) {
+        ctx.fillStyle = '#1e8c42';
+        ctx.beginPath(); ctx.roundRect(cx + cW / 2 - 50, cY + cH - 38, 100, 26, 6); ctx.fill();
+        ctx.fillStyle = '#fff'; ctx.font = 'bold 10px "Arial Black"'; ctx.textAlign = 'center';
+        ctx.fillText('\u2713 SELECTED', cx + cW / 2, cY + cH - 19);
+      } else if (card.on) {
+        ctx.fillStyle = 'rgba(255,255,255,0.07)';
+        ctx.beginPath(); ctx.roundRect(cx + cW / 2 - 44, cY + cH - 38, 88, 26, 6); ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.38)'; ctx.font = 'bold 10px "Arial Black"'; ctx.textAlign = 'center';
+        ctx.fillText('SELECT', cx + cW / 2, cY + cH - 19);
+      }
+      ctx.globalAlpha = 1;
+    });
+
+    const fY = CH - 50;
+    ctx.fillStyle = 'rgba(255,255,255,0.07)';
+    ctx.beginPath(); ctx.roundRect(18, fY, 170, 38, 6); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.font = 'bold 13px "Arial Black"'; ctx.textAlign = 'center';
+    ctx.fillText('\u25C4 APPEARANCE', 103, fY + 25);
+    ctx.fillStyle = '#1e8c42';
+    ctx.beginPath(); ctx.roundRect(CW - 268, fY, 250, 38, 6); ctx.fill();
+    ctx.strokeStyle = '#40e060'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 14px "Arial Black"'; ctx.textAlign = 'center';
+    ctx.fillText('NEXT: START LOCATION  \u25BA', CW - 143, fY + 25);
+  }
+
+  private _checkCareerCreateStepRoster(mx: number, my: number): void {
+    const s = this.state;
+    const fY = CH - 50;
+    if (mx > 18 && mx < 188 && my > fY && my < fY + 38) { s.careerCreateStep = 3; return; }
+    if (mx > CW - 268 && mx < CW - 18 && my > fY && my < fY + 38) { s.careerCreateStep = 5; return; }
+    const cW = 270, cH = 310, cY = 72, cXs = [50, 345, 640];
+    const ids: ('default'|'custom'|'community')[] = ['default', 'custom', 'community'];
+    cXs.forEach((cx, ci) => {
+      if (ids[ci] === 'community') return;
+      if (mx > cx && mx < cx + cW && my > cY && my < cY + cH) s.careerRosterChoice = ids[ci]!;
+    });
+  }
+
+  // ── STEP 6 (idx 5): Career Start Location ─────────────────────────────────
+  private _rCareerCreateStepStartLocation(): void {
+    const ctx = this.ctx, s = this.state;
+    const bg2 = ctx.createLinearGradient(0, 0, 0, CH);
+    bg2.addColorStop(0, '#07101e'); bg2.addColorStop(1, '#0b1828');
+    ctx.fillStyle = bg2; ctx.fillRect(0, 0, CW, CH);
+    ctx.fillStyle = 'rgba(30,80,30,0.05)';
+    for (let gi = 0; gi < 14; gi++) ctx.fillRect(Math.floor(CW / 14) * gi, 0, 1, CH);
+
+    this._rWizardHeader('BUILD YOUR PLAYER', 'STEP 6 OF 9  \u00b7  CAREER START');
+    this._rWizardDots(5, 9);
+
+    const loc = s.careerStartLocation;
+    type LocVal = typeof s.careerStartLocation;
+
+    // ── Pre-Pro section ────────────────────────────────────────────────────
+    ctx.fillStyle = 'rgba(255,255,255,0.38)'; ctx.font = 'bold 10px "Arial Black"'; ctx.textAlign = 'left';
+    ctx.fillText('PRE-PRO PATH', 31, 75);
+
+    const PP: { id: LocVal; top: string; sub: string; hint: string }[] = [
+      { id: 'hs_senior',     top: 'HIGH SCHOOL',   sub: 'Senior Year',  hint: '5-year journey' },
+      { id: 'col_freshman',  top: 'COLLEGE',        sub: 'Freshman',     hint: '4-year arc'     },
+      { id: 'col_sophomore', top: 'COLLEGE',        sub: 'Sophomore',    hint: '3-year arc'     },
+      { id: 'col_junior',    top: 'COLLEGE',        sub: 'Junior',       hint: '2-year arc'     },
+      { id: 'col_senior',    top: 'COLLEGE',        sub: 'Senior',       hint: 'Draft year'     },
+    ];
+    const pW = 170, pH = 162, pY = 83, pXs = [31, 213, 395, 577, 759];
+    PP.forEach((item, i) => {
+      const px = pXs[i]!;
+      const sel = loc === item.id;
+      ctx.fillStyle = sel ? 'rgba(20,55,95,0.90)' : 'rgba(15,25,45,0.65)';
+      ctx.beginPath(); ctx.roundRect(px, pY, pW, pH, 8); ctx.fill();
+      ctx.strokeStyle = sel ? '#d4af37' : 'rgba(255,255,255,0.10)';
+      ctx.lineWidth = sel ? 2 : 1;
+      ctx.beginPath(); ctx.roundRect(px, pY, pW, pH, 8); ctx.stroke();
+      ctx.fillStyle = sel ? '#d4af37' : 'rgba(255,255,255,0.58)';
+      ctx.font = 'bold 10px "Arial Black"'; ctx.textAlign = 'center';
+      ctx.fillText(item.top, px + pW / 2, pY + 34);
+      ctx.fillStyle = sel ? '#90cff0' : 'rgba(255,255,255,0.42)';
+      ctx.font = 'bold 11px Arial'; ctx.fillText(item.sub, px + pW / 2, pY + 54);
+      ctx.fillStyle = 'rgba(255,255,255,0.28)'; ctx.font = '9px Arial';
+      ctx.fillText(item.hint, px + pW / 2, pY + 72);
+      if (sel) {
+        ctx.fillStyle = '#d4af37';
+        ctx.beginPath(); ctx.arc(px + pW / 2, pY + pH - 18, 5, 0, Math.PI * 2); ctx.fill();
+      }
+    });
+
+    // ── BLF section ────────────────────────────────────────────────────────
+    ctx.fillStyle = 'rgba(212,175,55,0.72)'; ctx.font = 'bold 10px "Arial Black"'; ctx.textAlign = 'left';
+    ctx.fillText('BIG LEAGUE FOOTBALL', 31, 259);
+
+    const BLF_OPTS: { id: LocVal; label: string; sub: string; desc: string }[] = [
+      { id: 'blf_rookie',  label: 'ROOKIE START',     sub: 'First-Year Pro',
+        desc: 'Enter as a drafted rookie. Earn your starting spot and build your legend from day one.' },
+      { id: 'blf_veteran', label: 'VETERAN COMEBACK', sub: 'Experienced Pro',
+        desc: 'Return from injury or a career detour. Prove you still have elite-level ability.' },
+    ];
+    const bW = 445, bH = 152, bY = 266, bXs = [25, 490];
+    BLF_OPTS.forEach((item, i) => {
+      const bx = bXs[i]!;
+      const sel = loc === item.id;
+      ctx.fillStyle = sel ? 'rgba(20,55,95,0.90)' : 'rgba(15,25,45,0.65)';
+      ctx.beginPath(); ctx.roundRect(bx, bY, bW, bH, 8); ctx.fill();
+      ctx.strokeStyle = sel ? '#d4af37' : 'rgba(255,255,255,0.10)';
+      ctx.lineWidth = sel ? 2 : 1;
+      ctx.beginPath(); ctx.roundRect(bx, bY, bW, bH, 8); ctx.stroke();
+      ctx.fillStyle = sel ? '#d4af37' : '#fff';
+      ctx.font = 'bold 14px "Arial Black"'; ctx.textAlign = 'left';
+      ctx.fillText(item.label, bx + 16, bY + 32);
+      ctx.fillStyle = sel ? '#90cff0' : 'rgba(255,255,255,0.50)';
+      ctx.font = '11px Arial'; ctx.fillText(item.sub, bx + 16, bY + 52);
+      ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.font = '10px Arial';
+      const words = item.desc.split(' ');
+      let wLine = '', wLineY = bY + 74;
+      for (const w of words) {
+        const t = wLine + w + ' ';
+        if (ctx.measureText(t).width > bW - 32 && wLine) {
+          ctx.fillText(wLine.trim(), bx + 16, wLineY); wLine = w + ' '; wLineY += 16;
+        } else { wLine = t; }
+      }
+      if (wLine) ctx.fillText(wLine.trim(), bx + 16, wLineY);
+      if (sel) {
+        ctx.fillStyle = '#d4af37';
+        ctx.beginPath(); ctx.arc(bx + bW - 20, bY + bH / 2, 5, 0, Math.PI * 2); ctx.fill();
+      }
+    });
+
+    const fY = CH - 50;
+    ctx.fillStyle = 'rgba(255,255,255,0.07)';
+    ctx.beginPath(); ctx.roundRect(18, fY, 150, 38, 6); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.font = 'bold 13px "Arial Black"'; ctx.textAlign = 'center';
+    ctx.fillText('\u25C4 ROSTER', 93, fY + 25);
+    const isBLF = loc.startsWith('blf');
+    ctx.fillStyle = '#1e8c42';
+    ctx.beginPath(); ctx.roundRect(CW - 268, fY, 250, 38, 6); ctx.fill();
+    ctx.strokeStyle = '#40e060'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 14px "Arial Black"'; ctx.textAlign = 'center';
+    ctx.fillText(isBLF ? 'NEXT: PICK YOUR TEAM  \u25BA' : 'NEXT: STAR RATING  \u25BA', CW - 143, fY + 25);
+  }
+
+  private _checkCareerCreateStepStartLocation(mx: number, my: number): void {
+    const s = this.state;
+    const fY = CH - 50;
+    if (mx > 18 && mx < 168 && my > fY && my < fY + 38) { s.careerCreateStep = 4; return; }
+    if (mx > CW - 268 && mx < CW - 18 && my > fY && my < fY + 38) {
+      s.careerLevelTeamIdx = 0;
+      s.careerCreateStep = s.careerStartLocation.startsWith('blf') ? 7 : 6;
+      return;
+    }
+    type LocVal = typeof s.careerStartLocation;
+    const pW = 170, pH = 162, pY = 83, pXs = [31, 213, 395, 577, 759];
+    const pIds: LocVal[] = ['hs_senior', 'col_freshman', 'col_sophomore', 'col_junior', 'col_senior'];
+    pXs.forEach((px, i) => {
+      if (mx > px && mx < px + pW && my > pY && my < pY + pH) s.careerStartLocation = pIds[i]!;
+    });
+    const bW = 445, bH = 152, bY = 266, bXs = [25, 490];
+    const bIds: LocVal[] = ['blf_rookie', 'blf_veteran'];
+    bXs.forEach((bx, i) => {
+      if (mx > bx && mx < bx + bW && my > bY && my < bY + bH) s.careerStartLocation = bIds[i]!;
+    });
+  }
+
+  // ── STEP 7 (idx 6): Star Rating (HS / College only) ───────────────────────
+  private _rCareerCreateStepStarRating(): void {
+    const ctx = this.ctx, s = this.state;
+    const bg3 = ctx.createLinearGradient(0, 0, 0, CH);
+    bg3.addColorStop(0, '#07101e'); bg3.addColorStop(1, '#0b1828');
+    ctx.fillStyle = bg3; ctx.fillRect(0, 0, CW, CH);
+    ctx.fillStyle = 'rgba(30,80,30,0.05)';
+    for (let gi = 0; gi < 14; gi++) ctx.fillRect(Math.floor(CW / 14) * gi, 0, 1, CH);
+
+    this._rWizardHeader('BUILD YOUR PLAYER', 'STEP 7 OF 9  \u00b7  RECRUIT RATING');
+    this._rWizardDots(6, 9);
+
+    ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.font = '11px Arial'; ctx.textAlign = 'center';
+    ctx.fillText('How highly are you rated coming in? Affects recruiting, playing time & story difficulty.', CW / 2, 65);
+
+    const STARS: { n: number; label: string; badge: string; effects: string[] }[] = [
+      { n: 5, label: 'ELITE',          badge: 'Top prospect nationally',
+        effects: ['Immediate starter', 'Top-tier offers only', 'National spotlight', 'Fast progression'] },
+      { n: 4, label: 'HIGH PROSPECT',  badge: 'First-round talent',
+        effects: ['Strong starter role', 'Major offers', 'Regional attention', 'Solid progression'] },
+      { n: 3, label: 'BALANCED',       badge: 'Solid two-way player',
+        effects: ['Compete for starting', 'Mixed-level offers', 'Local media', 'Standard path'] },
+      { n: 2, label: 'UNDERDOG',       badge: 'Overlooked talent',
+        effects: ['Earn every snap', 'Limited offers', 'Under the radar', 'Slow burn story'] },
+      { n: 1, label: 'HIDDEN GEM',     badge: 'Walk-on mentality',
+        effects: ['Walk-on start', 'Single offer', 'No expectations', 'Epic underdog arc'] },
+    ];
+    const sW = 172, sH = 356, sY = 74, sXs = [26, 210, 394, 578, 762];
+    STARS.forEach((r, i) => {
+      const sx = sXs[i]!;
+      const sel = s.careerStarRating === r.n;
+      ctx.fillStyle = sel ? 'rgba(20,55,95,0.90)' : 'rgba(15,25,45,0.65)';
+      ctx.beginPath(); ctx.roundRect(sx, sY, sW, sH, 10); ctx.fill();
+      ctx.strokeStyle = sel ? '#d4af37' : 'rgba(255,255,255,0.10)';
+      ctx.lineWidth = sel ? 2.5 : 1;
+      ctx.beginPath(); ctx.roundRect(sx, sY, sW, sH, 10); ctx.stroke();
+
+      // Stars row — gold filled + grey empty
+      const starCX = sx + sW / 2;
+      const totalStarW = 5 * 18;
+      const starX0 = starCX - totalStarW / 2 + 9;
+      ctx.font = '18px Arial';
+      for (let si = 0; si < 5; si++) {
+        ctx.fillStyle = si < r.n ? '#ffd700' : 'rgba(255,255,255,0.18)';
+        ctx.textAlign = 'center'; ctx.fillText('\u2605', starX0 + si * 18, sY + 44);
+      }
+      ctx.fillStyle = sel ? '#d4af37' : '#fff';
+      ctx.font = 'bold 12px "Arial Black"'; ctx.textAlign = 'center';
+      ctx.fillText(r.label, sx + sW / 2, sY + 66);
+      ctx.fillStyle = 'rgba(255,255,255,0.38)'; ctx.font = '9px Arial';
+      const bws = r.badge.split(' ');
+      let bln = '', bly = sY + 82;
+      for (const w of bws) {
+        const t = bln + w + ' ';
+        if (ctx.measureText(t).width > sW - 18 && bln) {
+          ctx.fillText(bln.trim(), sx + sW / 2, bly); bln = w + ' '; bly += 14;
+        } else { bln = t; }
+      }
+      if (bln) ctx.fillText(bln.trim(), sx + sW / 2, bly);
+      ctx.fillStyle = sel ? 'rgba(144,207,240,0.82)' : 'rgba(255,255,255,0.42)';
+      ctx.font = '9px Arial'; ctx.textAlign = 'left';
+      r.effects.forEach((e, ei) => ctx.fillText('\u00B7 ' + e, sx + 10, sY + 118 + ei * 18));
+      if (sel) {
+        ctx.fillStyle = '#1e8c42';
+        ctx.beginPath(); ctx.roundRect(sx + sW / 2 - 40, sY + sH - 36, 80, 24, 6); ctx.fill();
+        ctx.fillStyle = '#fff'; ctx.font = 'bold 9px "Arial Black"'; ctx.textAlign = 'center';
+        ctx.fillText('\u2713 SELECTED', sx + sW / 2, sY + sH - 19);
+      }
+    });
+
+    const fY = CH - 50;
+    ctx.fillStyle = 'rgba(255,255,255,0.07)';
+    ctx.beginPath(); ctx.roundRect(18, fY, 150, 38, 6); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.font = 'bold 13px "Arial Black"'; ctx.textAlign = 'center';
+    ctx.fillText('\u25C4 START', 93, fY + 25);
+    ctx.fillStyle = '#1e8c42';
+    ctx.beginPath(); ctx.roundRect(CW - 268, fY, 250, 38, 6); ctx.fill();
+    ctx.strokeStyle = '#40e060'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 14px "Arial Black"'; ctx.textAlign = 'center';
+    ctx.fillText('NEXT: CHOOSE YOUR TEAM  \u25BA', CW - 143, fY + 25);
+  }
+
+  private _checkCareerCreateStepStarRating(mx: number, my: number): void {
+    const s = this.state;
+    const fY = CH - 50;
+    if (mx > 18 && mx < 168 && my > fY && my < fY + 38) { s.careerCreateStep = 5; return; }
+    if (mx > CW - 268 && mx < CW - 18 && my > fY && my < fY + 38) {
+      s.careerLevelTeamIdx = 0; s.careerCreateStep = 7; return;
+    }
+    const sW = 172, sH = 356, sY = 74, sXs = [26, 210, 394, 578, 762];
+    sXs.forEach((sx, i) => {
+      if (mx > sx && mx < sx + sW && my > sY && my < sY + sH) s.careerStarRating = 5 - i;
+    });
+  }
+
+  // ── STEP 8 (idx 7): Level-based Team Select ───────────────────────────────
+  private _rCareerCreateStepTeams(): void {
+    const ctx = this.ctx, s = this.state;
+    const loc = s.careerStartLocation;
+    const isBLF = loc.startsWith('blf');
+    const isCol = loc.startsWith('col');
+
+    const stepSub = isBLF ? 'CHOOSE YOUR BLF TEAM' : isCol ? 'CHOOSE YOUR UNIVERSITY' : 'CHOOSE YOUR HIGH SCHOOL';
+    this._rWizardHeader('BUILD YOUR PLAYER', `STEP 8 OF 9  \u00b7  ${stepSub}`);
+    this._rWizardDots(7, 9);
+
+    const bg4 = ctx.createLinearGradient(0, 0, 0, CH);
+    bg4.addColorStop(0, '#07101e'); bg4.addColorStop(1, '#0b1828');
+    ctx.fillStyle = bg4; ctx.fillRect(0, 0, CW, CH);
+    ctx.fillStyle = 'rgba(30,80,30,0.05)';
+    for (let gi = 0; gi < 14; gi++) ctx.fillRect(Math.floor(CW / 14) * gi, 0, 1, CH);
+
+    const LX = 18, LY = 58, LW = 376, LH = 422;
+    const RPX = 408, RPY = 58, RPW = 532, RPH = 422;
+
+    // ── LEFT PANEL ──────────────────────────────────────────────────────────
+    if (isBLF) {
+      const tm = TEAMS[s.careerCreateTeamIdx]!;
+      ctx.fillStyle = tm.primary;
+      ctx.beginPath(); ctx.roundRect(LX, LY, LW, LH, 10); ctx.fill();
+      ctx.fillStyle = tm.secondary; ctx.fillRect(LX, LY + LH - 6, LW, 6);
+      ctx.strokeStyle = 'rgba(255,255,255,0.14)'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.roundRect(LX, LY, LW, LH, 10); ctx.stroke();
+
+      ctx.fillStyle = 'rgba(0,0,0,0.28)';
+      ctx.beginPath(); ctx.roundRect(LX + LW / 2 - 94, LY + 14, 188, 22, 4); ctx.fill();
+      ctx.fillStyle = tm.textColor; ctx.font = 'bold 9px "Arial Black"'; ctx.textAlign = 'center';
+      ctx.fillText('BIG LEAGUE FOOTBALL', LX + LW / 2, LY + 29);
+
+      ctx.fillStyle = tm.textColor; ctx.font = 'bold 56px "Arial Black"'; ctx.textAlign = 'center';
+      ctx.globalAlpha = 0.13; ctx.fillText(tm.abbr, LX + LW / 2, LY + 205); ctx.globalAlpha = 1;
+      ctx.fillText(tm.abbr, LX + LW / 2, LY + 205);
+
+      ctx.font = 'bold 17px Arial'; ctx.textAlign = 'center';
+      ctx.fillStyle = tm.textColor;
+      ctx.fillText(`${tm.city} ${tm.name}`, LX + LW / 2, LY + 237);
+
+      ctx.fillStyle = 'rgba(0,0,0,0.34)';
+      ctx.beginPath(); ctx.roundRect(LX + 8, LY + LH / 2 - 22, 38, 44, 4); ctx.fill();
+      ctx.beginPath(); ctx.roundRect(LX + LW - 46, LY + LH / 2 - 22, 38, 44, 4); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.88)'; ctx.font = 'bold 18px Arial'; ctx.textAlign = 'center';
+      ctx.fillText('\u25C4', LX + 27, LY + LH / 2 + 7);
+      ctx.fillText('\u25BA', LX + LW - 27, LY + LH / 2 + 7);
+
+      ctx.fillStyle = tm.textColor; ctx.font = '10px Arial'; ctx.textAlign = 'center';
+      ctx.globalAlpha = 0.50;
+      ctx.fillText(`${s.careerCreateTeamIdx + 1} / ${TEAMS.length}`, LX + LW / 2, LY + LH - 14);
+      ctx.globalAlpha = 1;
+
+    } else {
+      const pool = isCol ? COLLEGE_TEAMS : HS_TEAMS;
+      const tidx = Math.min(s.careerLevelTeamIdx, pool.length - 1);
+      const tm = pool[tidx]!;
+      const accent = isCol ? '#4488ff' : '#44bb55';
+      const accentBg = isCol ? 'rgba(15,35,70,0.90)' : 'rgba(15,50,20,0.90)';
+
+      ctx.fillStyle = accentBg;
+      ctx.beginPath(); ctx.roundRect(LX, LY, LW, LH, 10); ctx.fill();
+      ctx.strokeStyle = accent; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.roundRect(LX, LY, LW, LH, 10); ctx.stroke();
+
+      ctx.fillStyle = isCol ? 'rgba(68,136,255,0.28)' : 'rgba(68,187,85,0.28)';
+      ctx.beginPath(); ctx.roundRect(LX + LW / 2 - 84, LY + 14, 168, 22, 4); ctx.fill();
+      ctx.fillStyle = isCol ? '#88bbff' : '#88ddaa';
+      ctx.font = 'bold 9px "Arial Black"'; ctx.textAlign = 'center';
+      ctx.fillText(isCol ? 'COLLEGE FOOTBALL' : 'HIGH SCHOOL FOOTBALL', LX + LW / 2, LY + 29);
+
+      if (isCol) {
+        const ct = tm as CTeam;
+        ctx.fillStyle = '#fff'; ctx.font = 'bold 48px "Arial Black"'; ctx.textAlign = 'center';
+        ctx.globalAlpha = 0.11; ctx.fillText(ct.abbr, LX + LW / 2, LY + 195); ctx.globalAlpha = 1;
+        ctx.fillText(ct.abbr, LX + LW / 2, LY + 195);
+        ctx.font = 'bold 15px Arial'; ctx.fillStyle = '#ddeeff';
+        ctx.fillText(ct.name, LX + LW / 2, LY + 228);
+      } else {
+        const ht = tm as HSTm;
+        ctx.fillStyle = '#fff'; ctx.font = 'bold 16px "Arial Black"'; ctx.textAlign = 'center';
+        ctx.fillText(ht.name, LX + LW / 2, LY + 195);
+        ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.font = '12px Arial';
+        ctx.fillText(`${ht.city}, ${ht.state}`, LX + LW / 2, LY + 218);
+      }
+
+      ctx.fillStyle = 'rgba(0,0,0,0.34)';
+      ctx.beginPath(); ctx.roundRect(LX + 8, LY + LH / 2 - 22, 38, 44, 4); ctx.fill();
+      ctx.beginPath(); ctx.roundRect(LX + LW - 46, LY + LH / 2 - 22, 38, 44, 4); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.88)'; ctx.font = 'bold 18px Arial'; ctx.textAlign = 'center';
+      ctx.fillText('\u25C4', LX + 27, LY + LH / 2 + 7);
+      ctx.fillText('\u25BA', LX + LW - 27, LY + LH / 2 + 7);
+
+      ctx.fillStyle = 'rgba(255,255,255,0.34)'; ctx.font = '10px Arial'; ctx.textAlign = 'center';
+      ctx.fillText(`${tidx + 1} / ${pool.length}`, LX + LW / 2, LY + LH - 14);
+    }
+
+    // ── RIGHT PANEL ─────────────────────────────────────────────────────────
+    ctx.fillStyle = 'rgba(255,255,255,0.04)';
+    ctx.beginPath(); ctx.roundRect(RPX, RPY, RPW, RPH, 10); ctx.fill();
+    ctx.strokeStyle = 'rgba(212,175,55,0.14)'; ctx.lineWidth = 1; ctx.stroke();
+
+    if (isBLF) {
+      const tm = TEAMS[s.careerCreateTeamIdx]!;
+      ctx.fillStyle = '#d4af37'; ctx.font = 'bold 13px "Arial Black"'; ctx.textAlign = 'left';
+      ctx.fillText('TEAM PROFILE', RPX + 16, RPY + 30);
+
+      const ros = getTeamRoster(tm.abbr);
+      const rosCoach = ros?.coaching;
+      const rows: [string, string][] = [
+        ['OFFENSE',   rosCoach?.off  ?? '—'],
+        ['DEFENSE',   rosCoach?.def  ?? '—'],
+        ['TEMPO',     rosCoach?.tempo ?? '—'],
+      ];
+      rows.forEach(([lbl, val]: [string, string], ri: number) => {
+        const ry = RPY + 42 + ri * 30;
+        ctx.fillStyle = 'rgba(255,255,255,0.06)';
+        ctx.beginPath(); ctx.roundRect(RPX + 12, ry, RPW - 24, 24, 4); ctx.fill();
+        ctx.fillStyle = 'rgba(168,192,232,0.80)'; ctx.font = '10px Arial'; ctx.textAlign = 'left';
+        ctx.fillText(lbl, RPX + 20, ry + 16);
+        ctx.fillStyle = '#fff'; ctx.textAlign = 'right';
+        ctx.fillText(val, RPX + RPW - 20, ry + 16);
+      });
+
+      ctx.fillStyle = '#d4af37'; ctx.font = 'bold 11px "Arial Black"'; ctx.textAlign = 'left';
+      ctx.fillText('TOP PLAYERS', RPX + 16, RPY + 148);
+      const top8 = (ros?.players ?? []).slice(0, 8);
+      top8.forEach((p: RatedPlayer, pi: number) => {
+        const ry = RPY + 158 + pi * 26;
+        ctx.fillStyle = pi % 2 === 0 ? 'rgba(255,255,255,0.04)' : 'transparent';
+        ctx.fillRect(RPX + 12, ry, RPW - 24, 22);
+        ctx.fillStyle = '#aac8e8'; ctx.font = '10px Arial'; ctx.textAlign = 'left';
+        ctx.fillText(`#${p.num} ${p.name}`, RPX + 20, ry + 15);
+        ctx.fillStyle = 'rgba(255,255,255,0.50)'; ctx.textAlign = 'center';
+        ctx.fillText(p.pos, RPX + RPW / 2, ry + 15);
+        const oc = p.ovr >= 90 ? '#ffd700' : p.ovr >= 80 ? '#40e060' : '#88aaff';
+        ctx.fillStyle = oc; ctx.font = 'bold 10px Arial'; ctx.textAlign = 'right';
+        ctx.fillText(String(p.ovr), RPX + RPW - 20, ry + 15);
+      });
+
+    } else {
+      const pool = isCol ? COLLEGE_TEAMS : HS_TEAMS;
+      const tidx = Math.min(s.careerLevelTeamIdx, pool.length - 1);
+      const tm = pool[tidx]!;
+      ctx.fillStyle = '#d4af37'; ctx.font = 'bold 13px "Arial Black"'; ctx.textAlign = 'left';
+      ctx.fillText(isCol ? 'PROGRAM PROFILE' : 'SCHOOL PROFILE', RPX + 16, RPY + 30);
+
+      if (isCol) {
+        const ct = tm as CTeam;
+        ctx.fillStyle = 'rgba(255,255,255,0.48)'; ctx.font = '10px Arial'; ctx.textAlign = 'left';
+        ctx.fillText('PRESTIGE', RPX + 16, RPY + 54);
+        ctx.font = '18px Arial';
+        for (let si = 0; si < 5; si++) {
+          ctx.fillStyle = si < ct.prestige ? '#ffd700' : 'rgba(255,255,255,0.18)';
+          ctx.textAlign = 'center'; ctx.fillText('\u2605', RPX + 88 + si * 22, RPY + 56);
+        }
+        const rows2: [string, string][] = [
+          ['CONFERENCE', ct.conference],
+          ['RECORD',     `${ct.record.w}\u2013${ct.record.l}`],
+          ['OFFENSE',    ct.offScheme],
+          ['DEFENSE',    ct.defScheme],
+        ];
+        rows2.forEach(([lbl, val], ri) => {
+          const ry = RPY + 70 + ri * 30;
+          ctx.fillStyle = 'rgba(255,255,255,0.06)';
+          ctx.beginPath(); ctx.roundRect(RPX + 12, ry, RPW - 24, 24, 4); ctx.fill();
+          ctx.fillStyle = 'rgba(168,192,232,0.80)'; ctx.font = '10px Arial'; ctx.textAlign = 'left';
+          ctx.fillText(lbl, RPX + 20, ry + 16);
+          ctx.fillStyle = '#fff'; ctx.textAlign = 'right';
+          ctx.fillText(val, RPX + RPW - 20, ry + 16);
+        });
+      } else {
+        const ht = tm as HSTm;
+        const rows3: [string, string][] = [
+          ['LOCATION', `${ht.city}, ${ht.state}`],
+          ['RECORD',   `${ht.record.w}\u2013${ht.record.l}`],
+          ['OFFENSE',  ht.offScheme],
+          ['DEFENSE',  ht.defScheme],
+        ];
+        rows3.forEach(([lbl, val], ri) => {
+          const ry = RPY + 46 + ri * 30;
+          ctx.fillStyle = 'rgba(255,255,255,0.06)';
+          ctx.beginPath(); ctx.roundRect(RPX + 12, ry, RPW - 24, 24, 4); ctx.fill();
+          ctx.fillStyle = 'rgba(168,192,232,0.80)'; ctx.font = '10px Arial'; ctx.textAlign = 'left';
+          ctx.fillText(lbl, RPX + 20, ry + 16);
+          ctx.fillStyle = '#fff'; ctx.textAlign = 'right';
+          ctx.fillText(val, RPX + RPW - 20, ry + 16);
+        });
+      }
+      ctx.fillStyle = 'rgba(255,255,255,0.32)'; ctx.font = '10px Arial'; ctx.textAlign = 'left';
+      ctx.fillText(`Your ${s.careerStarRating}\u2605 rating shapes your story`, RPX + 16, RPY + RPH - 48);
+      ctx.fillText(`at this ${isCol ? 'university' : 'school'}.`, RPX + 16, RPY + RPH - 32);
+    }
+
+    // FOOTER
+    const prevStep = isBLF ? 5 : 6;
+    void prevStep;
+    const fY = CH - 50;
+    ctx.fillStyle = 'rgba(255,255,255,0.07)';
+    ctx.beginPath(); ctx.roundRect(18, fY, 150, 38, 6); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.font = 'bold 13px "Arial Black"'; ctx.textAlign = 'center';
+    ctx.fillText(isBLF ? '\u25C4 START' : '\u25C4 RATING', 93, fY + 25);
+    ctx.fillStyle = '#1e8c42';
+    ctx.beginPath(); ctx.roundRect(CW - 268, fY, 250, 38, 6); ctx.fill();
+    ctx.strokeStyle = '#40e060'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 14px "Arial Black"'; ctx.textAlign = 'center';
+    ctx.fillText('NEXT: BIOGRAPHY  \u25BA', CW - 143, fY + 25);
+  }
+
+  private _checkCareerCreateStepTeams(mx: number, my: number): void {
+    const s = this.state;
+    const loc = s.careerStartLocation;
+    const isBLF = loc.startsWith('blf');
+    const isCol = loc.startsWith('col');
+    const fY = CH - 50;
+    if (mx > 18 && mx < 168 && my > fY && my < fY + 38) {
+      s.careerCreateStep = isBLF ? 5 : 6; return;
+    }
+    if (mx > CW - 268 && mx < CW - 18 && my > fY && my < fY + 38) {
+      s.careerBiographyDraft = null;
+      s.careerCreateStep = 8; return;
+    }
+    const LX = 18, LY = 58, LW = 376, LH = 422;
+    if (my > LY + LH / 2 - 22 && my < LY + LH / 2 + 22) {
+      if (isBLF) {
+        if (mx > LX + 8 && mx < LX + 46)
+          s.careerCreateTeamIdx = (s.careerCreateTeamIdx - 1 + TEAMS.length) % TEAMS.length;
+        if (mx > LX + LW - 46 && mx < LX + LW - 8)
+          s.careerCreateTeamIdx = (s.careerCreateTeamIdx + 1) % TEAMS.length;
+      } else {
+        const len = isCol ? COLLEGE_TEAMS.length : HS_TEAMS.length;
+        if (mx > LX + 8 && mx < LX + 46)
+          s.careerLevelTeamIdx = (s.careerLevelTeamIdx - 1 + len) % len;
+        if (mx > LX + LW - 46 && mx < LX + LW - 8)
+          s.careerLevelTeamIdx = (s.careerLevelTeamIdx + 1) % len;
+      }
+    }
+  }
+
   // ── STEP 2: Team + Confirm ────────────────────────────────────────────────
   private _rCareerCreateStep2() {
     const ctx = this.ctx, s = this.state, cx = CW / 2;
@@ -21335,13 +21879,20 @@ export class GameEngine {
   private _rCareerCreateStep4() {
     const ctx = this.ctx, s = this.state, cx = CW / 2;
     if (!s.careerBiographyDraft) {
-      const team = TEAMS[s.careerCreateTeamIdx]!;
-      s.careerBiographyDraft = defaultBiography(team.abbr);
+      let bioAbbr: string;
+      if (s.careerEditingExisting || s.careerStartLocation.startsWith('blf')) {
+        bioAbbr = TEAMS[s.careerCreateTeamIdx]!.abbr;
+      } else if (s.careerStartLocation === 'hs_senior') {
+        bioAbbr = TEAMS[0]!.abbr;
+      } else {
+        bioAbbr = COLLEGE_TEAMS[Math.min(s.careerLevelTeamIdx, COLLEGE_TEAMS.length - 1)]?.abbr ?? TEAMS[0]!.abbr;
+      }
+      s.careerBiographyDraft = defaultBiography(bioAbbr);
       return;
     }
     const editing = s.careerEditingExisting;
-    this._rWizardHeader('BUILD YOUR PLAYER', editing ? 'EDITING BIOGRAPHY' : 'STEP 6 OF 6  ·  BIOGRAPHY');
-    if (!editing) this._rWizardDots(5);
+    this._rWizardHeader('BUILD YOUR PLAYER', editing ? 'EDITING BIOGRAPHY' : 'STEP 9 OF 9  \u00b7  BIOGRAPHY');
+    if (!editing) this._rWizardDots(8, 9);
 
     // Editor pane (centered)
     const epW = 580, epH = 380, epX = (CW - epW) / 2, epY = 60;
@@ -21366,7 +21917,7 @@ export class GameEngine {
     ctx.fillStyle = "rgba(255,255,255,0.08)";
     ctx.beginPath(); ctx.roundRect(18, fY, 180, 38, 6); ctx.fill();
     ctx.fillStyle = "rgba(255,255,255,0.55)"; ctx.font = 'bold 13px "Arial Black"';
-    ctx.textAlign = 'center'; ctx.fillText("◄ APPEARANCE", 108, fY + 25);
+    ctx.textAlign = 'center'; ctx.fillText(editing ? '\u25C4 APPEARANCE' : '\u25C4 TEAM SELECT', 108, fY + 25);
 
     if (editing) {
       ctx.fillStyle = "#1e8c42";
@@ -21393,9 +21944,9 @@ export class GameEngine {
     const s = this.state;
     if (!s.careerBiographyDraft) return;
 
-    // Header BACK — always returns to Appearance (in edit mode, use footer CANCEL to abort)
+    // Header BACK
     if (mx > 14 && mx < 94 && my > 12 && my < 40) {
-      s.careerCreateStep = 4; return;
+      s.careerCreateStep = s.careerEditingExisting ? 4 : 7; return;
     }
 
     // Editor rows
@@ -21413,9 +21964,9 @@ export class GameEngine {
 
     // Footer
     const fY = CH - 50;
-    // BACK to APPEARANCE
+    // BACK
     if (mx > 18 && mx < 198 && my > fY && my < fY + 38) {
-      s.careerCreateStep = 4; return;
+      s.careerCreateStep = s.careerEditingExisting ? 4 : 7; return;
     }
     if (s.careerEditingExisting) {
       if (mx > CW - 248 && mx < CW - 18 && my > fY && my < fY + 38) {
@@ -21434,7 +21985,10 @@ export class GameEngine {
   private _finalizeCareerCreate() {
     const s = this.state;
     if (s.careerCreateName.trim().length < 2) return;
-    const team = TEAMS[s.careerCreateTeamIdx]!;
+    const _blfTeam = TEAMS[s.careerCreateTeamIdx]!;
+    const _teamAbbr: string = s.careerStartLocation.startsWith('col')
+      ? (COLLEGE_TEAMS[Math.min(s.careerLevelTeamIdx, COLLEGE_TEAMS.length - 1)]?.abbr ?? _blfTeam.abbr)
+      : _blfTeam.abbr;
     const opts: CreateCareerOpts = {
       height: s.careerCreateHeight,
       weight: s.careerCreateWeight,
@@ -21455,7 +22009,7 @@ export class GameEngine {
       s.careerCreateName.trim(),
       s.careerCreatePos,
       s.careerCreateArch,
-      team.abbr,
+      _teamAbbr,
       opts,
     );
     this._careerSlots = writeCareerSlot(this._careerActiveSlotIdx, newSlot);
