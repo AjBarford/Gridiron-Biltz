@@ -707,6 +707,7 @@ export class GameEngine {
   // My Player editor (customization_my_player)
   private _cmpData: MyPlayerData = getMyPlayer();
   private _cmpHelmet = false;
+  private _cmpCategory: 'face' | 'hair' | 'facialHair' | 'skinTone' | 'eyeColor' | 'accessory' = 'face';
   // Roster saves screen
   private _rsvSlots: ReturnType<typeof getRosterSlots> = [];
   private _rsvEditIdx: number = -1;   // -1 = not naming a slot
@@ -10327,6 +10328,7 @@ export class GameEngine {
       if (t.id === "my_player") {
         this._cmpData = getMyPlayer();
         this._cmpHelmet = false;
+        this._cmpCategory = 'face';
         this.state.activeTextField = '';
         return void (this.state.phase = "customization_my_player");
       }
@@ -17127,271 +17129,570 @@ export class GameEngine {
     const { ctx } = this;
     if (!ctx) return;
 
-    // Background
-    const grad = ctx.createLinearGradient(0, 0, 0, CH);
-    grad.addColorStop(0, '#080e1c');
-    grad.addColorStop(1, '#101828');
-    ctx.fillStyle = grad; ctx.fillRect(0, 0, CW, CH);
-    // Faint field stripes
-    ctx.fillStyle = 'rgba(40,90,40,0.07)';
-    for (let i = 0; i < 10; i++) ctx.fillRect((CW / 10) * i, 0, 1, CH);
-
-    // Title
-    ctx.fillStyle = '#FFE500'; ctx.font = 'bold 22px "Courier New",monospace'; ctx.textAlign = 'center';
-    ctx.fillText('MY PLAYER', CW / 2, 38);
-    ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.font = '9px Arial';
-    ctx.fillText('CUSTOMIZATION HUB  ›  CREATE A PLAYER', CW / 2, 54);
-    ctx.fillStyle = 'rgba(212,175,55,0.30)'; ctx.fillRect(30, 62, CW - 60, 1);
+    // ── LAYOUT ────────────────────────────────────────────────────────────
+    const SBX = 6,  SBW = 184;              // left sidebar
+    const CNX = 196, CNW = 412;              // center selector panel
+    const RPX = 614, RPW = 342;              // right preview panel
+    const CNY0 = 68;                         // center content top Y
+    const BTN_Y = 498, BTN_H = 28;          // bottom button row
 
     const ap = staffAppearanceWithDefaults(this._cmpData.appearance);
-    const FACE_PRESETS = ['Default','Sharp','Strong Jaw','Round','Veteran','Athletic','Fierce','Classic'];
-    const HSN = ['Crew','Spikes','Side Part','Slick','Long','Buzz','Receding','Afro','Mohawk','Cornrows','Bold'];
 
-    // ── LEFT: Portrait panel ───────────────────────────────────────────────
-    const pvX = 24, pvY = 78, pvW = 144, pvH = 182;
-    // Portrait frame — gold when face visible, steel when helmet on
-    const frameColor = this._cmpHelmet ? 'rgba(120,140,160,0.55)' : 'rgba(212,175,55,0.55)';
-    ctx.strokeStyle = frameColor; ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.roundRect(pvX - 4, pvY - 18, pvW + 8, pvH + 30, 5); ctx.stroke();
-    ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fill();
+    // ── BACKGROUND ───────────────────────────────────────────────────────
+    const bg = ctx.createLinearGradient(0, 0, 0, CH);
+    bg.addColorStop(0, '#07101e'); bg.addColorStop(1, '#0b1828');
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, CW, CH);
+    ctx.fillStyle = 'rgba(30,80,30,0.05)';
+    for (let i = 0; i < 14; i++) ctx.fillRect(Math.floor(CW / 14) * i, 0, 1, CH);
 
-    // Label above portrait — shows mode
-    if (!this._cmpHelmet) {
-      // Green "face visible" badge
-      ctx.fillStyle = 'rgba(50,180,80,0.28)';
-      ctx.beginPath(); ctx.roundRect(pvX - 4, pvY - 18, pvW + 8, 14, [5, 5, 0, 0]); ctx.fill();
-      ctx.fillStyle = '#50e890'; ctx.font = 'bold 8px Arial'; ctx.textAlign = 'center';
-      ctx.fillText('FACE VISIBLE', pvX + pvW / 2, pvY - 6);
-    } else {
-      ctx.fillStyle = 'rgba(80,120,160,0.28)';
-      ctx.beginPath(); ctx.roundRect(pvX - 4, pvY - 18, pvW + 8, 14, [5, 5, 0, 0]); ctx.fill();
-      ctx.fillStyle = '#80b8e0'; ctx.font = 'bold 8px Arial'; ctx.textAlign = 'center';
-      ctx.fillText('HELMET PREVIEW', pvX + pvW / 2, pvY - 6);
-    }
+    // panel tints
+    ctx.fillStyle = 'rgba(0,0,0,0.40)'; ctx.fillRect(SBX, 0, SBW, CH);
+    ctx.fillStyle = 'rgba(0,0,0,0.18)'; ctx.fillRect(CNX, 0, CNW, CH);
+    ctx.fillStyle = 'rgba(0,0,0,0.40)'; ctx.fillRect(RPX, 0, RPW, CH);
+    // dividers
+    ctx.fillStyle = 'rgba(212,175,55,0.20)';
+    ctx.fillRect(SBX + SBW, 0, 1, CH); ctx.fillRect(CNX + CNW, 0, 1, CH);
 
-    drawPlayerPortrait(ctx, pvX, pvY, pvW, pvH, ap, this._cmpHelmet);
+    // ── HEADER ───────────────────────────────────────────────────────────
+    ctx.fillStyle = 'rgba(212,175,55,0.10)'; ctx.fillRect(0, 0, CW, 40);
+    ctx.fillStyle = 'rgba(212,175,55,0.35)'; ctx.fillRect(0, 39, CW, 1);
+    ctx.fillStyle = '#FFE500'; ctx.font = 'bold 15px "Courier New",monospace'; ctx.textAlign = 'center';
+    ctx.fillText('GRIDIRON BLITZ  \u2014  CREATE MY PLAYER', CW / 2, 25);
 
-    // Helmet toggle — shows what clicking will DO (not current state)
-    const htX = pvX, htY = pvY + pvH + 8, htW = pvW, htH = 22;
-    if (this._cmpHelmet) {
-      // Currently showing helmet → clicking removes it
-      ctx.fillStyle = 'rgba(80,120,180,0.22)';
-      ctx.beginPath(); ctx.roundRect(htX, htY, htW, htH, 4); ctx.fill();
-      ctx.strokeStyle = 'rgba(80,160,220,0.5)'; ctx.lineWidth = 1; ctx.stroke();
-      ctx.fillStyle = '#80c8f0'; ctx.font = 'bold 9px Arial'; ctx.textAlign = 'center';
-      ctx.fillText('REMOVE HELMET', htX + htW / 2, htY + 15);
-    } else {
-      // Currently showing face → clicking adds helmet
-      ctx.fillStyle = 'rgba(255,255,255,0.06)';
-      ctx.beginPath(); ctx.roundRect(htX, htY, htW, htH, 4); ctx.fill();
-      ctx.strokeStyle = 'rgba(255,255,255,0.16)'; ctx.lineWidth = 1; ctx.stroke();
-      ctx.fillStyle = 'rgba(255,255,255,0.45)'; ctx.font = 'bold 9px Arial'; ctx.textAlign = 'center';
-      ctx.fillText('PREVIEW WITH HELMET', htX + htW / 2, htY + 15);
-    }
+    // ── LEFT SIDEBAR: category tabs ───────────────────────────────────────
+    const CATS = [
+      { id: 'face',       label: 'FACE PRESET' },
+      { id: 'hair',       label: 'HAIR STYLE'  },
+      { id: 'facialHair', label: 'FACIAL HAIR' },
+      { id: 'skinTone',   label: 'SKIN TONE'   },
+      { id: 'eyeColor',   label: 'EYE COLOR'   },
+      { id: 'accessory',  label: 'ACCESSORY'   },
+    ] as const;
+    const TAB_X = SBX + 4, TAB_W = SBW - 8;
+    const TAB_Y0 = 48, TAB_H = 34, TAB_GAP = 4;
 
-    // Name/pos display under toggle
-    const fn = this._cmpData.firstName, ln = this._cmpData.lastName;
-    const dn = (fn || ln) ? `${fn} ${ln}`.trim() : '— UNNAMED —';
-    ctx.fillStyle = 'rgba(255,255,255,0.50)'; ctx.font = '10px Arial';
-    ctx.fillText(dn, pvX + pvW / 2, htY + htH + 16);
-    ctx.fillStyle = '#FFE500'; ctx.font = '9px Arial';
-    ctx.fillText(`${this._cmpData.position}  #${this._cmpData.jerseyNum}  ${this._cmpData.hand === 'R' ? 'Right' : 'Left'}`, pvX + pvW / 2, htY + htH + 29);
-
-    // ── MIDDLE: Appearance cyclers ─────────────────────────────────────────
-    const CY0 = 78, CY_GAP = 26, CLABX = 368, CBOXX = 372, CBOXW = 172, CBOXH = 22;
-    ctx.fillStyle = 'rgba(255,229,0,0.55)'; ctx.font = 'bold 8px Arial'; ctx.textAlign = 'left';
-    ctx.fillText('APPEARANCE', CBOXX, CY0 - 6);
-    ctx.fillStyle = 'rgba(212,175,55,0.25)'; ctx.fillRect(CBOXX, CY0 - 3, CBOXW, 1);
-
-    const cyclerRows: [string, string][] = [
-      ['Face',        FACE_PRESETS[ap.faceIdx % 8] ?? 'Default'],
-      ['Skin Tone',   `Tone ${ap.skinTone + 1}`],
-      ['Hair Style',  HSN[ap.hairIdx] ?? `Style ${ap.hairIdx + 1}`],
-      ['Hair Color',  STAFF_HAIR_COLOR_LABEL[ap.hairColor ?? 'brown']],
-      ['Facial Hair', FACIAL_HAIR_LABEL[ap.facialHair]],
-      ['Eye Color',   STAFF_EYE_COLOR_LABEL[ap.eyeColor ?? 'brown']],
-      ['Eyebrow',     EYEBROW_LABEL[ap.eyebrowStyle ?? 'natural']],
-      ['Accessory',   ACCESSORY_LABEL[ap.accessory ?? 'none']],
-    ];
-    cyclerRows.forEach(([label, value], i) => {
-      const ry = CY0 + i * CY_GAP;
-      ctx.fillStyle = 'rgba(255,255,255,0.38)'; ctx.font = '9px Arial'; ctx.textAlign = 'right';
-      ctx.fillText(label.toUpperCase(), CLABX, ry + 15);
-      ctx.fillStyle = 'rgba(255,255,255,0.07)';
-      ctx.beginPath(); ctx.roundRect(CBOXX, ry, CBOXW, CBOXH, 3); ctx.fill();
-      ctx.strokeStyle = 'rgba(255,255,255,0.14)'; ctx.lineWidth = 1; ctx.stroke();
-      ctx.fillStyle = '#9ab8f0'; ctx.font = 'bold 12px Arial'; ctx.textAlign = 'center';
-      ctx.fillText('◄', CBOXX + 11, ry + 15);
-      ctx.fillStyle = '#eef'; ctx.font = 'bold 9px Arial';
-      ctx.fillText(value.toUpperCase().slice(0, 18), CBOXX + CBOXW / 2, ry + 15);
-      ctx.fillStyle = '#9ab8f0'; ctx.font = 'bold 12px Arial';
-      ctx.fillText('▶', CBOXX + CBOXW - 11, ry + 15);
+    CATS.forEach((cat, i) => {
+      const ty = TAB_Y0 + i * (TAB_H + TAB_GAP);
+      const sel = this._cmpCategory === cat.id;
+      ctx.fillStyle = sel ? 'rgba(212,175,55,0.22)' : 'rgba(255,255,255,0.04)';
+      ctx.beginPath(); ctx.roundRect(TAB_X, ty, TAB_W, TAB_H, 3); ctx.fill();
+      ctx.strokeStyle = sel ? '#d4af37' : 'rgba(255,255,255,0.08)';
+      ctx.lineWidth = sel ? 1.5 : 1; ctx.stroke();
+      if (sel) {
+        ctx.fillStyle = '#d4af37';
+        ctx.fillRect(TAB_X, ty + 4, 3, TAB_H - 8);
+      }
+      ctx.fillStyle = sel ? '#FFE500' : 'rgba(255,255,255,0.55)';
+      ctx.font = sel ? 'bold 9px Arial' : '9px Arial'; ctx.textAlign = 'center';
+      ctx.fillText(cat.label, TAB_X + TAB_W / 2, ty + TAB_H / 2 + 4);
     });
 
-    // ── RIGHT: Player Info panel ───────────────────────────────────────────
-    const ILABX = 680, IBOXX = 683, IBOXW = 250, IR_GAP = 28, IRBOXH = 22;
-    let iy = CY0;
-    ctx.fillStyle = 'rgba(255,229,0,0.55)'; ctx.font = 'bold 8px Arial'; ctx.textAlign = 'left';
-    ctx.fillText('PLAYER INFO', IBOXX, iy - 6);
-    ctx.fillStyle = 'rgba(212,175,55,0.25)'; ctx.fillRect(IBOXX, iy - 3, IBOXW, 1);
+    // Randomize button
+    const RND_Y = TAB_Y0 + CATS.length * (TAB_H + TAB_GAP) + 5;
+    ctx.fillStyle = 'rgba(90,50,200,0.20)';
+    ctx.beginPath(); ctx.roundRect(TAB_X, RND_Y, TAB_W, 26, 3); ctx.fill();
+    ctx.strokeStyle = 'rgba(140,80,255,0.40)'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = '#b090ff'; ctx.font = 'bold 9px Arial'; ctx.textAlign = 'center';
+    ctx.fillText('RANDOMIZE', TAB_X + TAB_W / 2, RND_Y + 17);
 
-    const drawInfoField = (label: string, id: TextFieldId, placeholder: string): void => {
+    // Player info section
+    const DIV_Y = RND_Y + 34;
+    ctx.fillStyle = 'rgba(255,255,255,0.10)'; ctx.fillRect(TAB_X, DIV_Y, TAB_W, 1);
+    ctx.fillStyle = 'rgba(255,229,0,0.40)'; ctx.font = 'bold 8px Arial'; ctx.textAlign = 'center';
+    ctx.fillText('PLAYER INFO', TAB_X + TAB_W / 2, DIV_Y + 12);
+
+    const INFO_Y0 = DIV_Y + 17, INFO_GAP = 22;
+    const HSN_SB = ['Crew','Spikes','Side Part','Slick','Long','Buzz','Receding','Afro','Mohawk','Cornrows','Bold'];
+    const infoItems: Array<{ label: string; value: string; id: TextFieldId | 'pos' | 'hand' }> = [
+      { label: 'FIRST',  value: this._cmpData.firstName || '\u2014',  id: 'cmp_first'  },
+      { label: 'LAST',   value: this._cmpData.lastName  || '\u2014',  id: 'cmp_last'   },
+      { label: 'POS',    value: this._cmpData.position,               id: 'pos'        },
+      { label: 'JERSEY', value: `#${this._cmpData.jerseyNum}`,        id: 'cmp_jersey' },
+      { label: 'HAND',   value: this._cmpData.hand === 'R' ? 'Right' : 'Left', id: 'hand' },
+    ];
+    infoItems.forEach(({ label, value, id }, i) => {
+      const iy = INFO_Y0 + i * INFO_GAP;
       const focused = this.state.activeTextField === id;
-      ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.font = '9px Arial'; ctx.textAlign = 'right';
-      ctx.fillText(label, ILABX, iy + 15);
-      ctx.fillStyle = focused ? 'rgba(212,175,55,0.16)' : 'rgba(255,255,255,0.06)';
-      ctx.beginPath(); ctx.roundRect(IBOXX, iy, IBOXW, IRBOXH, 3); ctx.fill();
-      ctx.strokeStyle = focused ? '#d4af37' : 'rgba(255,255,255,0.14)'; ctx.lineWidth = 1; ctx.stroke();
-      const v = this._readTextField(id);
-      ctx.fillStyle = v ? '#fff' : 'rgba(255,255,255,0.22)'; ctx.font = '12px Arial'; ctx.textAlign = 'left';
-      ctx.fillText(v || placeholder, IBOXX + 7, iy + 15);
-      if (focused) {
+      ctx.fillStyle = focused ? 'rgba(212,175,55,0.14)' : 'rgba(255,255,255,0.04)';
+      ctx.fillRect(TAB_X, iy, TAB_W, INFO_GAP - 2);
+      ctx.fillStyle = 'rgba(255,255,255,0.28)'; ctx.font = '7px Arial'; ctx.textAlign = 'left';
+      ctx.fillText(label, TAB_X + 4, iy + 13);
+      if (id === 'pos' || id === 'hand') {
+        ctx.fillStyle = '#9ab8f0'; ctx.font = 'bold 10px Arial';
+        ctx.fillText('\u25c4', TAB_X + 4, iy + 14);
+        ctx.textAlign = 'right';
+        ctx.fillText('\u25ba', TAB_X + TAB_W - 4, iy + 14);
+      }
+      const tv = (id === 'cmp_first' || id === 'cmp_last' || id === 'cmp_jersey')
+        ? (this._readTextField(id as TextFieldId) || value)
+        : value;
+      ctx.fillStyle = focused ? '#FFE500' : '#dde8ff'; ctx.font = '9px Arial'; ctx.textAlign = 'center';
+      ctx.fillText(tv, TAB_X + TAB_W / 2, iy + 14);
+      if (focused && (id === 'cmp_first' || id === 'cmp_last' || id === 'cmp_jersey')) {
+        const tw = ctx.measureText(this._readTextField(id as TextFieldId)).width;
         ctx.fillStyle = '#FFE500';
-        ctx.fillRect(IBOXX + 7 + ctx.measureText(v).width, iy + 4, 1.5, 14);
+        ctx.fillRect(TAB_X + TAB_W / 2 + tw / 2 + 1, iy + 3, 1.5, 11);
+      }
+      ctx.fillStyle = 'rgba(255,255,255,0.06)'; ctx.fillRect(TAB_X, iy + INFO_GAP - 2, TAB_W, 1);
+    });
+
+    // ── CENTER PANEL: visual selectors ────────────────────────────────────
+    const FACE_PRESETS = ['Default','Sharp','Strong Jaw','Round','Veteran','Athletic','Fierce','Classic'];
+    const HSN = ['Crew','Spikes','Side Part','Slick','Long','Buzz','Receding','Afro','Mohawk','Cornrows','Bold'];
+    void HSN_SB;
+
+    // Section header
+    const catLabels: Record<string, string> = {
+      face:'FACE PRESET', hair:'HAIR STYLE', facialHair:'FACIAL HAIR',
+      skinTone:'SKIN TONE', eyeColor:'EYE COLOR', accessory:'ACCESSORY',
+    };
+    ctx.fillStyle = '#d4af37'; ctx.font = 'bold 10px Arial'; ctx.textAlign = 'left';
+    ctx.fillText(catLabels[this._cmpCategory] ?? '', CNX + 8, 54);
+    ctx.fillStyle = 'rgba(212,175,55,0.28)'; ctx.fillRect(CNX + 4, 57, CNW - 8, 1);
+
+    const drawThumbBorder = (tx: number, ty: number, tw: number, th: number, sel: boolean): void => {
+      if (sel) {
+        ctx.strokeStyle = '#FFE500'; ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.roundRect(tx - 2, ty - 2, tw + 4, th + 4, 3); ctx.stroke();
+      } else {
+        ctx.strokeStyle = 'rgba(255,255,255,0.18)'; ctx.lineWidth = 1;
+        ctx.strokeRect(tx, ty, tw, th);
       }
     };
-    const drawInfoCycler = (label: string, value: string): void => {
-      ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.font = '9px Arial'; ctx.textAlign = 'right';
-      ctx.fillText(label, ILABX, iy + 15);
-      ctx.fillStyle = 'rgba(255,255,255,0.07)';
-      ctx.beginPath(); ctx.roundRect(IBOXX, iy, IBOXW, IRBOXH, 3); ctx.fill();
-      ctx.strokeStyle = 'rgba(255,255,255,0.14)'; ctx.lineWidth = 1; ctx.stroke();
-      ctx.fillStyle = '#9ab8f0'; ctx.font = 'bold 12px Arial'; ctx.textAlign = 'center';
-      ctx.fillText('◄', IBOXX + 11, iy + 15);
-      ctx.fillStyle = '#eef'; ctx.font = 'bold 9px Arial';
-      ctx.fillText(value, IBOXX + IBOXW / 2, iy + 15);
-      ctx.fillStyle = '#9ab8f0'; ctx.font = 'bold 12px Arial';
-      ctx.fillText('▶', IBOXX + IBOXW - 11, iy + 15);
+    const thumbLabel = (text: string, tx: number, ty: number, tw: number, th: number, sel: boolean): void => {
+      ctx.fillStyle = sel ? '#FFE500' : 'rgba(255,255,255,0.42)';
+      ctx.font = sel ? 'bold 8px Arial' : '8px Arial'; ctx.textAlign = 'center';
+      ctx.fillText(text, tx + tw / 2, ty + th + 12);
     };
 
-    drawInfoField('FIRST NAME', 'cmp_first', 'Enter first name…'); iy += IR_GAP;
-    drawInfoField('LAST NAME',  'cmp_last',  'Enter last name…');  iy += IR_GAP;
-    drawInfoCycler('POSITION', this._cmpData.position);            iy += IR_GAP;
-    drawInfoField('JERSEY #',  'cmp_jersey', '1–99');              iy += IR_GAP;
-    drawInfoCycler('HAND', this._cmpData.hand === 'R' ? 'Right Hand' : 'Left Hand'); iy += IR_GAP;
+    switch (this._cmpCategory) {
+      case 'face': {
+        // 8 face presets: 4 per row, 2 rows
+        const TW = 84, TH = 90, TSTRIDE = 109, GAP_Y = 24;
+        for (let fi = 0; fi < 8; fi++) {
+          const col = fi % 4, row = Math.floor(fi / 4);
+          const tx = CNX + col * TSTRIDE, ty = CNY0 + row * (TH + GAP_Y);
+          const sel = ap.faceIdx === fi;
+          drawStaffPortrait(ctx, tx, ty, TW, TH, { ...ap, faceIdx: fi });
+          drawThumbBorder(tx, ty, TW, TH, sel);
+          thumbLabel(FACE_PRESETS[fi] ?? '', tx, ty, TW, TH, sel);
+        }
+        // Eyebrow sub-cycler
+        const EBCY = CNY0 + 2 * (TH + GAP_Y) + 20;
+        ctx.fillStyle = 'rgba(255,255,255,0.10)'; ctx.fillRect(CNX + 4, EBCY - 6, CNW - 8, 1);
+        ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.font = '8px Arial'; ctx.textAlign = 'left';
+        ctx.fillText('EYEBROW STYLE', CNX + 8, EBCY + 8);
+        const ebLabel = EYEBROW_LABEL[ap.eyebrowStyle ?? 'natural'];
+        ctx.fillStyle = 'rgba(255,255,255,0.06)';
+        ctx.beginPath(); ctx.roundRect(CNX + 4, EBCY + 12, CNW - 8, 22, 3); ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.12)'; ctx.lineWidth = 1; ctx.stroke();
+        ctx.fillStyle = '#9ab8f0'; ctx.font = 'bold 12px Arial'; ctx.textAlign = 'center';
+        ctx.fillText('\u25c4', CNX + 20, EBCY + 27);
+        ctx.fillStyle = '#eef'; ctx.font = 'bold 9px Arial';
+        ctx.fillText(ebLabel.toUpperCase(), CNX + CNW / 2, EBCY + 27);
+        ctx.fillStyle = '#9ab8f0'; ctx.font = 'bold 12px Arial';
+        ctx.fillText('\u25ba', CNX + CNW - 12, EBCY + 27);
+        break;
+      }
+      case 'hair': {
+        // Carousel: 5 slots centered on current hairIdx
+        const TW = 60, TH = 76, TSTRIDE = 70, IX0 = CNX + 40;
+        for (let slot = 0; slot < 5; slot++) {
+          const hi = ((ap.hairIdx + slot - 2) % 11 + 11) % 11;
+          const tx = IX0 + slot * TSTRIDE, ty = CNY0;
+          const sel = slot === 2;
+          drawStaffPortrait(ctx, tx, ty, TW, TH, { ...ap, hairIdx: hi });
+          drawThumbBorder(tx, ty, TW, TH, sel);
+          thumbLabel(HSN[hi] ?? '', tx, ty, TW, TH, sel);
+        }
+        // Arrows
+        ctx.fillStyle = '#9ab8f0'; ctx.font = 'bold 18px Arial'; ctx.textAlign = 'center';
+        ctx.fillText('\u25c4', CNX + 20, CNY0 + TH / 2 + 6);
+        ctx.fillText('\u25ba', CNX + CNW - 14, CNY0 + TH / 2 + 6);
+        // Pagination dots
+        const dotY = CNY0 + TH + 22;
+        for (let d = 0; d < 11; d++) {
+          const dx = CNX + CNW / 2 + (d - 5) * 11;
+          ctx.fillStyle = d === ap.hairIdx ? '#FFE500' : 'rgba(255,255,255,0.25)';
+          ctx.beginPath(); ctx.arc(dx, dotY, d === ap.hairIdx ? 3.5 : 2, 0, Math.PI * 2); ctx.fill();
+        }
+        // Hair Color sub-cycler
+        const HCCY = CNY0 + TH + 42;
+        ctx.fillStyle = 'rgba(255,255,255,0.10)'; ctx.fillRect(CNX + 4, HCCY - 4, CNW - 8, 1);
+        ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.font = '8px Arial'; ctx.textAlign = 'left';
+        ctx.fillText('HAIR COLOR', CNX + 8, HCCY + 8);
+        const hcLabel = STAFF_HAIR_COLOR_LABEL[ap.hairColor ?? 'brown'];
+        ctx.fillStyle = 'rgba(255,255,255,0.06)';
+        ctx.beginPath(); ctx.roundRect(CNX + 4, HCCY + 12, CNW - 8, 22, 3); ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.12)'; ctx.lineWidth = 1; ctx.stroke();
+        ctx.fillStyle = '#9ab8f0'; ctx.font = 'bold 12px Arial'; ctx.textAlign = 'center';
+        ctx.fillText('\u25c4', CNX + 20, HCCY + 27);
+        ctx.fillStyle = '#eef'; ctx.font = 'bold 9px Arial';
+        ctx.fillText(hcLabel.toUpperCase(), CNX + CNW / 2, HCCY + 27);
+        ctx.fillStyle = '#9ab8f0'; ctx.font = 'bold 12px Arial';
+        ctx.fillText('\u25ba', CNX + CNW - 12, HCCY + 27);
+        break;
+      }
+      case 'facialHair': {
+        const FACIAL_LIST: FacialHair[] = ['none', 'goatee', 'beard', 'mustache', 'stubble'];
+        const FACIAL_LABELS = ['None', 'Goatee', 'Beard', 'Mustache', 'Stubble'];
+        const TW = 68, TH = 84, TSTRIDE = 81, FX0 = CNX + 10;
+        FACIAL_LIST.forEach((fh, i) => {
+          const tx = FX0 + i * TSTRIDE, ty = CNY0;
+          const sel = ap.facialHair === fh;
+          drawStaffPortrait(ctx, tx, ty, TW, TH, { ...ap, facialHair: fh });
+          drawThumbBorder(tx, ty, TW, TH, sel);
+          thumbLabel(FACIAL_LABELS[i] ?? '', tx, ty, TW, TH, sel);
+        });
+        break;
+      }
+      case 'skinTone': {
+        const SKIN_HEX = ['#f5ddb9','#e8b984','#d49b6f','#b47a4a','#8a5430','#6b3e1e','#4a2810','#2e1808'];
+        const TW = 80, TH = 58, TSTRIDE = 110, SFX0 = CNX + 1;
+        for (let si = 0; si < 8; si++) {
+          const col = si % 4, row = Math.floor(si / 4);
+          const tx = SFX0 + col * TSTRIDE, ty = CNY0 + row * (TH + 34);
+          const sel = ap.skinTone === si;
+          ctx.fillStyle = SKIN_HEX[si] ?? '#888';
+          ctx.beginPath(); ctx.roundRect(tx, ty, TW, TH, 4); ctx.fill();
+          if (sel) {
+            ctx.strokeStyle = '#FFE500'; ctx.lineWidth = 3;
+            ctx.beginPath(); ctx.roundRect(tx - 2, ty - 2, TW + 4, TH + 4, 5); ctx.stroke();
+            ctx.fillStyle = 'rgba(0,0,0,0.55)';
+            ctx.beginPath(); ctx.arc(tx + TW / 2, ty + TH / 2, 12, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = '#FFE500'; ctx.font = 'bold 13px Arial'; ctx.textAlign = 'center';
+            ctx.fillText('\u2713', tx + TW / 2, ty + TH / 2 + 5);
+          } else {
+            ctx.strokeStyle = 'rgba(255,255,255,0.20)'; ctx.lineWidth = 1;
+            ctx.strokeRect(tx, ty, TW, TH);
+          }
+          ctx.fillStyle = sel ? '#FFE500' : 'rgba(255,255,255,0.40)';
+          ctx.font = sel ? 'bold 8px Arial' : '8px Arial'; ctx.textAlign = 'center';
+          ctx.fillText(`Tone ${si + 1}`, tx + TW / 2, ty + TH + 14);
+        }
+        break;
+      }
+      case 'eyeColor': {
+        const EYE_LIST: StaffEyeColor[] = ['brown', 'blue', 'green', 'hazel', 'gray', 'amber'];
+        const EYE_HEX: Record<StaffEyeColor, string> = {
+          brown:'#5a3010', blue:'#2a68c8', green:'#286838',
+          hazel:'#8a6828', gray:'#7a8898', amber:'#c88020',
+        };
+        const EYE_LABELS: Record<StaffEyeColor, string> = {
+          brown:'Brown', blue:'Blue', green:'Green', hazel:'Hazel', gray:'Gray', amber:'Amber',
+        };
+        const TW = 58, TH = 74, TSTRIDE = 70, EFX0 = CNX + 3;
+        EYE_LIST.forEach((ec, i) => {
+          const tx = EFX0 + i * TSTRIDE, ty = CNY0;
+          const sel = (ap.eyeColor ?? 'brown') === ec;
+          ctx.fillStyle = sel ? 'rgba(212,175,55,0.18)' : 'rgba(255,255,255,0.05)';
+          ctx.beginPath(); ctx.roundRect(tx, ty, TW, TH, 4); ctx.fill();
+          ctx.strokeStyle = sel ? '#FFE500' : 'rgba(255,255,255,0.12)';
+          ctx.lineWidth = sel ? 2 : 1; ctx.stroke();
+          // Eye
+          const cx = tx + TW / 2, cy = ty + TH * 0.43;
+          ctx.fillStyle = '#f0e8d8';
+          ctx.beginPath(); ctx.ellipse(cx, cy, 17, 11, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.lineWidth = 1; ctx.stroke();
+          ctx.fillStyle = EYE_HEX[ec];
+          ctx.beginPath(); ctx.arc(cx, cy, 7.5, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#000';
+          ctx.beginPath(); ctx.arc(cx, cy, 3, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = 'rgba(255,255,255,0.70)';
+          ctx.beginPath(); ctx.arc(cx + 2, cy - 2, 1.5, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = sel ? '#FFE500' : 'rgba(255,255,255,0.45)';
+          ctx.font = sel ? 'bold 8px Arial' : '8px Arial'; ctx.textAlign = 'center';
+          ctx.fillText(EYE_LABELS[ec], tx + TW / 2, ty + TH - 5);
+        });
+        break;
+      }
+      case 'accessory': {
+        const ACC_LIST: StaffAccessory[] = ['none', 'glasses', 'sunglasses', 'visor', 'cap', 'headset'];
+        const ACC_LABELS = ['None', 'Glasses', 'Sunglasses', 'Visor', 'Cap', 'Headset'];
+        const TW = 58, TH = 74, TSTRIDE = 70, AFX0 = CNX + 3;
+        ACC_LIST.forEach((acc, i) => {
+          const tx = AFX0 + i * TSTRIDE, ty = CNY0;
+          const sel = (ap.accessory ?? 'none') === acc;
+          drawStaffPortrait(ctx, tx, ty, TW, TH, { ...ap, accessory: acc });
+          drawThumbBorder(tx, ty, TW, TH, sel);
+          thumbLabel(ACC_LABELS[i] ?? '', tx, ty, TW, TH, sel);
+        });
+        break;
+      }
+    }
 
-    // Position legend hint
-    ctx.fillStyle = 'rgba(255,255,255,0.20)'; ctx.font = '8px Arial'; ctx.textAlign = 'left';
-    ctx.fillText('QB · RB · WR · TE · OL · DL · LB · CB · S · K · P', IBOXX, iy + 4);
+    // ── RIGHT PANEL: live portrait + player card ──────────────────────────
+    const RPV_X = RPX + 14, RPV_Y = 52, RPV_W = 152, RPV_H = 192;
 
-    // ── Bottom buttons ─────────────────────────────────────────────────────
-    const btnY = 497, btnH = 26;
-    // BACK
-    const bkX = 310, bkW = 120;
-    ctx.fillStyle = 'rgba(255,255,255,0.07)'; ctx.beginPath(); ctx.roundRect(bkX, btnY, bkW, btnH, 4); ctx.fill();
+    // Frame
+    ctx.fillStyle = 'rgba(0,0,0,0.30)'; ctx.fillRect(RPV_X - 4, RPV_Y - 20, RPV_W + 8, RPV_H + 30);
+    // "FACE VISIBLE" badge at top of frame
+    ctx.fillStyle = 'rgba(40,160,70,0.30)';
+    ctx.beginPath(); ctx.roundRect(RPV_X - 4, RPV_Y - 20, RPV_W + 8, 14, [4, 4, 0, 0]); ctx.fill();
+    ctx.fillStyle = '#50e890'; ctx.font = 'bold 8px Arial'; ctx.textAlign = 'center';
+    ctx.fillText('FACE VISIBLE', RPV_X + RPV_W / 2, RPV_Y - 8);
+    ctx.strokeStyle = 'rgba(212,175,55,0.50)'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.roundRect(RPV_X - 4, RPV_Y - 20, RPV_W + 8, RPV_H + 30, 4); ctx.stroke();
+
+    // Portrait (always helmet-off so face is clear)
+    drawPlayerPortrait(ctx, RPV_X, RPV_Y, RPV_W, RPV_H, ap, false);
+
+    // Player card
+    const CARD_Y = RPV_Y + RPV_H + 14;
+    ctx.fillStyle = 'rgba(0,0,0,0.28)'; ctx.fillRect(RPV_X - 4, CARD_Y, RPV_W + 8, 62);
+    ctx.strokeStyle = 'rgba(255,255,255,0.10)'; ctx.lineWidth = 1;
+    ctx.strokeRect(RPV_X - 4, CARD_Y, RPV_W + 8, 62);
+    const fname = this._cmpData.firstName, lname = this._cmpData.lastName;
+    const fullName = (fname || lname) ? `${fname} ${lname}`.trim() : '\u2014 UNNAMED \u2014';
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 11px Arial'; ctx.textAlign = 'center';
+    ctx.fillText(fullName.toUpperCase().slice(0, 16), RPV_X + RPV_W / 2, CARD_Y + 16);
+    ctx.fillStyle = '#FFE500'; ctx.font = '9px Arial';
+    ctx.fillText(`${this._cmpData.position}  \u00b7  #${this._cmpData.jerseyNum}  \u00b7  ${this._cmpData.hand === 'R' ? 'Right' : 'Left'} Hand`, RPV_X + RPV_W / 2, CARD_Y + 31);
+    const HSN_r = ['Crew','Spikes','Side Part','Slick','Long','Buzz','Receding','Afro','Mohawk','Cornrows','Bold'];
+    ctx.fillStyle = 'rgba(255,255,255,0.30)'; ctx.font = '8px Arial';
+    ctx.fillText(`${HSN_r[ap.hairIdx] ?? 'Crew'}  \u00b7  Tone ${ap.skinTone + 1}`, RPV_X + RPV_W / 2, CARD_Y + 46);
+
+    // Helmet preview toggle
+    const HELM_Y = CARD_Y + 68;
+    ctx.fillStyle = this._cmpHelmet ? 'rgba(80,120,180,0.22)' : 'rgba(255,255,255,0.05)';
+    ctx.beginPath(); ctx.roundRect(RPV_X - 4, HELM_Y, RPV_W + 8, 22, 3); ctx.fill();
+    ctx.strokeStyle = this._cmpHelmet ? 'rgba(80,160,220,0.5)' : 'rgba(255,255,255,0.12)';
+    ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = this._cmpHelmet ? '#80c8f0' : 'rgba(255,255,255,0.38)'; ctx.font = 'bold 8px Arial';
+    ctx.fillText(this._cmpHelmet ? 'REMOVE HELMET' : 'PREVIEW WITH HELMET', RPV_X + RPV_W / 2, HELM_Y + 15);
+
+    ctx.fillStyle = 'rgba(255,255,255,0.16)'; ctx.font = '7px Arial';
+    ctx.fillText('Appearance does not affect ratings', RPV_X + RPV_W / 2, 488);
+
+    // ── BOTTOM BUTTONS ────────────────────────────────────────────────────
+    ctx.fillStyle = 'rgba(255,255,255,0.07)';
+    ctx.beginPath(); ctx.roundRect(14, BTN_Y, 90, BTN_H, 4); ctx.fill();
     ctx.strokeStyle = 'rgba(255,255,255,0.18)'; ctx.lineWidth = 1; ctx.stroke();
     ctx.fillStyle = 'rgba(255,255,255,0.65)'; ctx.font = 'bold 10px Arial'; ctx.textAlign = 'center';
-    ctx.fillText('BACK', bkX + bkW / 2, btnY + 17);
-    // SAVE
-    const svX = 445, svW = 160;
-    ctx.fillStyle = 'rgba(40,160,80,0.28)'; ctx.beginPath(); ctx.roundRect(svX, btnY, svW, btnH, 4); ctx.fill();
-    ctx.strokeStyle = 'rgba(40,160,80,0.55)'; ctx.stroke();
-    ctx.fillStyle = '#40e080'; ctx.font = 'bold 10px Arial';
-    ctx.fillText('SAVE PLAYER', svX + svW / 2, btnY + 17);
-    // RESET
-    const rsX = 620, rsW = 100;
-    ctx.fillStyle = 'rgba(255,80,80,0.15)'; ctx.beginPath(); ctx.roundRect(rsX, btnY, rsW, btnH, 4); ctx.fill();
-    ctx.strokeStyle = 'rgba(255,80,80,0.35)'; ctx.stroke();
-    ctx.fillStyle = '#f08080'; ctx.font = 'bold 10px Arial';
-    ctx.fillText('RESET', rsX + rsW / 2, btnY + 17);
+    ctx.fillText('\u25c4 BACK', 14 + 45, BTN_Y + 18);
+
+    ctx.fillStyle = 'rgba(212,175,55,0.25)';
+    ctx.beginPath(); ctx.roundRect(380, BTN_Y, 160, BTN_H, 4); ctx.fill();
+    ctx.strokeStyle = '#d4af37'; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.fillStyle = '#FFE500'; ctx.font = 'bold 11px Arial';
+    ctx.fillText('SAVE PLAYER', 460, BTN_Y + 18);
+
+    ctx.fillStyle = 'rgba(255,80,80,0.12)';
+    ctx.beginPath(); ctx.roundRect(556, BTN_Y, 80, BTN_H, 4); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,80,80,0.30)'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = '#f08888'; ctx.font = 'bold 9px Arial';
+    ctx.fillText('RESET', 596, BTN_Y + 18);
   }
 
   private checkMyPlayerClick(mx: number, my: number): void {
     const ap = this._cmpData.appearance;
 
-    // Helmet toggle (htX=pvX=24, htY=pvY+pvH+8=78+182+8=268, htW=144, htH=22)
-    if (mx >= 24 && mx <= 168 && my >= 268 && my <= 290) {
+    // ── LAYOUT CONSTANTS (must match rMyPlayer exactly) ──────────────────
+    const SBX = 6, SBW = 184;
+    const CNX = 196, CNW = 412;
+    const RPX = 614;
+    const CNY0 = 68;
+    const BTN_Y = 498, BTN_H = 28;
+    const TAB_X = SBX + 4, TAB_W = SBW - 8;
+    const TAB_Y0 = 48, TAB_H = 34, TAB_GAP = 4;
+    const RND_Y = TAB_Y0 + 6 * (TAB_H + TAB_GAP) + 5;
+    const DIV_Y = RND_Y + 34;
+    const INFO_Y0 = DIV_Y + 17, INFO_GAP = 22;
+
+    // ── Category tabs (left sidebar) ─────────────────────────────────────
+    const CATS = ['face', 'hair', 'facialHair', 'skinTone', 'eyeColor', 'accessory'] as const;
+    for (let i = 0; i < CATS.length; i++) {
+      const ty = TAB_Y0 + i * (TAB_H + TAB_GAP);
+      if (mx >= TAB_X && mx <= TAB_X + TAB_W && my >= ty && my <= ty + TAB_H) {
+        this._cmpCategory = CATS[i]!;
+        this.state.activeTextField = '';
+        return;
+      }
+    }
+
+    // ── Randomize button ─────────────────────────────────────────────────
+    if (mx >= TAB_X && mx <= TAB_X + TAB_W && my >= RND_Y && my <= RND_Y + 26) {
+      ap.faceIdx      = Math.floor(Math.random() * 8);
+      ap.skinTone     = Math.floor(Math.random() * 8);
+      ap.hairIdx      = Math.floor(Math.random() * 11);
+      ap.hairColor    = STAFF_HAIR_COLORS[Math.floor(Math.random() * STAFF_HAIR_COLORS.length)]!;
+      ap.facialHair   = FACIAL_HAIRS[Math.floor(Math.random() * FACIAL_HAIRS.length)]!;
+      ap.eyeColor     = STAFF_EYE_COLORS[Math.floor(Math.random() * STAFF_EYE_COLORS.length)]!;
+      ap.eyebrowStyle = EYEBROW_STYLES[Math.floor(Math.random() * EYEBROW_STYLES.length)]!;
+      ap.accessory    = ACCESSORIES[Math.floor(Math.random() * ACCESSORIES.length)]!;
+      this._cmpData   = { ...this._cmpData, appearance: { ...ap } };
+      return;
+    }
+
+    // ── Player info rows (left sidebar) ──────────────────────────────────
+    const infoIds: Array<TextFieldId | 'pos' | 'hand'> = [
+      'cmp_first', 'cmp_last', 'pos', 'cmp_jersey', 'hand',
+    ];
+    for (let i = 0; i < infoIds.length; i++) {
+      const iy = INFO_Y0 + i * INFO_GAP;
+      if (mx >= TAB_X && mx <= TAB_X + TAB_W && my >= iy && my <= iy + INFO_GAP - 2) {
+        const id = infoIds[i]!;
+        if (id === 'pos') {
+          const isNext = mx >= TAB_X + TAB_W - 22;
+          const isPrev = mx <= TAB_X + 22;
+          if (!isNext && !isPrev) return;
+          const posArr = MY_PLAYER_POSITIONS as readonly MyPlayerPosition[];
+          const ci = posArr.indexOf(this._cmpData.position);
+          this._cmpData = { ...this._cmpData, position: posArr[(ci + (isNext ? 1 : -1) + posArr.length) % posArr.length]! };
+          return;
+        }
+        if (id === 'hand') {
+          this._cmpData = { ...this._cmpData, hand: this._cmpData.hand === 'R' ? 'L' : 'R' };
+          return;
+        }
+        this.state.activeTextField = id;
+        return;
+      }
+    }
+
+    // ── Center panel selection clicks ─────────────────────────────────────
+    if (mx >= CNX && mx <= CNX + CNW) {
+      switch (this._cmpCategory) {
+        case 'face': {
+          // 8 face preset thumbnails (4×2 grid)
+          const TW = 84, TH = 90, TSTRIDE = 109, GAP_Y = 24;
+          for (let fi = 0; fi < 8; fi++) {
+            const col = fi % 4, row = Math.floor(fi / 4);
+            const tx = CNX + col * TSTRIDE, ty = CNY0 + row * (TH + GAP_Y);
+            if (mx >= tx && mx <= tx + TW && my >= ty && my <= ty + TH) {
+              ap.faceIdx = fi;
+              this._cmpData = { ...this._cmpData, appearance: { ...ap } }; return;
+            }
+          }
+          // Eyebrow sub-cycler
+          const EBCY = CNY0 + 2 * (TH + GAP_Y) + 20;
+          if (my >= EBCY + 12 && my <= EBCY + 34) {
+            const isNext = mx >= CNX + CNW - 30;
+            const isPrev = mx <= CNX + 30;
+            if (isNext || isPrev) {
+              ap.eyebrowStyle = staffCycle(EYEBROW_STYLES, (ap.eyebrowStyle ?? 'natural') as StaffEyebrowStyle, (isNext ? 1 : -1) as 1 | -1);
+              this._cmpData = { ...this._cmpData, appearance: { ...ap } }; return;
+            }
+          }
+          break;
+        }
+        case 'hair': {
+          const TW = 60, TH = 76, TSTRIDE = 70, IX0 = CNX + 40;
+          // Prev/next arrows
+          if (my >= CNY0 && my <= CNY0 + TH) {
+            if (mx <= CNX + 38) {
+              ap.hairIdx = (ap.hairIdx - 1 + 11) % 11;
+              this._cmpData = { ...this._cmpData, appearance: { ...ap } }; return;
+            }
+            if (mx >= CNX + CNW - 28) {
+              ap.hairIdx = (ap.hairIdx + 1) % 11;
+              this._cmpData = { ...this._cmpData, appearance: { ...ap } }; return;
+            }
+            // Carousel thumbnail clicks
+            for (let slot = 0; slot < 5; slot++) {
+              const tx = IX0 + slot * TSTRIDE;
+              if (mx >= tx && mx <= tx + TW) {
+                ap.hairIdx = ((ap.hairIdx + slot - 2) % 11 + 11) % 11;
+                this._cmpData = { ...this._cmpData, appearance: { ...ap } }; return;
+              }
+            }
+          }
+          // Hair color sub-cycler
+          const HCCY = CNY0 + TH + 42;
+          if (my >= HCCY + 12 && my <= HCCY + 34) {
+            const isNext = mx >= CNX + CNW - 30;
+            const isPrev = mx <= CNX + 30;
+            if (isNext || isPrev) {
+              ap.hairColor = staffCycle(STAFF_HAIR_COLORS, (ap.hairColor ?? 'brown') as StaffHairColor, (isNext ? 1 : -1) as 1 | -1);
+              this._cmpData = { ...this._cmpData, appearance: { ...ap } }; return;
+            }
+          }
+          break;
+        }
+        case 'facialHair': {
+          const FACIAL_LIST: FacialHair[] = ['none', 'goatee', 'beard', 'mustache', 'stubble'];
+          const TW = 68, TH = 84, TSTRIDE = 81, FX0 = CNX + 10;
+          for (let i = 0; i < FACIAL_LIST.length; i++) {
+            const tx = FX0 + i * TSTRIDE;
+            if (mx >= tx && mx <= tx + TW && my >= CNY0 && my <= CNY0 + TH) {
+              ap.facialHair = FACIAL_LIST[i]!;
+              this._cmpData = { ...this._cmpData, appearance: { ...ap } }; return;
+            }
+          }
+          break;
+        }
+        case 'skinTone': {
+          const TW = 80, TH = 58, TSTRIDE = 110, SFX0 = CNX + 1;
+          for (let si = 0; si < 8; si++) {
+            const col = si % 4, row = Math.floor(si / 4);
+            const tx = SFX0 + col * TSTRIDE, ty = CNY0 + row * (TH + 34);
+            if (mx >= tx && mx <= tx + TW && my >= ty && my <= ty + TH) {
+              ap.skinTone = si;
+              this._cmpData = { ...this._cmpData, appearance: { ...ap } }; return;
+            }
+          }
+          break;
+        }
+        case 'eyeColor': {
+          const EYE_LIST: StaffEyeColor[] = ['brown', 'blue', 'green', 'hazel', 'gray', 'amber'];
+          const TW = 58, TH = 74, TSTRIDE = 70, EFX0 = CNX + 3;
+          for (let i = 0; i < EYE_LIST.length; i++) {
+            const tx = EFX0 + i * TSTRIDE;
+            if (mx >= tx && mx <= tx + TW && my >= CNY0 && my <= CNY0 + TH) {
+              ap.eyeColor = EYE_LIST[i]!;
+              this._cmpData = { ...this._cmpData, appearance: { ...ap } }; return;
+            }
+          }
+          break;
+        }
+        case 'accessory': {
+          const ACC_LIST: StaffAccessory[] = ['none', 'glasses', 'sunglasses', 'visor', 'cap', 'headset'];
+          const TW = 58, TH = 74, TSTRIDE = 70, AFX0 = CNX + 3;
+          for (let i = 0; i < ACC_LIST.length; i++) {
+            const tx = AFX0 + i * TSTRIDE;
+            if (mx >= tx && mx <= tx + TW && my >= CNY0 && my <= CNY0 + TH) {
+              ap.accessory = ACC_LIST[i]!;
+              this._cmpData = { ...this._cmpData, appearance: { ...ap } }; return;
+            }
+          }
+          break;
+        }
+      }
+    }
+
+    // ── Right panel: helmet preview toggle ────────────────────────────────
+    const RPV_X = RPX + 14, RPV_Y = 52, RPV_W = 152, RPV_H = 192;
+    const HELM_Y = RPV_Y + RPV_H + 14 + 68;
+    if (mx >= RPV_X - 4 && mx <= RPV_X + RPV_W + 4 && my >= HELM_Y && my <= HELM_Y + 22) {
       this._cmpHelmet = !this._cmpHelmet;
       return;
     }
 
-    // Appearance cyclers (CY0=78, CY_GAP=26, CBOXX=372, CBOXW=172, CBOXH=22)
-    const CY0c = 78, CY_GAPc = 26, CBOXXc = 372, CBOXWc = 172, CBOXHc = 22;
-    for (let i = 0; i < 8; i++) {
-      const ry = CY0c + i * CY_GAPc;
-      if (my >= ry && my <= ry + CBOXHc && mx >= CBOXXc && mx <= CBOXXc + CBOXWc) {
-        const isNext = mx >= CBOXXc + CBOXWc - 24;
-        const isPrev = mx <= CBOXXc + 24;
-        if (!isNext && !isPrev) break;
-        const dir = isNext ? 1 : -1;
-        switch (i) {
-          case 0: ap.faceIdx = (ap.faceIdx + dir + 8) % 8; break;
-          case 1: ap.skinTone = (ap.skinTone + dir + 8) % 8; break;
-          case 2: ap.hairIdx = (ap.hairIdx + dir + 11) % 11; break;
-          case 3: ap.hairColor = staffCycle(STAFF_HAIR_COLORS, (ap.hairColor ?? 'brown') as StaffHairColor, dir as 1 | -1); break;
-          case 4: ap.facialHair = staffCycle(FACIAL_HAIRS, ap.facialHair, dir as 1 | -1); break;
-          case 5: ap.eyeColor = staffCycle(STAFF_EYE_COLORS, (ap.eyeColor ?? 'brown') as StaffEyeColor, dir as 1 | -1); break;
-          case 6: ap.eyebrowStyle = staffCycle(EYEBROW_STYLES, (ap.eyebrowStyle ?? 'natural') as StaffEyebrowStyle, dir as 1 | -1); break;
-          case 7: ap.accessory = staffCycle(ACCESSORIES, (ap.accessory ?? 'none') as StaffAccessory, dir as 1 | -1); break;
-        }
-        this._cmpData = { ...this._cmpData, appearance: { ...ap } };
-        return;
-      }
-    }
-
-    // Player info fields (IBOXX=683, IBOXW=250, IR_GAP=28, IRBOXH=22, iy starts at 78)
-    const IBOXX = 683, IBOXW = 250, IRBOXH = 22, IR_GAP = 28;
-    const rows: Array<{ id: TextFieldId | 'pos' | 'hand'; iy: number }> = [
-      { id: 'cmp_first', iy: 78 },
-      { id: 'cmp_last',  iy: 78 + IR_GAP },
-      { id: 'pos',       iy: 78 + IR_GAP * 2 },
-      { id: 'cmp_jersey',iy: 78 + IR_GAP * 3 },
-      { id: 'hand',      iy: 78 + IR_GAP * 4 },
-    ];
-    for (const row of rows) {
-      if (my >= row.iy && my <= row.iy + IRBOXH && mx >= IBOXX && mx <= IBOXX + IBOXW) {
-        if (row.id === 'pos') {
-          const isNext = mx >= IBOXX + IBOXW - 24;
-          const isPrev = mx <= IBOXX + 24;
-          if (!isNext && !isPrev) break;
-          const dir = isNext ? 1 : -1;
-          const posArr = MY_PLAYER_POSITIONS as readonly MyPlayerPosition[];
-          const ci = posArr.indexOf(this._cmpData.position);
-          const ni = (ci + dir + posArr.length) % posArr.length;
-          this._cmpData = { ...this._cmpData, position: posArr[ni]! };
-          return;
-        }
-        if (row.id === 'hand') {
-          this._cmpData = { ...this._cmpData, hand: this._cmpData.hand === 'R' ? 'L' : 'R' };
-          return;
-        }
-        this.state.activeTextField = row.id as TextFieldId;
-        return;
-      }
-    }
-
-    // BACK (bkX=310, bkW=120, btnY=497, btnH=26)
-    if (mx >= 310 && mx <= 430 && my >= 497 && my <= 523) {
+    // ── Bottom buttons ────────────────────────────────────────────────────
+    if (mx >= 14 && mx <= 104 && my >= BTN_Y && my <= BTN_Y + BTN_H) {
       this.state.phase = 'customization_hub';
       this.state.activeTextField = '';
       return;
     }
-
-    // SAVE (svX=445, svW=160)
-    if (mx >= 445 && mx <= 605 && my >= 497 && my <= 523) {
+    if (mx >= 380 && mx <= 540 && my >= BTN_Y && my <= BTN_Y + BTN_H) {
       saveMyPlayer({ ...this._cmpData });
       this.state.phase = 'customization_hub';
       this.state.activeTextField = '';
       return;
     }
-
-    // RESET (rsX=620, rsW=100)
-    if (mx >= 620 && mx <= 720 && my >= 497 && my <= 523) {
+    if (mx >= 556 && mx <= 636 && my >= BTN_Y && my <= BTN_Y + BTN_H) {
       resetMyPlayer();
       this._cmpData = getMyPlayer();
       this._cmpHelmet = false;
+      this._cmpCategory = 'face';
       this.state.activeTextField = '';
       return;
     }
 
-    // Blur text field on click outside
+    // Blur text field on outside click
     const af = this.state.activeTextField;
     if (af === 'cmp_first' || af === 'cmp_last' || af === 'cmp_jersey') {
-      const inAny = rows.some(r =>
-        typeof r.id === 'string' && r.id.startsWith('cmp') &&
-        my >= r.iy && my <= r.iy + IRBOXH && mx >= IBOXX && mx <= IBOXX + IBOXW,
-      );
-      if (!inAny) this.state.activeTextField = '';
+      this.state.activeTextField = '';
     }
   }
 
