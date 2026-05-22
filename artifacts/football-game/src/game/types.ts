@@ -650,6 +650,15 @@ export interface GameState {
   /** Index of the focused text input on Identity / Biography pages
    *  (so keyboard input goes into the right field). 0 = none/blurred. */
   careerEditingField: string;
+  // ── Career entry flow (steps 4-7) ──
+  /** Which roster the player chose: default 2026 rosters, their custom overrides, or community. */
+  careerRosterChoice: 'default' | 'custom' | 'community';
+  /** Starting point in the career journey. */
+  careerStartLocation: 'hs_senior' | 'col_freshman' | 'col_sophomore' | 'col_junior' | 'col_senior' | 'blf_rookie' | 'blf_veteran';
+  /** Recruit star rating chosen at HS/College starts (1–5). Ignored for BLF starts. */
+  careerStarRating: number;
+  /** Index into COLLEGE_TEAMS or HS_TEAMS for the level-based team picker (step 7). */
+  careerLevelTeamIdx: number;
   // ── Phase 3 Gridiron DNA wizard step (step 2) ──
   /** PRESETS vs CUSTOM tab in the DNA step. */
   careerDNATab: 'presets' | 'custom';

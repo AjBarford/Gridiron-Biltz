@@ -184,6 +184,7 @@ import {
   MY_PLAYER_POSITIONS,
   getMyPlayer, saveMyPlayer, resetMyPlayer,
 } from "./myPlayer";
+import { COLLEGE_TEAMS, HS_TEAMS, type CollegeTeam as CTeam, type HSTeam as HSTm } from './careerTeams';
 import {
   preloadRefereeSprites,
   getRefereeFrame,
@@ -1859,6 +1860,10 @@ export class GameEngine {
       careerBiographyDraft: null,
       careerEditingExisting: false,
       careerEditingField: '',
+      careerRosterChoice: 'default',
+      careerStartLocation: 'blf_rookie',
+      careerStarRating: 3,
+      careerLevelTeamIdx: 0,
       // Phase 3 Gridiron DNA wizard
       careerDNATab: 'presets',
       careerDNAPresetIdx: 0,
@@ -19315,33 +19320,42 @@ export class GameEngine {
     ctx.fillText("◄ BACK", 26, 31);
   }
 
-  private _rWizardDots(step: number) {
+  private _rWizardDots(step: number, total: number = 6) {
     const ctx = this.ctx;
-    for (let i = 0; i < 6; i++) {
+    const sp = total <= 6 ? 16 : 12;
+    const rB = total <= 6 ? 5 : 4, rS = total <= 6 ? 3.5 : 3;
+    const sx = (CW - 68) - ((total - 1) * sp) / 2;
+    for (let i = 0; i < total; i++) {
       ctx.fillStyle = i === step ? "#d4af37" : i < step ? "rgba(212,175,55,0.55)" : "rgba(255,255,255,0.22)";
-      ctx.beginPath(); ctx.arc(CW - 108 + i * 16, 28, i === step ? 5 : 3.5, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(sx + i * sp, 28, i === step ? rB : rS, 0, Math.PI * 2); ctx.fill();
     }
   }
 
   private rCareerCreate() {
     const step = this.state.careerCreateStep;
+    const s = this.state;
     if (step === 0) this._rCareerCreateStep0();
     else if (step === 1) this._rCareerCreateStep1();
-    else if (step === 2) this._rCareerCreateStepDNA();            // Gridiron DNA Builder™
-    else if (step === 3) this._rCareerCreateStepAppearance();     // NEW 3-panel Appearance
+    else if (step === 2) this._rCareerCreateStepDNA();
+    else if (step === 3) this._rCareerCreateStepAppearance();
     else if (step === 4) {
-      // Editing existing uses old complex editor; wizard uses Team Select
-      if (this.state.careerEditingExisting) this._rCareerCreateStep3();
-      else this._rCareerCreateStep2();
+      if (s.careerEditingExisting) this._rCareerCreateStep3();
+      else this._rCareerCreateStepRoster();                        // STEP 5: Roster Choice
     }
-    else this._rCareerCreateStep4();                               // Biography
+    else if (step === 5) {
+      if (s.careerEditingExisting) this._rCareerCreateStep4();     // editing → biography
+      else this._rCareerCreateStepStartLocation();                 // STEP 6: Start Location
+    }
+    else if (step === 6) this._rCareerCreateStepStarRating();      // STEP 7: Star Rating (HS/College)
+    else if (step === 7) this._rCareerCreateStepTeams();           // STEP 8: Level-based Team Select
+    else this._rCareerCreateStep4();                               // STEP 9: Biography
   }
 
   // ── STEP 0: Name + Position (universal text input) ───────────────────────
   private _rCareerCreateStep0() {
     const ctx = this.ctx, s = this.state, cx = CW / 2;
-    this._rWizardHeader("BUILD YOUR PLAYER", "STEP 1 OF 6  ·  NAME & POSITION");
-    this._rWizardDots(0);
+    this._rWizardHeader("BUILD YOUR PLAYER", "STEP 1 OF 9  ·  NAME & POSITION");
+    this._rWizardDots(0, 9);
 
     // ── Name input fields (2x2 grid, left half) ──
     const FIELDS: { id: TextFieldId; label: string; placeholder: string; opt: boolean }[] = [
@@ -19478,8 +19492,8 @@ export class GameEngine {
   // ── STEP 1: Physique + Archetype ──────────────────────────────────────────
   private _rCareerCreateStep1() {
     const ctx = this.ctx, s = this.state;
-    this._rWizardHeader("BUILD YOUR PLAYER", "STEP 2 OF 6  ·  PHYSIQUE & ARCHETYPE");
-    this._rWizardDots(1);
+    this._rWizardHeader("BUILD YOUR PLAYER", "STEP 2 OF 9  ·  PHYSIQUE & ARCHETYPE");
+    this._rWizardDots(1, 9);
 
     const pos = s.careerCreatePos;
     const limits = POSITION_BODY_LIMITS[pos] ?? POSITION_BODY_LIMITS['QB']!;
@@ -19621,8 +19635,8 @@ export class GameEngine {
   // ═════════════════════════════════════════════════════════════════════════
   private _rCareerCreateStepDNA() {
     const ctx = this.ctx, s = this.state;
-    this._rWizardHeader("BUILD YOUR PLAYER", "STEP 3 OF 6  ·  GRIDIRON DNA");
-    this._rWizardDots(2);
+    this._rWizardHeader("BUILD YOUR PLAYER", "STEP 3 OF 9  ·  GRIDIRON DNA");
+    this._rWizardDots(2, 9);
 
     if (!s.careerDNADraft) {
       const presets = presetsForPosition(s.careerCreatePos);
@@ -20011,8 +20025,8 @@ export class GameEngine {
     ctx.fillRect(SBX + SBW, 0, 1, CH); ctx.fillRect(CNX + CNW, 0, 1, CH);
 
     // Career wizard header
-    this._rWizardHeader('BUILD YOUR PLAYER', 'STEP 4 OF 6  \u00b7  APPEARANCE');
-    this._rWizardDots(3);
+    this._rWizardHeader('BUILD YOUR PLAYER', 'STEP 4 OF 9  \u00b7  APPEARANCE');
+    this._rWizardDots(3, 9);
 
     // LEFT SIDEBAR — category tabs
     const CATS = [
@@ -20495,16 +20509,24 @@ export class GameEngine {
   // ── CLICK: Career Create (wizard router) ──────────────────────────────────
   private checkCareerCreateClick(mx: number, my: number) {
     const step = this.state.careerCreateStep;
+    const s = this.state;
     if (step === 0) { this._checkCareerCreateStep0(mx, my); return; }
     if (step === 1) { this._checkCareerCreateStep1(mx, my); return; }
     if (step === 2) { this._checkCareerCreateStepDNA(mx, my); return; }
-    if (step === 3) { this._checkCareerCreateStepAppearance(mx, my); return; } // NEW 3-panel
+    if (step === 3) { this._checkCareerCreateStepAppearance(mx, my); return; }
     if (step === 4) {
-      if (this.state.careerEditingExisting) this._checkCareerCreateStep3(mx, my);
-      else this._checkCareerCreateStep2(mx, my);
+      if (s.careerEditingExisting) this._checkCareerCreateStep3(mx, my);
+      else this._checkCareerCreateStepRoster(mx, my);
       return;
     }
-    this._checkCareerCreateStep4(mx, my); // Biography
+    if (step === 5) {
+      if (s.careerEditingExisting) this._checkCareerCreateStep4(mx, my);
+      else this._checkCareerCreateStepStartLocation(mx, my);
+      return;
+    }
+    if (step === 6) { this._checkCareerCreateStepStarRating(mx, my); return; }
+    if (step === 7) { this._checkCareerCreateStepTeams(mx, my); return; }
+    this._checkCareerCreateStep4(mx, my); // Biography (step 8)
   }
 
   private _checkCareerCreateStep0(mx: number, my: number) {
