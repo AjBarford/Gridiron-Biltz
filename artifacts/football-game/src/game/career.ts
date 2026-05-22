@@ -446,6 +446,19 @@ export interface CreateCareerOpts {
   commentaryName?: string;
   /** Full Gridiron DNA blueprint — applied to attributes then normalized to 65 OVR. */
   dna?: GridironDNA;
+  // ── Career Entry Path (Phase 4) ──
+  /** Where the player's story begins: 'blf_rookie'|'blf_veteran'|'hs_senior'|'col_freshman'|... */
+  startLocation?: string;
+  /** Display name for HS/College team (e.g. "Westbrook University", "Jefferson High"). */
+  levelTeamName?: string;
+  /** City or location string for HS/College (e.g. "Westbrook, CA"). */
+  levelTeamCity?: string;
+  /** Recruit star rating 1–5 (HS/College only — affects story difficulty and playing time). */
+  starRating?: number;
+  // ── TODO: Future opts ──
+  // morale?: number;          // Starting morale (0–100). High morale boosts XP gain.
+  // contractYears?: number;   // BLF contract length (affects trade/cut narrative).
+  // draftRound?: number;      // Which BLF draft round (1–7, affects rookie contract).
 }
 
 export function createCareerSlot(
@@ -456,7 +469,20 @@ export function createCareerSlot(
   teamAbbr: string,
   opts: CreateCareerOpts = {},
 ): CareerSaveSlot {
+  // Resolve the level (BLF / College / High School) from the entry path.
+  // BLF is the default for legacy slots and direct team-select flows.
+  const _loc = opts.startLocation ?? 'blf_rookie';
+  const _isBLF = _loc.startsWith('blf') || (!_loc.startsWith('col') && _loc !== 'hs_senior');
+  const _isCol = _loc.startsWith('col');
+  const _isHS  = _loc === 'hs_senior';
+  const level: CareerLevel = _isBLF ? 'Big League Football' : _isCol ? 'College' : 'High School';
+
   const team = TEAMS.find(t => t.abbr === teamAbbr) ?? TEAMS[0]!;
+  // For HS/College paths, display info is overridden from opts; BLF uses real team data.
+  const displayName   = (_isBLF ? `${team.city} ${team.name}` : opts.levelTeamName) ?? `${team.city} ${team.name}`;
+  const displayCity   = (_isBLF ? team.city : opts.levelTeamCity) ?? team.city;
+  const displayAbbr   = _isBLF ? team.abbr : (teamAbbr || team.abbr);
+  void _isHS;
   const limits = POSITION_BODY_LIMITS[position];
   const height = opts.height ?? limits?.defH ?? 73;
   const weight = opts.weight ?? limits?.defW ?? 215;
@@ -488,17 +514,17 @@ export function createCareerSlot(
     position,
     archetype,
     ovr: computeCareerOvr(attributes),
-    level: 'Big League Football',
-    teamAbbr: team.abbr,
-    teamName: `${team.city} ${team.name}`,
-    teamCity: team.city,
+    level,
+    teamAbbr: displayAbbr,
+    teamName: displayName,
+    teamCity: displayCity,
     season: 2026,
     xp: 0,
     xpToNext: 1000,
     attributes,
     seasonStats: [],
     awards: [],
-    teamHistory: [{ season: 2026, abbr: team.abbr, city: team.city }],
+    teamHistory: [{ season: 2026, abbr: displayAbbr, city: displayCity }],
     height,
     weight,
     isTwoWay: opts.isTwoWay ?? false,

@@ -3595,7 +3595,13 @@ export class GameEngine {
     }
   }
 
-  // ─── PHASE: PLAY CALL ────────────────────────────────
+  // ─── PHASE: PLAY CALL ────────────────────────────────────────────────────
+  // Entry point every frame while phase === 'play_call'.
+  // Renders the play-call menu UI for the human player (offense or defense).
+  // CPU team auto-selects a play via selectCPUPlay() and transitions to pre_snap.
+  //
+  // TODO: add quick-count (hurry-up) that skips play call for no-huddle drives.
+  // TODO: personnel grouping (12 personnel, empty set, etc.) as a sub-option.
   private doPlayCall(_dt: number) {
     const s = this.state,
       userOnOffense = s.possession === s.controlledTeam;
@@ -3955,7 +3961,26 @@ export class GameEngine {
     this.state.phaseTimer = 0;
   }
 
-  // ─── PHASE: LIVE ─────────────────────────────────────
+  // ─── PHASE: LIVE ─────────────────────────────────────────────────────────
+  // Core real-time gameplay loop — called every frame while phase === 'live'.
+  //
+  // Order of operations each frame:
+  //   1. Advance phaseTimer
+  //   2. Ball-carrier & tackle detection
+  //   3. WR route / ball-tracking state machine (_updateWRStates)
+  //   4. Pass physics (arc, arrival, catch/drop/INT resolution)
+  //   5. OL↔DL trench collisions (rushState FSM)
+  //   6. Penalty detection (holding, PI, face-mask, encroachment…)
+  //   7. Boundary / score checks (TD, safety, out-of-bounds)
+  //   8. Play-clock countdown → delay-of-game
+  //
+  // SMFE contract (Play Resolver single source of truth):
+  //   All pass outcomes → _resolveIncompletePass / _resolveInterception / _resolveFumble.
+  //   NEVER call showCommentary + addStat + switchPossession inline.
+  //
+  // TODO: implement player fatigue drain (sta attribute → speed debuff).
+  // TODO: implement momentum meter (big plays raise multiplier for 3 plays).
+  // TODO: add per-play weather physics modifier (wind drift on deep balls).
   private doLive(dt: number) {
     const s = this.state;
     s.phaseTimer += dt;
@@ -4838,7 +4863,20 @@ export class GameEngine {
   /** Pass falls incomplete (or is broken up). Just commentary + endPlay(0).
    *  SMFE Phase B: routes commentary by `cause` so a drop never says "overthrown" again.
    *  If `cause` omitted, falls back to `s.activePassState.cause` (set when ball lands)
-   *  or generic 'incomplete'. */
+   *  or generic 'incomplete'.
+   *
+   *  ┌──────────────────────────────────────────────────────────────────────┐
+   *  │  SMFE Play Resolver  —  all pass-play endings funnel through here    │
+   *  │  _resolveIncompletePass  ← drops, OOB, overthrown, batted, broken-up │
+   *  │  _resolveInterception    ← INT; switches possession & awards pick XP │
+   *  │  _resolveFumble          ← fumble recovery or opponent scoop & score │
+   *  │                                                                      │
+   *  │  DO NOT inline showCommentary / addStat / switchPossession anywhere  │
+   *  │  in the live phase. Every play outcome lives in one of the three     │
+   *  │  resolvers above so commentary, stats, and phase transitions stay    │
+   *  │  consistent across all code paths.                                   │
+   *  └──────────────────────────────────────────────────────────────────────┘
+   */
   private _resolveIncompletePass(
     resultText: string = "Incomplete Pass",
     cause?: PassCause,
@@ -19186,11 +19224,12 @@ export class GameEngine {
         ctx.fillText("+ NEW CAREER", sx + slotW / 2, sy + 76);
       } else {
         // ── Occupied slot ──
-        const tm = TEAMS.find(t => t.abbr === slot.teamAbbr);
-        if (tm) {
-          ctx.fillStyle = tm.primary;
-          ctx.beginPath(); ctx.roundRect(sx, sy, 8, slotH, [8, 0, 0, 8]); ctx.fill();
-        }
+        // Level-based left accent bar: BLF = team primary, College = blue, HS = green
+        const _slotTm = TEAMS.find(t => t.abbr === slot.teamAbbr);
+        const _accentClr = _slotTm?.primary
+          ?? (slot.level === 'College' ? '#2244aa' : slot.level === 'High School' ? '#226633' : '#1a2840');
+        ctx.fillStyle = _accentClr;
+        ctx.beginPath(); ctx.roundRect(sx, sy, 8, slotH, [8, 0, 0, 8]); ctx.fill();
         // OVR badge
         const ovrClr = slot.ovr >= 90 ? "#ffd700" : slot.ovr >= 80 ? "#40e060" : "#88aaff";
         ctx.fillStyle = "rgba(0,0,0,0.45)";
@@ -19340,7 +19379,8 @@ export class GameEngine {
     else if (step === 2) this._rCareerCreateStepDNA();
     else if (step === 3) this._rCareerCreateStepAppearance();
     else if (step === 4) {
-      if (s.careerEditingExisting) this._rCareerCreateStep3();
+      // editing = re-open the same new appearance editor (step 4) with CANCEL/SAVE footer
+      if (s.careerEditingExisting) this._rCareerCreateStepAppearance();
       else this._rCareerCreateStepRoster();                        // STEP 5: Roster Choice
     }
     else if (step === 5) {
@@ -19351,6 +19391,26 @@ export class GameEngine {
     else if (step === 7) this._rCareerCreateStepTeams();           // STEP 8: Level-based Team Select
     else this._rCareerCreateStep4();                               // STEP 9: Biography
   }
+
+  // ╔═══════════════════════════════════════════════════════════════════════╗
+  // ║  CAREER CREATION WIZARD  —  9 Steps                                  ║
+  // ║──────────────────────────────────────────────────────────────────────║
+  // ║  Step 1 · Name & Position      (_rCareerCreateStep0)                 ║
+  // ║  Step 2 · Physique              (_rCareerCreateStep1)                 ║
+  // ║  Step 3 · Gridiron DNA          (_rCareerCreateStepDNA)               ║
+  // ║  Step 4 · Appearance            (_rCareerCreateStepAppearance) ←NEW  ║
+  // ║  Step 5 · Roster Choice         (_rCareerCreateStepRoster)            ║
+  // ║  Step 6 · Start Location        (_rCareerCreateStepStartLocation)     ║
+  // ║  Step 7 · Star Rating (HS/Col)  (_rCareerCreateStepStarRating)        ║
+  // ║  Step 8 · Team Select           (_rCareerCreateStepTeams)             ║
+  // ║  Step 9 · Biography             (_rCareerCreateStep4)                 ║
+  // ║                                                                       ║
+  // ║  Editing an existing player re-opens Step 4 (appearance) with a      ║
+  // ║  CANCEL / EDIT BIO / SAVE footer instead of the wizard nav.          ║
+  // ║                                                                       ║
+  // ║  TODO: add Step 10 — Background Story (hometown blurb, rival, etc.)  ║
+  // ║  TODO: add Step 11 — Goal Setting (contract goal, awards goal, etc.) ║
+  // ╚═══════════════════════════════════════════════════════════════════════╝
 
   // ── STEP 0: Name + Position (universal text input) ───────────────────────
   private _rCareerCreateStep0() {
@@ -20253,18 +20313,41 @@ export class GameEngine {
     ctx.fillStyle = 'rgba(255,255,255,0.16)'; ctx.font = '7px Arial';
     ctx.fillText('Appearance does not affect ratings', RPV_X + RPV_W / 2, 488);
 
-    // BOTTOM BUTTONS
-    ctx.fillStyle = 'rgba(255,255,255,0.07)';
-    ctx.beginPath(); ctx.roundRect(14, BTN_Y, 150, BTN_H, 4); ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,0.18)'; ctx.lineWidth = 1; ctx.stroke();
-    ctx.fillStyle = 'rgba(255,255,255,0.65)'; ctx.font = 'bold 10px Arial'; ctx.textAlign = 'center';
-    ctx.fillText('\u25c4 BACK  \u00b7  DNA', 14 + 75, BTN_Y + 18);
+    // BOTTOM BUTTONS — different layout for editing vs new-player wizard
+    const _editingApp = s.careerEditingExisting;
+    if (_editingApp) {
+      // ── EDITING MODE: CANCEL | EDIT BIOGRAPHY | SAVE CHANGES ──────────────
+      ctx.fillStyle = 'rgba(255,255,255,0.07)';
+      ctx.beginPath(); ctx.roundRect(14, BTN_Y, 150, BTN_H, 4); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,80,80,0.35)'; ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = 'rgba(255,140,140,0.75)'; ctx.font = 'bold 10px Arial'; ctx.textAlign = 'center';
+      ctx.fillText('\u2715 CANCEL EDIT', 14 + 75, BTN_Y + 18);
 
-    ctx.fillStyle = 'rgba(212,175,55,0.25)';
-    ctx.beginPath(); ctx.roundRect(CW - 250, BTN_Y, 236, BTN_H, 4); ctx.fill();
-    ctx.strokeStyle = '#d4af37'; ctx.lineWidth = 1.5; ctx.stroke();
-    ctx.fillStyle = '#FFE500'; ctx.font = 'bold 11px Arial';
-    ctx.fillText('CHOOSE TEAM  \u25ba', CW - 250 + 118, BTN_Y + 18);
+      ctx.fillStyle = 'rgba(40,100,180,0.28)';
+      ctx.beginPath(); ctx.roundRect(CW - 430, BTN_Y, 166, BTN_H, 4); ctx.fill();
+      ctx.strokeStyle = '#4488ff'; ctx.lineWidth = 1.5; ctx.stroke();
+      ctx.fillStyle = '#88bbff'; ctx.font = 'bold 10px Arial';
+      ctx.fillText('EDIT BIOGRAPHY  \u25ba', CW - 430 + 83, BTN_Y + 18);
+
+      ctx.fillStyle = 'rgba(212,175,55,0.25)';
+      ctx.beginPath(); ctx.roundRect(CW - 250, BTN_Y, 236, BTN_H, 4); ctx.fill();
+      ctx.strokeStyle = '#d4af37'; ctx.lineWidth = 1.5; ctx.stroke();
+      ctx.fillStyle = '#FFE500'; ctx.font = 'bold 11px Arial';
+      ctx.fillText('\u2713 SAVE CHANGES', CW - 250 + 118, BTN_Y + 18);
+    } else {
+      // ── WIZARD MODE: BACK | ROSTER CHOICE ─────────────────────────────────
+      ctx.fillStyle = 'rgba(255,255,255,0.07)';
+      ctx.beginPath(); ctx.roundRect(14, BTN_Y, 150, BTN_H, 4); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.18)'; ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,0.65)'; ctx.font = 'bold 10px Arial'; ctx.textAlign = 'center';
+      ctx.fillText('\u25c4 BACK  \u00b7  DNA', 14 + 75, BTN_Y + 18);
+
+      ctx.fillStyle = 'rgba(212,175,55,0.25)';
+      ctx.beginPath(); ctx.roundRect(CW - 250, BTN_Y, 236, BTN_H, 4); ctx.fill();
+      ctx.strokeStyle = '#d4af37'; ctx.lineWidth = 1.5; ctx.stroke();
+      ctx.fillStyle = '#FFE500'; ctx.font = 'bold 11px Arial';
+      ctx.fillText('ROSTER CHOICE  \u25ba', CW - 250 + 118, BTN_Y + 18);
+    }
   }
 
   private _checkCareerCreateStepAppearance(mx: number, my: number): void {
@@ -20383,13 +20466,23 @@ export class GameEngine {
       this._cmpHelmet = !this._cmpHelmet; return;
     }
 
-    // BACK → DNA (step 2)
+    // BACK → cancel edit OR back to DNA (step 2)
     if (mx >= 14 && mx <= 164 && my >= BTN_Y && my <= BTN_Y + BTN_H) {
+      if (s.careerEditingExisting) { this._cancelAppearanceEdit(); return; }
       s.careerCreateStep = 2; return;
     }
 
-    // NEXT → Team Select (step 4)
+    // EDIT BIOGRAPHY (editing mode only — middle button)
+    if (s.careerEditingExisting && mx >= CW - 430 && mx <= CW - 264 && my >= BTN_Y && my <= BTN_Y + BTN_H) {
+      if (!s.careerBiographyDraft && s.activeCareer?.biography) {
+        s.careerBiographyDraft = cloneBiography(s.activeCareer.biography);
+      }
+      s.careerCreateStep = 5; return;
+    }
+
+    // NEXT → Roster (wizard) or SAVE CHANGES (editing)
     if (mx >= CW - 250 && mx <= CW - 14 && my >= BTN_Y && my <= BTN_Y + BTN_H) {
+      if (s.careerEditingExisting) { this._commitAppearanceEdit(); return; }
       if (!s.careerAppearanceDraft) {
         s.careerAppearanceDraft = defaultAppearance(s.careerCreatePos, s.careerCreateName.trim());
       }
@@ -21059,7 +21152,8 @@ export class GameEngine {
     if (step === 2) { this._checkCareerCreateStepDNA(mx, my); return; }
     if (step === 3) { this._checkCareerCreateStepAppearance(mx, my); return; }
     if (step === 4) {
-      if (s.careerEditingExisting) this._checkCareerCreateStep3(mx, my);
+      // editing uses the same new appearance editor click handler
+      if (s.careerEditingExisting) this._checkCareerCreateStepAppearance(mx, my);
       else this._checkCareerCreateStepRoster(mx, my);
       return;
     }
@@ -21986,9 +22080,31 @@ export class GameEngine {
     const s = this.state;
     if (s.careerCreateName.trim().length < 2) return;
     const _blfTeam = TEAMS[s.careerCreateTeamIdx]!;
-    const _teamAbbr: string = s.careerStartLocation.startsWith('col')
+    const _isColPath = s.careerStartLocation.startsWith('col');
+    const _isHSPath  = s.careerStartLocation === 'hs_senior';
+    const _isBLFPath = !_isColPath && !_isHSPath;
+
+    // For college: use the college abbr as the stored teamAbbr so career hub can identify it.
+    // For HS: store BLF team abbr as the future "destination" team (no pro team yet).
+    const _teamAbbr: string = _isColPath
       ? (COLLEGE_TEAMS[Math.min(s.careerLevelTeamIdx, COLLEGE_TEAMS.length - 1)]?.abbr ?? _blfTeam.abbr)
       : _blfTeam.abbr;
+
+    // Resolve HS/College level team display strings for career slot metadata.
+    const _levelTidx = Math.min(s.careerLevelTeamIdx, (_isColPath ? COLLEGE_TEAMS : HS_TEAMS).length - 1);
+    const _levelTeamName = _isColPath
+      ? (COLLEGE_TEAMS[_levelTidx]?.name)
+      : _isHSPath
+        ? (HS_TEAMS[_levelTidx]?.name)
+        : undefined;
+    const _levelTeamCity = _isColPath
+      ? (COLLEGE_TEAMS[_levelTidx]?.name)  // college city = school name (e.g. "Westbrook University")
+      : _isHSPath
+        ? `${HS_TEAMS[_levelTidx]?.city ?? ''}, ${HS_TEAMS[_levelTidx]?.state ?? ''}`
+        : undefined;
+
+    void _isBLFPath;
+
     const opts: CreateCareerOpts = {
       height: s.careerCreateHeight,
       weight: s.careerCreateWeight,
@@ -22003,6 +22119,11 @@ export class GameEngine {
       nickname:  s.careerCreateNickname.trim()  || undefined,
       pronunciation: s.careerCreatePronunciation.trim() || undefined,
       dna: s.careerDNADraft ?? undefined,
+      // ── Career Entry Path ──────────────────────────────────────────────────
+      startLocation:  s.careerStartLocation,
+      levelTeamName:  _levelTeamName,
+      levelTeamCity:  _levelTeamCity,
+      starRating:     !_isBLFPath ? s.careerStarRating : undefined,
     };
     const newSlot = createCareerSlot(
       this._careerActiveSlotIdx + 1,
@@ -22050,17 +22171,31 @@ export class GameEngine {
     s.phase = "career_home";
   }
 
-  // ── RENDER: Career Home (dashboard) ─────────────────────────────────────
+  // ── RENDER: Career Home (player dashboard) ──────────────────────────────
+  // Shows the active career slot's full profile:
+  //   • Team banner (BLF team colours, or level-themed palette for HS/College)
+  //   • OVR / position / archetype / level badge
+  //   • Season stats cards
+  //   • Action buttons: Play Game · Edit Look · Edit Bio · Settings · Back
+  //
+  // "EDIT LOOK" re-opens the appearance wizard (step 4) in editing mode with
+  //   a CANCEL / EDIT BIOGRAPHY / SAVE footer — uses _rCareerCreateStepAppearance().
+  //
+  // TODO: add "TRADE REQUEST" button for BLF careers (franchise integration).
+  // TODO: add "DECLARE FOR DRAFT" button for College careers at year 3+.
+  // TODO: career milestones ticker (e.g. "250 career receiving yards" badge).
   private rCareerHome() {
     const ctx = this.ctx, s = this.state;
     const career = s.activeCareer;
     if (!career) { s.phase = "career_hub"; return; }
     const cx = CW / 2;
 
+    // Look up the team in BLF first; fall back to level-appropriate colours for
+    // HS/College careers whose abbr doesn't exist in the pro teams array.
     const tm = TEAMS.find(t => t.abbr === career.teamAbbr);
-    const primary   = tm?.primary   ?? "#1a2840";
-    const secondary = tm?.secondary ?? "#d4af37";
-    const textClr   = tm?.textColor ?? "#ffffff";
+    const primary   = tm?.primary   ?? (career.level === 'College' ? '#14305e' : career.level === 'High School' ? '#153a1a' : '#1a2840');
+    const secondary = tm?.secondary ?? '#d4af37';
+    const textClr   = tm?.textColor ?? '#ffffff';
 
     // Background
     const bg = ctx.createLinearGradient(0, 0, 0, CH);
