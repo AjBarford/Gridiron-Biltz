@@ -1,0 +1,400 @@
+PHASE 1 PROMPT — TRUE PLAYER-LOCK CAREER MODE SYSTEM (2D RETRO FOOTBALL)
+
+Build the first fully functional version of the Player-Lock Career Mode system for my 2D retro football game. This system must feel similar to major sports career modes while remaining optimized for a retro-style football engine.
+
+The system MUST actually work and integrate into the existing architecture without replacing current gameplay systems.
+
+IMPORTANT:
+
+* Do NOT rewrite the game engine.
+* Extend existing systems safely.
+* Preserve all current gameplay logic.
+* Preserve existing AI systems.
+* Preserve existing play-state systems.
+* Preserve existing rendering systems.
+
+The goal of this phase is:
+
+* TRUE player-lock gameplay
+* realistic snap simulation
+* career progression
+* coach trust
+* depth chart progression
+* clutch moments
+* skip-to-next-appearance system
+* playable career flow
+
+⸻
+
+CORE PLAYER-LOCK RULES
+
+The user ONLY controls their created player.
+
+Examples:
+
+* QB controls only QB
+* WR controls only WR
+* RB controls only RB
+* OL controls only assigned blocker
+* CB controls only CB
+* Safety controls only safety
+* Kicker controls only kicking
+
+The user NEVER controls:
+
+* teammates
+* defense if offensive player
+* offense if defensive player
+* special teams unless assigned
+
+AI teammates and coaches must fully function independently.
+
+⸻
+
+SKIP TO NEXT APPEARANCE SYSTEM
+
+The player should NOT sit through the full game watching every play.
+
+Implement a simulation system similar to sports career modes where:
+
+* if the player is off the field
+* the game fast-simulates automatically
+* gameplay resumes only when the player returns
+
+Examples:
+
+* QB only loads offensive drives
+* WR skips defensive possessions
+* Backup RB waits until inserted
+* Backup QB may sit entire first half
+* Defensive players skip offense
+
+Simulation must:
+
+* show scoreboard updates
+* update stats live
+* update injuries
+* update momentum
+* update fatigue
+* update coach trust
+
+The simulation MUST feel alive.
+
+⸻
+
+NEXT APPEARANCE TRANSITIONS
+
+When simulating:
+
+* fade screen briefly
+* show drive summaries
+* show key moments
+* show score changes
+* show quarter transitions
+
+Example:
+“Defense forced a punt.”
+“Opponent scored a touchdown.”
+“You are entering the game.”
+“Coach is giving you more snaps.”
+
+⸻
+
+CLUTCH MOMENT SYSTEM
+
+Interrupt simulation for:
+
+* 4th quarter drives
+* overtime
+* comeback opportunities
+* game-winning situations
+* rivalry moments
+* playoff moments
+* injury replacement opportunities
+
+Examples:
+
+* Starter tears ACL
+* Backup QB gets opportunity
+* WR gets final drive target
+* Goal-line stop chance
+
+Rewards:
+
+* bonus XP
+* bonus coach trust
+* bonus Gridiron Credits
+* legacy growth
+
+⸻
+
+DEPTH CHART + PLAYING TIME SYSTEM
+
+The player must earn playing time realistically.
+
+Possible roles:
+
+* bench
+* practice squad
+* third string
+* backup
+* rotational
+* starter
+* team captain
+
+Coaches decide snaps based on:
+
+* overall
+* performance
+* trust
+* fatigue
+* archetype fit
+* star rating
+* practice performance
+
+IMPORTANT:
+
+* 5-star and 4-star high school/college players usually start early
+* lower star players earn their role slowly
+* backups can earn opportunities via injuries or great practices
+
+⸻
+
+HIGH SCHOOL VS COLLEGE ENVIRONMENTS
+
+High school atmosphere should feel:
+
+* smaller crowds
+* simpler stadiums
+* local rivalries
+* less media coverage
+* smaller presentation
+
+College atmosphere should feel:
+
+* louder crowds
+* more pressure
+* rankings
+* national attention
+* bigger stadiums
+* more intense rivalries
+
+Big League Football atmosphere should feel:
+
+* professional
+* broadcast-heavy
+* commercialized
+* major media pressure
+
+⸻
+
+CAREER START LOGIC
+
+The selected career start point MUST actually work.
+
+If player selects:
+
+* High School Senior Year
+    Start at high school.
+
+If player selects:
+
+* College Freshman
+    Start at freshman season.
+
+If player selects:
+
+* College Junior
+    Start directly in junior year.
+
+If player selects:
+
+* Big League Rookie
+    Skip amateur career entirely.
+
+If player selects:
+
+* Big League Comeback
+    Generate veteran storyline.
+
+Do NOT ignore career start selections.
+
+⸻
+
+OBJECTIVE SYSTEM
+
+Implement layered objectives.
+
+⸻
+
+GAME OBJECTIVES
+
+Examples:
+
+* Throw 2 touchdowns
+* 100 rushing yards
+* Allow 0 sacks
+* Record interception
+* Win game
+
+⸻
+
+SEASON OBJECTIVES
+
+Examples:
+
+* Become starter
+* Win conference
+* Reach playoffs
+* Break school record
+* Make All-American team
+
+⸻
+
+CAREER OBJECTIVES
+
+Examples:
+
+* Become Hall of Famer
+* Win MVP
+* Reach Road to Canton
+* Earn max contract
+* Break career passing record
+
+Objectives reward:
+
+* XP
+* coach trust
+* fan popularity
+* media popularity
+* Gridiron Credits
+
+⸻
+
+PLAY CALLING SYSTEM
+
+Player can select plays ONLY while on field.
+
+Examples:
+
+* QB can audible
+* MLB can adjust defense
+* WR may request hot routes if trust high enough
+
+Coach AI still controls:
+
+* gameplan
+* substitutions
+* depth chart
+* personnel
+
+⸻
+
+MATCH EXIT FLOW
+
+When exiting a game:
+
+* return to Career Hub
+* show postgame report
+* show XP earned
+* show trust changes
+* show injury reports
+* show standings
+* show objectives completed
+* show media headlines
+
+Do NOT send player back to main menu.
+
+⸻
+
+PLAYER PROGRESSION
+
+Player progression must feel earned.
+
+Earn:
+
+* XP
+* Gridiron Credits
+* trust
+* legacy points
+
+From:
+
+* games
+* practices
+* milestones
+* records
+* awards
+* clutch moments
+
+NO MICROTRANSACTIONS.
+
+⸻
+
+AI REQUIREMENTS
+
+AI teammates MUST:
+
+* run routes correctly
+* block correctly
+* cover assignments
+* rotate realistically
+* substitute properly
+* react to fatigue
+* react to injuries
+
+Coach AI MUST:
+
+* manage depth chart
+* reward performance
+* punish poor play
+* increase/decrease snaps logically
+
+⸻
+
+TECHNICAL REQUIREMENTS
+
+The system must:
+
+* support save/load
+* support simulation persistence
+* support stat tracking
+* support season progression
+* support player-lock stability
+* support career progression
+
+Must be optimized for:
+
+* 2D gameplay
+* retro visuals
+* fast simulation
+* low lag
+* modular expansion
+
+Do NOT:
+
+* break current gameplay systems
+* rewrite physics engine
+* replace play-state architecture
+* replace current rendering system
+
+Extend existing systems safely.
+
+⸻
+
+FINAL GOAL
+
+The result should feel like:
+
+* a living football career
+* dynamic player progression
+* realistic football life simulation
+* true player-lock gameplay
+* fast paced and immersive
+
+The player should feel:
+
+* like a real athlete earning their role
+* not like controlling the whole team
+* not forced to watch entire games
+* constantly progressing toward greatness
