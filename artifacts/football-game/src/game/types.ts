@@ -347,7 +347,12 @@ export type GamePhase =
   | 'customization_saves'
   | 'customization_roster_select'
   // Customization Phase 6 — My Player (create-a-player appearance editor)
-  | 'customization_my_player';
+  | 'customization_my_player'
+  // ── Career Game Phases (Phase 1 Player Lock) ──
+  /** Depth-chart + role summary shown before the player enters a career game. */
+  | 'career_pregame'
+  /** Post-game career report: XP earned, trust delta, objectives, stats. */
+  | 'career_results';
 
 // ── Per-player stat line tracked across the whole game ──
 export interface PlayerStatLine {
@@ -681,4 +686,21 @@ export interface GameState {
   fieldWear: import('./world').FieldWearGrid | null;
   /** Deterministic seed for crowd render (so seat colors don't flicker). */
   crowdSeed: number;
+  // ── Career Game Mode (Phase 1 Player Lock) ──
+  /** True while a career-mode player-lock game is in progress (intercepts game_over). */
+  careerGameActive: boolean;
+  /** Player.id of the career player currently locked to user control, or null. */
+  careerLockedPlayerId: number | null;
+  /** True when the career player is off-field and the engine is auto-simming drives. */
+  careerSimulating: boolean;
+  /** Seconds elapsed in the current sim-skip sequence (drives overlay animation). */
+  careerSimTimer: number;
+  /** Short text summarising the last simmed drive (e.g. "CPU punts — your turn!"). */
+  careerSimDriveText: string;
+  /** Three game objectives generated per career game based on position + depth role. */
+  careerGameObjectives: import('./career').CareerGameObjective[];
+  /** Filled by _finalizeCareerGame(); drives the career_results screen. Null mid-game. */
+  careerPostgameReport: import('./career').CareerPostgameReport | null;
+  /** Running trust change accumulator for this game (applied to CareerSaveSlot on finalize). */
+  careerTrustDelta: number;
 }

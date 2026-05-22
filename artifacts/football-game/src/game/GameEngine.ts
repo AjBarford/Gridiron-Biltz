@@ -141,6 +141,8 @@ import {
   keyRatingsForPos,
   archetypeDesc, ratingPreviewForPos, statDisplayForPos,
   type CareerSaveSlot, type CareerSeasonStats, type CreateCareerOpts,
+  type DepthChartRole, type CareerGameObjective,
+  generateCareerGameObjectives, computeDepthChartRole, depthChartRoleLabel,
   // Phase 2 appearance + biography
   type AppearanceData, type BiographyData, type AppearanceTab, type TattooLocation, type TattooStyle,
   defaultAppearance, defaultBiography, cloneAppearance, cloneBiography,
@@ -927,6 +929,7 @@ export class GameEngine {
             "career_slot_menu",
             "career_create",
             "career_home",
+            "career_results",
           ].includes(this.state.phase)
         )
           this.togglePause();
@@ -1349,6 +1352,7 @@ export class GameEngine {
     if (ph === "career_slot_menu") { this.checkCareerSlotMenuClick(x, y); return; }
     if (ph === "career_create")    { this.checkCareerCreateClick(x, y); return; }
     if (ph === "career_home")      { this.checkCareerHomeClick(x, y); return; }
+    if (ph === "career_results")   { this.checkCareerResultsClick(x, y); return; }
     if (ph === "franchise_results") { this.checkFranchiseResultsClick(x, y); return; }
     if (ph === "franchise_standings" || ph === "franchise_schedule" ||
         ph === "franchise_playoffs" || ph === "franchise_champion") {
@@ -1869,6 +1873,15 @@ export class GameEngine {
       careerDNATab: 'presets',
       careerDNAPresetIdx: 0,
       careerDNADraft: null,
+      // ── Career Game Mode (Phase 1 Player Lock) ──
+      careerGameActive: false,
+      careerLockedPlayerId: null,
+      careerSimulating: false,
+      careerSimTimer: 0,
+      careerSimDriveText: '',
+      careerGameObjectives: [],
+      careerPostgameReport: null,
+      careerTrustDelta: 0,
       playClock: 25,
       delayOfGameFlag: false,
       broadcastScene: 0,
@@ -2392,6 +2405,11 @@ export class GameEngine {
     QB.isCarrier = true;
     if (userOnOffense) QB.isUserControlled = true;
     else MB.isUserControlled = true;
+    // ── Career player lock — overrides QB/MLB default control ──────────────
+    // Called after the standard assignment so we start from a known state.
+    if (s.careerGameActive && s.activeCareer) {
+      this._lockCareerPlayer();
+    }
     this.ball = this.mkBall(QB.x, QB.y);
     this.ball.carrier = QB;
     s.snapFieldPosition = s.fieldPosition;
@@ -5197,6 +5215,8 @@ export class GameEngine {
       s.quarter++;
       s.timeRemaining = 180;
       if (s.quarter > 4) {
+        // Career game mode — compute rewards and show post-game report instead
+        if (s.careerGameActive) { this._finalizeCareerGame(); return; }
         s.phase = "game_over";
         return;
       }
@@ -6943,8 +6963,15 @@ export class GameEngine {
     else if (ph === "career_slot_menu") this.rCareerSlotMenu();
     else if (ph === "career_create")    this.rCareerCreate();
     else if (ph === "career_home")      this.rCareerHome();
+    else if (ph === "career_results")   this.rCareerResults();
     else if (ph === "live" || ph === "ball_in_air") { this.rLiveHint(); this.rCatchWindow(); }
     else if (ph === "pause") this.rPause();
+    // Career sim overlay — drawn on top of the live game when the career player is off-field
+    if (this.state.careerGameActive && this.state.careerSimulating &&
+        (ph === 'live' || ph === 'ball_in_air' || ph === 'pre_snap' ||
+         ph === 'play_call' || ph === 'huddle' || ph === 'result')) {
+      this.rCareerSimOverlay();
+    }
   }
 
   // ─── FIELD ───────────────────────────────────────────
@@ -22418,6 +22445,551 @@ export class GameEngine {
   }
 
   // ── CLICK: Career Home ────────────────────────────────────────────────────
+  // ═══════════════════════════════════════════════════════════════════════════
+  // CAREER GAME MODE — PHASE 1 PLAYER LOCK
+  // ── Synthetic Team Builder ─────────────────────────────────────────────────
+  /** Build a synthetic NFLTeam for HS / College careers (abbr not in TEAMS). */
+  private _careerSyntheticTeam(career: CareerSaveSlot): import('./types').NFLTeam {
+    const lv = career.level;
+    if (lv === 'College') {
+      // CollegeTeam has name + abbr but no brand colors — use prestige-based palette
+      const ct = COLLEGE_TEAMS.find(t => t.abbr === career.teamAbbr);
+      // Assign a simple color set derived from the abbr's char-code so teams look distinct
+      const seed  = career.teamAbbr.charCodeAt(0) + (career.teamAbbr.charCodeAt(1) ?? 0);
+      const hue   = (seed * 37) % 360;
+      return {
+        name:      ct?.name ?? career.teamName ?? career.teamAbbr,
+        city:      career.teamCity ?? '',
+        abbr:      career.teamAbbr,
+        primary:   `hsl(${hue},55%,28%)`,
+        secondary: `hsl(${(hue + 45) % 360},70%,58%)`,
+        textColor: '#ffffff',
+      };
+    }
+    if (lv === 'High School') {
+      // HSTeam has name/city/state but no abbr or colors
+      const ht = HS_TEAMS.find(t => t.name === career.teamName || t.city === career.teamCity);
+      const seed  = career.teamAbbr.charCodeAt(0) + (career.teamAbbr.charCodeAt(1) ?? 0);
+      const hue   = (seed * 53 + 120) % 360;
+      return {
+        name:      ht?.name ?? career.teamName ?? career.teamAbbr,
+        city:      career.teamCity ?? '',
+        abbr:      career.teamAbbr,
+        primary:   `hsl(${hue},50%,25%)`,
+        secondary: `hsl(${(hue + 60) % 360},65%,55%)`,
+        textColor: '#ffffff',
+      };
+    }
+    return TEAMS[0]!;
+  }
+
+  // ── Player Lock Helpers ────────────────────────────────────────────────────
+  /** Map career position string → in-game PlayerRole. */
+  private _careerPosToRole(pos: string): import('./types').PlayerRole {
+    const m: Record<string, import('./types').PlayerRole> = {
+      QB:'QB', RB:'RB', WR:'WR', TE:'TE',
+      DE:'DL', LB:'LB', CB:'CB', S:'S',
+      DT:'DL', EDGE:'DL', OLB:'LB', MLB:'LB', FS:'S', SS:'S',
+      OT:'QB', G:'QB', C:'QB',   // linemen: fallback to QB slot
+    };
+    return m[pos] ?? 'QB';
+  }
+
+  /**
+   * Lock user control to the career player in the current play's lineup.
+   * When the career player is off-field (e.g. WR when defense has the ball),
+   * sets careerSimulating = true and hands ghost control to QB / LB.
+   */
+  private _lockCareerPlayer(): void {
+    const s = this.state;
+    const career = s.activeCareer;
+    if (!career) return;
+
+    const role           = this._careerPosToRole(career.position);
+    const userOnOffense  = s.possession === s.controlledTeam;
+    const isOffensivePos = ['QB','RB','WR','TE','OT','G','C','K','P'].includes(career.position);
+    const isOnField      = isOffensivePos ? userOnOffense : !userOnOffense;
+
+    this.players.forEach(p => { p.isUserControlled = false; });
+
+    if (isOnField) {
+      const candidate = this.players.find(
+        p => p.isOffense === userOnOffense && p.role === role,
+      );
+      if (candidate) {
+        candidate.isUserControlled = true;
+        s.careerLockedPlayerId = candidate.id;
+        s.careerSimulating     = false;
+        return;
+      }
+    }
+
+    // Off-field — enter sim mode; ghost control goes to QB (offense) or LB/S (defense)
+    s.careerSimulating = true;
+    s.careerSimTimer   = 0;
+    if (userOnOffense) {
+      const qb = this.players.find(p => p.isOffense && p.role === 'QB');
+      if (qb) { qb.isUserControlled = true; s.careerLockedPlayerId = qb.id; }
+    } else {
+      const lb = this.players.find(p => !p.isOffense && (p.role === 'LB' || p.role === 'S'));
+      if (lb) { lb.isUserControlled = true; s.careerLockedPlayerId = lb.id; }
+    }
+  }
+
+  // ── Objectives ─────────────────────────────────────────────────────────────
+  /**
+   * Sync career game objective progress from live gameStats.
+   * Called in _finalizeCareerGame() and incrementally after each scoring play.
+   */
+  private _updateCareerObjectives(): void {
+    const s = this.state;
+    const career = s.activeCareer;
+    if (!career || !s.careerGameObjectives.length) return;
+
+    const team  = s.controlledTeam;
+    const stats = Object.values(s.gameStats).filter(gs => gs.team === team);
+
+    const qbL = stats.find(gs => gs.role === 'QB');
+    const rbL = stats.find(gs => gs.role === 'RB');
+    const wrL = stats.find(gs => gs.role === 'WR');
+    const teL = stats.find(gs => gs.role === 'TE');
+    const dlL = stats.find(gs => gs.role === 'DL');
+    const lbL = stats.find(gs => gs.role === 'LB');
+    const cbL = stats.find(gs => gs.role === 'CB');
+    const sfL = stats.find(gs => gs.role === 'S');
+
+    for (const obj of s.careerGameObjectives) {
+      if (obj.complete) continue;
+      switch (obj.id) {
+        case 'qb_td':    obj.current = qbL?.passTD   ?? 0; break;
+        case 'qb_yds':   obj.current = qbL?.passYds  ?? 0; break;
+        case 'qb_comp':  obj.current = qbL && qbL.passAtt > 0
+          ? Math.round(qbL.passComp / qbL.passAtt * 100) : 0; break;
+        case 'rb_yds':   obj.current = rbL?.rushYds  ?? 0; break;
+        case 'rb_td':    obj.current = rbL?.rushTD   ?? 0; break;
+        case 'rb_rec':   obj.current = rbL?.rec       ?? 0; break;
+        case 'wr_rec':   obj.current = wrL?.rec       ?? 0; break;
+        case 'wr_yds':   obj.current = wrL?.recYds   ?? 0; break;
+        case 'wr_td':    obj.current = wrL?.recTD    ?? 0; break;
+        case 'te_rec':   obj.current = teL?.rec       ?? 0; break;
+        case 'te_yds':   obj.current = teL?.recYds   ?? 0; break;
+        case 'te_td':    obj.current = teL?.recTD    ?? 0; break;
+        case 'def_sack': obj.current = (dlL?.sacks ?? 0) + (lbL?.sacks ?? 0); break;
+        case 'def_tack': obj.current = (dlL?.tackles ?? 0) + (lbL?.tackles ?? 0); break;
+        case 'def_tfl':  obj.current = (dlL?.sacks ?? 0) > 0 ? 1 : 0; break;
+        case 'db_pd':    obj.current = 0; break;  // tracked in future phase
+        case 'db_tack':  obj.current = (cbL?.tackles ?? 0) + (sfL?.tackles ?? 0); break;
+        case 'db_int':   obj.current = (cbL?.ints ?? 0) + (sfL?.ints ?? 0); break;
+        case 'gen_win':
+          obj.current = (s.controlledTeam === 'home'
+            ? s.homeScore > s.awayScore : s.awayScore > s.homeScore) ? 1 : 0; break;
+        default: break;
+      }
+      obj.complete = obj.current >= obj.target;
+    }
+  }
+
+  // ── XP + Trust computation ─────────────────────────────────────────────────
+  /** Compute XP earned from a completed career game. */
+  private _computeCareerGameXP(): number {
+    const s      = this.state;
+    const career = s.activeCareer;
+    if (!career) return 0;
+
+    const team  = s.controlledTeam;
+    const stats = Object.values(s.gameStats).filter(gs => gs.team === team);
+    const win   = team === 'home' ? s.homeScore > s.awayScore : s.awayScore > s.homeScore;
+    let baseXP  = win ? 300 : 150;
+
+    const qb = stats.find(gs => gs.role === 'QB');
+    const rb = stats.find(gs => gs.role === 'RB');
+    const wr = stats.find(gs => gs.role === 'WR');
+    switch (career.position) {
+      case 'QB':
+        if (qb) baseXP += qb.passTD * 40 + Math.floor(qb.passYds / 25) * 10 - qb.passInt * 20;
+        break;
+      case 'RB':
+        if (rb) baseXP += rb.rushTD * 50 + Math.floor(rb.rushYds / 20) * 10;
+        break;
+      case 'WR': case 'TE':
+        if (wr) baseXP += wr.recTD * 50 + Math.floor(wr.recYds / 15) * 10;
+        break;
+      default:
+        baseXP += 50;
+    }
+
+    const objXP = s.careerGameObjectives
+      .filter(o => o.complete)
+      .reduce((sum, o) => sum + o.xpReward, 0);
+
+    return Math.max(50, Math.round(baseXP + objXP));
+  }
+
+  /** Compute coach-trust delta for this career game (clamped −20 to +20). */
+  private _computeTrustDelta(): number {
+    const s      = this.state;
+    const career = s.activeCareer;
+    if (!career) return 0;
+
+    const win     = s.controlledTeam === 'home'
+      ? s.homeScore > s.awayScore : s.awayScore > s.homeScore;
+    let delta     = win ? 6 : -3;
+    const done    = s.careerGameObjectives.filter(o => o.complete).length;
+    delta        += done * 4;
+
+    const stats = Object.values(s.gameStats).filter(gs => gs.team === s.controlledTeam);
+    const qb    = stats.find(gs => gs.role === 'QB');
+    if (career.position === 'QB' && qb) delta -= qb.passInt * 5;
+
+    return clamp(delta, -20, 20);
+  }
+
+  /** Extract 4–6 key stat pairs for the career_results screen. */
+  private _getCareerKeyStats(): [string, string][] {
+    const s      = this.state;
+    const career = s.activeCareer;
+    if (!career) return [];
+
+    const team  = s.controlledTeam;
+    const stats = Object.values(s.gameStats).filter(gs => gs.team === team);
+    const pos   = career.position;
+    const out: [string, string][] = [];
+
+    const qb = stats.find(gs => gs.role === 'QB');
+    const rb = stats.find(gs => gs.role === 'RB');
+    const wr = stats.find(gs => gs.role === 'WR');
+    const te = stats.find(gs => gs.role === 'TE');
+    const lb = stats.find(gs => gs.role === 'LB');
+    const dl = stats.find(gs => gs.role === 'DL');
+    const cb = stats.find(gs => gs.role === 'CB');
+    const sf = stats.find(gs => gs.role === 'S');
+
+    switch (pos) {
+      case 'QB':
+        if (qb) {
+          out.push(['Passing', `${qb.passComp}/${qb.passAtt} · ${qb.passYds} yds`]);
+          out.push(['TDs / INTs', `${qb.passTD} TD · ${qb.passInt} INT`]);
+          if (qb.rushYds) out.push(['Rushing', `${qb.rushYds} yds`]);
+        }
+        break;
+      case 'RB':
+        if (rb) {
+          out.push(['Rushing', `${rb.rushAtt} att · ${rb.rushYds} yds · ${rb.rushTD} TD`]);
+          out.push(['Receiving', `${rb.rec} rec · ${rb.recYds} yds`]);
+        }
+        break;
+      case 'WR': case 'TE':
+        { const r = pos === 'WR' ? wr : te;
+          if (r) out.push(['Receiving', `${r.rec} rec · ${r.recYds} yds · ${r.recTD} TD`]);
+        }
+        break;
+      case 'DE': case 'LB':
+        { const r = pos === 'LB' ? lb : dl;
+          if (r) out.push(['Defense', `${r.tackles} tkl · ${r.sacks} sacks`]);
+        }
+        break;
+      case 'CB': case 'S':
+        { const r = pos === 'CB' ? cb : sf;
+          if (r) out.push(['Defense', `${r.tackles} tkl · ${r.ints} INT`]);
+        }
+        break;
+    }
+
+    out.push([s.homeTeam.name, String(s.homeScore)]);
+    out.push([s.awayTeam.name, String(s.awayScore)]);
+    return out;
+  }
+
+  /** Generate 2–3 post-game headlines. */
+  private _generateCareerHeadlines(
+    career: CareerSaveSlot,
+    xpEarned: number,
+    trustDelta: number,
+  ): string[] {
+    const s    = this.state;
+    const win  = s.controlledTeam === 'home'
+      ? s.homeScore > s.awayScore : s.awayScore > s.homeScore;
+    const name = career.firstName ?? career.playerName.split(' ')[0] ?? career.playerName;
+    const lines: string[] = [];
+
+    lines.push(win
+      ? `${name} helps ${s.homeTeam.name} win ${s.homeScore}–${s.awayScore}`
+      : `Tough loss — ${s.homeTeam.name} falls ${s.homeScore}–${s.awayScore}`);
+
+    if (trustDelta >= 8)       lines.push(`Coach trust way up — ${name} earning more playing time`);
+    else if (trustDelta >= 3)  lines.push(`Solid outing — coaching staff takes notice`);
+    else if (trustDelta <= -8) lines.push(`Rough game — coach may look to the depth chart`);
+
+    const done = s.careerGameObjectives.filter(o => o.complete).length;
+    if (done === 3)      lines.push(`All 3 game objectives crushed — big XP haul!`);
+    else if (done >= 1)  lines.push(`${done}/3 objectives achieved · +${xpEarned} XP`);
+    else                 lines.push(`Objectives missed · +${xpEarned} XP earned`);
+
+    return lines;
+  }
+
+  // ── Finalize ───────────────────────────────────────────────────────────────
+  /**
+   * Compute XP / trust / role for the completed career game, persist the slot,
+   * build the post-game report, and transition to career_results.
+   */
+  private _finalizeCareerGame(): void {
+    const s      = this.state;
+    const career = s.activeCareer;
+    if (!career) { s.phase = 'game_over'; return; }
+
+    this._updateCareerObjectives();  // final sync before scoring
+
+    const xpEarned   = this._computeCareerGameXP();
+    const trustDelta  = this._computeTrustDelta();
+    const prevRole    = career.depthChartRole ?? 'third_string';
+    const prevTrust   = career.coachTrust     ?? 50;
+    const starRating  = career.starRating      ?? 3;
+
+    // Apply to live career slot
+    career.xp += xpEarned;
+    while (career.xp >= career.xpToNext) {
+      career.xp      -= career.xpToNext;
+      career.xpToNext = Math.round(career.xpToNext * 1.25);
+    }
+    career.coachTrust    = clamp(prevTrust + trustDelta, 0, 100);
+    career.depthChartRole = computeDepthChartRole(
+      career.ovr, career.coachTrust, starRating, career.level,
+    );
+    career.lastPlayed = new Date().toISOString();
+
+    // Persist
+    this._careerSlots = writeCareerSlot(this._careerActiveSlotIdx, career);
+
+    // Build report
+    s.careerPostgameReport = {
+      win: s.controlledTeam === 'home'
+        ? s.homeScore > s.awayScore : s.awayScore > s.homeScore,
+      homeScore:          s.homeScore,
+      awayScore:          s.awayScore,
+      xpEarned,
+      trustDelta,
+      prevRole,
+      newRole:            career.depthChartRole,
+      objectivesComplete: s.careerGameObjectives.filter(o => o.complete),
+      keyStats:           this._getCareerKeyStats(),
+      headlines:          this._generateCareerHeadlines(career, xpEarned, trustDelta),
+    };
+
+    s.careerGameActive = false;
+    s.careerSimulating = false;
+    s.phase            = 'career_results';
+  }
+
+  // ── Render: Career Sim Overlay ─────────────────────────────────────────────
+  /**
+   * Semi-transparent overlay drawn on top of live gameplay whenever the career
+   * player is off-field (careerSimulating = true).
+   */
+  private rCareerSimOverlay(): void {
+    const ctx = this.ctx;
+    const s   = this.state;
+    const CX  = CW / 2;
+
+    // Dark top strip
+    ctx.fillStyle = 'rgba(0,0,0,0.72)';
+    ctx.fillRect(0, 0, CW, 68);
+
+    // "AUTO-SIM" pill
+    ctx.fillStyle = '#e8a020';
+    ctx.beginPath(); ctx.roundRect(CX - 56, 10, 112, 26, 7); ctx.fill();
+    ctx.fillStyle = '#000000';
+    ctx.font = 'bold 12px "Courier New", monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('AUTO-SIM', CX, 28);
+
+    // Drive status text
+    ctx.fillStyle = '#ffffffcc';
+    ctx.font = '11px "Courier New", monospace';
+    ctx.fillText(s.careerSimDriveText || 'Opponent has the ball…', CX, 52);
+
+    // Objectives HUD — right side
+    let oy = 12;
+    ctx.font = 'bold 9px "Courier New", monospace';
+    for (const obj of s.careerGameObjectives) {
+      const done = obj.complete;
+      ctx.fillStyle = done ? '#44cc66' : 'rgba(255,255,255,0.45)';
+      ctx.textAlign = 'right';
+      ctx.fillText(`${done ? '✓' : '○'}  ${obj.label}`, CW - 12, oy + 10);
+      oy += 14;
+    }
+
+    // Pulsing "tap to skip" hint at bottom
+    const pulse = 0.55 + 0.45 * Math.abs(Math.sin((s.phaseTimer ?? 0) * 2.8));
+    ctx.fillStyle = `rgba(255,255,255,${pulse.toFixed(2)})`;
+    ctx.font = '10px "Courier New", monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('TAP anywhere or SPACE to resume control', CX, CH - 10);
+
+    // Score chip bottom-left
+    const scoreText = `${s.homeTeam.abbr} ${s.homeScore}–${s.awayScore} ${s.awayTeam.abbr}  Q${s.quarter}`;
+    ctx.fillStyle = 'rgba(0,0,0,0.78)';
+    const sw = ctx.measureText(scoreText).width + 20;
+    ctx.beginPath(); ctx.roundRect(8, CH - 28, sw, 20, 5); ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 10px "Courier New", monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText(scoreText, 18, CH - 14);
+
+    ctx.textAlign = 'left';
+  }
+
+  // ── Render: Career Results Screen ─────────────────────────────────────────
+  private rCareerResults(): void {
+    const ctx    = this.ctx;
+    const s      = this.state;
+    const career = s.activeCareer;
+    const report = s.careerPostgameReport;
+    if (!career || !report) { s.phase = 'career_home'; return; }
+
+    const CX        = CW / 2;
+    const primary   = s.homeTeam.primary;
+    const secondary = s.homeTeam.secondary;
+
+    // Background
+    ctx.fillStyle = '#0d1117';
+    ctx.fillRect(0, 0, CW, CH);
+
+    // Win / Loss banner
+    ctx.fillStyle = report.win ? '#1a5c28' : '#5c1a1a';
+    ctx.fillRect(0, 0, CW, 50);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 20px "Courier New", monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(report.win ? 'VICTORY' : 'DEFEAT', CX, 32);
+
+    // Score
+    ctx.font = 'bold 16px "Courier New", monospace';
+    ctx.fillText(
+      `${s.homeTeam.abbr}  ${report.homeScore} – ${report.awayScore}  ${s.awayTeam.abbr}`,
+      CX, 66,
+    );
+
+    // ── Left column: Key Stats (x=16–250)
+    let ly = 92;
+    ctx.textAlign = 'left';
+    ctx.font = 'bold 10px "Courier New", monospace';
+    ctx.fillStyle = secondary || '#c9a227';
+    ctx.fillText('KEY STATS', 16, ly);
+    ly += 16;
+    for (const [label, val] of report.keyStats) {
+      ctx.fillStyle = '#888888';
+      ctx.font = '9px "Courier New", monospace';
+      ctx.fillText(label, 16, ly);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 9px "Courier New", monospace';
+      ctx.fillText(val, 130, ly);
+      ly += 14;
+    }
+
+    // Headlines below stats
+    ly += 6;
+    for (const line of report.headlines) {
+      ctx.fillStyle = '#cccccc';
+      ctx.font = '9px "Courier New", monospace';
+      ctx.fillText(`▸ ${line}`, 16, ly);
+      ly += 13;
+    }
+
+    // ── Centre column: Objectives (x=256–490)
+    let oy = 92;
+    ctx.fillStyle = secondary || '#c9a227';
+    ctx.font = 'bold 10px "Courier New", monospace';
+    ctx.fillText('OBJECTIVES', 256, oy);
+    oy += 16;
+    for (const obj of s.careerGameObjectives) {
+      ctx.fillStyle = obj.complete ? '#44cc66' : '#884444';
+      ctx.font = 'bold 9px "Courier New", monospace';
+      ctx.fillText(obj.complete ? '✓' : '✗', 256, oy);
+      ctx.fillStyle = obj.complete ? '#ccffdd' : '#666666';
+      ctx.font = '9px "Courier New", monospace';
+      ctx.fillText(obj.label, 270, oy);
+      if (obj.complete) {
+        ctx.fillStyle = '#ffcc44';
+        ctx.fillText(`+${obj.xpReward}`, 476, oy);
+      }
+      oy += 16;
+    }
+
+    // ── Right column: Career Status (x=508–940)
+    let ry = 92;
+    ctx.fillStyle = secondary || '#c9a227';
+    ctx.font = 'bold 10px "Courier New", monospace';
+    ctx.fillText('CAREER STATUS', 508, ry);
+    ry += 16;
+
+    // Trust bar
+    const trust = career.coachTrust ?? 50;
+    ctx.fillStyle = '#2a2a2a';
+    ctx.fillRect(508, ry, 180, 12);
+    ctx.fillStyle = trust >= 65 ? '#44cc66' : trust >= 35 ? '#e8a020' : '#cc4444';
+    ctx.fillRect(508, ry, Math.round(trust / 100 * 180), 12);
+    ry += 17;
+    const tStr = report.trustDelta >= 0 ? `+${report.trustDelta}` : String(report.trustDelta);
+    ctx.fillStyle = report.trustDelta >= 0 ? '#44cc66' : '#cc4444';
+    ctx.font = '9px "Courier New", monospace';
+    ctx.fillText(`Coach Trust: ${trust}/100  (${tStr})`, 508, ry);
+    ry += 14;
+
+    // Depth role
+    const prevLbl = depthChartRoleLabel(report.prevRole);
+    const newLbl  = depthChartRoleLabel(report.newRole);
+    ctx.fillStyle = '#aaaaaa';
+    ctx.fillText(`Role: ${prevLbl}`, 508, ry);
+    if (report.prevRole !== report.newRole) {
+      const xOff = 508 + ctx.measureText(`Role: ${prevLbl}`).width + 4;
+      ctx.fillStyle = '#ffcc44';
+      ctx.fillText(`→ ${newLbl}`, xOff, ry);
+    }
+    ry += 14;
+
+    // XP bar
+    const xpPct = Math.min(1, career.xp / career.xpToNext);
+    ctx.fillStyle = '#2a2a2a';
+    ctx.fillRect(508, ry, 180, 10);
+    ctx.fillStyle = primary || '#1a5c9a';
+    ctx.fillRect(508, ry, Math.round(xpPct * 180), 10);
+    ry += 14;
+    ctx.fillStyle = '#ffcc44';
+    ctx.font = '9px "Courier New", monospace';
+    ctx.fillText(`+${report.xpEarned} XP  (${career.xp}/${career.xpToNext})`, 508, ry);
+    ry += 14;
+
+    ctx.fillStyle = '#888888';
+    ctx.fillText(`OVR ${career.ovr}  ·  Season ${career.season}`, 508, ry);
+    ry += 14;
+    ctx.fillStyle = '#666666';
+    ctx.fillText(`${career.level}  ·  ${career.teamName}`, 508, ry);
+
+    // CONTINUE button
+    const bW = 180, bH = 34;
+    const bX = CX - bW / 2, bY = CH - 48;
+    ctx.fillStyle = primary || '#1a5c9a';
+    ctx.beginPath(); ctx.roundRect(bX, bY, bW, bH, 8); ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 13px "Courier New", monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('CONTINUE', CX, bY + 22);
+
+    ctx.textAlign = 'left';
+  }
+
+  private checkCareerResultsClick(mx: number, my: number): void {
+    const s  = this.state;
+    const bW = 180, bH = 34;
+    const bX = CW / 2 - bW / 2, bY = CH - 48;
+    if (mx > bX && mx < bX + bW && my > bY && my < bY + bH) {
+      s.careerPostgameReport = null;
+      s.phase = 'career_home';
+    }
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
   private checkCareerHomeClick(mx: number, my: number) {
     const s = this.state;
     const career = s.activeCareer;
@@ -22440,7 +23012,21 @@ export class GameEngine {
         s.selectedTeam2 = (teamIdx + 8) % TEAMS.length;
         s.homeTeam = TEAMS[teamIdx]!;
         s.awayTeam = TEAMS[s.selectedTeam2]!;
+      } else {
+        // HS / College career — build a synthetic home team from career level data
+        s.homeTeam = this._careerSyntheticTeam(career);
+        s.selectedTeam1 = 0;
+        s.selectedTeam2 = Math.min(7, TEAMS.length - 1);
+        s.awayTeam = TEAMS[s.selectedTeam2]!;
       }
+      // ── Career game mode setup ──
+      s.careerGameActive = true;
+      s.careerTrustDelta = 0;
+      s.careerLockedPlayerId = null;
+      s.careerSimulating = false;
+      s.careerSimDriveText = '';
+      s.careerGameObjectives = generateCareerGameObjectives(career);
+      s.careerPostgameReport = null;
       s.controlledTeam = "home";
       s.phase = "match_prep";
       return;
@@ -22455,7 +23041,14 @@ export class GameEngine {
         s.selectedTeam2 = (teamIdx + 8) % TEAMS.length;
         s.homeTeam = TEAMS[teamIdx]!;
         s.awayTeam = TEAMS[s.selectedTeam2]!;
+      } else {
+        s.homeTeam = this._careerSyntheticTeam(career);
+        s.selectedTeam1 = 0;
+        s.selectedTeam2 = Math.min(7, TEAMS.length - 1);
+        s.awayTeam = TEAMS[s.selectedTeam2]!;
       }
+      // Practice doesn't use careerGameActive (no player lock or finalize)
+      s.careerGameActive = false;
       s.phase = "practice_setup";
       return;
     }

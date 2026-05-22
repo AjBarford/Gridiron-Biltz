@@ -191,6 +191,34 @@ export interface CareerSeasonStats {
   tackles: number; sacks: number; ints: number;
 }
 
+// ── Career Game Mode types (Phase 1 Player Lock) ──────────────────────────────
+/** Depth-chart standing — determines playing time, intro treatment, and coach dialogue. */
+export type DepthChartRole = 'practice_squad' | 'third_string' | 'backup' | 'starter' | 'captain';
+
+/** A single measurable game objective for a career game (3 generated per match). */
+export interface CareerGameObjective {
+  id: string;
+  label: string;    // e.g. "Throw 2 touchdowns"
+  target: number;   // e.g. 2
+  current: number;  // live progress (updated after each play)
+  xpReward: number;
+  complete: boolean;
+}
+
+/** Post-game summary computed by _finalizeCareerGame(); shown on career_results. */
+export interface CareerPostgameReport {
+  win: boolean;
+  homeScore: number;
+  awayScore: number;
+  xpEarned: number;
+  trustDelta: number;
+  prevRole: DepthChartRole;
+  newRole: DepthChartRole;
+  objectivesComplete: CareerGameObjective[];
+  keyStats: [string, string][];  // [label, value] pairs
+  headlines: string[];
+}
+
 // ── Full save slot ───────────────────────────────────────────────────────────
 export interface CareerSaveSlot {
   slotId: number;          // 1–6
@@ -234,6 +262,16 @@ export interface CareerSaveSlot {
   // ── Phase 3: Gridiron DNA Builder™ ──
   /** Full DNA blueprint chosen at creation (preset or custom). */
   dna?: GridironDNA;
+  // ── Career Entry Path (persisted from creation) ──
+  /** Where the career began — 'blf_rookie' | 'blf_veteran' | 'col_*' | 'hs_senior'. */
+  startLocation?: string;
+  /** Recruit star rating 1–5 (HS/College only — stored here so finalize can reference it). */
+  starRating?: number;
+  // ── Career Game Progress (Phase 1 Player Lock) ──
+  /** Coach trust 0–100. High trust = more snaps, starter opportunities, positive coach dialogue. */
+  coachTrust?: number;
+  /** Current depth-chart standing — determines playing time and game-day role. */
+  depthChartRole?: DepthChartRole;
 }
 
 // ── Base attributes by position ──────────────────────────────────────────────
@@ -271,6 +309,109 @@ export function baseAttrForPos(pos: string): CareerAttributes {
 export function computeCareerOvr(attr: CareerAttributes): number {
   const vals = Object.values(attr) as number[];
   return Math.round(Math.min(99, Math.max(40, vals.reduce((a, b) => a + b, 0) / vals.length)));
+}
+
+// ── Depth-chart role ──────────────────────────────────────────────────────────
+/**
+ * Derive the current depth-chart role from OVR + coach trust + star rating + level.
+ * BLF careers are trust-and-ovr driven; College/HS are primarily star-rating driven.
+ */
+export function computeDepthChartRole(
+  ovr: number,
+  trust: number,
+  starRating: number,
+  level: CareerLevel,
+): DepthChartRole {
+  if (level === 'Big League Football') {
+    if (trust >= 80 && ovr >= 80) return 'captain';
+    if (trust >= 65 || ovr >= 75)  return 'starter';
+    if (trust >= 45 || ovr >= 65)  return 'backup';
+    if (trust >= 25)               return 'third_string';
+    return 'practice_squad';
+  }
+  // College / HS: star rating dominates early-career playing time
+  if (starRating >= 5) return 'starter';
+  if (starRating >= 4) return 'backup';
+  if (starRating >= 2) return 'third_string';
+  return 'practice_squad';
+}
+
+/** Human-readable label for a depth-chart role. */
+export function depthChartRoleLabel(role: DepthChartRole): string {
+  const map: Record<DepthChartRole, string> = {
+    practice_squad: 'Practice Squad',
+    third_string: '3rd String',
+    backup: 'Backup',
+    starter: 'Starter',
+    captain: 'Team Captain',
+  };
+  return map[role] ?? role;
+}
+
+// ── Game objectives ───────────────────────────────────────────────────────────
+/**
+ * Generate three position-appropriate game objectives for a career game.
+ * Targets scale with the player's depth-chart role (starters get harder goals).
+ */
+export function generateCareerGameObjectives(career: CareerSaveSlot): CareerGameObjective[] {
+  const pos  = career.position;
+  const role = career.depthChartRole ?? 'third_string';
+  const isStarter = role === 'starter' || role === 'captain';
+
+  switch (pos) {
+    case 'QB': return [
+      { id: 'qb_td',   label: isStarter ? 'Throw 3 TDs' : 'Throw 2 TDs',
+        target: isStarter ? 3 : 2,   current: 0, xpReward: 120, complete: false },
+      { id: 'qb_yds',  label: isStarter ? 'Pass for 250+ yards' : 'Pass for 150+ yards',
+        target: isStarter ? 250 : 150, current: 0, xpReward: 80, complete: false },
+      { id: 'qb_comp', label: 'Complete 60%+ of passes',
+        target: 60, current: 0, xpReward: 60, complete: false },
+    ];
+    case 'RB': return [
+      { id: 'rb_yds', label: isStarter ? 'Rush for 100+ yards' : 'Rush for 60+ yards',
+        target: isStarter ? 100 : 60, current: 0, xpReward: 100, complete: false },
+      { id: 'rb_td',  label: 'Score a rushing TD',
+        target: 1, current: 0, xpReward: 120, complete: false },
+      { id: 'rb_rec', label: 'Catch 3 passes',
+        target: 3, current: 0, xpReward: 60, complete: false },
+    ];
+    case 'WR': return [
+      { id: 'wr_rec', label: isStarter ? 'Make 6 catches' : 'Make 3 catches',
+        target: isStarter ? 6 : 3, current: 0, xpReward: 80, complete: false },
+      { id: 'wr_yds', label: isStarter ? 'Gain 80+ rec yards' : 'Gain 40+ rec yards',
+        target: isStarter ? 80 : 40, current: 0, xpReward: 100, complete: false },
+      { id: 'wr_td',  label: 'Score a receiving TD',
+        target: 1, current: 0, xpReward: 140, complete: false },
+    ];
+    case 'TE': return [
+      { id: 'te_rec', label: 'Make 4 catches',     target: 4,  current: 0, xpReward: 80,  complete: false },
+      { id: 'te_yds', label: 'Gain 50+ rec yards', target: 50, current: 0, xpReward: 100, complete: false },
+      { id: 'te_td',  label: 'Score a TD',          target: 1,  current: 0, xpReward: 140, complete: false },
+    ];
+    case 'DE':
+    case 'LB': return [
+      { id: 'def_sack', label: 'Record a sack',
+        target: 1, current: 0, xpReward: 140, complete: false },
+      { id: 'def_tack', label: isStarter ? 'Record 6 tackles' : 'Record 4 tackles',
+        target: isStarter ? 6 : 4, current: 0, xpReward: 80, complete: false },
+      { id: 'def_tfl',  label: 'Record a TFL',
+        target: 1, current: 0, xpReward: 100, complete: false },
+    ];
+    case 'CB':
+    case 'S': return [
+      { id: 'db_pd',   label: 'Break up 2 passes',
+        target: 2, current: 0, xpReward: 100, complete: false },
+      { id: 'db_tack', label: isStarter ? 'Record 6 tackles' : 'Record 4 tackles',
+        target: isStarter ? 6 : 4, current: 0, xpReward: 80, complete: false },
+      { id: 'db_int',  label: 'Record an interception',
+        target: 1, current: 0, xpReward: 180, complete: false },
+    ];
+    default: return [
+      { id: 'gen_td',  label: 'Score a touchdown', target: 1, current: 0, xpReward: 140, complete: false },
+      { id: 'gen_win', label: 'Win the game',       target: 1, current: 0, xpReward: 100, complete: false },
+      { id: 'gen_stat',label: 'Make a key play',    target: 1, current: 0, xpReward: 60,  complete: false },
+    ];
+  }
 }
 
 // ── Short rating labels for the position preview ─────────────────────────────
@@ -540,6 +681,18 @@ export function createCareerSlot(
     appearance,
     biography,
     dna,
+    startLocation: opts.startLocation,
+    starRating: opts.starRating,
+    coachTrust: _isHS ? 40 : _isCol ? 50 : 50,
+    depthChartRole: (() => {
+      const ovr = computeCareerOvr(attributes);
+      if (_isBLF) return ovr >= 75 ? 'backup' : 'third_string';
+      const stars = opts.starRating ?? 3;
+      if (stars >= 5) return 'starter';
+      if (stars === 4) return 'backup';
+      if (stars >= 2) return 'third_string';
+      return 'practice_squad';
+    })() as DepthChartRole,
   };
 }
 
