@@ -929,6 +929,7 @@ export class GameEngine {
             "career_slot_menu",
             "career_create",
             "career_home",
+            "career_pregame",
             "career_results",
           ].includes(this.state.phase)
         )
@@ -1128,6 +1129,7 @@ export class GameEngine {
           "career_slot_menu",
           "career_create",
           "career_home",
+          "career_pregame",
         ].includes(ph)
       ) {
         this.togglePause();
@@ -1159,6 +1161,7 @@ export class GameEngine {
         "career_slot_menu",
         "career_create",
         "career_home",
+        "career_pregame",
       ].includes(ph)
     )
       this.playClick(false);
@@ -1352,6 +1355,7 @@ export class GameEngine {
     if (ph === "career_slot_menu") { this.checkCareerSlotMenuClick(x, y); return; }
     if (ph === "career_create")    { this.checkCareerCreateClick(x, y); return; }
     if (ph === "career_home")      { this.checkCareerHomeClick(x, y); return; }
+    if (ph === "career_pregame")   { this.checkCareerPregameClick(x, y); return; }
     if (ph === "career_results")   { this.checkCareerResultsClick(x, y); return; }
     if (ph === "franchise_results") { this.checkFranchiseResultsClick(x, y); return; }
     if (ph === "franchise_standings" || ph === "franchise_schedule" ||
@@ -2565,6 +2569,10 @@ export class GameEngine {
       case "career_home":
         this.menuAnimT += dt;
         if (this.keysJP.has("Escape")) this.state.phase = "main_menu";
+        break;
+      case "career_pregame":
+        this.menuAnimT += dt;
+        if (this.keysJP.has("Escape")) this.state.phase = "career_home";
         break;
       case "career_create":
         this.menuAnimT += dt;
@@ -6963,9 +6971,16 @@ export class GameEngine {
     else if (ph === "career_slot_menu") this.rCareerSlotMenu();
     else if (ph === "career_create")    this.rCareerCreate();
     else if (ph === "career_home")      this.rCareerHome();
+    else if (ph === "career_pregame")   this.rCareerPregame();
     else if (ph === "career_results")   this.rCareerResults();
     else if (ph === "live" || ph === "ball_in_air") { this.rLiveHint(); this.rCatchWindow(); }
     else if (ph === "pause") this.rPause();
+    // Career HUD — objectives pill + player lock badge during gameplay
+    if (this.state.careerGameActive &&
+        (ph === 'live' || ph === 'ball_in_air' || ph === 'pre_snap' ||
+         ph === 'play_call' || ph === 'huddle' || ph === 'result' || ph === 'touchdown')) {
+      this.rCareerHUD();
+    }
     // Career sim overlay — drawn on top of the live game when the career player is off-field
     if (this.state.careerGameActive && this.state.careerSimulating &&
         (ph === 'live' || ph === 'ball_in_air' || ph === 'pre_snap' ||
@@ -7289,6 +7304,26 @@ export class GameEngine {
         ctx.strokeStyle = p.isOffense ? "#ffffff" : "#00ddff";
         ctx.lineWidth = 2;
         ctx.strokeRect(px - 2, py - 2, PW + 4, PH + 4);
+      }
+      // Career player lock — pulsing cyan diamond around the locked player
+      if (this.state.careerLockedPlayerId === p.id && !p.isTackled) {
+        const pulse = 0.55 + 0.45 * Math.sin(performance.now() * 0.005);
+        ctx.strokeStyle = `rgba(0,220,255,${pulse})`;
+        ctx.lineWidth = 1.5;
+        const d = 13;
+        const midy = py + PH / 2;
+        ctx.beginPath();
+        ctx.moveTo(p.x,     py  - d);
+        ctx.lineTo(p.x + d, midy);
+        ctx.lineTo(p.x,     py + PH + d);
+        ctx.lineTo(p.x - d, midy);
+        ctx.closePath();
+        ctx.stroke();
+        // "YOU" label
+        ctx.fillStyle = `rgba(0,220,255,${pulse * 0.9})`;
+        ctx.font = 'bold 6px "Courier New",monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('YOU', p.x, py - d - 3);
       }
       if (p.isTackled) {
         ctx.fillStyle = "rgba(255,80,80,0.35)";
@@ -8080,31 +8115,40 @@ export class GameEngine {
     const ctx = this.ctx,
       s = this.state,
       userOnOffense = s.possession === s.controlledTeam;
+    // During career sim mode the sim overlay replaces the hint
+    if (s.careerGameActive && s.careerSimulating) return;
     ctx.fillStyle = "rgba(0,0,0,0.5)";
     ctx.fillRect(0, CH - 30, CW, 30);
-    ctx.fillStyle = "#888";
     ctx.font = '10px "Courier New",monospace';
     ctx.textAlign = "center";
-    if (userOnOffense) {
+    if (s.careerGameActive && s.activeCareer && s.careerLockedPlayerId) {
+      // Career lock context hint
+      const career = s.activeCareer;
+      const lockedP = this.players.find(p => p.id === s.careerLockedPlayerId);
+      const num = lockedP?.number != null ? ` #${lockedP.number}` : '';
+      ctx.fillStyle = '#00ddff';
+      ctx.fillText(
+        `CAREER LOCK: ${career.playerName}${num}  ${career.position}  ·  Play as your player  ·  SPACE: skip to your next snap`,
+        CW / 2, CH - 10,
+      );
+    } else if (userOnOffense) {
+      ctx.fillStyle = "#888";
       const c = this.players.find((p) => p.isCarrier);
       if (c?.role === "QB")
         ctx.fillText(
           "WASD: Move QB  ·  HOLD LMB: Aim pass  ·  SHIFT: Sprint",
-          CW / 2,
-          CH - 10,
+          CW / 2, CH - 10,
         );
       else
         ctx.fillText(
           "WASD: Run  ·  SHIFT: Sprint  ·  [TANK] breaks tackles — build momentum!",
-          CW / 2,
-          CH - 10,
+          CW / 2, CH - 10,
         );
     } else {
       ctx.fillStyle = "#00ddff";
       ctx.fillText(
         "WASD: Move MLB #54  ·  SHIFT: Sprint  ·  Chase the ball carrier!",
-        CW / 2,
-        CH - 10,
+        CW / 2, CH - 10,
       );
     }
   }
@@ -23028,7 +23072,8 @@ export class GameEngine {
       s.careerGameObjectives = generateCareerGameObjectives(career);
       s.careerPostgameReport = null;
       s.controlledTeam = "home";
-      s.phase = "match_prep";
+      s.phase = "career_pregame";
+      this.menuAnimT = 0;
       return;
     }
 
@@ -23077,6 +23122,267 @@ export class GameEngine {
     // HUB  (x=520, w=110)
     if (mx > 520 && mx < 630 && my > btnY2 && my < btnY2 + 42) {
       s.phase = "career_hub"; return;
+    }
+  }
+
+  // ─── CAREER PREGAME SCREEN ───────────────────────────────────────────────
+  /**
+   * Career-specific pre-game matchup screen. Shows the career player's team vs
+   * the CPU opponent with proper HS / College synthetic team support, depth
+   * chart role, coach-trust bar, and the pre-game objectives.
+   */
+  private rCareerPregame(): void {
+    const ctx = this.ctx, s = this.state;
+    const career = s.activeCareer;
+    if (!career) { s.phase = 'career_home'; return; }
+
+    const HDR = 52, FTR = 52;
+    const LP_W = 340, RP_X = CW - 340;
+    const CX = CW / 2;
+    const panelY = HDR + 8, panelH = 212;
+
+    // ── Background ──────────────────────────────────────────────────────────
+    const bg = ctx.createLinearGradient(0, 0, 0, CH);
+    bg.addColorStop(0, '#050e1c'); bg.addColorStop(1, '#081224');
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, CW, CH);
+
+    // Resolve home team (handles HS/College synthetic)
+    const homeTm = TEAMS.find(t => t.abbr === career.teamAbbr)
+      ?? this._careerSyntheticTeam(career);
+    const awayTm = s.awayTeam;
+    const homeP   = homeTm.primary,   homeS  = homeTm.secondary;
+    const awayP   = awayTm.primary,   awayS  = awayTm.secondary;
+    const homeTxt = homeTm.textColor  ?? '#ffffff';
+
+    // ── Header ───────────────────────────────────────────────────────────────
+    ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(0, 0, CW, HDR);
+    ctx.fillStyle = homeP; ctx.fillRect(0, HDR - 4, LP_W, 4);
+    ctx.fillStyle = awayP; ctx.fillRect(RP_X, HDR - 4, CW - RP_X, 4);
+
+    ctx.fillStyle = 'rgba(255,255,255,0.10)';
+    ctx.beginPath(); ctx.roundRect(12, 14, 72, 26, 4); ctx.fill();
+    ctx.fillStyle = '#aac8ff'; ctx.font = 'bold 11px Arial'; ctx.textAlign = 'left';
+    ctx.fillText('◄ BACK', 24, 30);
+
+    ctx.fillStyle = '#ffffff'; ctx.font = 'bold 13px "Arial Black"'; ctx.textAlign = 'center';
+    ctx.fillText('CAREER GAME', CX, 32);
+    ctx.fillStyle = 'rgba(255,255,255,0.45)'; ctx.font = '10px Arial';
+    ctx.fillText(`${career.level}  ·  Season ${career.season}`, CX, 46);
+
+    // ── HOME panel (left) ────────────────────────────────────────────────────
+    ctx.fillStyle = homeP + '22';
+    ctx.beginPath(); ctx.roundRect(8, panelY, LP_W - 16, panelH, 10); ctx.fill();
+    ctx.strokeStyle = homeP + '66'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.roundRect(8, panelY, LP_W - 16, panelH, 10); ctx.stroke();
+
+    ctx.fillStyle = homeP; ctx.fillRect(8, panelY, LP_W - 16, 34);
+    ctx.fillStyle = homeS; ctx.fillRect(8, panelY + 34, LP_W - 16, 4);
+
+    ctx.fillStyle = 'rgba(255,255,255,0.50)'; ctx.font = 'bold 7px "Arial Black"'; ctx.textAlign = 'left';
+    ctx.fillText('HOME', 18, panelY + 15);
+    ctx.fillStyle = homeTxt; ctx.font = 'bold 16px "Arial Black"'; ctx.textAlign = 'center';
+    const homeLabel = `${career.teamCity} ${homeTm.name}`;
+    ctx.fillText(homeLabel.toUpperCase().slice(0, 28), LP_W / 2, panelY + 26);
+
+    // Career player detail
+    const role      = career.depthChartRole ?? 'third_string';
+    const roleLbl   = depthChartRoleLabel(role);
+    const trust     = career.coachTrust ?? 50;
+    const ovrClr    = career.ovr >= 85 ? '#ffd700' : career.ovr >= 75 ? '#44ee88' : '#88aaff';
+    const roleColor = role === 'starter' ? '#44ff88' : role === 'backup' ? '#ffcc44' : '#888888';
+    const cpY = panelY + 46;
+
+    ctx.fillStyle = '#ffffff'; ctx.font = 'bold 17px "Arial Black"'; ctx.textAlign = 'left';
+    ctx.fillText(career.playerName, 18, cpY + 18);
+    ctx.fillStyle = 'rgba(255,255,255,0.65)'; ctx.font = 'bold 10px Arial';
+    ctx.fillText(`${career.position}  ·  ${career.archetype}`, 18, cpY + 34);
+
+    // OVR
+    ctx.fillStyle = ovrClr; ctx.font = 'bold 26px "Arial Black"'; ctx.textAlign = 'right';
+    ctx.fillText(String(career.ovr), LP_W - 18, cpY + 28);
+    ctx.fillStyle = 'rgba(255,255,255,0.38)'; ctx.font = 'bold 7px Arial';
+    ctx.fillText('OVR', LP_W - 18, cpY + 38);
+
+    // Depth role badge
+    ctx.fillStyle = roleColor + '28';
+    ctx.beginPath(); ctx.roundRect(18, cpY + 44, 108, 20, 4); ctx.fill();
+    ctx.strokeStyle = roleColor + '80'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = roleColor; ctx.font = 'bold 9px "Arial Black"'; ctx.textAlign = 'center';
+    ctx.fillText(roleLbl.toUpperCase(), 72, cpY + 58);
+
+    // Coach trust bar
+    ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.font = '9px Arial'; ctx.textAlign = 'left';
+    ctx.fillText(`Coach Trust  ${trust}%`, 18, cpY + 82);
+    const tbW = LP_W - 52;
+    ctx.fillStyle = 'rgba(255,255,255,0.10)'; ctx.fillRect(18, cpY + 86, tbW, 7);
+    const tClr = trust >= 70 ? '#44ff88' : trust >= 40 ? '#ffcc44' : '#ff5544';
+    ctx.fillStyle = tClr; ctx.fillRect(18, cpY + 86, Math.round(tbW * trust / 100), 7);
+    ctx.fillStyle = '#ffffff'; ctx.beginPath();
+    ctx.arc(18 + Math.round(tbW * trust / 100), cpY + 89, 4, 0, Math.PI * 2); ctx.fill();
+
+    ctx.fillStyle = 'rgba(255,255,255,0.28)'; ctx.font = '9px Arial'; ctx.textAlign = 'left';
+    ctx.fillText(`XP: ${career.xp.toLocaleString()} / ${career.xpToNext.toLocaleString()}`, 18, cpY + 106);
+
+    // ── AWAY panel (right) ───────────────────────────────────────────────────
+    const rX = RP_X + 8, rW = CW - RP_X - 16;
+    ctx.fillStyle = awayP + '22';
+    ctx.beginPath(); ctx.roundRect(rX, panelY, rW, panelH, 10); ctx.fill();
+    ctx.strokeStyle = awayP + '66'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.roundRect(rX, panelY, rW, panelH, 10); ctx.stroke();
+
+    ctx.fillStyle = awayP; ctx.fillRect(rX, panelY, rW, 34);
+    ctx.fillStyle = awayS; ctx.fillRect(rX, panelY + 34, rW, 4);
+
+    ctx.fillStyle = 'rgba(255,255,255,0.50)'; ctx.font = 'bold 7px "Arial Black"'; ctx.textAlign = 'left';
+    ctx.fillText('AWAY  ·  CPU', rX + 8, panelY + 15);
+    ctx.fillStyle = awayTm.textColor ?? '#ffffff'; ctx.font = 'bold 16px "Arial Black"'; ctx.textAlign = 'center';
+    ctx.fillText(`${awayTm.city} ${awayTm.name}`.toUpperCase().slice(0, 28), rX + rW / 2, panelY + 26);
+
+    const awayRoster = getTeamRoster(awayTm.abbr);
+    const cpYR = panelY + 50;
+    if (awayRoster?.coaching) {
+      const { off, def, tempo } = awayRoster.coaching;
+      ctx.fillStyle = 'rgba(255,255,255,0.50)'; ctx.font = 'bold 9px Arial'; ctx.textAlign = 'left';
+      ctx.fillText('OFF:', rX + 10, cpYR + 14);
+      ctx.fillStyle = '#ffffff'; ctx.font = '10px Arial';
+      ctx.fillText(off, rX + 42, cpYR + 14);
+      ctx.fillStyle = 'rgba(255,255,255,0.50)'; ctx.font = 'bold 9px Arial';
+      ctx.fillText('DEF:', rX + 10, cpYR + 30);
+      ctx.fillStyle = '#ffffff'; ctx.font = '10px Arial';
+      ctx.fillText(def, rX + 42, cpYR + 30);
+      ctx.fillStyle = 'rgba(255,255,255,0.50)'; ctx.font = 'bold 9px Arial';
+      ctx.fillText('TEMPO:', rX + 10, cpYR + 46);
+      ctx.fillStyle = '#ffffff'; ctx.font = '10px Arial';
+      ctx.fillText(tempo ?? 'Average', rX + 60, cpYR + 46);
+    }
+
+    // CPU badge
+    ctx.fillStyle = 'rgba(255,80,80,0.18)';
+    ctx.beginPath(); ctx.roundRect(rX + 8, cpYR + 60, 96, 20, 4); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,80,80,0.38)'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = '#ff9999'; ctx.font = 'bold 9px "Arial Black"'; ctx.textAlign = 'center';
+    ctx.fillText('CPU CONTROLLED', rX + 8 + 48, cpYR + 74);
+
+    // ── Center VS column ─────────────────────────────────────────────────────
+    const vsX = LP_W + 4, vsW = RP_X - LP_W - 8;
+    ctx.fillStyle = 'rgba(255,255,255,0.04)';
+    ctx.beginPath(); ctx.roundRect(vsX, panelY, vsW, panelH, 10); ctx.fill();
+
+    const pulse = 0.78 + 0.22 * Math.sin(this.menuAnimT * 2.8);
+    ctx.fillStyle = `rgba(255,255,255,${pulse})`;
+    ctx.font = 'bold 44px "Arial Black"'; ctx.textAlign = 'center';
+    ctx.fillText('VS', vsX + vsW / 2, panelY + 62);
+
+    ctx.fillStyle = homeP; ctx.fillRect(vsX + 16, panelY + 68, vsW - 32, 3);
+    ctx.fillStyle = awayP; ctx.fillRect(vsX + 16, panelY + 71, vsW - 32, 3);
+
+    ctx.fillStyle = 'rgba(255,255,255,0.32)'; ctx.font = '9px Arial'; ctx.textAlign = 'center';
+    ctx.fillText('DEPTH ROLE', vsX + vsW / 2, panelY + 96);
+    ctx.fillStyle = roleColor; ctx.font = 'bold 10px "Arial Black"';
+    ctx.fillText(roleLbl.toUpperCase(), vsX + vsW / 2, panelY + 112);
+
+    // ── Pre-game Objectives ──────────────────────────────────────────────────
+    const objY = panelY + panelH + 10;
+    ctx.fillStyle = 'rgba(255,255,255,0.04)';
+    ctx.beginPath(); ctx.roundRect(8, objY, CW - 16, 78, 8); ctx.fill();
+    ctx.strokeStyle = 'rgba(212,175,55,0.15)'; ctx.lineWidth = 1; ctx.stroke();
+
+    ctx.fillStyle = '#d4af37'; ctx.font = 'bold 9px "Arial Black"'; ctx.textAlign = 'left';
+    ctx.fillText('PRE-GAME OBJECTIVES', 20, objY + 16);
+
+    const objs = s.careerGameObjectives.slice(0, 3);
+    const slotW = Math.floor((CW - 40) / Math.max(objs.length, 1));
+    objs.forEach((obj, i) => {
+      const ox = 20 + i * slotW;
+      ctx.fillStyle = 'rgba(255,255,255,0.06)';
+      ctx.beginPath(); ctx.roundRect(ox, objY + 24, slotW - 8, 42, 5); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,224,0,0.14)'; ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = '#ffffff'; ctx.font = 'bold 10px Arial'; ctx.textAlign = 'left';
+      ctx.fillText(obj.label, ox + 8, objY + 40);
+      ctx.fillStyle = 'rgba(255,255,255,0.38)'; ctx.font = '9px Arial';
+      ctx.fillText(`Target: ${obj.target}`, ox + 8, objY + 56);
+    });
+
+    // ── PLAY GAME button ─────────────────────────────────────────────────────
+    const btnW = 240, btnH = 40;
+    const btnX = CX - btnW / 2, btnBY = CH - FTR + 6;
+    const btnHov = this.mouse.x > btnX && this.mouse.x < btnX + btnW &&
+                   this.mouse.y > btnBY && this.mouse.y < btnBY + btnH;
+    ctx.fillStyle = btnHov ? homeS : homeP;
+    ctx.beginPath(); ctx.roundRect(btnX, btnBY, btnW, btnH, 8); ctx.fill();
+    if (btnHov) {
+      ctx.strokeStyle = homeS; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.roundRect(btnX - 1, btnBY - 1, btnW + 2, btnH + 2, 9); ctx.stroke();
+    }
+    ctx.fillStyle = homeTxt;
+    ctx.font = 'bold 16px "Arial Black"'; ctx.textAlign = 'center';
+    ctx.fillText('▶  PLAY GAME', CX, btnBY + 26);
+  }
+
+  /** Click handler for career_pregame. */
+  private checkCareerPregameClick(mx: number, my: number): void {
+    const s = this.state;
+    if (!s.activeCareer) { s.phase = 'career_home'; return; }
+
+    const FTR = 52;
+    const CX  = CW / 2;
+    const btnW = 240, btnH = 40;
+    const btnX = CX - btnW / 2, btnBY = CH - FTR + 6;
+
+    // ◄ BACK
+    if (mx > 12 && mx < 84 && my > 14 && my < 40) {
+      s.careerGameActive = false;
+      s.phase = 'career_home'; return;
+    }
+    // ▶ PLAY GAME
+    if (mx > btnX && mx < btnX + btnW && my > btnBY && my < btnBY + btnH) {
+      this.startGame();
+    }
+  }
+
+  // ── In-game Career HUD ─────────────────────────────────────────────────────
+  /**
+   * Draws a small career status strip at the bottom-left during career gameplay:
+   * career player pill (name / position / OVR) + objectives mini-counter.
+   */
+  private rCareerHUD(): void {
+    const ctx = this.ctx, s = this.state;
+    const career = s.activeCareer;
+    if (!career) return;
+
+    const role      = career.depthChartRole ?? 'third_string';
+    const roleLbl   = depthChartRoleLabel(role);
+    const roleColor = role === 'starter' ? '#44ff88' : role === 'backup' ? '#ffcc44' : '#888888';
+    const objs      = s.careerGameObjectives;
+    const done      = objs.filter(o => o.complete).length;
+
+    const PILL_Y = CH - 58;
+
+    // Player identity pill
+    ctx.fillStyle = 'rgba(0,0,0,0.80)';
+    ctx.beginPath(); ctx.roundRect(8, PILL_Y, 186, 24, 5); ctx.fill();
+    ctx.strokeStyle = roleColor + '99'; ctx.lineWidth = 1; ctx.stroke();
+
+    ctx.fillStyle = roleColor; ctx.font = 'bold 8px "Courier New",monospace'; ctx.textAlign = 'left';
+    ctx.fillText(`⊕ ${roleLbl.toUpperCase()}`, 14, PILL_Y + 10);
+    ctx.fillStyle = '#ffffff'; ctx.font = 'bold 9px "Courier New",monospace';
+    ctx.fillText(`${career.position}  ${career.playerName}  OVR ${career.ovr}`, 14, PILL_Y + 21);
+
+    // Objectives mini-pill
+    const allDone = done === objs.length && objs.length > 0;
+    ctx.fillStyle = 'rgba(0,0,0,0.80)';
+    ctx.beginPath(); ctx.roundRect(198, PILL_Y, 82, 24, 5); ctx.fill();
+    ctx.strokeStyle = allDone ? '#44ff88' : 'rgba(255,224,0,0.45)'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = allDone ? '#44ff88' : '#ffcc44';
+    ctx.font = 'bold 9px "Courier New",monospace'; ctx.textAlign = 'center';
+    ctx.fillText(`GOALS ${done}/${objs.length}`, 239, PILL_Y + 14);
+
+    // Trust delta flash
+    if (s.careerTrustDelta !== 0) {
+      const sign = s.careerTrustDelta > 0 ? '+' : '';
+      ctx.fillStyle = s.careerTrustDelta > 0 ? 'rgba(68,255,136,0.90)' : 'rgba(255,85,68,0.90)';
+      ctx.font = 'bold 9px "Courier New",monospace'; ctx.textAlign = 'left';
+      ctx.fillText(`TRUST ${sign}${s.careerTrustDelta}`, 284, PILL_Y + 14);
     }
   }
 
