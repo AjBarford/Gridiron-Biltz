@@ -5240,6 +5240,20 @@ export class GameEngine {
       }
     }
     s.resultText = txt;
+    // Live career objective sync after every play so HUD stays accurate
+    if (s.careerGameActive) {
+      this._updateCareerObjectives();
+      // Update sim drive text with current possession and score context
+      const userOnO = s.possession === s.controlledTeam;
+      if (userOnO) {
+        s.careerSimDriveText = gainYds > 0
+          ? `Your offense gains ${gainYds} yd${gainYds !== 1 ? 's' : ''}`
+          : gainYds < 0 ? `Loss of ${Math.abs(gainYds)} yards` : 'No gain on the play';
+      } else {
+        const oppAbbr = (s.controlledTeam === 'home' ? s.awayTeam : s.homeTeam).abbr;
+        s.careerSimDriveText = `${oppAbbr} offense — ${gainYds > 0 ? `+${gainYds} yds` : gainYds < 0 ? `loss ${gainYds}` : 'no gain'}`;
+      }
+    }
     // Sack / big TFL → run instant replay before the result screen
     const isPassPlay = !s.selectedPlay?.isRun;
     const isSack = isPassPlay && gainYds <= -1;
@@ -22891,145 +22905,299 @@ export class GameEngine {
     const report = s.careerPostgameReport;
     if (!career || !report) { s.phase = 'career_home'; return; }
 
-    const CX        = CW / 2;
-    const primary   = s.homeTeam.primary;
-    const secondary = s.homeTeam.secondary;
+    const CX  = CW / 2;
+    const homeTm  = TEAMS.find(t => t.abbr === career.teamAbbr) ?? this._careerSyntheticTeam(career);
+    const primary   = homeTm.primary;
+    const secondary = homeTm.secondary;
+    const textClr   = homeTm.textColor ?? '#ffffff';
+    const winColor  = '#1a7a38';
+    const lossColor = '#7a1a1a';
+    const resultColor = report.win ? winColor : lossColor;
 
-    // Background
-    ctx.fillStyle = '#0d1117';
-    ctx.fillRect(0, 0, CW, CH);
+    // ── Full-screen background ───────────────────────────────────────────────
+    const bg = ctx.createLinearGradient(0, 0, 0, CH);
+    bg.addColorStop(0, '#07101c'); bg.addColorStop(1, '#0b1928');
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, CW, CH);
 
-    // Win / Loss banner
-    ctx.fillStyle = report.win ? '#1a5c28' : '#5c1a1a';
-    ctx.fillRect(0, 0, CW, 50);
+    // Subtle team color bleeds at left/right edges
+    const lBleed = ctx.createLinearGradient(0, 0, 200, 0);
+    lBleed.addColorStop(0, primary + '28'); lBleed.addColorStop(1, 'transparent');
+    ctx.fillStyle = lBleed; ctx.fillRect(0, 0, 200, CH);
+    const rBleed = ctx.createLinearGradient(CW, 0, CW - 200, 0);
+    rBleed.addColorStop(0, (report.win ? '#22aa44' : '#aa2222') + '1a'); rBleed.addColorStop(1, 'transparent');
+    ctx.fillStyle = rBleed; ctx.fillRect(CW - 200, 0, 200, CH);
+
+    // ── Win / Loss header (0–74) ─────────────────────────────────────────────
+    const hdrH = 74;
+    ctx.fillStyle = resultColor;
+    ctx.fillRect(0, 0, CW, hdrH);
+    // Accent stripe
+    ctx.fillStyle = report.win ? '#33ff77' : '#ff4444';
+    ctx.fillRect(0, hdrH - 3, CW, 3);
+
+    // WIN / DEFEAT text
     ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 20px "Courier New", monospace';
+    ctx.font = 'bold 28px "Arial Black"';
     ctx.textAlign = 'center';
-    ctx.fillText(report.win ? 'VICTORY' : 'DEFEAT', CX, 32);
+    ctx.fillText(report.win ? '🏆  VICTORY' : '💀  DEFEAT', CX, 36);
 
-    // Score
-    ctx.font = 'bold 16px "Courier New", monospace';
+    // Score line
+    ctx.font = 'bold 14px "Courier New",monospace';
     ctx.fillText(
       `${s.homeTeam.abbr}  ${report.homeScore} – ${report.awayScore}  ${s.awayTeam.abbr}`,
-      CX, 66,
+      CX, 62,
     );
 
-    // ── Left column: Key Stats (x=16–250)
-    let ly = 92;
-    ctx.textAlign = 'left';
-    ctx.font = 'bold 10px "Courier New", monospace';
-    ctx.fillStyle = secondary || '#c9a227';
-    ctx.fillText('KEY STATS', 16, ly);
-    ly += 16;
-    for (const [label, val] of report.keyStats) {
-      ctx.fillStyle = '#888888';
-      ctx.font = '9px "Courier New", monospace';
-      ctx.fillText(label, 16, ly);
-      ctx.fillStyle = '#ffffff';
-      ctx.font = 'bold 9px "Courier New", monospace';
-      ctx.fillText(val, 130, ly);
-      ly += 14;
-    }
-
-    // Headlines below stats
-    ly += 6;
-    for (const line of report.headlines) {
-      ctx.fillStyle = '#cccccc';
-      ctx.font = '9px "Courier New", monospace';
-      ctx.fillText(`▸ ${line}`, 16, ly);
-      ly += 13;
-    }
-
-    // ── Centre column: Objectives (x=256–490)
-    let oy = 92;
-    ctx.fillStyle = secondary || '#c9a227';
-    ctx.font = 'bold 10px "Courier New", monospace';
-    ctx.fillText('OBJECTIVES', 256, oy);
-    oy += 16;
-    for (const obj of s.careerGameObjectives) {
-      ctx.fillStyle = obj.complete ? '#44cc66' : '#884444';
-      ctx.font = 'bold 9px "Courier New", monospace';
-      ctx.fillText(obj.complete ? '✓' : '✗', 256, oy);
-      ctx.fillStyle = obj.complete ? '#ccffdd' : '#666666';
-      ctx.font = '9px "Courier New", monospace';
-      ctx.fillText(obj.label, 270, oy);
-      if (obj.complete) {
-        ctx.fillStyle = '#ffcc44';
-        ctx.fillText(`+${obj.xpReward}`, 476, oy);
-      }
-      oy += 16;
-    }
-
-    // ── Right column: Career Status (x=508–940)
-    let ry = 92;
-    ctx.fillStyle = secondary || '#c9a227';
-    ctx.font = 'bold 10px "Courier New", monospace';
-    ctx.fillText('CAREER STATUS', 508, ry);
-    ry += 16;
-
-    // Trust bar
-    const trust = career.coachTrust ?? 50;
-    ctx.fillStyle = '#2a2a2a';
-    ctx.fillRect(508, ry, 180, 12);
-    ctx.fillStyle = trust >= 65 ? '#44cc66' : trust >= 35 ? '#e8a020' : '#cc4444';
-    ctx.fillRect(508, ry, Math.round(trust / 100 * 180), 12);
-    ry += 17;
-    const tStr = report.trustDelta >= 0 ? `+${report.trustDelta}` : String(report.trustDelta);
-    ctx.fillStyle = report.trustDelta >= 0 ? '#44cc66' : '#cc4444';
-    ctx.font = '9px "Courier New", monospace';
-    ctx.fillText(`Coach Trust: ${trust}/100  (${tStr})`, 508, ry);
-    ry += 14;
-
-    // Depth role
+    // Role promotion callout (shown prominently if role changed)
     const prevLbl = depthChartRoleLabel(report.prevRole);
     const newLbl  = depthChartRoleLabel(report.newRole);
-    ctx.fillStyle = '#aaaaaa';
-    ctx.fillText(`Role: ${prevLbl}`, 508, ry);
-    if (report.prevRole !== report.newRole) {
-      const xOff = 508 + ctx.measureText(`Role: ${prevLbl}`).width + 4;
-      ctx.fillStyle = '#ffcc44';
-      ctx.fillText(`→ ${newLbl}`, xOff, ry);
+    const promoted = report.prevRole !== report.newRole &&
+      (['starter','backup','third_string'].indexOf(report.newRole) <
+       ['starter','backup','third_string'].indexOf(report.prevRole));
+    const demoted  = report.prevRole !== report.newRole && !promoted;
+    if (promoted || demoted) {
+      const roleCallY = hdrH + 10;
+      ctx.fillStyle = promoted ? 'rgba(68,255,136,0.14)' : 'rgba(255,68,68,0.12)';
+      ctx.beginPath(); ctx.roundRect(CX - 160, roleCallY, 320, 26, 5); ctx.fill();
+      ctx.strokeStyle = promoted ? '#44ff88' : '#ff4444'; ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = promoted ? '#44ff88' : '#ff5555';
+      ctx.font = 'bold 11px "Arial Black"';
+      ctx.textAlign = 'center';
+      ctx.fillText(
+        promoted
+          ? `⬆  PROMOTED:  ${prevLbl}  →  ${newLbl}`
+          : `⬇  ROLE CHANGE:  ${prevLbl}  →  ${newLbl}`,
+        CX, roleCallY + 17,
+      );
     }
-    ry += 14;
+
+    // ── Three-card layout ────────────────────────────────────────────────────
+    const cardTop = (promoted || demoted) ? hdrH + 44 : hdrH + 10;
+    const cardBot = CH - 60;
+    const cardH   = cardBot - cardTop;
+    const colW    = Math.floor((CW - 32 - 16) / 3);  // 3 cols, 16px gaps, 16px margins
+    const col1X   = 16, col2X = col1X + colW + 8, col3X = col2X + colW + 8;
+
+    // Card helper
+    const drawCard = (x: number, w: number, label: string, accentClr: string) => {
+      ctx.fillStyle = 'rgba(255,255,255,0.04)';
+      ctx.beginPath(); ctx.roundRect(x, cardTop, w, cardH, 8); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.07)'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.roundRect(x, cardTop, w, cardH, 8); ctx.stroke();
+      // Card header bar
+      ctx.fillStyle = accentClr + '33';
+      ctx.beginPath(); ctx.roundRect(x, cardTop, w, 26, [8, 8, 0, 0]); ctx.fill();
+      ctx.strokeStyle = accentClr + '66'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(x, cardTop + 26); ctx.lineTo(x + w, cardTop + 26); ctx.stroke();
+      ctx.fillStyle = accentClr;
+      ctx.font = 'bold 9px "Arial Black"'; ctx.textAlign = 'left';
+      ctx.fillText(label, x + 10, cardTop + 17);
+    };
+
+    // ── Card 1: Key Stats + Headlines ────────────────────────────────────────
+    drawCard(col1X, colW, 'GAME STATS', secondary || '#c9a227');
+    let ly = cardTop + 38;
+    for (const [label, val] of report.keyStats) {
+      ctx.fillStyle = 'rgba(255,255,255,0.42)';
+      ctx.font = '9px Arial'; ctx.textAlign = 'left';
+      ctx.fillText(label, col1X + 10, ly);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 10px Arial';
+      ctx.textAlign = 'right';
+      ctx.fillText(val, col1X + colW - 10, ly);
+      ly += 16;
+    }
+    // Divider
+    ly += 4;
+    ctx.strokeStyle = 'rgba(255,255,255,0.08)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(col1X + 8, ly); ctx.lineTo(col1X + colW - 8, ly); ctx.stroke();
+    ly += 10;
+    // Headlines
+    for (const line of report.headlines) {
+      ctx.fillStyle = 'rgba(255,255,255,0.72)';
+      ctx.font = '9px Arial'; ctx.textAlign = 'left';
+      // Word-wrap to ~colW-20 px
+      const maxW = colW - 20;
+      const words = (`▸ ${line}`).split(' ');
+      let lineStr = '';
+      for (const w of words) {
+        const test = lineStr ? `${lineStr} ${w}` : w;
+        if (ctx.measureText(test).width > maxW && lineStr) {
+          ctx.fillText(lineStr, col1X + 10, ly);
+          ly += 13;
+          lineStr = w;
+        } else { lineStr = test; }
+      }
+      if (lineStr) { ctx.fillText(lineStr, col1X + 10, ly); ly += 13; }
+      ly += 2;
+    }
+
+    // ── Card 2: Objectives ───────────────────────────────────────────────────
+    drawCard(col2X, colW, 'OBJECTIVES', '#d4af37');
+    let oy = cardTop + 38;
+    let totalObjXP = 0;
+    for (const obj of s.careerGameObjectives) {
+      const done = obj.complete;
+      if (done) totalObjXP += obj.xpReward;
+
+      const rowBg = done ? 'rgba(68,204,102,0.10)' : 'rgba(255,255,255,0.03)';
+      ctx.fillStyle = rowBg;
+      ctx.beginPath(); ctx.roundRect(col2X + 8, oy - 12, colW - 16, 28, 4); ctx.fill();
+
+      ctx.fillStyle = done ? '#44cc66' : '#664444';
+      ctx.font = 'bold 11px Arial'; ctx.textAlign = 'center';
+      ctx.fillText(done ? '✓' : '✗', col2X + 22, oy + 3);
+
+      ctx.fillStyle = done ? '#ccffdd' : 'rgba(255,255,255,0.40)';
+      ctx.font = done ? 'bold 9px Arial' : '9px Arial'; ctx.textAlign = 'left';
+      ctx.fillText(obj.label, col2X + 34, oy);
+
+      ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.font = '8px Arial'; ctx.textAlign = 'left';
+      ctx.fillText(`Target: ${obj.target}  ·  Got: ${obj.current}`, col2X + 34, oy + 12);
+
+      if (done) {
+        ctx.fillStyle = '#ffcc44'; ctx.font = 'bold 9px Arial'; ctx.textAlign = 'right';
+        ctx.fillText(`+${obj.xpReward} XP`, col2X + colW - 10, oy);
+      }
+      oy += 34;
+    }
+    // Objective XP subtotal
+    if (totalObjXP > 0) {
+      oy += 4;
+      ctx.fillStyle = '#ffcc44'; ctx.font = 'bold 10px "Arial Black"'; ctx.textAlign = 'right';
+      ctx.fillText(`Objective Bonus: +${totalObjXP} XP`, col2X + colW - 10, oy);
+    }
+
+    // ── Card 3: Career Status ────────────────────────────────────────────────
+    drawCard(col3X, colW, 'CAREER STATUS', primary);
+    let ry = cardTop + 38;
+
+    // OVR + level
+    ctx.fillStyle = 'rgba(255,255,255,0.42)'; ctx.font = '9px Arial'; ctx.textAlign = 'left';
+    ctx.fillText(`${career.level}  ·  ${career.teamCity}`, col3X + 10, ry);
+    const ovrClr = career.ovr >= 85 ? '#ffd700' : career.ovr >= 75 ? '#44ee88' : '#88aaff';
+    ctx.fillStyle = ovrClr; ctx.font = 'bold 24px "Arial Black"'; ctx.textAlign = 'right';
+    ctx.fillText(`${career.ovr}`, col3X + colW - 10, ry + 14);
+    ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.font = '7px Arial';
+    ctx.fillText('OVR', col3X + colW - 10, ry + 24);
+    ry += 32;
+
+    // Depth role
+    const roleColor = report.newRole === 'starter' ? '#44ff88' : report.newRole === 'backup' ? '#ffcc44' : '#888888';
+    ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.font = '9px Arial'; ctx.textAlign = 'left';
+    ctx.fillText('Depth Role', col3X + 10, ry);
+    ctx.fillStyle = roleColor; ctx.font = 'bold 11px "Arial Black"'; ctx.textAlign = 'right';
+    ctx.fillText(newLbl.toUpperCase(), col3X + colW - 10, ry);
+    ry += 18;
+
+    // Coach trust bar
+    const trust     = career.coachTrust ?? 50;
+    const tStr      = report.trustDelta >= 0 ? `+${report.trustDelta}` : `${report.trustDelta}`;
+    const tBarColor = trust >= 65 ? '#44cc66' : trust >= 35 ? '#e8a020' : '#cc4444';
+    ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.font = '9px Arial'; ctx.textAlign = 'left';
+    ctx.fillText(`Coach Trust  ${trust}%`, col3X + 10, ry);
+    ctx.fillStyle = report.trustDelta >= 0 ? '#44ff88' : '#ff6644'; ctx.font = 'bold 9px Arial'; ctx.textAlign = 'right';
+    ctx.fillText(`(${tStr})`, col3X + colW - 10, ry);
+    ry += 8;
+    const tbW = colW - 20;
+    ctx.fillStyle = 'rgba(255,255,255,0.10)'; ctx.fillRect(col3X + 10, ry, tbW, 8);
+    ctx.fillStyle = tBarColor; ctx.fillRect(col3X + 10, ry, Math.round(tbW * trust / 100), 8);
+    ctx.fillStyle = '#fff'; ctx.beginPath();
+    ctx.arc(col3X + 10 + Math.round(tbW * trust / 100), ry + 4, 4, 0, Math.PI * 2); ctx.fill();
+    ry += 18;
 
     // XP bar
     const xpPct = Math.min(1, career.xp / career.xpToNext);
-    ctx.fillStyle = '#2a2a2a';
-    ctx.fillRect(508, ry, 180, 10);
-    ctx.fillStyle = primary || '#1a5c9a';
-    ctx.fillRect(508, ry, Math.round(xpPct * 180), 10);
+    ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.font = '9px Arial'; ctx.textAlign = 'left';
+    ctx.fillText(`XP Progress`, col3X + 10, ry);
+    ctx.fillStyle = '#ffcc44'; ctx.font = 'bold 9px Arial'; ctx.textAlign = 'right';
+    ctx.fillText(`+${report.xpEarned} XP`, col3X + colW - 10, ry);
+    ry += 8;
+    ctx.fillStyle = 'rgba(255,255,255,0.10)'; ctx.fillRect(col3X + 10, ry, tbW, 8);
+    ctx.fillStyle = primary || '#1a5c9a'; ctx.fillRect(col3X + 10, ry, Math.round(xpPct * tbW), 8);
     ry += 14;
-    ctx.fillStyle = '#ffcc44';
-    ctx.font = '9px "Courier New", monospace';
-    ctx.fillText(`+${report.xpEarned} XP  (${career.xp}/${career.xpToNext})`, 508, ry);
-    ry += 14;
+    ctx.fillStyle = 'rgba(255,255,255,0.38)'; ctx.font = '8px Arial'; ctx.textAlign = 'left';
+    ctx.fillText(`${career.xp.toLocaleString()} / ${career.xpToNext.toLocaleString()} XP to next level`, col3X + 10, ry);
+    ry += 20;
 
-    ctx.fillStyle = '#888888';
-    ctx.fillText(`OVR ${career.ovr}  ·  Season ${career.season}`, 508, ry);
-    ry += 14;
-    ctx.fillStyle = '#666666';
-    ctx.fillText(`${career.level}  ·  ${career.teamName}`, 508, ry);
+    // Season awards (if any new)
+    if (career.awards.length > 0) {
+      ctx.fillStyle = '#d4af37'; ctx.font = 'bold 9px "Arial Black"'; ctx.textAlign = 'left';
+      ctx.fillText('AWARDS', col3X + 10, ry); ry += 14;
+      career.awards.slice(-2).forEach(a => {
+        ctx.fillStyle = '#ffd700'; ctx.font = '9px Arial';
+        ctx.fillText(`★  ${a}`, col3X + 10, ry); ry += 13;
+      });
+    }
 
-    // CONTINUE button
-    const bW = 180, bH = 34;
-    const bX = CX - bW / 2, bY = CH - 48;
-    ctx.fillStyle = primary || '#1a5c9a';
-    ctx.beginPath(); ctx.roundRect(bX, bY, bW, bH, 8); ctx.fill();
-    ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 13px "Courier New", monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText('CONTINUE', CX, bY + 22);
+    // ── Bottom buttons ───────────────────────────────────────────────────────
+    const btnY = CH - 52, btnH = 38;
+    const btn1W = 180, btn2W = 210;
+
+    // ◄ BACK TO HUB
+    const b1X = CX - btn1W - 8;
+    const b1Hov = this.mouse.x > b1X && this.mouse.x < b1X + btn1W && this.mouse.y > btnY && this.mouse.y < btnY + btnH;
+    ctx.fillStyle = b1Hov ? 'rgba(255,255,255,0.15)' : 'rgba(255,255,255,0.07)';
+    ctx.beginPath(); ctx.roundRect(b1X, btnY, btn1W, btnH, 7); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.18)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.roundRect(b1X, btnY, btn1W, btnH, 7); ctx.stroke();
+    ctx.fillStyle = '#aac8ff'; ctx.font = 'bold 12px "Arial Black"'; ctx.textAlign = 'center';
+    ctx.fillText('◄  BACK TO HUB', b1X + btn1W / 2, btnY + 24);
+
+    // ▶ PLAY NEXT GAME
+    const b2X = CX + 8;
+    const b2Hov = this.mouse.x > b2X && this.mouse.x < b2X + btn2W && this.mouse.y > btnY && this.mouse.y < btnY + btnH;
+    ctx.fillStyle = b2Hov ? secondary : primary;
+    ctx.beginPath(); ctx.roundRect(b2X, btnY, btn2W, btnH, 7); ctx.fill();
+    ctx.fillStyle = textClr; ctx.font = 'bold 13px "Arial Black"'; ctx.textAlign = 'center';
+    ctx.fillText('▶  PLAY NEXT GAME', b2X + btn2W / 2, btnY + 24);
 
     ctx.textAlign = 'left';
   }
 
   private checkCareerResultsClick(mx: number, my: number): void {
-    const s  = this.state;
-    const bW = 180, bH = 34;
-    const bX = CW / 2 - bW / 2, bY = CH - 48;
-    if (mx > bX && mx < bX + bW && my > bY && my < bY + bH) {
+    const s      = this.state;
+    const career = s.activeCareer;
+    const btnY   = CH - 52, btnH = 38;
+    const CX     = CW / 2;
+    const btn1W  = 180, btn2W = 210;
+    const b1X    = CX - btn1W - 8;
+    const b2X    = CX + 8;
+
+    // ◄ BACK TO HUB
+    if (mx > b1X && mx < b1X + btn1W && my > btnY && my < btnY + btnH) {
       s.careerPostgameReport = null;
       s.phase = 'career_home';
+      return;
+    }
+    // ▶ PLAY NEXT GAME — re-enter pregame with a fresh opponent
+    if (mx > b2X && mx < b2X + btn2W && my > btnY && my < btnY + btnH && career) {
+      const teamIdx = TEAMS.findIndex(t => t.abbr === career.teamAbbr);
+      if (teamIdx >= 0) {
+        s.selectedTeam1 = teamIdx;
+        const nextOpp = (s.selectedTeam2 + 1) % TEAMS.length === teamIdx
+          ? (s.selectedTeam2 + 2) % TEAMS.length
+          : (s.selectedTeam2 + 1) % TEAMS.length;
+        s.selectedTeam2 = nextOpp;
+        s.homeTeam = TEAMS[teamIdx]!;
+        s.awayTeam = TEAMS[nextOpp]!;
+      } else {
+        s.homeTeam = this._careerSyntheticTeam(career);
+        s.selectedTeam1 = 0;
+        const nextOpp = (s.selectedTeam2 + 1) % TEAMS.length;
+        s.selectedTeam2 = nextOpp;
+        s.awayTeam = TEAMS[nextOpp]!;
+      }
+      s.careerPostgameReport  = null;
+      s.careerGameActive      = true;
+      s.careerTrustDelta      = 0;
+      s.careerLockedPlayerId  = null;
+      s.careerSimulating      = false;
+      s.careerSimDriveText    = '';
+      s.careerGameObjectives  = generateCareerGameObjectives(career);
+      s.controlledTeam        = 'home';
+      s.phase                 = 'career_pregame';
+      this.menuAnimT          = 0;
     }
   }
 
