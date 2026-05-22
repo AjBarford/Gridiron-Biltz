@@ -178,7 +178,12 @@ import {
   staffAppearanceWithDefaults, defaultStaffAppearance,
 } from "./staffProfile";
 // Staff portrait (2D pixel-art preview) + archetype presets
-import { drawStaffPortrait } from "./staffPortrait";
+import { drawStaffPortrait, drawPlayerPortrait } from "./staffPortrait";
+import {
+  type MyPlayerData, type MyPlayerPosition,
+  MY_PLAYER_POSITIONS,
+  getMyPlayer, saveMyPlayer, resetMyPlayer,
+} from "./myPlayer";
 import {
   preloadRefereeSprites,
   getRefereeFrame,
@@ -699,6 +704,9 @@ export class GameEngine {
   private _cceView: 'team' | 'edit' = 'team';
   private _cceAbbr: string | null = null;
   private _cceAppear: StaffAppearance = defaultStaffAppearance();
+  // My Player editor (customization_my_player)
+  private _cmpData: MyPlayerData = getMyPlayer();
+  private _cmpHelmet = false;
   // Roster saves screen
   private _rsvSlots: ReturnType<typeof getRosterSlots> = [];
   private _rsvEditIdx: number = -1;   // -1 = not naming a slot
@@ -904,6 +912,7 @@ export class GameEngine {
             "franchise_coaching_carousel",
             "franchise_trade",
             "customization_coach_editor",
+            "customization_my_player",
             "customization_saves",
             "customization_roster_select",
             "settings_menu",
@@ -1103,6 +1112,7 @@ export class GameEngine {
           "franchise_coaching_carousel",
           "franchise_trade",
           "customization_coach_editor",
+          "customization_my_player",
           "customization_saves",
           "customization_roster_select",
           "practice_setup",
@@ -1329,6 +1339,7 @@ export class GameEngine {
     if (ph === "franchise_stats") { this.checkFranchiseStatsClick(x, y); return; }
     if (ph === "player_profile")  { this.checkPlayerProfileClick(x, y); return; }
     if (ph === "customization_coach_editor") { this.checkCoachEditorClick(x, y); return; }
+    if (ph === "customization_my_player")   { this.checkMyPlayerClick(x, y); return; }
     if (ph === "customization_saves")        { this.checkRosterSavesClick(x, y); return; }
     if (ph === "customization_roster_select") { this.checkRosterSelectClick(x, y); return; }
     if (ph === "career_hub")       { this.checkCareerHubClick(x, y); return; }
@@ -1468,6 +1479,7 @@ export class GameEngine {
     if (id === 'staffDisplay' || id === 'staffHome') return 30;
     if (id === 'staffAlma') return 40;
     if (id === 'cce_age') return 3;
+    if (id === 'cmp_jersey') return 2;
     return 25;
   }
   private _readTextField(id: TextFieldId): string {
@@ -1512,6 +1524,9 @@ export class GameEngine {
         return ov.hcAge != null ? String(ov.hcAge) : '';
       }
       case 'rsv_name': return this._rsvEditName;
+      case 'cmp_first':  return this._cmpData.firstName;
+      case 'cmp_last':   return this._cmpData.lastName;
+      case 'cmp_jersey': return this._cmpData.jerseyNum > 0 ? String(this._cmpData.jerseyNum) : '';
       default:      return '';
     }
   }
@@ -1583,6 +1598,13 @@ export class GameEngine {
         break;
       }
       case 'rsv_name': this._rsvEditName = val; break;
+      case 'cmp_first':  this._cmpData = { ...this._cmpData, firstName: val }; break;
+      case 'cmp_last':   this._cmpData = { ...this._cmpData, lastName: val }; break;
+      case 'cmp_jersey': {
+        const n = parseInt(val, 10);
+        if (!isNaN(n) && n >= 0 && n <= 99) this._cmpData = { ...this._cmpData, jerseyNum: n };
+        break;
+      }
     }
   }
   /** Keeps legacy `staffDraft.name` synced with the new free-text fields so all
@@ -2617,6 +2639,7 @@ export class GameEngine {
       case "franchise_depthchart":
       case "franchise_coaching_carousel":
       case "franchise_trade":
+      case "customization_my_player":
       case "customization_coach_editor":
         if (this.state.phase === 'franchise_trade' && this._ftResultTimer > 0) {
           this._ftResultTimer = Math.max(0, this._ftResultTimer - dt);
@@ -6538,6 +6561,7 @@ export class GameEngine {
         "franchise_coaching_carousel",
         "franchise_trade",
         "customization_coach_editor",
+        "customization_my_player",
         "customization_saves",
         "customization_roster_select",
       ].includes(ph)
@@ -6667,7 +6691,7 @@ export class GameEngine {
       'franchise_coach', 'franchise_gameplan',
       'franchise_roster', 'franchise_boxscores', 'franchise_depthchart',
       'franchise_coaching_carousel',
-      'franchise_trade', 'customization_coach_editor',
+      'franchise_trade', 'customization_coach_editor', 'customization_my_player',
       'customization_saves', 'customization_roster_select',
     ] as GamePhase[];
     return ok.includes(ph);
@@ -6867,6 +6891,7 @@ export class GameEngine {
     else if (ph === "minigames_menu") this.rMinigamesMenu();
     else if (ph === "customization_team_editor") this.rTeamEditor();
     else if (ph === "customization_coach_editor") this.rCoachEditor();
+    else if (ph === "customization_my_player")    this.rMyPlayer();
     else if (ph === "customization_saves")         this.rCustomizationSaves();
     else if (ph === "customization_roster_select") this.rCustomizationRosterSelect();
     else if (ph === "career_hub")       this.rCareerHub();
@@ -10172,8 +10197,8 @@ export class GameEngine {
     return [
       { id: "edit_players", label: "Edit Players",       sub: "Names · numbers · ratings · styles", ready: true  },
       { id: "edit_teams",   label: "Edit Teams & Jerseys", sub: "Branding · uniforms · stadium · history", ready: true  },
-      { id: "edit_coaches", label: "Edit Coaches",       sub: "Strategy · personality", ready: true  },
-      { id: "trades",       label: "Player Swap & Trades", sub: "Move players between teams", ready: false },
+      { id: "edit_coaches", label: "Edit Coaches",       sub: "Strategy · personality · appearance", ready: true  },
+      { id: "my_player",    label: "My Player",           sub: "Create your player · appearance · info", ready: true  },
       { id: "league",       label: "League Setup",       sub: "Divisions · schedule · cap", ready: false },
       { id: "saves",        label: "Rosters & Save Files", sub: "Save, load & export rosters", ready: true  },
       { id: "share",        label: "Share / Import / Export", sub: "Trade files with friends", ready: true  },
@@ -10298,6 +10323,12 @@ export class GameEngine {
         this._cceView = "team";
         this._cceAbbr = null;
         return void (this.state.phase = "customization_coach_editor");
+      }
+      if (t.id === "my_player") {
+        this._cmpData = getMyPlayer();
+        this._cmpHelmet = false;
+        this.state.activeTextField = '';
+        return void (this.state.phase = "customization_my_player");
       }
       if (t.id === "saves" || t.id === "share") {
         this._rsvSlots = getRosterSlots();
@@ -17085,6 +17116,257 @@ export class GameEngine {
         const inAge  = mx > afX && mx < afX + afW && my > nfY && my < nfY + nfH;
         if (!inName && !inAge) this.state.activeTextField = '';
       }
+    }
+  }
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // MY PLAYER EDITOR (customization_my_player)
+  // ══════════════════════════════════════════════════════════════════════════
+
+  private rMyPlayer(): void {
+    const { ctx } = this;
+    if (!ctx) return;
+
+    // Background
+    const grad = ctx.createLinearGradient(0, 0, 0, CH);
+    grad.addColorStop(0, '#080e1c');
+    grad.addColorStop(1, '#101828');
+    ctx.fillStyle = grad; ctx.fillRect(0, 0, CW, CH);
+    // Faint field stripes
+    ctx.fillStyle = 'rgba(40,90,40,0.07)';
+    for (let i = 0; i < 10; i++) ctx.fillRect((CW / 10) * i, 0, 1, CH);
+
+    // Title
+    ctx.fillStyle = '#FFE500'; ctx.font = 'bold 22px "Courier New",monospace'; ctx.textAlign = 'center';
+    ctx.fillText('MY PLAYER', CW / 2, 38);
+    ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.font = '9px Arial';
+    ctx.fillText('CUSTOMIZATION HUB  ›  CREATE A PLAYER', CW / 2, 54);
+    ctx.fillStyle = 'rgba(212,175,55,0.30)'; ctx.fillRect(30, 62, CW - 60, 1);
+
+    const ap = staffAppearanceWithDefaults(this._cmpData.appearance);
+    const FACE_PRESETS = ['Default','Sharp','Strong Jaw','Round','Veteran','Athletic','Fierce','Classic'];
+    const HSN = ['Crew','Spikes','Side Part','Slick','Long','Buzz','Receding','Afro','Mohawk','Cornrows','Bold'];
+
+    // ── LEFT: Portrait panel ───────────────────────────────────────────────
+    const pvX = 24, pvY = 78, pvW = 144, pvH = 182;
+    ctx.strokeStyle = 'rgba(212,175,55,0.45)'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.roundRect(pvX - 4, pvY - 18, pvW + 8, pvH + 30, 5); ctx.stroke();
+    ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fill();
+    ctx.fillStyle = 'rgba(255,229,0,0.6)'; ctx.font = 'bold 8px Arial'; ctx.textAlign = 'center';
+    ctx.fillText('LIVE PREVIEW', pvX + pvW / 2, pvY - 4);
+    drawPlayerPortrait(ctx, pvX, pvY, pvW, pvH, ap, this._cmpHelmet);
+
+    // Helmet toggle
+    const htX = pvX, htY = pvY + pvH + 8, htW = pvW, htH = 22;
+    ctx.fillStyle = this._cmpHelmet ? 'rgba(212,175,55,0.22)' : 'rgba(255,255,255,0.07)';
+    ctx.beginPath(); ctx.roundRect(htX, htY, htW, htH, 4); ctx.fill();
+    ctx.strokeStyle = this._cmpHelmet ? '#d4af37' : 'rgba(255,255,255,0.18)'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = this._cmpHelmet ? '#FFE500' : 'rgba(255,255,255,0.55)'; ctx.font = 'bold 9px Arial'; ctx.textAlign = 'center';
+    ctx.fillText(`HELMET: ${this._cmpHelmet ? 'ON' : 'OFF'}`, htX + htW / 2, htY + 15);
+
+    // Name/pos display under toggle
+    const fn = this._cmpData.firstName, ln = this._cmpData.lastName;
+    const dn = (fn || ln) ? `${fn} ${ln}`.trim() : '— UNNAMED —';
+    ctx.fillStyle = 'rgba(255,255,255,0.50)'; ctx.font = '10px Arial';
+    ctx.fillText(dn, pvX + pvW / 2, htY + htH + 16);
+    ctx.fillStyle = '#FFE500'; ctx.font = '9px Arial';
+    ctx.fillText(`${this._cmpData.position}  #${this._cmpData.jerseyNum}  ${this._cmpData.hand === 'R' ? 'Right' : 'Left'}`, pvX + pvW / 2, htY + htH + 29);
+
+    // ── MIDDLE: Appearance cyclers ─────────────────────────────────────────
+    const CY0 = 78, CY_GAP = 26, CLABX = 368, CBOXX = 372, CBOXW = 172, CBOXH = 22;
+    ctx.fillStyle = 'rgba(255,229,0,0.55)'; ctx.font = 'bold 8px Arial'; ctx.textAlign = 'left';
+    ctx.fillText('APPEARANCE', CBOXX, CY0 - 6);
+    ctx.fillStyle = 'rgba(212,175,55,0.25)'; ctx.fillRect(CBOXX, CY0 - 3, CBOXW, 1);
+
+    const cyclerRows: [string, string][] = [
+      ['Face',        FACE_PRESETS[ap.faceIdx % 8] ?? 'Default'],
+      ['Skin Tone',   `Tone ${ap.skinTone + 1}`],
+      ['Hair Style',  HSN[ap.hairIdx] ?? `Style ${ap.hairIdx + 1}`],
+      ['Hair Color',  STAFF_HAIR_COLOR_LABEL[ap.hairColor ?? 'brown']],
+      ['Facial Hair', FACIAL_HAIR_LABEL[ap.facialHair]],
+      ['Eye Color',   STAFF_EYE_COLOR_LABEL[ap.eyeColor ?? 'brown']],
+      ['Eyebrow',     EYEBROW_LABEL[ap.eyebrowStyle ?? 'natural']],
+      ['Accessory',   ACCESSORY_LABEL[ap.accessory ?? 'none']],
+    ];
+    cyclerRows.forEach(([label, value], i) => {
+      const ry = CY0 + i * CY_GAP;
+      ctx.fillStyle = 'rgba(255,255,255,0.38)'; ctx.font = '9px Arial'; ctx.textAlign = 'right';
+      ctx.fillText(label.toUpperCase(), CLABX, ry + 15);
+      ctx.fillStyle = 'rgba(255,255,255,0.07)';
+      ctx.beginPath(); ctx.roundRect(CBOXX, ry, CBOXW, CBOXH, 3); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.14)'; ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = '#9ab8f0'; ctx.font = 'bold 12px Arial'; ctx.textAlign = 'center';
+      ctx.fillText('◄', CBOXX + 11, ry + 15);
+      ctx.fillStyle = '#eef'; ctx.font = 'bold 9px Arial';
+      ctx.fillText(value.toUpperCase().slice(0, 18), CBOXX + CBOXW / 2, ry + 15);
+      ctx.fillStyle = '#9ab8f0'; ctx.font = 'bold 12px Arial';
+      ctx.fillText('▶', CBOXX + CBOXW - 11, ry + 15);
+    });
+
+    // ── RIGHT: Player Info panel ───────────────────────────────────────────
+    const ILABX = 680, IBOXX = 683, IBOXW = 250, IR_GAP = 28, IRBOXH = 22;
+    let iy = CY0;
+    ctx.fillStyle = 'rgba(255,229,0,0.55)'; ctx.font = 'bold 8px Arial'; ctx.textAlign = 'left';
+    ctx.fillText('PLAYER INFO', IBOXX, iy - 6);
+    ctx.fillStyle = 'rgba(212,175,55,0.25)'; ctx.fillRect(IBOXX, iy - 3, IBOXW, 1);
+
+    const drawInfoField = (label: string, id: TextFieldId, placeholder: string): void => {
+      const focused = this.state.activeTextField === id;
+      ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.font = '9px Arial'; ctx.textAlign = 'right';
+      ctx.fillText(label, ILABX, iy + 15);
+      ctx.fillStyle = focused ? 'rgba(212,175,55,0.16)' : 'rgba(255,255,255,0.06)';
+      ctx.beginPath(); ctx.roundRect(IBOXX, iy, IBOXW, IRBOXH, 3); ctx.fill();
+      ctx.strokeStyle = focused ? '#d4af37' : 'rgba(255,255,255,0.14)'; ctx.lineWidth = 1; ctx.stroke();
+      const v = this._readTextField(id);
+      ctx.fillStyle = v ? '#fff' : 'rgba(255,255,255,0.22)'; ctx.font = '12px Arial'; ctx.textAlign = 'left';
+      ctx.fillText(v || placeholder, IBOXX + 7, iy + 15);
+      if (focused) {
+        ctx.fillStyle = '#FFE500';
+        ctx.fillRect(IBOXX + 7 + ctx.measureText(v).width, iy + 4, 1.5, 14);
+      }
+    };
+    const drawInfoCycler = (label: string, value: string): void => {
+      ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.font = '9px Arial'; ctx.textAlign = 'right';
+      ctx.fillText(label, ILABX, iy + 15);
+      ctx.fillStyle = 'rgba(255,255,255,0.07)';
+      ctx.beginPath(); ctx.roundRect(IBOXX, iy, IBOXW, IRBOXH, 3); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.14)'; ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = '#9ab8f0'; ctx.font = 'bold 12px Arial'; ctx.textAlign = 'center';
+      ctx.fillText('◄', IBOXX + 11, iy + 15);
+      ctx.fillStyle = '#eef'; ctx.font = 'bold 9px Arial';
+      ctx.fillText(value, IBOXX + IBOXW / 2, iy + 15);
+      ctx.fillStyle = '#9ab8f0'; ctx.font = 'bold 12px Arial';
+      ctx.fillText('▶', IBOXX + IBOXW - 11, iy + 15);
+    };
+
+    drawInfoField('FIRST NAME', 'cmp_first', 'Enter first name…'); iy += IR_GAP;
+    drawInfoField('LAST NAME',  'cmp_last',  'Enter last name…');  iy += IR_GAP;
+    drawInfoCycler('POSITION', this._cmpData.position);            iy += IR_GAP;
+    drawInfoField('JERSEY #',  'cmp_jersey', '1–99');              iy += IR_GAP;
+    drawInfoCycler('HAND', this._cmpData.hand === 'R' ? 'Right Hand' : 'Left Hand'); iy += IR_GAP;
+
+    // Position legend hint
+    ctx.fillStyle = 'rgba(255,255,255,0.20)'; ctx.font = '8px Arial'; ctx.textAlign = 'left';
+    ctx.fillText('QB · RB · WR · TE · OL · DL · LB · CB · S · K · P', IBOXX, iy + 4);
+
+    // ── Bottom buttons ─────────────────────────────────────────────────────
+    const btnY = 497, btnH = 26;
+    // BACK
+    const bkX = 310, bkW = 120;
+    ctx.fillStyle = 'rgba(255,255,255,0.07)'; ctx.beginPath(); ctx.roundRect(bkX, btnY, bkW, btnH, 4); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.18)'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.65)'; ctx.font = 'bold 10px Arial'; ctx.textAlign = 'center';
+    ctx.fillText('BACK', bkX + bkW / 2, btnY + 17);
+    // SAVE
+    const svX = 445, svW = 160;
+    ctx.fillStyle = 'rgba(40,160,80,0.28)'; ctx.beginPath(); ctx.roundRect(svX, btnY, svW, btnH, 4); ctx.fill();
+    ctx.strokeStyle = 'rgba(40,160,80,0.55)'; ctx.stroke();
+    ctx.fillStyle = '#40e080'; ctx.font = 'bold 10px Arial';
+    ctx.fillText('SAVE PLAYER', svX + svW / 2, btnY + 17);
+    // RESET
+    const rsX = 620, rsW = 100;
+    ctx.fillStyle = 'rgba(255,80,80,0.15)'; ctx.beginPath(); ctx.roundRect(rsX, btnY, rsW, btnH, 4); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,80,80,0.35)'; ctx.stroke();
+    ctx.fillStyle = '#f08080'; ctx.font = 'bold 10px Arial';
+    ctx.fillText('RESET', rsX + rsW / 2, btnY + 17);
+  }
+
+  private checkMyPlayerClick(mx: number, my: number): void {
+    const ap = this._cmpData.appearance;
+
+    // Helmet toggle (htX=pvX=24, htY=pvY+pvH+8=78+182+8=268, htW=144, htH=22)
+    if (mx >= 24 && mx <= 168 && my >= 268 && my <= 290) {
+      this._cmpHelmet = !this._cmpHelmet;
+      return;
+    }
+
+    // Appearance cyclers (CY0=78, CY_GAP=26, CBOXX=372, CBOXW=172, CBOXH=22)
+    const CY0c = 78, CY_GAPc = 26, CBOXXc = 372, CBOXWc = 172, CBOXHc = 22;
+    for (let i = 0; i < 8; i++) {
+      const ry = CY0c + i * CY_GAPc;
+      if (my >= ry && my <= ry + CBOXHc && mx >= CBOXXc && mx <= CBOXXc + CBOXWc) {
+        const isNext = mx >= CBOXXc + CBOXWc - 24;
+        const isPrev = mx <= CBOXXc + 24;
+        if (!isNext && !isPrev) break;
+        const dir = isNext ? 1 : -1;
+        switch (i) {
+          case 0: ap.faceIdx = (ap.faceIdx + dir + 8) % 8; break;
+          case 1: ap.skinTone = (ap.skinTone + dir + 8) % 8; break;
+          case 2: ap.hairIdx = (ap.hairIdx + dir + 11) % 11; break;
+          case 3: ap.hairColor = staffCycle(STAFF_HAIR_COLORS, (ap.hairColor ?? 'brown') as StaffHairColor, dir as 1 | -1); break;
+          case 4: ap.facialHair = staffCycle(FACIAL_HAIRS, ap.facialHair, dir as 1 | -1); break;
+          case 5: ap.eyeColor = staffCycle(STAFF_EYE_COLORS, (ap.eyeColor ?? 'brown') as StaffEyeColor, dir as 1 | -1); break;
+          case 6: ap.eyebrowStyle = staffCycle(EYEBROW_STYLES, (ap.eyebrowStyle ?? 'natural') as StaffEyebrowStyle, dir as 1 | -1); break;
+          case 7: ap.accessory = staffCycle(ACCESSORIES, (ap.accessory ?? 'none') as StaffAccessory, dir as 1 | -1); break;
+        }
+        this._cmpData = { ...this._cmpData, appearance: { ...ap } };
+        return;
+      }
+    }
+
+    // Player info fields (IBOXX=683, IBOXW=250, IR_GAP=28, IRBOXH=22, iy starts at 78)
+    const IBOXX = 683, IBOXW = 250, IRBOXH = 22, IR_GAP = 28;
+    const rows: Array<{ id: TextFieldId | 'pos' | 'hand'; iy: number }> = [
+      { id: 'cmp_first', iy: 78 },
+      { id: 'cmp_last',  iy: 78 + IR_GAP },
+      { id: 'pos',       iy: 78 + IR_GAP * 2 },
+      { id: 'cmp_jersey',iy: 78 + IR_GAP * 3 },
+      { id: 'hand',      iy: 78 + IR_GAP * 4 },
+    ];
+    for (const row of rows) {
+      if (my >= row.iy && my <= row.iy + IRBOXH && mx >= IBOXX && mx <= IBOXX + IBOXW) {
+        if (row.id === 'pos') {
+          const isNext = mx >= IBOXX + IBOXW - 24;
+          const isPrev = mx <= IBOXX + 24;
+          if (!isNext && !isPrev) break;
+          const dir = isNext ? 1 : -1;
+          const posArr = MY_PLAYER_POSITIONS as readonly MyPlayerPosition[];
+          const ci = posArr.indexOf(this._cmpData.position);
+          const ni = (ci + dir + posArr.length) % posArr.length;
+          this._cmpData = { ...this._cmpData, position: posArr[ni]! };
+          return;
+        }
+        if (row.id === 'hand') {
+          this._cmpData = { ...this._cmpData, hand: this._cmpData.hand === 'R' ? 'L' : 'R' };
+          return;
+        }
+        this.state.activeTextField = row.id as TextFieldId;
+        return;
+      }
+    }
+
+    // BACK (bkX=310, bkW=120, btnY=497, btnH=26)
+    if (mx >= 310 && mx <= 430 && my >= 497 && my <= 523) {
+      this.state.phase = 'customization_hub';
+      this.state.activeTextField = '';
+      return;
+    }
+
+    // SAVE (svX=445, svW=160)
+    if (mx >= 445 && mx <= 605 && my >= 497 && my <= 523) {
+      saveMyPlayer({ ...this._cmpData });
+      this.state.phase = 'customization_hub';
+      this.state.activeTextField = '';
+      return;
+    }
+
+    // RESET (rsX=620, rsW=100)
+    if (mx >= 620 && mx <= 720 && my >= 497 && my <= 523) {
+      resetMyPlayer();
+      this._cmpData = getMyPlayer();
+      this._cmpHelmet = false;
+      this.state.activeTextField = '';
+      return;
+    }
+
+    // Blur text field on click outside
+    const af = this.state.activeTextField;
+    if (af === 'cmp_first' || af === 'cmp_last' || af === 'cmp_jersey') {
+      const inAny = rows.some(r =>
+        typeof r.id === 'string' && r.id.startsWith('cmp') &&
+        my >= r.iy && my <= r.iy + IRBOXH && mx >= IBOXX && mx <= IBOXX + IBOXW,
+      );
+      if (!inAny) this.state.activeTextField = '';
     }
   }
 

@@ -1,0 +1,124 @@
+Create a retro-modern football video game player customization menu for a game called “GRAND IRON GLORY”.
+
+The art style should combine:
+- classic 2D football games
+- pixel-art sports games
+- Retro Bowl inspiration
+- old-school arcade football UI
+- modern sports game presentation
+
+IMPORTANT:
+This is NOT a 3D realistic game.
+Everything should feel:
+- 2D
+- retro
+- pixel-art inspired
+- simple but polished
+- colorful
+- easy for mobile players
+
+The menu should look like a modernized retro football game from the early 2000s mixed with modern UI design.
+
+MAIN SCREEN:
+Show a football player customization screen with:
+- dark blue football-themed UI
+- yellow highlighted selected tabs
+- metallic retro menu borders
+- pixel-art stadium background
+- old-school sports fonts
+- clean mobile-friendly layout
+
+GAME TITLE:
+“GRAND IRON GLORY”
+Large retro metallic football lettering at the top.
+
+PLAYER PREVIEW:
+The player preview should be:
+- fully 2D pixel-art football player
+- animated retro sprite style
+- standing on a football field
+
+IMPORTANT FEATURE:
+The player should have:
+- a toggle button labeled:
+  “HELMET: ON / OFF”
+- when helmet is OFF, the player’s face is fully visible
+- when helmet is ON, the full football helmet appears
+
+The preview area should show:
+- helmet removed so users can clearly see:
+  - face preset
+  - hair
+  - facial hair
+  - skin tone
+
+CUSTOMIZATION OPTIONS:
+Left side menu:
+- Face Preset
+- Hair Style
+- Facial Hair
+- Skin Tone
+- Eye Color
+- Accessories
+
+FACE PRESETS:
+Show retro pixel portrait options:
+- Default
+- Sharp
+- Strong Jaw
+- Round
+- Veteran
+
+HAIR STYLES:
+Carousel-style pixel hairstyles:
+- Buzz Cut
+- Fade
+- Afro
+- Curly
+- Dreads
+- Braids
+
+FACIAL HAIR:
+- None
+- Stubble
+- Goatee
+- Beard
+
+PLAYER INFO SECTION:
+Include:
+- Name
+- Position
+- Jersey Number
+- Dominant Hand
+- College
+
+ARCHETYPE SECTION:
+Show retro stat bars for:
+- Speed
+- Catching
+- Route Running
+- Strength
+- Blocking
+
+Archetype example:
+“Deep Threat”
+
+STYLE:
+The entire interface should feel:
+- nostalgic
+- arcade-like
+- football themed
+- clean and easy to understand
+- mobile friendly
+- visually satisfying
+
+The UI should feel inspired by:
+- Retro Bowl
+- Tecmo Bowl
+- old Madden create-a-player screens
+- classic sports games
+- modern polished indie sports games
+
+NO realistic graphics.
+NO ultra-modern 3D rendering.
+ONLY retro-modern 2D pixel-art football style.

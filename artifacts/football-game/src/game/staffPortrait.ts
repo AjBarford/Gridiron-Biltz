@@ -271,3 +271,72 @@ function drawAccessory(style: string, fill: Fill): void {
     default: break;
   }
 }
+
+/**
+ * Render a player portrait — same as drawStaffPortrait, but optionally
+ * overlays a pixel-art football helmet (shell covers hair/top of head,
+ * cage facemask leaves face, eyes, and mouth visible underneath).
+ */
+export function drawPlayerPortrait(
+  ctx: CanvasRenderingContext2D,
+  x: number, y: number, w: number, h: number,
+  appearance: StaffAppearance,
+  showHelmet = false,
+): void {
+  drawStaffPortrait(ctx, x, y, w, h, appearance);
+  if (!showHelmet) return;
+
+  const GW = 32, GH = 40;
+  const px = w / GW, py = h / GH;
+  const f = (cx: number, cy: number, cw: number, ch: number, color: string): void => {
+    if (color === 'transparent') return;
+    ctx.fillStyle = color;
+    ctx.fillRect(
+      Math.round(x + cx * px), Math.round(y + cy * py),
+      Math.ceil(cw * px), Math.ceil(ch * py),
+    );
+  };
+
+  // ── Helmet shell (gunmetal — covers hair / top of head) ───────────────
+  const HC = '#38404e';
+  const HL = '#566070';
+  const HE = '#202830';
+
+  f(6, 4, 20, 1, HL);       // top highlight rim
+  f(5, 5, 22, 10, HC);      // dome body
+  f(4, 7, 1, 7, HE);        // left edge shadow
+  f(27, 7, 1, 7, HE);       // right edge shadow
+  f(6, 4, 2, 2, HL);        // left gloss
+  f(24, 4, 2, 1, HL);       // right gloss
+
+  // Ear holes
+  f(3, 10, 3, 5, '#151d24');
+  f(26, 10, 3, 5, '#151d24');
+
+  // Chin strap
+  f(6, 23, 3, 4, HC);  f(23, 23, 3, 4, HC);
+  f(9, 26, 14, 2, HC);
+
+  // ── Facemask cage (leaves face / eyes visible) ────────────────────────
+  const FM = '#c4ccd4';
+  const FD = '#8898a8';
+
+  // Three horizontal bars
+  f(8, 16, 16, 1, FM);  f(8, 17, 16, 1, FD);
+  f(8, 19, 16, 1, FM);  f(8, 20, 16, 1, FD);
+  f(8, 22, 16, 1, FM);  f(8, 23, 16, 1, FD);
+
+  // Center vertical bar
+  f(15, 15, 2, 9, FM);  f(16, 15, 1, 9, FD);
+
+  // Side posts
+  f(8, 15, 1, 9, FM);
+  f(23, 15, 1, 9, FM);
+
+  // Visor tint (subtle blue gloss over eye strip)
+  ctx.fillStyle = 'rgba(80,160,255,0.09)';
+  ctx.fillRect(
+    Math.round(x + 9 * px), Math.round(y + 12 * py),
+    Math.ceil(14 * px), Math.ceil(4 * py),
+  );
+}

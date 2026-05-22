@@ -345,7 +345,9 @@ export type GamePhase =
   | 'customization_coach_editor'
   // Customization Phase 5 — Roster Saves & Roster Select
   | 'customization_saves'
-  | 'customization_roster_select';
+  | 'customization_roster_select'
+  // Customization Phase 6 — My Player (create-a-player appearance editor)
+  | 'customization_my_player';
 
 // ── Per-player stat line tracked across the whole game ──
 export interface PlayerStatLine {
@@ -397,7 +399,8 @@ export type TextFieldId =
   | 'cpe_first' | 'cpe_last'
   | 'cte_name' | 'cte_city' | 'cte_stadium_name'
   | 'cce_name' | 'cce_age'
-  | 'rsv_name';
+  | 'rsv_name'
+  | 'cmp_first' | 'cmp_last' | 'cmp_jersey';
 
 export interface GameSettings {
   weather: Weather;
