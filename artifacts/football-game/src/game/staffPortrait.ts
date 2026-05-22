@@ -179,11 +179,7 @@ function drawHair(idx: number, fill: Fill, color: string): void {
       for (let r = 0; r < 6; r += 2) fill(17 + r, 7, 1, 3, color);
       fill(9, 6, 14, 1, color);
       break;
-    case 10: // Bold / Shaved Head — tight stubble across full scalp silhouette
-      fill(10, 7, 12, 2, color);    // crown dome
-      fill(9,  8, 14, 1, color);    // crown edge
-      fill(8,  9,  2, 14, color);   // left temple side
-      fill(22, 9,  2, 14, color);   // right temple side
+    case 10: // Bold / Shaved Head — bare scalp, no hair colour drawn
       break;
   }
 }

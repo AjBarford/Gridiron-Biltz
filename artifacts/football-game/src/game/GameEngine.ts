@@ -17316,21 +17316,26 @@ export class GameEngine {
           ctx.fillStyle = d === ap.hairIdx ? '#FFE500' : 'rgba(255,255,255,0.25)';
           ctx.beginPath(); ctx.arc(dx, dotY, d === ap.hairIdx ? 3.5 : 2, 0, Math.PI * 2); ctx.fill();
         }
-        // Hair Color sub-cycler
+        // Hair Color sub-cycler (hidden for Bold/Shaved idx 10)
         const HCCY = CNY0 + TH + 42;
         ctx.fillStyle = 'rgba(255,255,255,0.10)'; ctx.fillRect(CNX + 4, HCCY - 4, CNW - 8, 1);
-        ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.font = '8px Arial'; ctx.textAlign = 'left';
-        ctx.fillText('HAIR COLOR', CNX + 8, HCCY + 8);
-        const hcLabel = STAFF_HAIR_COLOR_LABEL[ap.hairColor ?? 'brown'];
-        ctx.fillStyle = 'rgba(255,255,255,0.06)';
-        ctx.beginPath(); ctx.roundRect(CNX + 4, HCCY + 12, CNW - 8, 22, 3); ctx.fill();
-        ctx.strokeStyle = 'rgba(255,255,255,0.12)'; ctx.lineWidth = 1; ctx.stroke();
-        ctx.fillStyle = '#9ab8f0'; ctx.font = 'bold 12px Arial'; ctx.textAlign = 'center';
-        ctx.fillText('\u25c4', CNX + 20, HCCY + 27);
-        ctx.fillStyle = '#eef'; ctx.font = 'bold 9px Arial';
-        ctx.fillText(hcLabel.toUpperCase(), CNX + CNW / 2, HCCY + 27);
-        ctx.fillStyle = '#9ab8f0'; ctx.font = 'bold 12px Arial';
-        ctx.fillText('\u25ba', CNX + CNW - 12, HCCY + 27);
+        if (ap.hairIdx === 10) {
+          ctx.fillStyle = 'rgba(255,255,255,0.28)'; ctx.font = '8px Arial'; ctx.textAlign = 'center';
+          ctx.fillText('SHAVED HEAD  \u00b7  No Hair Color', CNX + CNW / 2, HCCY + 22);
+        } else {
+          ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.font = '8px Arial'; ctx.textAlign = 'left';
+          ctx.fillText('HAIR COLOR', CNX + 8, HCCY + 8);
+          const hcLabel = STAFF_HAIR_COLOR_LABEL[ap.hairColor ?? 'brown'];
+          ctx.fillStyle = 'rgba(255,255,255,0.06)';
+          ctx.beginPath(); ctx.roundRect(CNX + 4, HCCY + 12, CNW - 8, 22, 3); ctx.fill();
+          ctx.strokeStyle = 'rgba(255,255,255,0.12)'; ctx.lineWidth = 1; ctx.stroke();
+          ctx.fillStyle = '#9ab8f0'; ctx.font = 'bold 12px Arial'; ctx.textAlign = 'center';
+          ctx.fillText('\u25c4', CNX + 20, HCCY + 27);
+          ctx.fillStyle = '#eef'; ctx.font = 'bold 9px Arial';
+          ctx.fillText(hcLabel.toUpperCase(), CNX + CNW / 2, HCCY + 27);
+          ctx.fillStyle = '#9ab8f0'; ctx.font = 'bold 12px Arial';
+          ctx.fillText('\u25ba', CNX + CNW - 12, HCCY + 27);
+        }
         break;
       }
       case 'facialHair': {
@@ -17597,14 +17602,16 @@ export class GameEngine {
               }
             }
           }
-          // Hair color sub-cycler
-          const HCCY = CNY0 + TH + 42;
-          if (my >= HCCY + 12 && my <= HCCY + 34) {
-            const isNext = mx >= CNX + CNW - 30;
-            const isPrev = mx <= CNX + 30;
-            if (isNext || isPrev) {
-              ap.hairColor = staffCycle(STAFF_HAIR_COLORS, (ap.hairColor ?? 'brown') as StaffHairColor, (isNext ? 1 : -1) as 1 | -1);
-              this._cmpData = { ...this._cmpData, appearance: { ...ap } }; return;
+          // Hair color sub-cycler (disabled for Bold/Shaved idx 10)
+          if (ap.hairIdx !== 10) {
+            const HCCY = CNY0 + TH + 42;
+            if (my >= HCCY + 12 && my <= HCCY + 34) {
+              const isNext = mx >= CNX + CNW - 30;
+              const isPrev = mx <= CNX + 30;
+              if (isNext || isPrev) {
+                ap.hairColor = staffCycle(STAFF_HAIR_COLORS, (ap.hairColor ?? 'brown') as StaffHairColor, (isNext ? 1 : -1) as 1 | -1);
+                this._cmpData = { ...this._cmpData, appearance: { ...ap } }; return;
+              }
             }
           }
           break;
@@ -19320,10 +19327,14 @@ export class GameEngine {
     const step = this.state.careerCreateStep;
     if (step === 0) this._rCareerCreateStep0();
     else if (step === 1) this._rCareerCreateStep1();
-    else if (step === 2) this._rCareerCreateStepDNA();    // NEW: Gridiron DNA Builder™
-    else if (step === 3) this._rCareerCreateStep2();      // Team Select
-    else if (step === 4) this._rCareerCreateStep3();      // Appearance
-    else this._rCareerCreateStep4();                       // Biography
+    else if (step === 2) this._rCareerCreateStepDNA();            // Gridiron DNA Builder™
+    else if (step === 3) this._rCareerCreateStepAppearance();     // NEW 3-panel Appearance
+    else if (step === 4) {
+      // Editing existing uses old complex editor; wizard uses Team Select
+      if (this.state.careerEditingExisting) this._rCareerCreateStep3();
+      else this._rCareerCreateStep2();
+    }
+    else this._rCareerCreateStep4();                               // Biography
   }
 
   // ── STEP 0: Name + Position (universal text input) ───────────────────────
@@ -19936,7 +19947,18 @@ export class GameEngine {
     const fY = CH - 50;
     if (mx > 18 && mx < 178 && my > fY && my < fY + 38) { s.careerCreateStep = 1; return; }
     if (mx > CW - 218 && mx < CW - 18 && my > fY && my < fY + 38) {
-      s.careerCreateStep = 3;     // → Team Select
+      // Pre-fill appearance editor with career player info before entering step 3
+      this._cmpData = {
+        ...this._cmpData,
+        firstName: s.careerCreateFirstName.trim() || s.careerCreateName.split(' ')[0] || '',
+        lastName:  s.careerCreateLastName.trim()  || s.careerCreateName.split(' ').slice(1).join(' ') || '',
+      };
+      if (!this._cmpData.appearance) {
+        this._cmpData = { ...this._cmpData, appearance: defaultStaffAppearance() };
+      }
+      this._cmpCategory = 'face';
+      this._cmpHelmet   = false;
+      s.careerCreateStep = 3;     // → Appearance (new 3-panel editor)
     }
   }
 
@@ -19959,11 +19981,416 @@ export class GameEngine {
     if (line) ctx.fillText(line, x, yy);
   }
 
+  // ── NEW STEP 3: Appearance (3-panel, same UI as customization_my_player) ──
+  private _rCareerCreateStepAppearance(): void {
+    const { ctx } = this;
+    if (!ctx) return;
+    const s = this.state;
+
+    const SBX = 6,  SBW = 184;
+    const CNX = 196, CNW = 412;
+    const RPX = 614, RPW = 342;
+    const CNY0 = 68;
+    const BTN_Y = 498, BTN_H = 28;
+
+    if (!this._cmpData.appearance) {
+      this._cmpData = { ...this._cmpData, appearance: defaultStaffAppearance() };
+    }
+    const ap = staffAppearanceWithDefaults(this._cmpData.appearance);
+
+    // Background
+    const bg = ctx.createLinearGradient(0, 0, 0, CH);
+    bg.addColorStop(0, '#07101e'); bg.addColorStop(1, '#0b1828');
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, CW, CH);
+    ctx.fillStyle = 'rgba(30,80,30,0.05)';
+    for (let i = 0; i < 14; i++) ctx.fillRect(Math.floor(CW / 14) * i, 0, 1, CH);
+    ctx.fillStyle = 'rgba(0,0,0,0.40)'; ctx.fillRect(SBX, 0, SBW, CH);
+    ctx.fillStyle = 'rgba(0,0,0,0.18)'; ctx.fillRect(CNX, 0, CNW, CH);
+    ctx.fillStyle = 'rgba(0,0,0,0.40)'; ctx.fillRect(RPX, 0, RPW, CH);
+    ctx.fillStyle = 'rgba(212,175,55,0.20)';
+    ctx.fillRect(SBX + SBW, 0, 1, CH); ctx.fillRect(CNX + CNW, 0, 1, CH);
+
+    // Career wizard header
+    this._rWizardHeader('BUILD YOUR PLAYER', 'STEP 4 OF 6  \u00b7  APPEARANCE');
+    this._rWizardDots(3);
+
+    // LEFT SIDEBAR — category tabs
+    const CATS = [
+      { id: 'face',       label: 'FACE PRESET' },
+      { id: 'hair',       label: 'HAIR STYLE'  },
+      { id: 'facialHair', label: 'FACIAL HAIR' },
+      { id: 'skinTone',   label: 'SKIN TONE'   },
+      { id: 'eyeColor',   label: 'EYE COLOR'   },
+      { id: 'accessory',  label: 'ACCESSORY'   },
+    ] as const;
+    const TAB_X = SBX + 4, TAB_W = SBW - 8;
+    const TAB_Y0 = 48, TAB_H = 34, TAB_GAP = 4;
+    CATS.forEach((cat, i) => {
+      const ty = TAB_Y0 + i * (TAB_H + TAB_GAP);
+      const sel = this._cmpCategory === cat.id;
+      ctx.fillStyle = sel ? 'rgba(212,175,55,0.22)' : 'rgba(255,255,255,0.04)';
+      ctx.beginPath(); ctx.roundRect(TAB_X, ty, TAB_W, TAB_H, 3); ctx.fill();
+      ctx.strokeStyle = sel ? '#d4af37' : 'rgba(255,255,255,0.08)';
+      ctx.lineWidth = sel ? 1.5 : 1; ctx.stroke();
+      if (sel) { ctx.fillStyle = '#d4af37'; ctx.fillRect(TAB_X, ty + 4, 3, TAB_H - 8); }
+      ctx.fillStyle = sel ? '#FFE500' : 'rgba(255,255,255,0.55)';
+      ctx.font = sel ? 'bold 9px Arial' : '9px Arial'; ctx.textAlign = 'center';
+      ctx.fillText(cat.label, TAB_X + TAB_W / 2, ty + TAB_H / 2 + 4);
+    });
+    // Randomize button
+    const RND_Y = TAB_Y0 + CATS.length * (TAB_H + TAB_GAP) + 5;
+    ctx.fillStyle = 'rgba(90,50,200,0.20)';
+    ctx.beginPath(); ctx.roundRect(TAB_X, RND_Y, TAB_W, 26, 3); ctx.fill();
+    ctx.strokeStyle = 'rgba(140,80,255,0.40)'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = '#b090ff'; ctx.font = 'bold 9px Arial'; ctx.textAlign = 'center';
+    ctx.fillText('RANDOMIZE', TAB_X + TAB_W / 2, RND_Y + 17);
+    // Career player info (readonly)
+    const DIV_Y = RND_Y + 34;
+    ctx.fillStyle = 'rgba(255,255,255,0.10)'; ctx.fillRect(TAB_X, DIV_Y, TAB_W, 1);
+    ctx.fillStyle = 'rgba(255,229,0,0.40)'; ctx.font = 'bold 8px Arial'; ctx.textAlign = 'center';
+    ctx.fillText('YOUR PLAYER', TAB_X + TAB_W / 2, DIV_Y + 12);
+    const HSN_sb2 = ['Crew','Spikes','Side Part','Slick','Long','Buzz','Receding','Afro','Mohawk','Cornrows','Bold'];
+    const infoRows2 = [
+      { label: 'NAME', value: (s.careerCreateName || '\u2014').slice(0, 14) },
+      { label: 'POS',  value: s.careerCreatePos  || '\u2014' },
+      { label: 'HAIR', value: HSN_sb2[ap.hairIdx] ?? 'Crew' },
+      { label: 'TONE', value: `Tone ${ap.skinTone + 1}` },
+    ];
+    infoRows2.forEach(({ label, value }, i) => {
+      const iy = DIV_Y + 17 + i * 22;
+      ctx.fillStyle = 'rgba(255,255,255,0.04)'; ctx.fillRect(TAB_X, iy, TAB_W, 20);
+      ctx.fillStyle = 'rgba(255,255,255,0.28)'; ctx.font = '7px Arial'; ctx.textAlign = 'left';
+      ctx.fillText(label, TAB_X + 4, iy + 13);
+      ctx.fillStyle = '#dde8ff'; ctx.font = '9px Arial'; ctx.textAlign = 'center';
+      ctx.fillText(value, TAB_X + TAB_W / 2, iy + 13);
+      ctx.fillStyle = 'rgba(255,255,255,0.06)'; ctx.fillRect(TAB_X, iy + 20, TAB_W, 1);
+    });
+
+    // CENTER PANEL
+    const FACE_PRESETS2 = ['Default','Sharp','Strong Jaw','Round','Veteran','Athletic','Fierce','Classic'];
+    const HSN2 = ['Crew','Spikes','Side Part','Slick','Long','Buzz','Receding','Afro','Mohawk','Cornrows','Bold'];
+    const catLabels2: Record<string, string> = {
+      face:'FACE PRESET', hair:'HAIR STYLE', facialHair:'FACIAL HAIR',
+      skinTone:'SKIN TONE', eyeColor:'EYE COLOR', accessory:'ACCESSORY',
+    };
+    ctx.fillStyle = '#d4af37'; ctx.font = 'bold 10px Arial'; ctx.textAlign = 'left';
+    ctx.fillText(catLabels2[this._cmpCategory] ?? '', CNX + 8, 54);
+    ctx.fillStyle = 'rgba(212,175,55,0.28)'; ctx.fillRect(CNX + 4, 57, CNW - 8, 1);
+
+    const _dtb = (tx: number, ty: number, tw: number, th: number, sel: boolean) => {
+      if (sel) { ctx.strokeStyle = '#FFE500'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.roundRect(tx - 2, ty - 2, tw + 4, th + 4, 3); ctx.stroke(); }
+      else { ctx.strokeStyle = 'rgba(255,255,255,0.18)'; ctx.lineWidth = 1; ctx.strokeRect(tx, ty, tw, th); }
+    };
+    const _tlb = (text: string, tx: number, ty: number, tw: number, th: number, sel: boolean) => {
+      ctx.fillStyle = sel ? '#FFE500' : 'rgba(255,255,255,0.42)';
+      ctx.font = sel ? 'bold 8px Arial' : '8px Arial'; ctx.textAlign = 'center';
+      ctx.fillText(text, tx + tw / 2, ty + th + 12);
+    };
+
+    switch (this._cmpCategory) {
+      case 'face': {
+        const TW = 84, TH = 90, TSTRIDE = 109, GAP_Y = 24;
+        for (let fi = 0; fi < 8; fi++) {
+          const col = fi % 4, row = Math.floor(fi / 4);
+          const tx = CNX + col * TSTRIDE, ty = CNY0 + row * (TH + GAP_Y);
+          drawStaffPortrait(ctx, tx, ty, TW, TH, { ...ap, faceIdx: fi });
+          _dtb(tx, ty, TW, TH, ap.faceIdx === fi); _tlb(FACE_PRESETS2[fi] ?? '', tx, ty, TW, TH, ap.faceIdx === fi);
+        }
+        const EBCY = CNY0 + 2 * (TH + GAP_Y) + 20;
+        ctx.fillStyle = 'rgba(255,255,255,0.10)'; ctx.fillRect(CNX + 4, EBCY - 6, CNW - 8, 1);
+        ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.font = '8px Arial'; ctx.textAlign = 'left';
+        ctx.fillText('EYEBROW STYLE', CNX + 8, EBCY + 8);
+        ctx.fillStyle = 'rgba(255,255,255,0.06)'; ctx.beginPath(); ctx.roundRect(CNX + 4, EBCY + 12, CNW - 8, 22, 3); ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.12)'; ctx.lineWidth = 1; ctx.stroke();
+        ctx.fillStyle = '#9ab8f0'; ctx.font = 'bold 12px Arial'; ctx.textAlign = 'center';
+        ctx.fillText('\u25c4', CNX + 20, EBCY + 27);
+        ctx.fillStyle = '#eef'; ctx.font = 'bold 9px Arial';
+        ctx.fillText((EYEBROW_LABEL[ap.eyebrowStyle ?? 'natural']).toUpperCase(), CNX + CNW / 2, EBCY + 27);
+        ctx.fillStyle = '#9ab8f0'; ctx.font = 'bold 12px Arial'; ctx.fillText('\u25ba', CNX + CNW - 12, EBCY + 27);
+        break;
+      }
+      case 'hair': {
+        const TW = 60, TH = 76, TSTRIDE = 70, IX0 = CNX + 40;
+        for (let slot = 0; slot < 5; slot++) {
+          const hi = ((ap.hairIdx + slot - 2) % 11 + 11) % 11;
+          const tx = IX0 + slot * TSTRIDE, ty = CNY0;
+          drawStaffPortrait(ctx, tx, ty, TW, TH, { ...ap, hairIdx: hi });
+          _dtb(tx, ty, TW, TH, slot === 2); _tlb(HSN2[hi] ?? '', tx, ty, TW, TH, slot === 2);
+        }
+        ctx.fillStyle = '#9ab8f0'; ctx.font = 'bold 18px Arial'; ctx.textAlign = 'center';
+        ctx.fillText('\u25c4', CNX + 20, CNY0 + TH / 2 + 6); ctx.fillText('\u25ba', CNX + CNW - 14, CNY0 + TH / 2 + 6);
+        const dotY2 = CNY0 + TH + 22;
+        for (let d = 0; d < 11; d++) {
+          const dx = CNX + CNW / 2 + (d - 5) * 11;
+          ctx.fillStyle = d === ap.hairIdx ? '#FFE500' : 'rgba(255,255,255,0.25)';
+          ctx.beginPath(); ctx.arc(dx, dotY2, d === ap.hairIdx ? 3.5 : 2, 0, Math.PI * 2); ctx.fill();
+        }
+        const HCCY2 = CNY0 + TH + 42;
+        ctx.fillStyle = 'rgba(255,255,255,0.10)'; ctx.fillRect(CNX + 4, HCCY2 - 4, CNW - 8, 1);
+        if (ap.hairIdx === 10) {
+          ctx.fillStyle = 'rgba(255,255,255,0.28)'; ctx.font = '8px Arial'; ctx.textAlign = 'center';
+          ctx.fillText('SHAVED HEAD  \u00b7  No Hair Color', CNX + CNW / 2, HCCY2 + 22);
+        } else {
+          ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.font = '8px Arial'; ctx.textAlign = 'left';
+          ctx.fillText('HAIR COLOR', CNX + 8, HCCY2 + 8);
+          const hcLbl = STAFF_HAIR_COLOR_LABEL[ap.hairColor ?? 'brown'];
+          ctx.fillStyle = 'rgba(255,255,255,0.06)'; ctx.beginPath(); ctx.roundRect(CNX + 4, HCCY2 + 12, CNW - 8, 22, 3); ctx.fill();
+          ctx.strokeStyle = 'rgba(255,255,255,0.12)'; ctx.lineWidth = 1; ctx.stroke();
+          ctx.fillStyle = '#9ab8f0'; ctx.font = 'bold 12px Arial'; ctx.textAlign = 'center';
+          ctx.fillText('\u25c4', CNX + 20, HCCY2 + 27);
+          ctx.fillStyle = '#eef'; ctx.font = 'bold 9px Arial'; ctx.fillText(hcLbl.toUpperCase(), CNX + CNW / 2, HCCY2 + 27);
+          ctx.fillStyle = '#9ab8f0'; ctx.font = 'bold 12px Arial'; ctx.fillText('\u25ba', CNX + CNW - 12, HCCY2 + 27);
+        }
+        break;
+      }
+      case 'facialHair': {
+        const FACIAL_LIST2: FacialHair[] = ['none', 'goatee', 'beard', 'mustache', 'stubble'];
+        const FACIAL_LABELS2 = ['None', 'Goatee', 'Beard', 'Mustache', 'Stubble'];
+        const TW = 68, TH = 84, TSTRIDE = 81, FX0 = CNX + 10;
+        FACIAL_LIST2.forEach((fh, i) => {
+          const tx = FX0 + i * TSTRIDE, ty = CNY0;
+          drawStaffPortrait(ctx, tx, ty, TW, TH, { ...ap, facialHair: fh });
+          _dtb(tx, ty, TW, TH, ap.facialHair === fh); _tlb(FACIAL_LABELS2[i] ?? '', tx, ty, TW, TH, ap.facialHair === fh);
+        });
+        break;
+      }
+      case 'skinTone': {
+        const SKIN_HEX2 = ['#f5ddb9','#e8b984','#d49b6f','#b47a4a','#8a5430','#6b3e1e','#4a2810','#2e1808'];
+        const TW = 80, TH = 58, TSTRIDE = 110, SFX0 = CNX + 1;
+        for (let si = 0; si < 8; si++) {
+          const col = si % 4, row = Math.floor(si / 4);
+          const tx = SFX0 + col * TSTRIDE, ty = CNY0 + row * (TH + 34);
+          ctx.fillStyle = SKIN_HEX2[si] ?? '#888'; ctx.beginPath(); ctx.roundRect(tx, ty, TW, TH, 4); ctx.fill();
+          if (ap.skinTone === si) {
+            ctx.strokeStyle = '#FFE500'; ctx.lineWidth = 3; ctx.beginPath(); ctx.roundRect(tx - 2, ty - 2, TW + 4, TH + 4, 5); ctx.stroke();
+            ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.beginPath(); ctx.arc(tx + TW / 2, ty + TH / 2, 12, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = '#FFE500'; ctx.font = 'bold 13px Arial'; ctx.textAlign = 'center'; ctx.fillText('\u2713', tx + TW / 2, ty + TH / 2 + 5);
+          } else { ctx.strokeStyle = 'rgba(255,255,255,0.20)'; ctx.lineWidth = 1; ctx.strokeRect(tx, ty, TW, TH); }
+          ctx.fillStyle = ap.skinTone === si ? '#FFE500' : 'rgba(255,255,255,0.40)';
+          ctx.font = ap.skinTone === si ? 'bold 8px Arial' : '8px Arial'; ctx.textAlign = 'center';
+          ctx.fillText(`Tone ${si + 1}`, tx + TW / 2, ty + TH + 14);
+        }
+        break;
+      }
+      case 'eyeColor': {
+        const EYE_LIST2: StaffEyeColor[] = ['brown', 'blue', 'green', 'hazel', 'gray', 'amber'];
+        const EYE_HEX2: Record<StaffEyeColor, string> = { brown:'#5a3010', blue:'#2a68c8', green:'#286838', hazel:'#8a6828', gray:'#7a8898', amber:'#c88020' };
+        const EYE_LABELS2: Record<StaffEyeColor, string> = { brown:'Brown', blue:'Blue', green:'Green', hazel:'Hazel', gray:'Gray', amber:'Amber' };
+        const TW = 58, TH = 74, TSTRIDE = 70, EFX0 = CNX + 3;
+        EYE_LIST2.forEach((ec, i) => {
+          const tx = EFX0 + i * TSTRIDE, ty = CNY0;
+          ctx.fillStyle = (ap.eyeColor ?? 'brown') === ec ? 'rgba(212,175,55,0.18)' : 'rgba(255,255,255,0.05)';
+          ctx.beginPath(); ctx.roundRect(tx, ty, TW, TH, 4); ctx.fill();
+          ctx.strokeStyle = (ap.eyeColor ?? 'brown') === ec ? '#FFE500' : 'rgba(255,255,255,0.12)';
+          ctx.lineWidth = (ap.eyeColor ?? 'brown') === ec ? 2 : 1; ctx.stroke();
+          const ecx = tx + TW / 2, ecy = ty + TH * 0.43;
+          ctx.fillStyle = '#f0e8d8'; ctx.beginPath(); ctx.ellipse(ecx, ecy, 17, 11, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.lineWidth = 1; ctx.stroke();
+          ctx.fillStyle = EYE_HEX2[ec]; ctx.beginPath(); ctx.arc(ecx, ecy, 7.5, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#000'; ctx.beginPath(); ctx.arc(ecx, ecy, 3, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = 'rgba(255,255,255,0.70)'; ctx.beginPath(); ctx.arc(ecx + 2, ecy - 2, 1.5, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = (ap.eyeColor ?? 'brown') === ec ? '#FFE500' : 'rgba(255,255,255,0.45)';
+          ctx.font = (ap.eyeColor ?? 'brown') === ec ? 'bold 8px Arial' : '8px Arial'; ctx.textAlign = 'center';
+          ctx.fillText(EYE_LABELS2[ec], tx + TW / 2, ty + TH - 5);
+        });
+        break;
+      }
+      case 'accessory': {
+        const ACC_LIST2: StaffAccessory[] = ['none', 'glasses', 'sunglasses', 'visor', 'cap', 'headset'];
+        const ACC_LABELS2 = ['None', 'Glasses', 'Sunglasses', 'Visor', 'Cap', 'Headset'];
+        const TW = 58, TH = 74, TSTRIDE = 70, AFX0 = CNX + 3;
+        ACC_LIST2.forEach((acc, i) => {
+          const tx = AFX0 + i * TSTRIDE, ty = CNY0;
+          drawStaffPortrait(ctx, tx, ty, TW, TH, { ...ap, accessory: acc });
+          _dtb(tx, ty, TW, TH, (ap.accessory ?? 'none') === acc); _tlb(ACC_LABELS2[i] ?? '', tx, ty, TW, TH, (ap.accessory ?? 'none') === acc);
+        });
+        break;
+      }
+    }
+
+    // RIGHT PANEL: live portrait
+    const RPV_X = RPX + 14, RPV_Y = 52, RPV_W = 152, RPV_H = 192;
+    ctx.fillStyle = 'rgba(0,0,0,0.30)'; ctx.fillRect(RPV_X - 4, RPV_Y - 20, RPV_W + 8, RPV_H + 30);
+    ctx.fillStyle = 'rgba(40,160,70,0.30)'; ctx.beginPath(); ctx.roundRect(RPV_X - 4, RPV_Y - 20, RPV_W + 8, 14, [4, 4, 0, 0]); ctx.fill();
+    ctx.fillStyle = '#50e890'; ctx.font = 'bold 8px Arial'; ctx.textAlign = 'center';
+    ctx.fillText('FACE VISIBLE', RPV_X + RPV_W / 2, RPV_Y - 8);
+    ctx.strokeStyle = 'rgba(212,175,55,0.50)'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.roundRect(RPV_X - 4, RPV_Y - 20, RPV_W + 8, RPV_H + 30, 4); ctx.stroke();
+    drawPlayerPortrait(ctx, RPV_X, RPV_Y, RPV_W, RPV_H, ap, false);
+
+    const CARD_Y2 = RPV_Y + RPV_H + 14;
+    ctx.fillStyle = 'rgba(0,0,0,0.28)'; ctx.fillRect(RPV_X - 4, CARD_Y2, RPV_W + 8, 62);
+    ctx.strokeStyle = 'rgba(255,255,255,0.10)'; ctx.lineWidth = 1; ctx.strokeRect(RPV_X - 4, CARD_Y2, RPV_W + 8, 62);
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 11px Arial'; ctx.textAlign = 'center';
+    ctx.fillText((s.careerCreateName || 'YOUR PLAYER').toUpperCase().slice(0, 16), RPV_X + RPV_W / 2, CARD_Y2 + 16);
+    ctx.fillStyle = '#FFE500'; ctx.font = '9px Arial';
+    ctx.fillText(`${s.careerCreatePos}  \u00b7  ${s.careerCreateArch}`, RPV_X + RPV_W / 2, CARD_Y2 + 31);
+    ctx.fillStyle = 'rgba(255,255,255,0.30)'; ctx.font = '8px Arial';
+    const HSN_r2 = ['Crew','Spikes','Side Part','Slick','Long','Buzz','Receding','Afro','Mohawk','Cornrows','Bold'];
+    ctx.fillText(`${HSN_r2[ap.hairIdx] ?? 'Crew'}  \u00b7  Tone ${ap.skinTone + 1}`, RPV_X + RPV_W / 2, CARD_Y2 + 46);
+
+    const HELM_Y2 = CARD_Y2 + 68;
+    ctx.fillStyle = this._cmpHelmet ? 'rgba(80,120,180,0.22)' : 'rgba(255,255,255,0.05)';
+    ctx.beginPath(); ctx.roundRect(RPV_X - 4, HELM_Y2, RPV_W + 8, 22, 3); ctx.fill();
+    ctx.strokeStyle = this._cmpHelmet ? 'rgba(80,160,220,0.5)' : 'rgba(255,255,255,0.12)'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = this._cmpHelmet ? '#80c8f0' : 'rgba(255,255,255,0.38)'; ctx.font = 'bold 8px Arial';
+    ctx.fillText(this._cmpHelmet ? 'REMOVE HELMET' : 'PREVIEW WITH HELMET', RPV_X + RPV_W / 2, HELM_Y2 + 15);
+    ctx.fillStyle = 'rgba(255,255,255,0.16)'; ctx.font = '7px Arial';
+    ctx.fillText('Appearance does not affect ratings', RPV_X + RPV_W / 2, 488);
+
+    // BOTTOM BUTTONS
+    ctx.fillStyle = 'rgba(255,255,255,0.07)';
+    ctx.beginPath(); ctx.roundRect(14, BTN_Y, 150, BTN_H, 4); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.18)'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.65)'; ctx.font = 'bold 10px Arial'; ctx.textAlign = 'center';
+    ctx.fillText('\u25c4 BACK  \u00b7  DNA', 14 + 75, BTN_Y + 18);
+
+    ctx.fillStyle = 'rgba(212,175,55,0.25)';
+    ctx.beginPath(); ctx.roundRect(CW - 250, BTN_Y, 236, BTN_H, 4); ctx.fill();
+    ctx.strokeStyle = '#d4af37'; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.fillStyle = '#FFE500'; ctx.font = 'bold 11px Arial';
+    ctx.fillText('CHOOSE TEAM  \u25ba', CW - 250 + 118, BTN_Y + 18);
+  }
+
+  private _checkCareerCreateStepAppearance(mx: number, my: number): void {
+    const s = this.state;
+    if (!this._cmpData.appearance) {
+      this._cmpData = { ...this._cmpData, appearance: defaultStaffAppearance() };
+    }
+    const ap = this._cmpData.appearance!;
+
+    const SBX = 6, SBW = 184, CNX = 196, CNW = 412, RPX = 614;
+    const CNY0 = 68, BTN_Y = 498, BTN_H = 28;
+    const TAB_X = SBX + 4, TAB_W = SBW - 8;
+    const TAB_Y0 = 48, TAB_H = 34, TAB_GAP = 4;
+    const RND_Y = TAB_Y0 + 6 * (TAB_H + TAB_GAP) + 5;
+
+    // Category tabs
+    const CATS = ['face', 'hair', 'facialHair', 'skinTone', 'eyeColor', 'accessory'] as const;
+    for (let i = 0; i < CATS.length; i++) {
+      const ty = TAB_Y0 + i * (TAB_H + TAB_GAP);
+      if (mx >= TAB_X && mx <= TAB_X + TAB_W && my >= ty && my <= ty + TAB_H) {
+        this._cmpCategory = CATS[i]!; return;
+      }
+    }
+    // Randomize
+    if (mx >= TAB_X && mx <= TAB_X + TAB_W && my >= RND_Y && my <= RND_Y + 26) {
+      ap.faceIdx      = Math.floor(Math.random() * 8);
+      ap.skinTone     = Math.floor(Math.random() * 8);
+      ap.hairIdx      = Math.floor(Math.random() * 11);
+      ap.hairColor    = STAFF_HAIR_COLORS[Math.floor(Math.random() * STAFF_HAIR_COLORS.length)]!;
+      ap.facialHair   = FACIAL_HAIRS[Math.floor(Math.random() * FACIAL_HAIRS.length)]!;
+      ap.eyeColor     = STAFF_EYE_COLORS[Math.floor(Math.random() * STAFF_EYE_COLORS.length)]!;
+      ap.eyebrowStyle = EYEBROW_STYLES[Math.floor(Math.random() * EYEBROW_STYLES.length)]!;
+      ap.accessory    = ACCESSORIES[Math.floor(Math.random() * ACCESSORIES.length)]!;
+      this._cmpData   = { ...this._cmpData, appearance: { ...ap } }; return;
+    }
+
+    // Center panel
+    if (mx >= CNX && mx <= CNX + CNW) {
+      switch (this._cmpCategory) {
+        case 'face': {
+          const TW = 84, TH = 90, TSTRIDE = 109, GAP_Y = 24;
+          for (let fi = 0; fi < 8; fi++) {
+            const col = fi % 4, row = Math.floor(fi / 4);
+            const tx = CNX + col * TSTRIDE, ty = CNY0 + row * (TH + GAP_Y);
+            if (mx >= tx && mx <= tx + TW && my >= ty && my <= ty + TH) { ap.faceIdx = fi; this._cmpData = { ...this._cmpData, appearance: { ...ap } }; return; }
+          }
+          const EBCY = CNY0 + 2 * (TH + GAP_Y) + 20;
+          if (my >= EBCY + 12 && my <= EBCY + 34) {
+            const isNext = mx >= CNX + CNW - 30, isPrev = mx <= CNX + 30;
+            if (isNext || isPrev) { ap.eyebrowStyle = staffCycle(EYEBROW_STYLES, (ap.eyebrowStyle ?? 'natural') as StaffEyebrowStyle, (isNext ? 1 : -1) as 1 | -1); this._cmpData = { ...this._cmpData, appearance: { ...ap } }; return; }
+          }
+          break;
+        }
+        case 'hair': {
+          const TW = 60, TH = 76, TSTRIDE = 70, IX0 = CNX + 40;
+          if (my >= CNY0 && my <= CNY0 + TH) {
+            if (mx <= CNX + 38) { ap.hairIdx = (ap.hairIdx - 1 + 11) % 11; this._cmpData = { ...this._cmpData, appearance: { ...ap } }; return; }
+            if (mx >= CNX + CNW - 28) { ap.hairIdx = (ap.hairIdx + 1) % 11; this._cmpData = { ...this._cmpData, appearance: { ...ap } }; return; }
+            for (let slot = 0; slot < 5; slot++) {
+              const tx = IX0 + slot * TSTRIDE;
+              if (mx >= tx && mx <= tx + TW) { ap.hairIdx = ((ap.hairIdx + slot - 2) % 11 + 11) % 11; this._cmpData = { ...this._cmpData, appearance: { ...ap } }; return; }
+            }
+          }
+          if (ap.hairIdx !== 10) {
+            const HCCY = CNY0 + TH + 42;
+            if (my >= HCCY + 12 && my <= HCCY + 34) {
+              const isNext = mx >= CNX + CNW - 30, isPrev = mx <= CNX + 30;
+              if (isNext || isPrev) { ap.hairColor = staffCycle(STAFF_HAIR_COLORS, (ap.hairColor ?? 'brown') as StaffHairColor, (isNext ? 1 : -1) as 1 | -1); this._cmpData = { ...this._cmpData, appearance: { ...ap } }; return; }
+            }
+          }
+          break;
+        }
+        case 'facialHair': {
+          const FACIAL_LIST3: FacialHair[] = ['none', 'goatee', 'beard', 'mustache', 'stubble'];
+          const TW = 68, TH = 84, TSTRIDE = 81, FX0 = CNX + 10;
+          for (let i = 0; i < FACIAL_LIST3.length; i++) {
+            const tx = FX0 + i * TSTRIDE;
+            if (mx >= tx && mx <= tx + TW && my >= CNY0 && my <= CNY0 + TH) { ap.facialHair = FACIAL_LIST3[i]!; this._cmpData = { ...this._cmpData, appearance: { ...ap } }; return; }
+          }
+          break;
+        }
+        case 'skinTone': {
+          const TW = 80, TH = 58, TSTRIDE = 110, SFX0 = CNX + 1;
+          for (let si = 0; si < 8; si++) {
+            const col = si % 4, row = Math.floor(si / 4);
+            const tx = SFX0 + col * TSTRIDE, ty = CNY0 + row * (TH + 34);
+            if (mx >= tx && mx <= tx + TW && my >= ty && my <= ty + TH) { ap.skinTone = si; this._cmpData = { ...this._cmpData, appearance: { ...ap } }; return; }
+          }
+          break;
+        }
+        case 'eyeColor': {
+          const EYE_LIST3: StaffEyeColor[] = ['brown', 'blue', 'green', 'hazel', 'gray', 'amber'];
+          const TW = 58, TH = 74, TSTRIDE = 70, EFX0 = CNX + 3;
+          for (let i = 0; i < EYE_LIST3.length; i++) {
+            const tx = EFX0 + i * TSTRIDE;
+            if (mx >= tx && mx <= tx + TW && my >= CNY0 && my <= CNY0 + TH) { ap.eyeColor = EYE_LIST3[i]!; this._cmpData = { ...this._cmpData, appearance: { ...ap } }; return; }
+          }
+          break;
+        }
+        case 'accessory': {
+          const ACC_LIST3: StaffAccessory[] = ['none', 'glasses', 'sunglasses', 'visor', 'cap', 'headset'];
+          const TW = 58, TH = 74, TSTRIDE = 70, AFX0 = CNX + 3;
+          for (let i = 0; i < ACC_LIST3.length; i++) {
+            const tx = AFX0 + i * TSTRIDE;
+            if (mx >= tx && mx <= tx + TW && my >= CNY0 && my <= CNY0 + TH) { ap.accessory = ACC_LIST3[i]!; this._cmpData = { ...this._cmpData, appearance: { ...ap } }; return; }
+          }
+          break;
+        }
+      }
+    }
+
+    // Right panel: helmet toggle
+    const RPV_X = RPX + 14, RPV_Y = 52, RPV_W = 152, RPV_H = 192;
+    const HELM_Y3 = RPV_Y + RPV_H + 14 + 68;
+    if (mx >= RPV_X - 4 && mx <= RPV_X + RPV_W + 4 && my >= HELM_Y3 && my <= HELM_Y3 + 22) {
+      this._cmpHelmet = !this._cmpHelmet; return;
+    }
+
+    // BACK → DNA (step 2)
+    if (mx >= 14 && mx <= 164 && my >= BTN_Y && my <= BTN_Y + BTN_H) {
+      s.careerCreateStep = 2; return;
+    }
+
+    // NEXT → Team Select (step 4)
+    if (mx >= CW - 250 && mx <= CW - 14 && my >= BTN_Y && my <= BTN_Y + BTN_H) {
+      if (!s.careerAppearanceDraft) {
+        s.careerAppearanceDraft = defaultAppearance(s.careerCreatePos, s.careerCreateName.trim());
+      }
+      if (!s.careerBiographyDraft) {
+        const team = TEAMS[s.careerCreateTeamIdx]!;
+        s.careerBiographyDraft = defaultBiography(team.abbr);
+      }
+      s.careerCreateStep = 4;
+    }
+  }
+
   // ── STEP 2: Team + Confirm ────────────────────────────────────────────────
   private _rCareerCreateStep2() {
     const ctx = this.ctx, s = this.state, cx = CW / 2;
-    this._rWizardHeader("BUILD YOUR PLAYER", "STEP 4 OF 6  ·  TEAM SELECT");
-    this._rWizardDots(3);
+    this._rWizardHeader("BUILD YOUR PLAYER", "STEP 5 OF 6  ·  TEAM SELECT");
+    this._rWizardDots(4);
 
     const pos = s.careerCreatePos;
     const baseA = baseAttrForPos(pos);
@@ -20070,10 +20497,14 @@ export class GameEngine {
     const step = this.state.careerCreateStep;
     if (step === 0) { this._checkCareerCreateStep0(mx, my); return; }
     if (step === 1) { this._checkCareerCreateStep1(mx, my); return; }
-    if (step === 2) { this._checkCareerCreateStepDNA(mx, my); return; }   // NEW
-    if (step === 3) { this._checkCareerCreateStep2(mx, my); return; }     // Team
-    if (step === 4) { this._checkCareerCreateStep3(mx, my); return; }     // Appearance
-    this._checkCareerCreateStep4(mx, my);                                  // Biography
+    if (step === 2) { this._checkCareerCreateStepDNA(mx, my); return; }
+    if (step === 3) { this._checkCareerCreateStepAppearance(mx, my); return; } // NEW 3-panel
+    if (step === 4) {
+      if (this.state.careerEditingExisting) this._checkCareerCreateStep3(mx, my);
+      else this._checkCareerCreateStep2(mx, my);
+      return;
+    }
+    this._checkCareerCreateStep4(mx, my); // Biography
   }
 
   private _checkCareerCreateStep0(mx: number, my: number) {
@@ -20237,8 +20668,8 @@ export class GameEngine {
 
   private _checkCareerCreateStep2(mx: number, my: number) {
     const s = this.state, cx = CW / 2;
-    if (mx > 14 && mx < 94 && my > 12 && my < 40) { s.careerCreateStep = 2; return; }
-    if (mx > 18 && mx < 168 && my > CH - 62 && my < CH - 16) { s.careerCreateStep = 2; return; }
+    if (mx > 14 && mx < 94 && my > 12 && my < 40) { s.careerCreateStep = 3; return; }
+    if (mx > 18 && mx < 168 && my > CH - 62 && my < CH - 16) { s.careerCreateStep = 3; return; }
 
     // Team arrows
     const tcW = 370, tcX = 18, tcY = 78;
@@ -20249,14 +20680,10 @@ export class GameEngine {
         s.careerCreateTeamIdx = (s.careerCreateTeamIdx + 1) % TEAMS.length;
     }
 
-    // NEXT → STEP 3 (Appearance)
+    // NEXT → STEP 6 (Biography)
     const cbW = 440, cbH = 46, cbX = cx - cbW / 2, cbY = CH - 62;
     if (mx > cbX && mx < cbX + cbW && my > cbY && my < cbY + cbH) {
       if (s.careerCreateName.trim().length < 2) return;
-      // Initialise drafts if not already set (i.e. fresh wizard, not coming back from later step)
-      if (!s.careerAppearanceDraft) {
-        s.careerAppearanceDraft = defaultAppearance(s.careerCreatePos, s.careerCreateName.trim());
-      }
       if (!s.careerBiographyDraft) {
         const team = TEAMS[s.careerCreateTeamIdx]!;
         s.careerBiographyDraft = defaultBiography(team.abbr);
@@ -20264,9 +20691,7 @@ export class GameEngine {
       // Sync biography favoriteTeam to currently picked team if user changed teams
       const team = TEAMS[s.careerCreateTeamIdx]!;
       s.careerBiographyDraft.favoriteTeam = team.abbr;
-      s.careerAppearanceTab = 'identity';
-      s.careerEditingField = '';
-      s.careerCreateStep = 4;
+      s.careerCreateStep = 5;
     }
   }
 
