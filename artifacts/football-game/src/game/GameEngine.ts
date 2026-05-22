@@ -17149,20 +17149,45 @@ export class GameEngine {
 
     // ── LEFT: Portrait panel ───────────────────────────────────────────────
     const pvX = 24, pvY = 78, pvW = 144, pvH = 182;
-    ctx.strokeStyle = 'rgba(212,175,55,0.45)'; ctx.lineWidth = 1.5;
+    // Portrait frame — gold when face visible, steel when helmet on
+    const frameColor = this._cmpHelmet ? 'rgba(120,140,160,0.55)' : 'rgba(212,175,55,0.55)';
+    ctx.strokeStyle = frameColor; ctx.lineWidth = 1.5;
     ctx.beginPath(); ctx.roundRect(pvX - 4, pvY - 18, pvW + 8, pvH + 30, 5); ctx.stroke();
     ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fill();
-    ctx.fillStyle = 'rgba(255,229,0,0.6)'; ctx.font = 'bold 8px Arial'; ctx.textAlign = 'center';
-    ctx.fillText('LIVE PREVIEW', pvX + pvW / 2, pvY - 4);
+
+    // Label above portrait — shows mode
+    if (!this._cmpHelmet) {
+      // Green "face visible" badge
+      ctx.fillStyle = 'rgba(50,180,80,0.28)';
+      ctx.beginPath(); ctx.roundRect(pvX - 4, pvY - 18, pvW + 8, 14, [5, 5, 0, 0]); ctx.fill();
+      ctx.fillStyle = '#50e890'; ctx.font = 'bold 8px Arial'; ctx.textAlign = 'center';
+      ctx.fillText('FACE VISIBLE', pvX + pvW / 2, pvY - 6);
+    } else {
+      ctx.fillStyle = 'rgba(80,120,160,0.28)';
+      ctx.beginPath(); ctx.roundRect(pvX - 4, pvY - 18, pvW + 8, 14, [5, 5, 0, 0]); ctx.fill();
+      ctx.fillStyle = '#80b8e0'; ctx.font = 'bold 8px Arial'; ctx.textAlign = 'center';
+      ctx.fillText('HELMET PREVIEW', pvX + pvW / 2, pvY - 6);
+    }
+
     drawPlayerPortrait(ctx, pvX, pvY, pvW, pvH, ap, this._cmpHelmet);
 
-    // Helmet toggle
+    // Helmet toggle — shows what clicking will DO (not current state)
     const htX = pvX, htY = pvY + pvH + 8, htW = pvW, htH = 22;
-    ctx.fillStyle = this._cmpHelmet ? 'rgba(212,175,55,0.22)' : 'rgba(255,255,255,0.07)';
-    ctx.beginPath(); ctx.roundRect(htX, htY, htW, htH, 4); ctx.fill();
-    ctx.strokeStyle = this._cmpHelmet ? '#d4af37' : 'rgba(255,255,255,0.18)'; ctx.lineWidth = 1; ctx.stroke();
-    ctx.fillStyle = this._cmpHelmet ? '#FFE500' : 'rgba(255,255,255,0.55)'; ctx.font = 'bold 9px Arial'; ctx.textAlign = 'center';
-    ctx.fillText(`HELMET: ${this._cmpHelmet ? 'ON' : 'OFF'}`, htX + htW / 2, htY + 15);
+    if (this._cmpHelmet) {
+      // Currently showing helmet → clicking removes it
+      ctx.fillStyle = 'rgba(80,120,180,0.22)';
+      ctx.beginPath(); ctx.roundRect(htX, htY, htW, htH, 4); ctx.fill();
+      ctx.strokeStyle = 'rgba(80,160,220,0.5)'; ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = '#80c8f0'; ctx.font = 'bold 9px Arial'; ctx.textAlign = 'center';
+      ctx.fillText('REMOVE HELMET', htX + htW / 2, htY + 15);
+    } else {
+      // Currently showing face → clicking adds helmet
+      ctx.fillStyle = 'rgba(255,255,255,0.06)';
+      ctx.beginPath(); ctx.roundRect(htX, htY, htW, htH, 4); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.16)'; ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,0.45)'; ctx.font = 'bold 9px Arial'; ctx.textAlign = 'center';
+      ctx.fillText('PREVIEW WITH HELMET', htX + htW / 2, htY + 15);
+    }
 
     // Name/pos display under toggle
     const fn = this._cmpData.firstName, ln = this._cmpData.lastName;
