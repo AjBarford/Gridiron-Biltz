@@ -1710,6 +1710,12 @@ export class GameEngine {
       if (dist < closestDist) { closestDist = dist; closest = p; }
     }
     if (closest) {
+      // Career lock: never let a tap-switch override the locked player.
+      const _s = this.state;
+      if (_s.careerGameActive && !_s.careerSimulating && _s.careerLockedPlayerId) {
+        const _locked = this.players.find(p => p.id === _s.careerLockedPlayerId);
+        if (_locked && _locked.id !== closest.id) return false; // reject tap to wrong player
+      }
       this.players.forEach(p => { p.isUserControlled = false; });
       closest.isUserControlled = true;
       return true;
@@ -1942,14 +1948,16 @@ export class GameEngine {
       "Hall of Fame",
     ];
     s.difficulty = diffs[s.selectedDifficulty];
-    // Sync indices FROM the displayed team objects — whatever match_prep is showing
-    // is the source of truth, not stale defaults from initState.
+    // Sync indices FROM the displayed team objects — whatever match_prep / career_pregame
+    // set is the source of truth.  For synthetic career teams (HS / College) that are
+    // NOT in the TEAMS array the lookup returns -1 — in that case we leave homeTeam /
+    // awayTeam untouched so the broadcast shows the correct team, not the NFL default.
     const _ti1 = TEAMS.findIndex(t => t.abbr === s.homeTeam.abbr);
     const _ti2 = TEAMS.findIndex(t => t.abbr === s.awayTeam.abbr);
-    if (_ti1 >= 0) s.selectedTeam1 = _ti1;
-    if (_ti2 >= 0) s.selectedTeam2 = _ti2;
-    s.homeTeam = TEAMS[s.selectedTeam1]!;
-    s.awayTeam = TEAMS[s.selectedTeam2]!;
+    if (_ti1 >= 0) { s.selectedTeam1 = _ti1; s.homeTeam = TEAMS[_ti1]!; }
+    // else: s.homeTeam already holds the synthetic career team — keep it
+    if (_ti2 >= 0) { s.selectedTeam2 = _ti2; s.awayTeam = TEAMS[_ti2]!; }
+    // else: s.awayTeam already holds the synthetic career team — keep it
     s.homeScore = 0;
     s.awayScore = 0;
     s.quarter = 1;
@@ -3980,7 +3988,15 @@ export class GameEngine {
       QB.isUserControlled = false;
       RB.isCarrier = true;
       RB.routeActive = false;
-      if (userOnOffense) RB.isUserControlled = true;
+      if (userOnOffense) {
+        // Career lock: only hand control to RB when the career player IS the RB,
+        // or when there is no career game active, or when in ghost-sim mode.
+        const _st    = this.state;
+        const _carPos = _st.careerGameActive ? (_st.activeCareer?.position ?? '') : '';
+        const _giveRB = !_st.careerGameActive || _carPos === 'RB' || _st.careerSimulating;
+        if (_giveRB) RB.isUserControlled = true;
+        // QB/WR/TE/OL career: player stays on field but RB is AI-controlled.
+      }
       this.ball.carrier = RB;
     }
     this.state.phase = "live";
@@ -4748,7 +4764,15 @@ export class GameEngine {
 
         if (Math.random() < catchProb) {
           bestRec.isCarrier = true;
-          bestRec.isUserControlled = userOnOffense;
+          // Career lock: only give user control to the receiver when career pos
+          // is a receiving role (WR / TE / RB), in sim-ghost mode, or no career.
+          {
+            const _recRoles = ['WR','TE','RB'];
+            const _carPos   = s.careerGameActive ? (s.activeCareer?.position ?? '') : '';
+            const _giveRec  = userOnOffense &&
+              (!s.careerGameActive || _recRoles.includes(_carPos) || s.careerSimulating);
+            bestRec.isUserControlled = _giveRec;
+          }
           this.ball.carrier = bestRec;
           this.ball.inFlight = false;
           this.ball.landed = false;
@@ -4952,7 +4976,22 @@ export class GameEngine {
     defender.isCarrier = true;
     defender.isOffense = true;
     defender.facingRight = false;
-    defender.isUserControlled = !userOnOffense;
+    // Career lock: only hand control to this specific defender when career pos
+    // is a defensive role, in sim-ghost mode, or no career active.
+    {
+      const _defRoles = ['DL','DE','LB','CB','S'];
+      const _carPos   = s.careerGameActive ? (s.activeCareer?.position ?? '') : '';
+      const _giveDef  = !userOnOffense &&
+        (!s.careerGameActive || _defRoles.includes(_carPos) || s.careerSimulating);
+      defender.isUserControlled = _giveDef;
+      // If career defensive player, re-lock to the actual career player after INT
+      if (s.careerGameActive && _defRoles.includes(_carPos) && !s.careerSimulating) {
+        this.players.forEach(p => { p.isUserControlled = false; });
+        const _carPlayer = this.players.find(p => p.id === s.careerLockedPlayerId);
+        if (_carPlayer) { _carPlayer.isUserControlled = true; defender.isUserControlled = false; }
+        else defender.isUserControlled = _giveDef;
+      }
+    }
     this.ball.inFlight = false;
     this.ball.landed = false;
     this.ball.carrier = defender;
@@ -12018,6 +12057,13 @@ export class GameEngine {
 
   // Switch user-controlled defender (Tab key) — picks defender CLOSEST TO BALL
   private switchDefender() {
+    const s = this.state;
+    // Career lock: if the user has a locked defensive player, never switch away.
+    if (s.careerGameActive && !s.careerSimulating && s.careerLockedPlayerId) {
+      const _defRoles = ['DL','DE','LB','CB','S'];
+      const _carPos   = s.activeCareer?.position ?? '';
+      if (_defRoles.includes(_carPos)) return;  // keep lock, ignore Tab
+    }
     const defs = this.players.filter((p) => !p.isOffense && !p.isTackled);
     if (defs.length === 0) return;
     const cur = defs.find((p) => p.isUserControlled);
