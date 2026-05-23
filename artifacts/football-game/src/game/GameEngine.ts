@@ -1892,6 +1892,12 @@ export class GameEngine {
       careerGameObjectives: [],
       careerPostgameReport: null,
       careerTrustDelta: 0,
+      // ── Coach AI Depth Chart (Step 2) ──
+      careerFatigue: 0,
+      careerSnapCount: 0,
+      careerSubPlays: 0,
+      careerCoachMessage: '',
+      careerCoachMsgTimer: 0,
       playClock: 25,
       delayOfGameFlag: false,
       broadcastScene: 0,
@@ -2421,6 +2427,19 @@ export class GameEngine {
     // Called after the standard assignment so we start from a known state.
     if (s.careerGameActive && s.activeCareer) {
       this._lockCareerPlayer();
+      // Coach AI (Step 2): track snap count + accumulate fatigue when on field
+      if (!s.careerSimulating) {
+        s.careerSnapCount++;
+        const _fPos = s.activeCareer.position;
+        const _fAdd = ['DL','DE','LB','EDGE','DT','OLB','MLB'].includes(_fPos) ? 12
+                    : ['QB','RB','TE','OT','G','C'].includes(_fPos)              ? 10 : 8;
+        s.careerFatigue = Math.min(100, s.careerFatigue + _fAdd);
+      } else {
+        // Resting: partial per-play recovery
+        s.careerFatigue = Math.max(0, s.careerFatigue - 7);
+        // Tick down coach message timer (1 unit per play)
+        if (s.careerCoachMsgTimer > 0) s.careerCoachMsgTimer = Math.max(0, s.careerCoachMsgTimer - 1);
+      }
     }
     this.ball = this.mkBall(QB.x, QB.y);
     this.ball.carrier = QB;
@@ -5268,6 +5287,8 @@ export class GameEngine {
         return;
       }
       if (s.quarter === 3) {
+        // Career AI: halftime = major fatigue recovery
+        if (s.careerGameActive) s.careerFatigue = Math.max(0, s.careerFatigue - 35);
         s.kickingTeam = s.kickingTeam === "home" ? "away" : "home";
         s.possession = s.kickingTeam === "home" ? "away" : "home";
         s.down = 1;
@@ -5361,6 +5382,8 @@ export class GameEngine {
       s.heatCheckTeam = null;
       s.heatCheckTimer = 0;
     }
+    // Career AI: possession change = brief sideline rest, partial fatigue recovery
+    if (s.careerGameActive) s.careerFatigue = Math.max(0, s.careerFatigue - 10);
     s.possession = s.possession === "home" ? "away" : "home";
     s.fieldPosition = clamp(100 - s.fieldPosition, 5, 95);
     s.down = 1;
@@ -22601,8 +22624,9 @@ export class GameEngine {
 
   /**
    * Lock user control to the career player in the current play's lineup.
-   * When the career player is off-field (e.g. WR when defense has the ball),
-   * sets careerSimulating = true and hands ghost control to QB / LB.
+   * Coach AI Depth Chart (Step 2): enforces snap limits and fatigue-based subs.
+   * When the career player is off-field or resting, sets careerSimulating = true
+   * and hands ghost control to QB / LB so the game runs normally.
    */
   private _lockCareerPlayer(): void {
     const s = this.state;
@@ -22616,6 +22640,56 @@ export class GameEngine {
 
     this.players.forEach(p => { p.isUserControlled = false; });
 
+    // Helper: put ghost control on QB (offense) or LB/S (defense) for sim plays
+    const _ghostControl = () => {
+      if (userOnOffense) {
+        const qb = this.players.find(p => p.isOffense && p.role === 'QB');
+        if (qb) { qb.isUserControlled = true; s.careerLockedPlayerId = qb.id; }
+      } else {
+        const lb = this.players.find(p => !p.isOffense && (p.role === 'LB' || p.role === 'S'));
+        if (lb) { lb.isUserControlled = true; s.careerLockedPlayerId = lb.id; }
+      }
+    };
+
+    // ── Coach AI: snap-limit + fatigue substitution ──────────────────────────
+    // Snap limits per depth role (out of ~40 total game plays)
+    const _snapLimits: Record<string, number> = {
+      practice_squad: 4, third_string: 10, backup: 20, starter: 32, captain: 40,
+    };
+    const _snapLimit  = _snapLimits[career.depthChartRole ?? 'third_string'] ?? 10;
+    const _overSnaps  = s.careerSnapCount >= _snapLimit;
+    const _tiredOut   = s.careerFatigue >= 78;
+    const firstName   = career.firstName ?? career.playerName.split(' ')[0] ?? 'Player';
+
+    // Active forced rest — decrement rest counter and keep simming this play
+    if (s.careerSubPlays > 0) {
+      s.careerSubPlays--;
+      s.careerSimulating  = true;
+      s.careerSimTimer    = 0;
+      s.careerSimDriveText = s.careerSubPlays > 0
+        ? `Resting ${s.careerSubPlays} more play${s.careerSubPlays !== 1 ? 's' : ''}…`
+        : `${firstName} coming back in next play!`;
+      _ghostControl();
+      return;
+    }
+
+    // Trigger new coach-ordered sub when fatigued or over snap-count limit
+    if (isOnField && (_tiredOut || (_overSnaps && s.careerFatigue >= 50))) {
+      s.careerSubPlays      = _tiredOut ? 2 + Math.floor(Math.random() * 2) : 1;
+      s.careerCoachMessage  = _tiredOut
+        ? `Coach: "Take a breather, ${firstName}. You'll get back out there."`
+        : `Coach: "We're rotating you — earn those snaps, ${firstName}."`;
+      s.careerCoachMsgTimer = 5.0;
+      s.careerSimulating    = true;
+      s.careerSimTimer      = 0;
+      s.careerSimDriveText  = _tiredOut
+        ? 'Resting — catching your breath…'
+        : 'Rotating — snaps managed by coach';
+      _ghostControl();
+      return;
+    }
+
+    // Normal on-field case — lock to the career player
     if (isOnField) {
       const candidate = this.players.find(
         p => p.isOffense === userOnOffense && p.role === role,
@@ -22628,16 +22702,10 @@ export class GameEngine {
       }
     }
 
-    // Off-field — enter sim mode; ghost control goes to QB (offense) or LB/S (defense)
+    // Off-field (wrong side of ball) — sim mode with ghost control
     s.careerSimulating = true;
     s.careerSimTimer   = 0;
-    if (userOnOffense) {
-      const qb = this.players.find(p => p.isOffense && p.role === 'QB');
-      if (qb) { qb.isUserControlled = true; s.careerLockedPlayerId = qb.id; }
-    } else {
-      const lb = this.players.find(p => !p.isOffense && (p.role === 'LB' || p.role === 'S'));
-      if (lb) { lb.isUserControlled = true; s.careerLockedPlayerId = lb.id; }
-    }
+    _ghostControl();
   }
 
   // ── Objectives ─────────────────────────────────────────────────────────────
@@ -22907,10 +22975,19 @@ export class GameEngine {
     ctx.textAlign = 'center';
     ctx.fillText('AUTO-SIM', CX, 28);
 
+    // Coach message (shown prominently when a sub was just triggered)
+    if (s.careerCoachMessage && s.careerCoachMsgTimer > 0) {
+      const alpha = Math.min(1, s.careerCoachMsgTimer);
+      ctx.fillStyle = `rgba(255,180,0,${alpha.toFixed(2)})`;
+      ctx.font = 'bold 11px "Arial Black"';
+      ctx.textAlign = 'center';
+      ctx.fillText(s.careerCoachMessage, CX, 44);
+    }
+
     // Drive status text
     ctx.fillStyle = '#ffffffcc';
     ctx.font = '11px "Courier New", monospace';
-    ctx.fillText(s.careerSimDriveText || 'Opponent has the ball…', CX, 52);
+    ctx.fillText(s.careerSimDriveText || 'Opponent has the ball…', CX, 58);
 
     // Objectives HUD — right side
     let oy = 12;
@@ -23241,6 +23318,12 @@ export class GameEngine {
       s.careerSimulating      = false;
       s.careerSimDriveText    = '';
       s.careerGameObjectives  = generateCareerGameObjectives(career);
+      // Coach AI depth chart reset
+      s.careerFatigue         = 0;
+      s.careerSnapCount       = 0;
+      s.careerSubPlays        = 0;
+      s.careerCoachMessage    = '';
+      s.careerCoachMsgTimer   = 0;
       s.controlledTeam        = 'home';
       s.phase                 = 'career_pregame';
       this.menuAnimT          = 0;
@@ -23278,14 +23361,20 @@ export class GameEngine {
         s.awayTeam = TEAMS[s.selectedTeam2]!;
       }
       // ── Career game mode setup ──
-      s.careerGameActive = true;
-      s.careerTrustDelta = 0;
+      s.careerGameActive     = true;
+      s.careerTrustDelta     = 0;
       s.careerLockedPlayerId = null;
-      s.careerSimulating = false;
-      s.careerSimDriveText = '';
+      s.careerSimulating     = false;
+      s.careerSimDriveText   = '';
       s.careerGameObjectives = generateCareerGameObjectives(career);
       s.careerPostgameReport = null;
-      s.controlledTeam = "home";
+      // Coach AI depth chart reset
+      s.careerFatigue        = 0;
+      s.careerSnapCount      = 0;
+      s.careerSubPlays       = 0;
+      s.careerCoachMessage   = '';
+      s.careerCoachMsgTimer  = 0;
+      s.controlledTeam       = "home";
       s.phase = "career_pregame";
       this.menuAnimT = 0;
       return;
@@ -23566,38 +23655,81 @@ export class GameEngine {
 
     const role      = career.depthChartRole ?? 'third_string';
     const roleLbl   = depthChartRoleLabel(role);
-    const roleColor = role === 'starter' ? '#44ff88' : role === 'backup' ? '#ffcc44' : '#888888';
+    const roleColor = role === 'captain'  ? '#ffd700'
+                    : role === 'starter'  ? '#44ff88'
+                    : role === 'backup'   ? '#ffcc44' : '#888888';
     const objs      = s.careerGameObjectives;
     const done      = objs.filter(o => o.complete).length;
 
-    const PILL_Y = CH - 58;
+    // Snap limits by role
+    const _snapLimits: Record<string, number> = {
+      practice_squad: 4, third_string: 10, backup: 20, starter: 32, captain: 40,
+    };
+    const snapLimit = _snapLimits[role] ?? 10;
+    const fatigue   = s.careerFatigue;
+    const isResting = s.careerSubPlays > 0;
 
-    // Player identity pill
-    ctx.fillStyle = 'rgba(0,0,0,0.80)';
-    ctx.beginPath(); ctx.roundRect(8, PILL_Y, 186, 24, 5); ctx.fill();
-    ctx.strokeStyle = roleColor + '99'; ctx.lineWidth = 1; ctx.stroke();
+    // Fatigue colour: green → yellow → red
+    const fatColor = fatigue >= 75 ? '#ff4444' : fatigue >= 50 ? '#ffcc44' : '#44cc66';
 
-    ctx.fillStyle = roleColor; ctx.font = 'bold 8px "Courier New",monospace'; ctx.textAlign = 'left';
-    ctx.fillText(`⊕ ${roleLbl.toUpperCase()}`, 14, PILL_Y + 10);
-    ctx.fillStyle = '#ffffff'; ctx.font = 'bold 9px "Courier New",monospace';
-    ctx.fillText(`${career.position}  ${career.playerName}  OVR ${career.ovr}`, 14, PILL_Y + 21);
+    const PILL_Y  = CH - 68;
+    const PILL_H  = 34;
+    const PILL2_Y = PILL_Y + PILL_H + 4;
 
-    // Objectives mini-pill
+    // ── Player identity pill ─────────────────────────────────────────────────
+    ctx.fillStyle = isResting ? 'rgba(180,60,0,0.88)' : 'rgba(0,0,0,0.82)';
+    ctx.beginPath(); ctx.roundRect(8, PILL_Y, 210, PILL_H, 6); ctx.fill();
+    ctx.strokeStyle = isResting ? '#ff8844' : roleColor + '99'; ctx.lineWidth = 1; ctx.stroke();
+
+    if (isResting) {
+      // RESTING badge
+      ctx.fillStyle = '#ff8844'; ctx.font = 'bold 9px "Arial Black"'; ctx.textAlign = 'left';
+      ctx.fillText('💤 RESTING', 14, PILL_Y + 13);
+      ctx.fillStyle = 'rgba(255,255,255,0.70)'; ctx.font = '8px Arial';
+      ctx.fillText(`Back in ${s.careerSubPlays} play${s.careerSubPlays !== 1 ? 's' : ''}`, 14, PILL_Y + 26);
+    } else {
+      ctx.fillStyle = roleColor; ctx.font = 'bold 8px "Courier New",monospace'; ctx.textAlign = 'left';
+      ctx.fillText(`⊕ ${roleLbl.toUpperCase()}`, 14, PILL_Y + 11);
+      ctx.fillStyle = '#ffffff'; ctx.font = 'bold 9px "Courier New",monospace';
+      ctx.fillText(`${career.position}  ${career.playerName}  OVR ${career.ovr}`, 14, PILL_Y + 23);
+    }
+
+    // ── Fatigue bar pill ─────────────────────────────────────────────────────
+    ctx.fillStyle = 'rgba(0,0,0,0.75)';
+    ctx.beginPath(); ctx.roundRect(8, PILL2_Y, 210, 14, 4); ctx.fill();
+    // Track
+    ctx.fillStyle = 'rgba(255,255,255,0.08)';
+    ctx.fillRect(10, PILL2_Y + 2, 206, 10);
+    // Fill
+    ctx.fillStyle = fatColor;
+    ctx.fillRect(10, PILL2_Y + 2, Math.round(fatigue / 100 * 206), 10);
+    // Label
+    ctx.fillStyle = 'rgba(255,255,255,0.70)'; ctx.font = 'bold 8px "Courier New",monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText(`FATIGUE  ${Math.round(fatigue)}%`, 12, PILL2_Y + 10);
+    ctx.textAlign = 'right';
+    ctx.fillText(`${s.careerSnapCount}/${snapLimit} SNAPS`, 214, PILL2_Y + 10);
+
+    // ── Objectives mini-pill ─────────────────────────────────────────────────
     const allDone = done === objs.length && objs.length > 0;
     ctx.fillStyle = 'rgba(0,0,0,0.80)';
-    ctx.beginPath(); ctx.roundRect(198, PILL_Y, 82, 24, 5); ctx.fill();
+    ctx.beginPath(); ctx.roundRect(222, PILL_Y, 88, PILL_H, 6); ctx.fill();
     ctx.strokeStyle = allDone ? '#44ff88' : 'rgba(255,224,0,0.45)'; ctx.lineWidth = 1; ctx.stroke();
     ctx.fillStyle = allDone ? '#44ff88' : '#ffcc44';
-    ctx.font = 'bold 9px "Courier New",monospace'; ctx.textAlign = 'center';
-    ctx.fillText(`GOALS ${done}/${objs.length}`, 239, PILL_Y + 14);
+    ctx.font = 'bold 10px "Courier New",monospace'; ctx.textAlign = 'center';
+    ctx.fillText(`GOALS ${done}/${objs.length}`, 266, PILL_Y + 14);
+    ctx.fillStyle = 'rgba(255,255,255,0.45)'; ctx.font = '7px Arial';
+    ctx.fillText(allDone ? 'ALL DONE!' : 'objectives', 266, PILL_Y + 26);
 
-    // Trust delta flash
+    // ── Trust delta flash ────────────────────────────────────────────────────
     if (s.careerTrustDelta !== 0) {
       const sign = s.careerTrustDelta > 0 ? '+' : '';
       ctx.fillStyle = s.careerTrustDelta > 0 ? 'rgba(68,255,136,0.90)' : 'rgba(255,85,68,0.90)';
       ctx.font = 'bold 9px "Courier New",monospace'; ctx.textAlign = 'left';
-      ctx.fillText(`TRUST ${sign}${s.careerTrustDelta}`, 284, PILL_Y + 14);
+      ctx.fillText(`TRUST ${sign}${s.careerTrustDelta}`, 314, PILL_Y + 14);
     }
+
+    ctx.textAlign = 'left';
   }
 
   // ─── PRACTICE EVALUATION SYSTEM ──────────────────────────────────────────

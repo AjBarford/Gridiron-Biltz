@@ -703,4 +703,15 @@ export interface GameState {
   careerPostgameReport: import('./career').CareerPostgameReport | null;
   /** Running trust change accumulator for this game (applied to CareerSaveSlot on finalize). */
   careerTrustDelta: number;
+  // ── Coach AI Depth Chart (Step 2) ──
+  /** 0–100 fatigue for the career player; accumulates per snap, recovers on rest/quarter breaks. */
+  careerFatigue: number;
+  /** Total snaps played by the career player this game. */
+  careerSnapCount: number;
+  /** Plays remaining in coach-ordered rest (0 = not resting). Coach sets this when fatigued or over snap limit. */
+  careerSubPlays: number;
+  /** Coach message text (e.g. "Take a breather!"). Displayed in sim overlay. */
+  careerCoachMessage: string;
+  /** Seconds remaining to show the coach message (counts down per play). */
+  careerCoachMsgTimer: number;
 }
