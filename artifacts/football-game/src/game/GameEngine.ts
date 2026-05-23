@@ -1123,6 +1123,7 @@ export class GameEngine {
         "player_profile",
         "career_hub",
         "career_slot_menu",
+        "career_sim_game",
         "career_create",
         "career_home",
         "career_pregame",
@@ -23650,7 +23651,6 @@ export class GameEngine {
     if (mx > btnX && mx < btnX + btnW && my > btnBY && my < btnBY + btnH) {
       this.startGame();
     }
-  }
 
   // ── In-game Career HUD ─────────────────────────────────────────────────────
   /**
