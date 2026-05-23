@@ -3583,7 +3583,6 @@ export class GameEngine {
 
   // ─── PAUSE ───────────────────────────────────────────
   private togglePause() {
-  private togglePause() {
     const s = this.state;
     if (s.phase === "pause") s.phase = s.pausePrevPhase;
     else {
