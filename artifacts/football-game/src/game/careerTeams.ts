@@ -63,6 +63,34 @@ export const COLLEGE_TEAMS: CollegeTeam[] = [
   { name: 'Ashford University',         abbr: 'ASU', offScheme: 'West Coast',       defScheme: 'Hybrid',        prestige: 1, record: { w:  2, l: 10 }, conference: 'Ashford Athletic Conference' },
   { name: 'Stonegate University',       abbr: 'SGU', offScheme: 'Balanced',         defScheme: 'Zone Coverage', prestige: 1, record: { w:  3, l: 9  }, conference: 'Stonegate Conference' },
   { name: 'National Tech University',   abbr: 'NTU', offScheme: 'RPO-focused',      defScheme: 'Blitz Heavy',   prestige: 1, record: { w:  1, l: 11 }, conference: 'Technical Conference' },
+  // ── Additional Prestige 5 Programs ────────────────────────────────────────
+  { name: 'Empire State University',    abbr: 'ESU', offScheme: 'Air Raid',         defScheme: 'Hybrid',        prestige: 5, record: { w: 12, l: 1 }, conference: 'Empire Athletic Conference' },
+  { name: 'Lone Star University',       abbr: 'LSU', offScheme: 'RPO-focused',      defScheme: 'Blitz Heavy',   prestige: 5, record: { w: 11, l: 2 }, conference: 'Texas Elite Conference' },
+
+  // ── Additional Prestige 4 Programs ────────────────────────────────────────
+  { name: 'Garden State University',    abbr: 'GSU', offScheme: 'Balanced',         defScheme: 'Man Coverage',  prestige: 4, record: { w: 9, l: 3 }, conference: 'Eastern Metro Conference' },
+  { name: 'Hudson Valley University',   abbr: 'HVU', offScheme: 'West Coast',       defScheme: 'Zone Coverage', prestige: 4, record: { w: 8, l: 4 }, conference: 'Hudson Athletic Conference' },
+  { name: 'Alamo State University',     abbr: 'ASU', offScheme: 'Run Heavy',        defScheme: 'Hybrid',        prestige: 4, record: { w: 9, l: 4 }, conference: 'Southern Plains Conference' },
+  { name: 'Atlantic Metro University',  abbr: 'AMU', offScheme: 'Vertical Attack',  defScheme: 'Man Coverage',  prestige: 4, record: { w: 8, l: 4 }, conference: 'Atlantic Metro Conference' },
+
+  // ── Additional Prestige 3 Programs ────────────────────────────────────────
+  { name: 'Finger Lakes University',    abbr: 'FLU', offScheme: 'Balanced',         defScheme: 'Zone Coverage', prestige: 3, record: { w: 7, l: 5 }, conference: 'Empire North Conference' },
+  { name: 'Metro City University',      abbr: 'MCU', offScheme: 'Air Raid',         defScheme: 'Hybrid',        prestige: 3, record: { w: 6, l: 6 }, conference: 'Metropolitan Conference' },
+  { name: 'Jersey Coast University',    abbr: 'JCU', offScheme: 'West Coast',       defScheme: 'Zone Coverage', prestige: 3, record: { w: 7, l: 5 }, conference: 'Coastal Athletic Conference' },
+  { name: 'Red River University',       abbr: 'RRU', offScheme: 'Run Heavy',        defScheme: 'Blitz Heavy',   prestige: 3, record: { w: 7, l: 5 }, conference: 'Red River Conference' },
+  { name: 'Capital Tech University',    abbr: 'CTU', offScheme: 'RPO-focused',      defScheme: 'Hybrid',        prestige: 3, record: { w: 6, l: 6 }, conference: 'Technology Athletic Conference' },
+
+  // ── Additional Prestige 2 Programs ────────────────────────────────────────
+  { name: 'Niagara State University',   abbr: 'NSU', offScheme: 'Balanced',         defScheme: 'Man Coverage',  prestige: 2, record: { w: 5, l: 7 }, conference: 'Niagara Conference' },
+  { name: 'South Jersey University',    abbr: 'SJU', offScheme: 'Vertical Attack',  defScheme: 'Zone Coverage', prestige: 2, record: { w: 5, l: 7 }, conference: 'Garden Conference' },
+  { name: 'West Texas University',      abbr: 'WTU', offScheme: 'Run Heavy',        defScheme: 'Hybrid',        prestige: 2, record: { w: 4, l: 8 }, conference: 'West Plains Conference' },
+  { name: 'Coastal Bay University',     abbr: 'CBU', offScheme: 'West Coast',       defScheme: 'Zone Coverage', prestige: 2, record: { w: 5, l: 7 }, conference: 'Coastal Bay Conference' },
+
+  // ── Additional Prestige 1 Programs ────────────────────────────────────────
+  { name: 'Bronx State University',     abbr: 'BXU', offScheme: 'Air Raid',         defScheme: 'Zone Coverage', prestige: 1, record: { w: 3, l: 9 }, conference: 'Metro State Conference' },
+  { name: 'Queensbridge University',    abbr: 'QBU', offScheme: 'Balanced',         defScheme: 'Hybrid',        prestige: 1, record: { w: 2, l: 10 }, conference: 'Empire Metro Conference' },
+  { name: 'Pioneer Valley University',  abbr: 'PVU', offScheme: 'Run Heavy',        defScheme: 'Man Coverage',  prestige: 1, record: { w: 3, l: 9 }, conference: 'Pioneer Athletic Conference' },
+  { name: 'Liberty Tech University',    abbr: 'LTU', offScheme: 'RPO-focused',      defScheme: 'Blitz Heavy',   prestige: 1, record: { w: 2, l: 10 }, conference: 'Liberty Conference' },
 ];
 
 // 32 fictional high school programs sorted by record descending
@@ -99,4 +127,30 @@ export const HS_TEAMS: HSTeam[] = [
   { name: 'Creekwood Prep',          city: 'Creekwood',      state: 'TX', offScheme: 'Balanced',        defScheme: 'Hybrid',        record: { w:  3, l:  7 } },
   { name: 'Blue Ridge High',         city: 'Blue Ridge',     state: 'VA', offScheme: 'Run Heavy',       defScheme: 'Zone Coverage', record: { w:  3, l:  8 } },
   { name: 'Silverdale High',         city: 'Silverdale',     state: 'WA', offScheme: 'Balanced',        defScheme: 'Hybrid',        record: { w:  2, l:  8 } },
+  { name: 'Rustic Ridge Academy',    city: 'Rustic Ridge',   state: 'WY', offScheme: 'RPO-focused',     defScheme: 'Blitz Heavy',   record: { w:  1, l:  9} },
+  { name: 'Queens Prep Academy',      city: 'Queens',          state: 'NY', offScheme: 'Air Raid',        defScheme: 'Zone Coverage', record: { w: 11, l: 1 } },
+  { name: 'Brooklyn Tech High',       city: 'Brooklyn',        state: 'NY', offScheme: 'Balanced',        defScheme: 'Hybrid',        record: { w: 10, l: 2 } },
+  { name: 'Long Island Central',      city: 'Hempstead',       state: 'NY', offScheme: 'West Coast',      defScheme: 'Man Coverage',  record: { w: 9, l: 3 } },
+  { name: 'Hudson Catholic Prep',     city: 'Yonkers',         state: 'NY', offScheme: 'RPO-focused',     defScheme: 'Blitz Heavy',   record: { w: 8, l: 4 } },
+  { name: 'Buffalo East High',        city: 'Buffalo',         state: 'NY', offScheme: 'Run Heavy',       defScheme: 'Hybrid',        record: { w: 7, l: 4 } },
+
+  { name: 'Garden State Prep',        city: 'Newark',          state: 'NJ', offScheme: 'Vertical Attack', defScheme: 'Man Coverage',  record: { w: 10, l: 2 } },
+  { name: 'Jersey Shore Academy',     city: 'Toms River',      state: 'NJ', offScheme: 'Balanced',        defScheme: 'Zone Coverage', record: { w: 8, l: 3 } },
+  { name: 'Palisades High',           city: 'Jersey City',     state: 'NJ', offScheme: 'Air Raid',        defScheme: 'Hybrid',        record: { w: 7, l: 4 } },
+  { name: 'Trenton Central Prep',     city: 'Trenton',         state: 'NJ', offScheme: 'Run Heavy',       defScheme: 'Zone Coverage', record: { w: 6, l: 5 } },
+
+  { name: 'Lone Star Central',        city: 'Dallas',          state: 'TX', offScheme: 'Air Raid',        defScheme: 'Man Coverage',  record: { w: 12, l: 1 } },
+  { name: 'Austin Westlake Prep',     city: 'Austin',          state: 'TX', offScheme: 'RPO-focused',     defScheme: 'Blitz Heavy',   record: { w: 11, l: 1 } },
+  { name: 'Houston Memorial High',    city: 'Houston',         state: 'TX', offScheme: 'Balanced',        defScheme: 'Hybrid',        record: { w: 10, l: 2 } },
+  { name: 'San Antonio North High',   city: 'San Antonio',     state: 'TX', offScheme: 'Run Heavy',       defScheme: 'Zone Coverage', record: { w: 8, l: 4 } },
+
+  { name: 'South Beach Academy',      city: 'Miami',           state: 'FL', offScheme: 'Vertical Attack', defScheme: 'Man Coverage',  record: { w: 10, l: 2 } },
+  { name: 'Orlando Central High',     city: 'Orlando',         state: 'FL', offScheme: 'West Coast',      defScheme: 'Hybrid',        record: { w: 8, l: 3 } },
+
+  { name: 'Golden Coast Prep',        city: 'Los Angeles',     state: 'CA', offScheme: 'Air Raid',        defScheme: 'Zone Coverage', record: { w: 11, l: 2 } },
+  { name: 'Bay Area Catholic',        city: 'San Francisco',   state: 'CA', offScheme: 'Balanced',        defScheme: 'Man Coverage',  record: { w: 9, l: 3 } },
+
+  { name: 'Windy City Academy',       city: 'Chicago',         state: 'IL', offScheme: 'West Coast',      defScheme: 'Hybrid',        record: { w: 7, l: 4 } },
+  { name: 'Motor City Prep',          city: 'Detroit',         state: 'MI', offScheme: 'Run Heavy',       defScheme: 'Blitz Heavy',   record: { w: 6, l: 5 } },
+  { name: 'Steel Valley High',        city: 'Pittsburgh',      state: 'PA', offScheme: 'Balanced',        defScheme: 'Zone Coverage', record: { w: 7, l: 4 } },
 ];
