@@ -313,7 +313,7 @@ export type GamePhase =
   | 'main_menu' | 'play_now_sub' | 'coming_soon' | 'settings_menu'
   | 'customization_hub' | 'customization_player_editor' | 'customization_team_editor'
   | 'team_select' | 'match_prep' | 'sliders' | 'player_customize'
-  | 'commentary' | 'broadcast_intro' | 'tunnel_entrance' | 'intro' | 'coin_toss' | 'simulate_until_on_field' | 'kickoff'
+  | 'commentary' | 'broadcast_intro' | 'tunnel_entrance' | 'intro' | 'coin_toss' | 'kickoff'
   | 'play_call' | 'huddle' | 'pre_snap' | 'live' | 'pass_mode' | 'ball_in_air'
   | 'tackle_anim' | 'replay' | 'result' | 'touchdown' | 'turnover' | 'pause' | 'game_over'
   | 'kick_meter' | 'penalty' | 'penalty_anim' |
