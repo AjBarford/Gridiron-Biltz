@@ -13,7 +13,7 @@
 
 | File | Purpose |
 |---|---|
-| `GameEngine.ts` | ~20k lines: logic, physics, AI, render, phase FSM |
+| `GameEngine.ts` | ~25k lines: logic, physics, AI, render, phase FSM |
 | `types.ts` | `GamePhase`, `Player`, `GameState`, `GameSliders`, `TextFieldId`, `WrState`, `PassCause`, `PlayState`, `ActivePassState` |
 | `teams.ts` / `roster2026.ts` | 32 teams + `ROSTER_DB_2026` rated DB + coaching canon |
 | `plays.ts` / `commentary.ts` | 22 off + 7 def plays · phrase pools split by cause |
@@ -23,7 +23,6 @@
 | `Game.tsx` | React canvas wrapper (viewport, touch swipe, hidden text input) |
 | `src/game/world/` | stadium, lighting, fieldWear, atmosphere, crowd (213 venues) |
 | `src/game/sprites/playerSprite.ts` | Procedural 16-bit sprites (cached frames, 18 anim states) |
-| `src/game/v2/` | Phase 1 modular engine (behind `useV2Engine` flag) |
 
 ## Phase State Machine
 
@@ -61,6 +60,36 @@ State in `FranchiseState` → localStorage `gridiron_franchise_v1` (v:2). Single
 - **Roster/Depth Chart**: both screens have team-selector arrows (◄/►, `_frTeamViewIdx`) + BACK button. Click player row → `player_profile` (return phase set via `_profileReturnPhase`).
 - **Results page** (`franchise_results`): BACK button only — no click-anywhere.
 - **Phases**: `franchise_hub|_standings|_schedule|_results|_playoffs|_champion|_trade|_draft_lobby|_draft|_draft_class_edit|_slot_select|_new_era|_new_role|_new_team|_owner|_gm|_coach|_gameplan|_staff_choice|_staff_preset|_staff_create|_staff_summary|_roster|_boxscores|_depthchart|_coaching_carousel`
+
+## Career Mode
+
+State in `CareerSaveSlot` → localStorage `gridiron_career_v2`. HS → College → NFL career arc.
+
+**Player Lock Control** — `_lockCareerPlayer()` called at every `setupPlay()`, enforces that the user only ever controls their career player. Six enforcement sites:
+1. `setupPlay()` — calls `_lockCareerPlayer()` after QB/RB default assignment
+2. Run snap — RB control gated: only given when `career.position === 'RB'`
+3. Pass completion — receiver control gated: only WR/TE/RB career positions get it
+4. Interception — re-locks to `careerLockedPlayerId` after possession transfer
+5. `switchDefender()` (Tab) — returns early if career defensive player is locked
+6. Tap-to-switch — rejects tap to any player other than the locked career player
+
+When the career player is off the field (wrong side of ball), `careerSimulating = true` and ghost control goes to QB (offense) or LB/S (defense). The sim overlay renders until the next snap when the player is back on field.
+
+**Coach AI Depth Chart** — `_lockCareerPlayer()` also enforces snap limits and fatigue subs:
+- Snap limits by `depthChartRole`: practice_squad=4, third_string=10, backup=20, starter=32, captain=40
+- Fatigue per snap by position: DL/LB/EDGE=+12, QB/RB/TE/OL=+10, WR/CB/S=+8
+- Sub trigger: fatigue ≥ 78 forces 2–3 rest plays; over snap limit + fatigue ≥ 50 forces 1
+- Recovery: −7/play while resting, −10 on possession change, −35 at halftime
+- State fields: `careerFatigue`, `careerSnapCount`, `careerSubPlays`, `careerCoachMessage`, `careerCoachMsgTimer`
+- HUD: fatigue bar (green→yellow→red) + snap count + RESTING badge when subbed out
+- Coach message fades in gold on the sim overlay when a sub is triggered
+
+**Career game flow**: `career_hub → career_pregame → [broadcast chain] → live gameplay → career_results`
+- `_finalizeCareerGame()` computes XP, trust delta, role promotion, and sets `careerPostgameReport`
+- `_updateCareerObjectives()` called after every `endPlay()` for live HUD accuracy
+- Synthetic teams built by `_careerSyntheticTeam()` for HS/College careers (not in TEAMS array)
+
+**Phases**: `career_hub|_home|_pregame|_results|_practice_hub|_xp_report|_depth_chart|_schedule|_standings|_upgrade|_create|_slot_select`
 
 ## Practice Hub
 

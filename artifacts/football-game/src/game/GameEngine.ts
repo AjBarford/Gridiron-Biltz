@@ -201,11 +201,6 @@ import { type StaffPreset, presetsForRole, applyPresetToDraft } from "./staffPre
 // ═══════════════════════════════════════════════════════════════════════════
 //  GRIDIRON BLITZ — FEATURE EXPANSION GUIDE
 //  ─────────────────────────────────────────────────────────────────────────
-//  This block is the single reference for adding major new features.
-//  Each section lists: what files to touch, what state to add, which of the
-//  5 wiring places (ESC ×2, gear, settings-eligible, render router, click
-//  router, update FSM) need updating, and any gotchas.
-//
 //  ── PLAYOFF MODE ──────────────────────────────────────────────────────────
 //  Entry: Main Menu tile "Playoff Mode" → new phase 'playoff_setup'
 //  Files: types.ts (add phases), GameEngine.ts (5 wiring places each),
@@ -216,33 +211,6 @@ import { type StaffPreset, presetsForRole, applyPresetToDraft } from "./staffPre
 //        SB winner → 'franchise_champion' (reuse existing)
 //  Gotcha: playoff bracket is partially built in franchise.ts generatePlayoffs()
 //          — reuse that, don't duplicate.
-//
-//  ── CAREER MODE — PLAYER LOCK ─────────────────────────────────────────────
-//  Entry: Career Home hub "PLAY" button or auto-trigger each week
-//  Files: GameEngine.ts (career phases), types.ts
-//  State to add: s.career.lockedPlayerId, s.career.playerLockActive
-//  How it works:
-//    1. In setupPlay(), find the career player in this.players by role+num.
-//    2. Set s.userControlledId = career player id (or closest role match).
-//    3. In applyInput(), gate user input to only the locked player.
-//    4. Camera lerp follows lockedPlayer.x instead of ball carrier.
-//    5. If career player is on defense: auto-control nearest to ball.
-//  Phases: add 'career_game' (extends live gameplay with lock logic)
-//  Gotcha: career.ts slot has pos/arch — map pos to PlayerRole for lookup.
-//          Use getStarter(abbr, pos) to find the player in the live lineup.
-//
-//  ── CAREER MODE — SEASON EXPANSION ───────────────────────────────────────
-//  Entry: Career Home → "SIM WEEK" or weekly schedule view
-//  Files: career.ts (new file for season logic), GameEngine.ts
-//  State to add: s.career.week, s.career.schedule (same Matchup[] shape),
-//                s.career.xp, s.career.level
-//  XP flow: awarded at end-play in doEndPlay() when career.playerLockActive.
-//           Multipliers per practice drill already defined in replit.md.
-//  Stats: write into fr.seasonStats (same key ${abbr}|${num}|${pos}) so
-//         existing rFranchiseStats leaderboards pick career player up for free.
-//  Phases needed: 'career_schedule' | 'career_results' | 'career_standings'
-//  Gotcha: Career saves in localStorage 'gridiron_career_v2' — don't touch
-//          franchise saves (different key).
 //
 //  ── FRANCHISE — EXPANDED FREE AGENCY ─────────────────────────────────────
 //  Entry: Franchise Hub → "FREE AGENCY" button (offseason only)
@@ -263,14 +231,10 @@ import { type StaffPreset, presetsForRole, applyPresetToDraft } from "./staffPre
 //  ── NEW GAME MODE STUBS ────────────────────────────────────────────────────
 //  Hall of Fame / Legacy Mode: track career totals in fr.history[], show
 //    HoF eligibility (5 seasons, 85+ OVR or multiple SB wins).
-//    Phase: 'hall_of_fame' — render gallery of inducted legends.
 //  Stadium Builder (Owner role): use fr.stadiumRating (already in FranchiseState).
 //    Upgrade tiers cost budget; each tier adds +1 HFA bonus in simGame().
-//  Mini-game expansion: QB Accuracy and WR Catch Lab are COMING SOON stubs
-//    in the Practice Hub. Wire 'minigame_qb_accuracy' / 'minigame_wr_catch'
-//    phases; each is a standalone drill scene. Use s.practiceMode=true.
-//  Trade system: fr.tradeOffers (already typed as TradeOffer[]) — wire UI in
-//    a new 'franchise_trade' phase. TradeOffer lives in franchise.ts.
+//  Mini-game expansion: QB Accuracy and WR Catch Lab — wire 'minigame_qb_accuracy'
+//    / 'minigame_wr_catch' phases as standalone drill scenes. s.practiceMode=true.
 // ═══════════════════════════════════════════════════════════════════════════
 
 // ═══════════════════════════════════════════════════════
