@@ -3516,8 +3516,10 @@ export class GameEngine {
       }
     }
   }
-
+ 
   // ─── PHASE: COIN TOSS ────────────────────────────────
+
+  
   private doCoinToss(dt: number) {
     const s = this.state;
     // Phase A: waiting for user to call heads or tails — no timer advance
@@ -3539,8 +3541,18 @@ export class GameEngine {
         s.coinTossElect = "receive";
         s.possession = s.coinTossWinner;
         s.kickingTeam = s.coinTossWinner === "home" ? "away" : "home";
+      // COMPLETE BYPASS FOR CAREER MODE
+      if (s.gameMode === 'career') {
+        s.phase = "kickoff";
+        s.possession = "away"; // Default away team starts with ball
+        s.kickingTeam = "home"; // Default home team kicks off
+        s.phaseTimer = 0;
+        // Set these so Phase D doesn't try to trigger later
+        s.coinTossWinner = "away";
+        s.coinTossElect = "receive";
+        return; 
       }
-    }
+      }
 
     // Phase D: election resolved — advance on Space/Enter or after 6 s
     if (
@@ -3557,9 +3569,11 @@ export class GameEngine {
 
   // ─── PHASE: KICKOFF ──────────────────────────────────
   private doKickoff(dt: number) {
-    this.state.phaseTimer += dt;
+    const s = this.state;
+    s.phaseTimer += dt;
+
     if (
-      this.state.phaseTimer > 3.5 ||
+      s.phaseTimer > 3.5 ||
       this.keysJP.has(" ") ||
       this.keysJP.has("Enter")
     )
@@ -3570,8 +3584,8 @@ export class GameEngine {
     // Vary the return starting position: short kick 25-35, deep kick 15-25
     const deepKick = Math.random() < 0.45;
     const returnYards = deepKick
-      ? 15 + Math.floor(Math.random() * 11)   // 15–25 (touchback territory)
-      : 25 + Math.floor(Math.random() * 11);   // 25–35 (normal return)
+      ? 15 + Math.floor(Math.random() * 11)   // 15-25 (touchback territory)
+      : 25 + Math.floor(Math.random() * 11);   // 25-35 (normal return)
     s.fieldPosition = returnYards;
     s.down = 1;
     s.distance = 10;
@@ -3581,6 +3595,21 @@ export class GameEngine {
     this.players = [];
   }
 
+  // ─── PHASE: SIMULATE UNTIL ON FIELD (Career Mode placeholder) ──
+  private doSimulateUntilOnField(dt: number) {
+    const s = this.state;
+    s.phaseTimer += dt;
+    if (s.phaseTimer > 1.0) {
+      s.possession = s.controlledTeam;
+        s.down = 1;
+        s.distance = 10;
+
+        s.phase = "play_call";
+        s.phaseTimer = 0;
+      }
+    }
+
+    
   // ─── PAUSE ───────────────────────────────────────────
   private togglePause() {
     const s = this.state;
@@ -14142,6 +14171,14 @@ export class GameEngine {
    *  save, advances the week, and returns the user to the franchise hub. */
   private finishFranchiseGame() {
     const s = this.state;
+    // --- CAREER MODE EXIT (Surgical Fix) ---
+    if (s.careerGameActive && s.activeCareer) {
+      s.phase = "career_hub";
+      s.careerGameActive = false;
+      return; // Stops Franchise logic from running
+    }
+    // --- END CAREER FIX ---
+    // Franchise logic continues
     const fr = s.franchise;
     if (!fr) { this.initState(); return; }
     const userIsHome = s.controlledTeam === "home";
@@ -14275,6 +14312,9 @@ export class GameEngine {
     out.push({ id: 'reset', label: '🗑  CHANGE FRANCHISE' });
     return out;
   }
+
+
+
 
   private handleHubAction(id: string) {
     const fr = this.state.franchise;
