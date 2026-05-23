@@ -3557,13 +3557,15 @@ export class GameEngine {
   
   // ─── PHASE: KICKOFF ──────────────────────────────────
   private doKickoff(dt: number) {
-    this.state.phaseTimer += dt;
-    if (
-      this.state.phaseTimer > 3.5 ||
-      this.keysJP.has(" ") ||
-      this.keysJP.has("Enter")
-    )
+    const s = this.state;
+    s.phaseTimer += dt;
+
+    // Skip the long wait if the user isn't on special teams (career mode)
+    const waitTime = s.careerGameActive ? 0.5 : 3.5;
+
+    if (s.phaseTimer > waitTime || this.keysJP.has(" ") || this.keysJP.has("Enter")) {
       this.endKickoff();
+    }
   }
   private endKickoff() {
     const s = this.state;
@@ -3576,6 +3578,20 @@ export class GameEngine {
     s.down = 1;
     s.distance = 10;
     s.firstDownMarker = returnYards + 10;
+
+    // Career Mode: skip to simulation if user is on the bench
+    if (s.careerGameActive && s.activeCareer) {
+      const userIsOffense = (s.possession === s.controlledTeam);
+      const isOffensivePos = ['QB', 'WR', 'RB', 'TE'].includes(s.activeCareer.position);
+
+      // Skip to next drive if the career player is not on field
+      if (userIsOffense !== isOffensivePos) {
+        s.phase = "simulate_until_on_field";
+        s.phaseTimer = 0;
+        return;
+      }
+    }
+
     s.phase = "play_call";
     s.phaseTimer = 0;
     this.players = [];
