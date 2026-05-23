@@ -1,0 +1,67 @@
+To fix the Career Mode simulation and the Buffalo vs. Houston bug, follow these steps to place the code in the correct files.🛠️ 1. Define the Simulation StateFirst, ensure your game state can handle the "skip" phase. In types.ts, update your phase list:typescript// Look for where "phase" is defined (around line 316)
+export type GamePhase = 
+
+  | 'coin_toss' 
+  | 'kickoff' 
+  | 'play_call' 
+
+  | 'simulate_until_on_field' // 👈 Add this line
+  | 'game_over';
+Use code with caution.🏈 2. Fix doKickoff and endKickoffIn GameEngine.ts, find your kickoff section (around line 3575). Replace them with this logic to handle Career Mode correctly:typescriptprivate doKickoff(dt: number) {
+  const s = this.state;
+  s.phaseTimer += dt;
+
+  // Skip the long wait if the user isn't on special teams
+  const waitTime = s.gameMode === 'career' ? 0.5 : 3.5;
+
+  if (s.phaseTimer > waitTime || this.keysJP.has(" ") || this.keysJP.has("Enter")) {
+    this.endKickoff();
+  }
+}
+
+private endKickoff() {
+  const s = this.state;
+  
+  // Set ball at the 25-yard line
+  s.fieldPosition = 25;
+  s.down = 1;
+  s.distance = 10;
+  s.firstDownMarker = 35;
+
+  if (s.gameMode === 'career') {
+    const userIsOffense = (s.possession === s.controlledTeam);
+    const isOffensivePos = ['QB', 'WR', 'RB', 'TE'].includes(s.careerPosition);
+
+    // Skip to next drive if you're on the bench
+    if (userIsOffense !== isOffensivePos) {
+      s.phase = "simulate_until_on_field"; 
+      s.phaseTimer = 0;
+      return;
+    }
+  }
+
+  s.phase = "play_call";
+  s.phaseTimer = 0;
+}
+Use code with caution.⚙️ 3. Create the Simulation LogicAdd this new function at the bottom of your GameEngine.ts class. This is what actually "skips" the plays where you aren't on the field:typescriptprivate doSimulateUntilOnField(dt: number) {
+  const s = this.state;
+  s.phaseTimer += dt;
+
+  // Show "Simulating..." text on screen for 1 second
+  if (s.phaseTimer > 1.0) {
+    // Flip possession (simulating a change of drive)
+    s.possession = s.controlledTeam; 
+    s.fieldPosition = 20 + Math.floor(Math.random() * 20); // Start at own 20-40
+    s.down = 1;
+    s.distance = 10;
+    
+    s.phase = "play_call";
+    s.phaseTimer = 0;
+  }
+}
+Use code with caution.🏟️ 4. Fix the Team Name BugTo stop seeing Buffalo vs. Houston, you must update the startGame function (usually in franchise.ts). Ensure it passes the correct college names to the engine:typescript// Look for where you call new GameEngine()
+const engine = new GameEngine();
+engine.state.homeTeam = matchup.home; // Use the actual college name
+engine.state.awayTeam = matchup.away; // Use the actual college name
+engine.state.gameMode = 'career'; 
+Use code with caution.💡 Summary of Placementtypes.ts: Add 'simulate_until_on_field' to the Phase list.GameEngine.ts: Update doKickoff, endKickoff, and add doSimulateUntilOnField.GameEngine.update(): Make sure you add a case for the new phase so it actually runs:case "simulate_until_on_field": this.doSimulateUntilOnField(dt); break;

@@ -3554,7 +3554,7 @@ export class GameEngine {
       s.phaseTimer = 0;
     }
   }
-
+  
   // ─── PHASE: KICKOFF ──────────────────────────────────
   private doKickoff(dt: number) {
     this.state.phaseTimer += dt;
@@ -3612,6 +3612,24 @@ export class GameEngine {
     }
   }
 
+  private doSimulateUntilOnField(dt: number) {
+    const s = this.state;
+    s.phaseTimer += dt;
+
+    // Show "Simulating..." text on screen for 1 second
+    if (s.phaseTimer > 1.0) {
+      // Flip possession (simulating a change of drive)
+      s.possession = s.controlledTeam; 
+      s.fieldPosition = 20 + Math.floor(Math.random() * 20); // Start at own 20-40
+      s.down = 1;
+      s.distance = 10;
+
+      s.phase = "play_call";
+      s.phaseTimer = 0;
+    }
+  }
+
+  
   // ─── PHASE: PLAY CALL ────────────────────────────────────────────────────
   // Entry point every frame while phase === 'play_call'.
   // Renders the play-call menu UI for the human player (offense or defense).
