@@ -1,0 +1,268 @@
+🏈 PHASE 1 — CORE PLAYER LOCK + COACH AI DEPTH CHART SYSTEM
+
+Build a fully working Player Lock + Coach AI Depth Chart System for a 2D football game.
+
+This system MUST guarantee:
+
+* The player ONLY controls their assigned position
+* AI fully controls all other players
+* Depth chart determines who is on field
+* Coach AI manages substitutions automatically
+* No control overlap bugs
+
+⸻
+
+🔒 1. PLAYER LOCK CONTROLLER (CORE SYSTEM)
+
+export type PlayerLockState = {
+  enabled: true;
+  controlledPlayerId: string;
+  position: 'QB' | 'RB' | 'WR' | 'TE' | 'OL' | 'DL' | 'LB' | 'CB' | 'S' | 'K';
+  onField: boolean;
+  autoSimOffField: boolean;
+  allowInput: boolean;
+};
+
+⸻
+
+🧠 RULE RULES (IMPORTANT)
+
+The system MUST ENFORCE:
+
+✔ ONLY control your player
+
+* If WR → only WR input allowed
+* If OL → only OL blocking control
+* If QB → only QB passing controls
+
+❌ NEVER:
+
+* switch control to defense
+* switch to teammates
+* allow multi-player input
+
+⸻
+
+🧠 2. COACH AI DEPTH CHART SYSTEM
+
+This system decides:
+
+* who plays
+* who starts
+* who is benched
+* substitutions
+
+export type DepthRole =
+  | 'starter'
+  | 'rotation'
+  | 'backup'
+  | 'practice_squad';
+export type DepthChartEntry = {
+  playerId: string;
+  position: string;
+  role: DepthRole;
+  coachTrust: number; // 0–100
+  fatigue: number;
+  overall: number;
+};
+
+⸻
+
+🧠 COACH AI LOGIC
+
+if (player.coachTrust > 80 AND player.overall > starter.threshold) {
+    promoteToStarter();
+}
+if (player.fatigue > 80) {
+    substitutePlayer();
+}
+if (injury == true) {
+    nextDepthChartPlayerEnters();
+}
+
+⸻
+
+🧠 3. GAME SIMULATION + PLAYER LOCK LOOP
+
+This fixes your “watching full games” problem.
+
+while (gameActive) {
+    if (player.onField == false) {
+        simulateGameChunks(3–5 plays);
+        updateScore();
+        updateStats();
+        continue;
+    }
+    if (player.onField == true) {
+        enablePlayerControl();
+        pauseAutoSim();
+    }
+    if (clutchMomentTriggered) {
+        forcePlayerControl();
+    }
+}
+
+⸻
+
+🧱 4. OFFENSIVE LINEMAN (OL) CONTROL SYSTEM
+
+This is VERY important because OL gameplay usually breaks games.
+
+⸻
+
+🧠 OL CONTROL RULES
+
+When player is OL:
+
+PLAYER DOES NOT MOVE FREELY
+
+They ONLY:
+
+* select block target
+* hold block timing
+* react to pass rush direction
+
+⸻
+
+🧠 OL INPUT SYSTEM
+
+export type OLControlInput = {
+  selectedDefenderId: string | null;
+  blockType: 'pass_block' | 'run_block' | 'double_team';
+  timingWindowActive: boolean;
+  successWindow: number; // reaction timing
+};
+
+⸻
+
+🧠 OL GAMEPLAY LOGIC
+
+if (snap == true) {
+    assignDefender();
+    if (playerInputCorrectTiming) {
+        winBlock();
+    } else {
+        loseBlock();
+        QB pressured
+    }
+}
+
+⸻
+
+🧠 MOBILE + PC FRIENDLY CONTROLS
+
+MOBILE:
+
+* Tap defender → block target
+* Hold → sustain block
+* Swipe → adjust direction
+
+PC:
+
+* Click defender → assign block
+* Space → engage block
+* WASD → footwork shift
+
+⸻
+
+📊 5. PLAYER GRADE SYSTEM (LIKE MADDEN / NBA 2K)
+
+This is the missing polish system.
+
+⸻
+
+🧠 PLAYER GRADE MODEL
+
+export type PlayerGrade = {
+  currentGrade: 'A+' | 'A' | 'B+' | 'B' | 'C' | 'D' | 'F';
+  points: number; // 0–100
+  breakdown: {
+    execution: number;
+    assignments: number;
+    impact: number;
+    mistakes: number;
+    clutch: number;
+  };
+};
+
+⸻
+
+🧠 GRADE LOGIC
+
+grade = 100
+- missed assignment = -10
+- allowed sack = -15
+- big play = +10
+- clutch play = +20
+- bad penalty = -10
+
+⸻
+
+🧠 EXAMPLE OUTPUT
+
+* A = elite game
+* B = solid starter
+* C = average
+* D = bad performance
+* F = bench risk
+
+⸻
+
+🧠 6. XP + PROGRESSION LINK
+
+if grade >= A:
+    XP = high bonus
+if grade == B:
+    XP = normal
+if grade <= C:
+    XP = low
+if grade <= D:
+    coachTrust -= decrease
+
+⸻
+
+🧠 7. COACH SUBSTITUTION SYSTEM
+
+if (playerGrade < C AND coachTrust low) {
+    reduceSnaps();
+}
+if (playerGrade > B AND coachTrust high) {
+    increaseSnaps();
+}
+
+⸻
+
+🧠 8. NO CONTROL BUG GUARANTEE (IMPORTANT FIX)
+
+To prevent your current issue:
+
+HARD RULE:
+
+ONLY ONE INPUT CONTROLLER ACTIVE:
+if (playerLock.enabled) {
+    disableAllOtherInputs();
+}
+
+⸻
+
+🧠 FINAL RESULT (WHAT THIS FIXES)
+
+After implementing:
+
+✔ You only control your player
+
+✔ OL gameplay actually works
+
+✔ AI handles everything else correctly
+
+✔ No random defense control switching
+
+✔ Coach decides playing time
+
+✔ You earn your role realistically
+
+✔ Grade system feels like Madden/NBA 2K
+
+✔ Game sim skips unnecessary gameplay
+
+✔ Mobile + PC controls both supported
