@@ -271,8 +271,16 @@ export interface Particle {
 
 export interface RosterPlayer { num: number; name: string; age?: number; style?: PlayerStyle; }
 export interface NFLTeam {
-  name: string; city: string; abbr: string;
-  primary: string; secondary: string; textColor: string;
+  name: string;
+  city: string;
+  abbr: string;
+  tier: 'High School' | 'College' | 'Pro'; // 👈 Add this line
+  primary: string;
+  grades?: Record<string, number>;        // e.g. { "Math": 92, "Athletics": 88 }
+  nilBalance?: number;                    // College only
+  relationships?: Array<{ name: string; level: number; type: string }>;
+  secondary: string;
+  textColor: string;
   roster?: Partial<Record<PlayerRole, RosterPlayer[]>>;
 }
 
@@ -340,7 +348,7 @@ export type GamePhase =
   // Player profile overlay
   | 'player_profile'
   // Career Mode phases
-  | 'career_hub' | 'career_slot_menu' | 'career_create' | 'career_home'
+  | 'career_hub' | 'career_slot_menu' | 'career_create' | 'career_home'| 'career_upgrade' | 'career_relationships'
   // Customization Phase 4
   | 'customization_coach_editor'
   // Customization Phase 5 — Roster Saves & Roster Select
@@ -625,6 +633,13 @@ export interface GameState {
   careerCreatePos: string;
   /** Archetype selected in career_create. */
   careerCreateArch: string;
+
+  player: { teamIdx: number; ovr: number; name: string };
+  // Add this
+  schedule: Matchup[];                                   // Add this
+  week: number;            // Add this
+  stats: any;
+  xp: number;
   /** Index into TEAMS for the team picker in career_create. */
   careerCreateTeamIdx: number;
   // ── Phase 2 wizard fields ──

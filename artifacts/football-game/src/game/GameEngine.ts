@@ -22463,12 +22463,16 @@ export class GameEngine {
     });
 
     // ── Action buttons ────────────────────────────────────────────────────────
+    // ── Action buttons ────────────────────────────────────────────────────────
     const btnY2 = c3Y + c3H + 14;
     const btns = [
-      { label: "▶  PLAY NEXT GAME", bg: "#1a4099",                                fg: "#fff",                        w: 200 },
-      { label: "🏋  PRACTICE",       bg: "#0d3320",                                fg: "#44ff88",                     w: 130 },
-      { label: "✎  EDIT LOOK",      bg: "rgba(110,80,160,0.32)",                  fg: "#d4afff",                     w: 140 },
-      { label: "◄  HUB",            bg: "rgba(255,255,255,0.08)",                 fg: "rgba(255,255,255,0.72)",      w: 110 },
+      { label: "▶  PLAY NEXT GAME", bg: "#1a4099", fg: "#fff",        w: 200 },
+      { label: "⚡  SIM GAME",      bg: "#9c3a00", fg: "#ffdd88",     w: 135 },
+      { label: "⬆  UPGRADE",       bg: "#1a5c9a", fg: "#88ddff",     w: 135 },
+      { label: "🤝  RELATIONSHIPS", bg: "#6b3a8c", fg: "#e0b0ff",     w: 150 },
+      { label: "🏋  PRACTICE",      bg: "#0d3320", fg: "#44ff88",     w: 130 },
+      { label: "✎  EDIT LOOK",     bg: "rgba(110,80,160,0.32)", fg: "#d4afff", w: 140 },
+      { label: "◄  HUB",           bg: "rgba(255,255,255,0.08)", fg: "rgba(255,255,255,0.72)", w: 110 },
     ];
     let bX = 14;
     btns.forEach(b => {
@@ -22620,6 +22624,19 @@ export class GameEngine {
     return TEAMS[0]!;
   }
 
+  private checkCareerUpgradeClick(mx: number, my: number) {
+    if (mx > 30 && mx < 190 && my > CH-70 && my < CH-22) {
+      this.state.phase = "career_home";
+    }
+  }
+
+  private checkCareerRelationshipsClick(mx: number, my: number) {
+    if (mx > 30 && mx < 190 && my > CH-70 && my < CH-22) {
+      this.state.phase = "career_home";
+    }
+  }
+
+  
   // ── Player Lock Helpers ────────────────────────────────────────────────────
   /** Map career position string → in-game PlayerRole. */
   private _careerPosToRole(pos: string): import('./types').PlayerRole {
@@ -23340,23 +23357,141 @@ export class GameEngine {
     }
   }
 
+  // ── SIM GAME ─────────────────────────────────────────────────────────────
+  private simCareerGame(): void {
+    const s = this.state;
+    const career = s.activeCareer;
+    if (!career) return;
+
+    const teamIdx = TEAMS.findIndex(t => t.abbr === career.teamAbbr);
+    if (teamIdx >= 0) {
+      s.selectedTeam1 = teamIdx;
+      s.selectedTeam2 = (teamIdx + 7) % TEAMS.length;
+      s.homeTeam = TEAMS[teamIdx]!;
+      s.awayTeam = TEAMS[s.selectedTeam2]!;
+    } else {
+      s.homeTeam = this._careerSyntheticTeam(career);
+      s.awayTeam = TEAMS[5]!;
+    }
+
+    s.controlledTeam = "home";
+    s.careerGameActive = true;
+
+    const homeWin = Math.random() > 0.45;
+    s.homeScore = homeWin ? 23 + Math.floor(Math.random() * 13) : 16 + Math.floor(Math.random() * 9);
+    s.awayScore = homeWin ? 17 + Math.floor(Math.random() * 10) : 24 + Math.floor(Math.random() * 12);
+
+    this._generateSimStatsForCareerPlayer();
+    this._finalizeCareerGame();
+  }
+
+  private _generateSimStatsForCareerPlayer(): void {
+    const s = this.state;
+    const career = s.activeCareer!;
+    const skill = Math.max(0, (career.ovr - 62) / 38);
+
+    const stats: PlayerStatLine = {
+      name: career.playerName || "Player",           // ← FIXED
+      num: career.jerseyNumber ?? 7,                 // ← FIXED (fallback jersey #)
+      team: "home",
+      role: this._careerPosToRole(career.position),
+      passComp: 0, passAtt: 0, passYds: 0, passTD: 0, passInt: 0,
+      rushAtt: 0, rushYds: 0, rushTD: 0,
+      rec: 0, recYds: 0, recTD: 0,
+      tackles: 0, sacks: 0, ints: 0
+    };
+
+    switch (career.position) {
+      case 'QB':
+        stats.passAtt = 22 + Math.floor(Math.random() * 14);
+        stats.passComp = Math.floor(stats.passAtt * (0.57 + skill * 0.24));
+        stats.passYds = Math.floor(stats.passComp * (7 + Math.random() * 5));
+        stats.passTD = Math.floor(Math.random() * 3 + skill * 1.2);
+        stats.passInt = Math.max(0, Math.floor(Math.random() * 2.5 - skill));
+        break;
+      case 'RB':
+        stats.rushAtt = 13 + Math.floor(Math.random() * 11);
+        stats.rushYds = Math.floor(stats.rushAtt * (4.1 + skill * 2.8));
+        stats.rushTD = Math.floor(Math.random() * 2 + skill);
+        break;
+      case 'WR': case 'TE':
+        stats.rec = 4 + Math.floor(Math.random() * 6);
+        stats.recYds = Math.floor(stats.rec * (10 + skill * 9));
+        stats.recTD = Math.floor(Math.random() * 2);
+        break;
+      default: // Defense
+        stats.tackles = 5 + Math.floor(Math.random() * 6);
+        if (Math.random() > 0.65) stats.sacks = 1;
+        if (Math.random() > 0.8) stats.ints = 1;
+    }
+
+    s.gameStats = { [career.playerName || "Player"]: stats } as any;
+  }
+
+  // ── UPGRADE SCREEN (placeholder - expand later) ─────────────────────────
+  private rCareerUpgrade() {
+    const ctx = this.ctx, s = this.state, career = s.activeCareer!;
+    ctx.fillStyle = "#050a14"; ctx.fillRect(0, 0, CW, CH);
+
+    ctx.fillStyle = "#d4af37"; ctx.font = 'bold 28px "Arial Black"'; ctx.textAlign = "center";
+    ctx.fillText("PLAYER UPGRADES", CW/2, 90);
+
+    ctx.fillStyle = "#ffffff"; ctx.font = "18px Arial";
+    ctx.fillText(`Current OVR: ${career.ovr}`, CW/2, 180);
+    ctx.fillText("Attribute Upgrades Coming in Phase 2", CW/2, 220);
+
+    this.drawBackButton("◄ BACK TO CAREER");
+  }
+
+  private rCareerRelationships() {
+    const ctx = this.ctx, s = this.state;
+    ctx.fillStyle = "#050a14"; ctx.fillRect(0, 0, CW, CH);
+
+    ctx.fillStyle = "#d4af37"; ctx.font = 'bold 28px "Arial Black"'; ctx.textAlign = "center";
+    ctx.fillText("RELATIONSHIPS", CW/2, 90);
+
+    ctx.fillStyle = "#ccc"; ctx.font = "17px Arial";
+    ctx.fillText("Coach • Teammates • NIL Contacts", CW/2, 170);
+
+    this.drawBackButton("◄ BACK TO CAREER");
+  }
+
+  // Helper for back button
+  private drawBackButton(label: string) {
+    const hover = this.mouse.x > 30 && this.mouse.x < 190 && this.mouse.y > CH-70 && this.mouse.y < CH-22;
+    this.ctx.fillStyle = hover ? "#445566" : "#334455";
+    this.ctx.beginPath(); 
+    this.ctx.roundRect(30, CH-70, 160, 48, 8); 
+    this.ctx.fill();
+
+    this.ctx.fillStyle = "#fff";
+    this.ctx.font = 'bold 16px "Arial Black"';
+    this.ctx.textAlign = "center";
+    this.ctx.fillText(label, 110, CH-42);
+  }
   // ═══════════════════════════════════════════════════════════════════════════
   private checkCareerHomeClick(mx: number, my: number) {
     const s = this.state;
     const career = s.activeCareer;
-    if (!career) { s.phase = "career_hub"; return; }
+    if (!career) { 
+      s.phase = "career_hub"; 
+      return; 
+    }
 
     const c1H = 106, c3H = 80;
     const c3Y = 74 + c1H + 12;
     const btnY2 = c3Y + c3H + 14;
 
-    // ◄ HUB button
+    // ◄ HUB button (top left)
     if (mx > 12 && mx < 92 && my > 14 && my < 42) {
-      s.phase = "career_hub"; return;
+      s.phase = "career_hub"; 
+      return;
     }
 
-    // PLAY NEXT GAME  (x=14, w=200)
-    if (mx > 14 && mx < 214 && my > btnY2 && my < btnY2 + 42) {
+    let bX = 14;
+
+    // 1. PLAY NEXT GAME
+    if (mx > bX && mx < bX + 200 && my > btnY2 && my < btnY2 + 42) {
       const teamIdx = TEAMS.findIndex(t => t.abbr === career.teamAbbr);
       if (teamIdx >= 0) {
         s.selectedTeam1 = teamIdx;
@@ -23364,35 +23499,53 @@ export class GameEngine {
         s.homeTeam = TEAMS[teamIdx]!;
         s.awayTeam = TEAMS[s.selectedTeam2]!;
       } else {
-        // HS / College career — build a synthetic home team from career level data
         s.homeTeam = this._careerSyntheticTeam(career);
         s.selectedTeam1 = 0;
         s.selectedTeam2 = Math.min(7, TEAMS.length - 1);
         s.awayTeam = TEAMS[s.selectedTeam2]!;
       }
-      // ── Career game mode setup ──
-      s.careerGameActive     = true;
-      s.careerTrustDelta     = 0;
+      s.careerGameActive = true;
+      s.careerTrustDelta = 0;
       s.careerLockedPlayerId = null;
-      s.careerSimulating     = false;
-      s.careerSimDriveText   = '';
+      s.careerSimulating = false;
+      s.careerSimDriveText = '';
       s.careerGameObjectives = generateCareerGameObjectives(career);
       s.careerPostgameReport = null;
-      // Coach AI depth chart reset
-      s.careerFatigue        = 0;
-      s.careerSnapCount      = 0;
-      s.careerSubPlays       = 0;
-      s.careerCoachMessage   = '';
-      s.careerCoachMsgTimer  = 0;
-      s.controlledTeam       = "home";
+      s.careerFatigue = 0;
+      s.careerSnapCount = 0;
+      s.careerSubPlays = 0;
+      s.careerCoachMessage = '';
+      s.careerCoachMsgTimer = 0;
+      s.controlledTeam = "home";
       s.phase = "career_pregame";
       this.menuAnimT = 0;
       return;
     }
+    bX += 212;
 
-    // PLAY NEXT GAME width updated to 200, so PRACTICE shifts to x=226
-    // PRACTICE  (x=226, w=130)
-    if (mx > 226 && mx < 356 && my > btnY2 && my < btnY2 + 42) {
+    // 2. SIM GAME
+    if (mx > bX && mx < bX + 135 && my > btnY2 && my < btnY2 + 42) {
+      this.simCareerGame();
+      return;
+    }
+    bX += 147;
+
+    // 3. UPGRADE PLAYER
+    if (mx > bX && mx < bX + 135 && my > btnY2 && my < btnY2 + 42) {
+      s.phase = "career_upgrade";
+      return;
+    }
+    bX += 147;
+
+    // 4. RELATIONSHIPS
+    if (mx > bX && mx < bX + 150 && my > btnY2 && my < btnY2 + 42) {
+      s.phase = "career_relationships";
+      return;
+    }
+    bX += 162;
+
+    // 5. PRACTICE (original)
+    if (mx > bX && mx < bX + 130 && my > btnY2 && my < btnY2 + 42) {
       const teamIdx = TEAMS.findIndex(t => t.abbr === career.teamAbbr);
       if (teamIdx >= 0) {
         s.selectedTeam1 = teamIdx;
@@ -23405,37 +23558,33 @@ export class GameEngine {
         s.selectedTeam2 = Math.min(7, TEAMS.length - 1);
         s.awayTeam = TEAMS[s.selectedTeam2]!;
       }
-      // Practice doesn't use careerGameActive (no player lock or finalize)
       s.careerGameActive = false;
       s.phase = "practice_setup";
       return;
     }
+    bX += 142;
 
-    // EDIT LOOK  (x=368, w=140) — re-open appearance editor in edit mode
-    if (mx > 368 && mx < 508 && my > btnY2 && my < btnY2 + 42) {
+    // 6. EDIT LOOK (original)
+    if (mx > bX && mx < bX + 140 && my > btnY2 && my < btnY2 + 42) {
+      // ... your original EDIT LOOK code ...
       const apr = career.appearance ?? defaultAppearance(career.position, career.playerName);
-      const bio = career.biography  ?? defaultBiography(career.teamAbbr);
+      const bio = career.biography ?? defaultBiography(career.teamAbbr);
       s.careerAppearanceDraft = cloneAppearance(apr);
-      s.careerBiographyDraft  = cloneBiography(bio);
+      s.careerBiographyDraft = cloneBiography(bio);
       s.careerEditingExisting = true;
-      s.careerAppearanceTab   = 'identity';
-      s.careerEditingField    = '';
-      // Mirror creation-time fields so the editor's "preview" panel works
-      s.careerCreateName    = career.playerName;
-      s.careerCreatePos     = career.position;
-      s.careerCreateArch    = career.archetype;
-      s.careerCreateHeight  = career.height ?? POSITION_BODY_LIMITS[career.position]?.defH ?? 73;
-      s.careerCreateWeight  = career.weight ?? POSITION_BODY_LIMITS[career.position]?.defW ?? 215;
+      s.careerAppearanceTab = 'identity';
+      s.careerEditingField = '';
+      s.careerCreateName = career.playerName;
+      s.careerCreatePos = career.position;
+      s.careerCreateArch = career.archetype;
+      s.careerCreateHeight = career.height ?? POSITION_BODY_LIMITS[career.position]?.defH ?? 73;
+      s.careerCreateWeight = career.weight ?? POSITION_BODY_LIMITS[career.position]?.defW ?? 215;
       s.careerCreateTeamIdx = Math.max(0, TEAMS.findIndex(t => t.abbr === career.teamAbbr));
-      s.careerCreateStep    = 4;
+      s.careerCreateStep = 4;
       s.phase = "career_create";
       return;
     }
-
-    // HUB  (x=520, w=110)
-    if (mx > 520 && mx < 630 && my > btnY2 && my < btnY2 + 42) {
-      s.phase = "career_hub"; return;
-    }
+    // HUB already handled at top
   }
 
   // ─── CAREER PREGAME SCREEN ───────────────────────────────────────────────
@@ -23641,6 +23790,11 @@ export class GameEngine {
     const CX  = CW / 2;
     const btnW = 240, btnH = 40;
     const btnX = CX - btnW / 2, btnBY = CH - FTR + 6;
+    const simBtnX = btnX + 260; // Offset from the Play button
+
+    if (mx > simBtnX && mx < simBtnX + btnW && my > btnBY && my < btnBY + btnH) {
+      this.simCareerGame();
+    }
 
     // ◄ BACK
     if (mx > 12 && mx < 84 && my > 14 && my < 40) {
@@ -23651,7 +23805,10 @@ export class GameEngine {
     if (mx > btnX && mx < btnX + btnW && my > btnBY && my < btnBY + btnH) {
       this.startGame();
     }
+  }
 
+
+  
   // ── In-game Career HUD ─────────────────────────────────────────────────────
   /**
    * Draws a small career status strip at the bottom-left during career gameplay:
@@ -24149,7 +24306,7 @@ export class GameEngine {
   ];
   private readonly _STAFF_NAMES_LAST = [
     'Belichick','Carroll','Reid','Shanahan','Harbaugh','Tomlin','McVay','LaFleur',
-    'Stefanski','Daboll','Saleh','Vrabel','Pederson','Sirianni','Campbell','McDermott','Pike','Smith','Johnson','Williams','Anderson','Keller','Dungy','Cowher','Gruden','McAfee','Bruns'
+    'Stefanski','Daboll','Saleh','Vrabel','Pederson','Sirianni','Campbell','McDermott','Pike','Smith','Johnson','Williams','Anderson','Keller','Dungy','Cowher','Gruden','McAfee','Bruns','Fitzpatrick','Peterson','Dungy','Kubiak','Saban','Manning','Fitzsimmons','Fowler','Hackett','Kubiak','Kubiak','Pike',
   ];
   private _staffNameFirstIdx = 0;
   private _staffNameLastIdx  = 0;
