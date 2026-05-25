@@ -1319,9 +1319,11 @@ export class GameEngine {
     if (ph === "career_hub")       { this.checkCareerHubClick(x, y); return; }
     if (ph === "career_slot_menu") { this.checkCareerSlotMenuClick(x, y); return; }
     if (ph === "career_create")    { this.checkCareerCreateClick(x, y); return; }
-    if (ph === "career_home")      { this.checkCareerHomeClick(x, y); return; }
-    if (ph === "career_pregame")   { this.checkCareerPregameClick(x, y); return; }
-    if (ph === "career_results")   { this.checkCareerResultsClick(x, y); return; }
+    if (ph === "career_home")         { this.checkCareerHomeClick(x, y); return; }
+    if (ph === "career_upgrade")        { this.checkCareerUpgradeClick(x, y); return; }
+    if (ph === "career_relationships") { this.checkCareerRelationshipsClick(x, y); return; }
+    if (ph === "career_pregame")      { this.checkCareerPregameClick(x, y); return; }
+    if (ph === "career_results")      { this.checkCareerResultsClick(x, y); return; }
     if (ph === "franchise_results") { this.checkFranchiseResultsClick(x, y); return; }
     if (ph === "franchise_standings" || ph === "franchise_schedule" ||
         ph === "franchise_playoffs" || ph === "franchise_champion") {
@@ -1817,6 +1819,11 @@ export class GameEngine {
       practiceEvalResult: null,
       profilePlayer: null,
       activeCareer: null,
+      player: { teamIdx: 0, ovr: 70, name: 'Player' },
+      schedule: [],
+      week: 1,
+      stats: {},
+      xp: 0,
       careerCreateName: '',
       careerCreateFirstName: '',
       careerCreateLastName: '',
@@ -2559,6 +2566,8 @@ export class GameEngine {
       case "career_hub":
       case "career_slot_menu":
       case "career_home":
+      case "career_upgrade":
+      case "career_relationships":
         this.menuAnimT += dt;
         if (this.keysJP.has("Escape")) this.state.phase = "main_menu";
         break;
@@ -7045,9 +7054,11 @@ export class GameEngine {
     else if (ph === "career_hub")       this.rCareerHub();
     else if (ph === "career_slot_menu") this.rCareerSlotMenu();
     else if (ph === "career_create")    this.rCareerCreate();
-    else if (ph === "career_home")      this.rCareerHome();
-    else if (ph === "career_pregame")   this.rCareerPregame();
-    else if (ph === "career_results")   this.rCareerResults();
+    else if (ph === "career_home")         this.rCareerHome();
+    else if (ph === "career_upgrade")        this.rCareerUpgrade();
+    else if (ph === "career_relationships")  this.rCareerRelationships();
+    else if (ph === "career_pregame")      this.rCareerPregame();
+    else if (ph === "career_results")      this.rCareerResults();
     else if (ph === "live" || ph === "ball_in_air") { this.rLiveHint(); this.rCatchWindow(); }
     else if (ph === "pause") this.rPause();
     // Career HUD — objectives pill + player lock badge during gameplay
@@ -22602,6 +22613,7 @@ export class GameEngine {
         name:      ct?.name ?? career.teamName ?? career.teamAbbr,
         city:      career.teamCity ?? '',
         abbr:      career.teamAbbr,
+        tier:      'College',
         primary:   `hsl(${hue},55%,28%)`,
         secondary: `hsl(${(hue + 45) % 360},70%,58%)`,
         textColor: '#ffffff',
@@ -22616,6 +22628,7 @@ export class GameEngine {
         name:      ht?.name ?? career.teamName ?? career.teamAbbr,
         city:      career.teamCity ?? '',
         abbr:      career.teamAbbr,
+        tier:      'High School',
         primary:   `hsl(${hue},50%,25%)`,
         secondary: `hsl(${(hue + 60) % 360},65%,55%)`,
         textColor: '#ffffff',
@@ -23392,7 +23405,7 @@ export class GameEngine {
 
     const stats: PlayerStatLine = {
       name: career.playerName || "Player",           // ← FIXED
-      num: career.jerseyNumber ?? 7,                 // ← FIXED (fallback jersey #)
+      num: career.appearance?.identity.jerseyNumber ?? 7,
       team: "home",
       role: this._careerPosToRole(career.position),
       passComp: 0, passAtt: 0, passYds: 0, passTD: 0, passInt: 0,
