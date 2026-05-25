@@ -211,6 +211,7 @@ export interface CareerPostgameReport {
   homeScore: number;
   awayScore: number;
   xpEarned: number;
+  coinsEarned: number;
   trustDelta: number;
   prevRole: DepthChartRole;
   newRole: DepthChartRole;
@@ -235,6 +236,13 @@ export interface CareerSaveSlot {
   season: number;
   xp: number;
   xpToNext: number;
+  coins: number;          // ← Phase 1: Gridiron Coins (earned from games, spent on upgrades)
+  // ── Phase 2+ hooks (reserved for future expansion) ──
+  // coinsPurchased?: number;   // real-money coin packs (Phase 4 — online store)
+  // coinMultiplier?: number;   // premium subscription boost (Phase 4)
+  // cosmeticsUnlocked?: string[]; // helmet/jersey/glove cosmetic IDs (Phase 2)
+  // trainingBoosts?: Record<string, number>; // temporary stat boosts from drills (Phase 3)
+  // equipmentSlots?: { helmet?: string; gloves?: string; cleats?: string; } // gear with OVR mods (Phase 3)
   attributes: CareerAttributes;
   seasonStats: CareerSeasonStats[];
   awards: string[];
@@ -662,6 +670,7 @@ export function createCareerSlot(
     season: 2026,
     xp: 0,
     xpToNext: 1000,
+    coins: 0,
     attributes,
     seasonStats: [],
     awards: [],

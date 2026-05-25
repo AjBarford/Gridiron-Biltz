@@ -141,7 +141,7 @@ import {
   keyRatingsForPos,
   archetypeDesc, ratingPreviewForPos, statDisplayForPos,
   type CareerSaveSlot, type CareerSeasonStats, type CreateCareerOpts,
-  type DepthChartRole, type CareerGameObjective,
+  type DepthChartRole, type CareerGameObjective, type CareerAttributes,
   generateCareerGameObjectives, computeDepthChartRole, depthChartRoleLabel,
   // Phase 2 appearance + biography
   type AppearanceData, type BiographyData, type AppearanceTab, type TattooLocation, type TattooStyle,
@@ -22402,6 +22402,15 @@ export class GameEngine {
     ctx.fillStyle = "rgba(0,0,0,0.55)"; ctx.font = 'bold 8px "Arial Black"';
     ctx.fillText("OVERALL", CW - 56, 56);
 
+    // ← Phase 1: Coins badge (left of OVR)
+    const coinClr = "#ffd700";
+    ctx.fillStyle = "rgba(0,0,0,0.45)";
+    ctx.beginPath(); ctx.roundRect(CW - 188, 8, 82, 52, 8); ctx.fill();
+    ctx.fillStyle = coinClr; ctx.font = 'bold 22px "Arial Black"'; ctx.textAlign = "center";
+    ctx.fillText(String(career.coins ?? 0), CW - 147, 46);
+    ctx.fillStyle = "rgba(255,215,0,0.7)"; ctx.font = 'bold 8px "Arial Black"';
+    ctx.fillText("✦ COINS", CW - 147, 56);
+
     // ── XP / Progression card ────────────────────────────────────────────────
     const c1X = 14, c1Y = 74, c1W = 280, c1H = 106;
     ctx.fillStyle = "rgba(255,255,255,0.05)";
@@ -22417,8 +22426,11 @@ export class GameEngine {
     ctx.fillStyle = "rgba(255,255,255,0.10)"; ctx.fillRect(c1X + 12, c1Y + 68, barW, 10);
     ctx.fillStyle = ovrClr;
     ctx.fillRect(c1X + 12, c1Y + 68, Math.round(barW * career.xp / Math.max(1, career.xpToNext)), 10);
+    // ← Phase 1: Coins line under XP bar
+    ctx.fillStyle = "#ffd700"; ctx.font = "bold 10px Arial";
+    ctx.fillText(`✦ ${(career.coins ?? 0).toLocaleString()} Coins`, c1X + 12, c1Y + 88);
     ctx.fillStyle = "rgba(255,255,255,0.36)"; ctx.font = "10px Arial";
-    ctx.fillText(`Level: ${career.level}`, c1X + 12, c1Y + 94);
+    ctx.fillText(`Level: ${career.level}`, c1X + 12, c1Y + 102);
 
     // ── Season stats card ────────────────────────────────────────────────────
     const c2X = c1X + c1W + 12, c2Y = c1Y, c2W = CW - c2X - 14, c2H = c1H;
@@ -22637,9 +22649,83 @@ export class GameEngine {
     return TEAMS[0]!;
   }
 
+  /**
+   * Phase 1 — Pick a level-appropriate opponent for Career Mode.
+   * HS careers play HS teams, College plays College teams, Pro (NFL) plays NFL teams.
+   * Returns a synthetic NFLTeam since HS/College teams have no abbr/color canon.
+   */
+  private _pickCareerOpponent(career: CareerSaveSlot): import("./types").NFLTeam {
+    const lv = career.level;
+    if (lv === "High School") {
+      // Pick a random HS team (excluding player's own school if possible)
+      const pool = HS_TEAMS.filter(t => t.name !== career.teamName && t.city !== career.teamCity);
+      const pick = pool[Math.floor(Math.random() * pool.length)] ?? HS_TEAMS[Math.floor(Math.random() * HS_TEAMS.length)];
+      const seed = pick.name.charCodeAt(0) + pick.name.charCodeAt(1) + pick.city.charCodeAt(0);
+      const hue = (seed * 53 + 120) % 360;
+      return {
+        name: pick.name,
+        city: pick.city,
+        abbr: pick.name.substring(0, 3).toUpperCase(),
+        tier: "High School",
+        primary: `hsl(${hue},50%,25%)`,
+        secondary: `hsl(${(hue + 60) % 360},65%,55%)`,
+        textColor: "#ffffff",
+      } as import("./types").NFLTeam;
+    }
+    if (lv === "College") {
+      const pool = COLLEGE_TEAMS.filter(t => t.abbr !== career.teamAbbr);
+      const pick = pool[Math.floor(Math.random() * pool.length)] ?? COLLEGE_TEAMS[Math.floor(Math.random() * COLLEGE_TEAMS.length)];
+      const seed = pick.abbr.charCodeAt(0) + pick.abbr.charCodeAt(1) + pick.abbr.charCodeAt(2);
+      const hue = (seed * 37) % 360;
+      return {
+        name: pick.name,
+        city: pick.conference || "",
+        abbr: pick.abbr,
+        tier: "College",
+        primary: `hsl(${hue},55%,28%)`,
+        secondary: `hsl(${(hue + 45) % 360},70%,58%)`,
+        textColor: "#ffffff",
+      } as import("./types").NFLTeam;
+    }
+    // Pro / fallback — pick from NFL TEAMS
+    const teamIdx = TEAMS.findIndex(t => t.abbr === career.teamAbbr);
+    const nextOpp = (s: GameState) => {
+      const next = (s.selectedTeam2 + 1) % TEAMS.length;
+      return next === teamIdx ? (next + 1) % TEAMS.length : next;
+    };
+    const oppIdx = nextOpp(this.state);
+    return TEAMS[oppIdx]!;
+  }
+
   private checkCareerUpgradeClick(mx: number, my: number) {
+    const s = this.state;
+    const career = s.activeCareer;
+    if (!career) { s.phase = "career_home"; return; }
+
+    // Back button
     if (mx > 30 && mx < 190 && my > CH-70 && my < CH-22) {
-      this.state.phase = "career_home";
+      s.phase = "career_home"; return;
+    }
+
+    // Phase 1 — Upgrade card clicks
+    const upgrades = this._getCareerUpgradeSlots();
+    const cardW = 200, cardH = 140, gap = 16;
+    const totalW = upgrades.length * cardW + (upgrades.length - 1) * gap;
+    let startX = (CW - totalW) / 2;
+    const cardY = 160;
+
+    for (let i = 0; i < upgrades.length; i++) {
+      const u = upgrades[i]!;
+      const x = startX + i * (cardW + gap);
+      if (mx > x && mx < x + cardW && my > cardY && my < cardY + cardH) {
+        if ((career.coins ?? 0) >= u.cost && (u.current < 99)) {
+          career.coins -= u.cost;
+          (career.attributes as any)[u.key] = (career.attributes as any)[u.key] + 1;
+          career.ovr = computeCareerOvr(career.attributes);
+          this._careerSlots = writeCareerSlot(this._careerActiveSlotIdx, career);
+        }
+        return;
+      }
     }
   }
 
@@ -22838,6 +22924,45 @@ export class GameEngine {
   }
 
   /** Compute coach-trust delta for this career game (clamped −20 to +20). */
+  /** Phase 1 — Gridiron Coins: compute coins earned from a career game. */
+  private _computeCoinsEarned(xpEarned: number): number {
+    const s = this.state;
+    const career = s.activeCareer;
+    if (!career) return 0;
+
+    const win = s.controlledTeam === 'home'
+      ? s.homeScore > s.awayScore : s.awayScore > s.homeScore;
+
+    // Base formula: XP × 0.4 + win bonus + objective bonus + performance grade
+    let coins = Math.round(xpEarned * 0.4);
+    if (win) coins += 30;
+
+    const done = s.careerGameObjectives.filter(o => o.complete).length;
+    coins += done * 10;
+
+    // Performance grade bonus (A=20, B=10, C=5, D=0)
+    const grade = this._computeCareerGrade();
+    const gradeBonus: Record<string, number> = { A: 20, B: 10, C: 5, D: 0, F: 0 };
+    coins += gradeBonus[grade] ?? 0;
+
+    return Math.max(0, coins);
+  }
+
+  /** Phase 1 — Compute a simple performance grade (A-F) for the career player. */
+  private _computeCareerGrade(): string {
+    const s = this.state;
+    const career = s.activeCareer;
+    if (!career) return 'C';
+    const win = s.controlledTeam === 'home'
+      ? s.homeScore > s.awayScore : s.awayScore > s.homeScore;
+    const done = s.careerGameObjectives.filter(o => o.complete).length;
+    let score = (win ? 3 : 0) + done;
+    if (score >= 5) return 'A';
+    if (score >= 3) return 'B';
+    if (score >= 1) return 'C';
+    return 'D';
+  }
+
   private _computeTrustDelta(): number {
     const s      = this.state;
     const career = s.activeCareer;
@@ -22952,14 +23077,16 @@ export class GameEngine {
 
     this._updateCareerObjectives();  // final sync before scoring
 
-    const xpEarned   = this._computeCareerGameXP();
-    const trustDelta  = this._computeTrustDelta();
+    const xpEarned    = this._computeCareerGameXP();
+    const coinsEarned = this._computeCoinsEarned(xpEarned);
+    const trustDelta   = this._computeTrustDelta();
     const prevRole    = career.depthChartRole ?? 'third_string';
     const prevTrust   = career.coachTrust     ?? 50;
     const starRating  = career.starRating      ?? 3;
 
     // Apply to live career slot
     career.xp += xpEarned;
+    career.coins += coinsEarned;
     while (career.xp >= career.xpToNext) {
       career.xp      -= career.xpToNext;
       career.xpToNext = Math.round(career.xpToNext * 1.25);
@@ -22980,6 +23107,7 @@ export class GameEngine {
       homeScore:          s.homeScore,
       awayScore:          s.awayScore,
       xpEarned,
+      coinsEarned,
       trustDelta,
       prevRole,
       newRole:            career.depthChartRole,
@@ -23281,6 +23409,17 @@ export class GameEngine {
     ry += 14;
     ctx.fillStyle = 'rgba(255,255,255,0.38)'; ctx.font = '8px Arial'; ctx.textAlign = 'left';
     ctx.fillText(`${career.xp.toLocaleString()} / ${career.xpToNext.toLocaleString()} XP to next level`, col3X + 10, ry);
+    ry += 18;
+
+    // ← Phase 1: Coins display on results screen
+    const totalCoins = career.coins ?? 0;
+    ctx.fillStyle = '#ffd700'; ctx.font = 'bold 10px "Arial Black"'; ctx.textAlign = 'left';
+    ctx.fillText(`✦ COINS`, col3X + 10, ry);
+    ctx.fillStyle = '#ffcc44'; ctx.font = 'bold 9px Arial'; ctx.textAlign = 'right';
+    ctx.fillText(`+${report.coinsEarned}`, col3X + colW - 10, ry);
+    ry += 10;
+    ctx.fillStyle = 'rgba(255,255,255,0.42)'; ctx.font = 'bold 11px Arial'; ctx.textAlign = 'right';
+    ctx.fillText(`${totalCoins.toLocaleString()} total`, col3X + colW - 10, ry);
     ry += 20;
 
     // Season awards (if any new)
@@ -23335,20 +23474,19 @@ export class GameEngine {
     }
     // ▶ PLAY NEXT GAME — re-enter pregame with a fresh opponent
     if (mx > b2X && mx < b2X + btn2W && my > btnY && my < btnY + btnH && career) {
+      // Phase 1 — fix: HS/College careers face level-appropriate opponents
       const teamIdx = TEAMS.findIndex(t => t.abbr === career.teamAbbr);
-      if (teamIdx >= 0) {
-        s.selectedTeam1 = teamIdx;
+      if ((career.level === "High School" || career.level === "College") && teamIdx < 0) {
+        s.homeTeam = this._careerSyntheticTeam(career);
+        s.awayTeam = this._pickCareerOpponent(career);
+        s.selectedTeam1 = 0; s.selectedTeam2 = 0;
+      } else {
+        s.selectedTeam1 = teamIdx >= 0 ? teamIdx : 0;
         const nextOpp = (s.selectedTeam2 + 1) % TEAMS.length === teamIdx
           ? (s.selectedTeam2 + 2) % TEAMS.length
           : (s.selectedTeam2 + 1) % TEAMS.length;
         s.selectedTeam2 = nextOpp;
-        s.homeTeam = TEAMS[teamIdx]!;
-        s.awayTeam = TEAMS[nextOpp]!;
-      } else {
-        s.homeTeam = this._careerSyntheticTeam(career);
-        s.selectedTeam1 = 0;
-        const nextOpp = (s.selectedTeam2 + 1) % TEAMS.length;
-        s.selectedTeam2 = nextOpp;
+        s.homeTeam = teamIdx >= 0 ? TEAMS[teamIdx]! : this._careerSyntheticTeam(career);
         s.awayTeam = TEAMS[nextOpp]!;
       }
       s.careerPostgameReport  = null;
@@ -23376,15 +23514,19 @@ export class GameEngine {
     const career = s.activeCareer;
     if (!career) return;
 
+    // Phase 1 — fix: HS/College careers should face level-appropriate opponents
     const teamIdx = TEAMS.findIndex(t => t.abbr === career.teamAbbr);
-    if (teamIdx >= 0) {
-      s.selectedTeam1 = teamIdx;
-      s.selectedTeam2 = (teamIdx + 7) % TEAMS.length;
-      s.homeTeam = TEAMS[teamIdx]!;
-      s.awayTeam = TEAMS[s.selectedTeam2]!;
-    } else {
+    if ((career.level === "High School" || career.level === "College") && teamIdx < 0) {
       s.homeTeam = this._careerSyntheticTeam(career);
-      s.awayTeam = TEAMS[5]!;
+      s.awayTeam = this._pickCareerOpponent(career);
+      s.selectedTeam1 = 0;
+      s.selectedTeam2 = 0;
+    } else {
+      s.selectedTeam1 = teamIdx >= 0 ? teamIdx : 0;
+      const nextIdx = (teamIdx + 7) % TEAMS.length;
+      s.selectedTeam2 = nextIdx;
+      s.homeTeam = teamIdx >= 0 ? TEAMS[teamIdx]! : this._careerSyntheticTeam(career);
+      s.awayTeam = TEAMS[nextIdx]!;
     }
 
     s.controlledTeam = "home";
@@ -23441,19 +23583,90 @@ export class GameEngine {
     s.gameStats = { [career.playerName || "Player"]: stats } as any;
   }
 
-  // ── UPGRADE SCREEN (placeholder - expand later) ─────────────────────────
+  // ── Phase 1 — GRIDIRON COINS UPGRADE SCREEN ───────────────────────────────────────
   private rCareerUpgrade() {
     const ctx = this.ctx, s = this.state, career = s.activeCareer!;
+    if (!career) { s.phase = "career_home"; return; }
     ctx.fillStyle = "#050a14"; ctx.fillRect(0, 0, CW, CH);
 
     ctx.fillStyle = "#d4af37"; ctx.font = 'bold 28px "Arial Black"'; ctx.textAlign = "center";
-    ctx.fillText("PLAYER UPGRADES", CW/2, 90);
+    ctx.fillText("PLAYER UPGRADES", CW/2, 60);
 
-    ctx.fillStyle = "#ffffff"; ctx.font = "18px Arial";
-    ctx.fillText(`Current OVR: ${career.ovr}`, CW/2, 180);
-    ctx.fillText("Attribute Upgrades Coming in Phase 2", CW/2, 220);
+    // Coins header
+    ctx.fillStyle = "#ffd700"; ctx.font = 'bold 18px "Arial Black"'; ctx.textAlign = "center";
+    ctx.fillText(`✦ ${(career.coins ?? 0).toLocaleString()} COINS`, CW/2, 96);
+
+    ctx.fillStyle = "#ffffff"; ctx.font = "14px Arial"; ctx.textAlign = "center";
+    ctx.fillText(`Current OVR: ${career.ovr}`, CW/2, 124);
+
+    // Upgrade slots
+    const upgrades = this._getCareerUpgradeSlots();
+    const cardW = 200, cardH = 140, gap = 16;
+    const totalW = upgrades.length * cardW + (upgrades.length - 1) * gap;
+    let startX = (CW - totalW) / 2;
+    const cardY = 160;
+
+    for (let i = 0; i < upgrades.length; i++) {
+      const u = upgrades[i]!;
+      const x = startX + i * (cardW + gap);
+      const hover = this.mouse.x > x && this.mouse.x < x + cardW && this.mouse.y > cardY && this.mouse.y < cardY + cardH;
+      const canBuy = (career.coins ?? 0) >= u.cost;
+
+      // Card bg
+      ctx.fillStyle = hover && canBuy ? 'rgba(255,215,0,0.12)' : 'rgba(255,255,255,0.05)';
+      ctx.beginPath(); ctx.roundRect(x, cardY, cardW, cardH, 10); ctx.fill();
+      ctx.strokeStyle = canBuy ? 'rgba(255,215,0,0.4)' : 'rgba(255,255,255,0.08)';
+      ctx.lineWidth = 1; ctx.stroke();
+
+      // Icon + name
+      ctx.fillStyle = canBuy ? '#ffd700' : '#888'; ctx.font = 'bold 13px "Arial Black"'; ctx.textAlign = "center";
+      ctx.fillText(u.icon + ' ' + u.name, x + cardW/2, cardY + 28);
+
+      // Current value
+      ctx.fillStyle = '#fff'; ctx.font = 'bold 28px "Arial Black"';
+      ctx.fillText(String(u.current), x + cardW/2, cardY + 66);
+
+      // Cost pill
+      const costColor = canBuy ? '#44ff88' : '#ff4444';
+      ctx.fillStyle = costColor; ctx.font = 'bold 11px Arial';
+      ctx.fillText(`✦ ${u.cost}`, x + cardW/2, cardY + 90);
+
+      // Upgrade button label
+      ctx.fillStyle = canBuy ? '#ffffff' : '#666'; ctx.font = 'bold 10px Arial';
+      ctx.fillText(canBuy ? 'CLICK TO UPGRADE' : 'NOT ENOUGH COINS', x + cardW/2, cardY + 116);
+    }
 
     this.drawBackButton("◄ BACK TO CAREER");
+  }
+
+  /** Phase 1 — Build upgrade slot data for the current career player.
+   *  Phase 2 will add: cosmetic shop (helmets/jerseys), training boosts,
+   *  equipment system (helmet/gloves/cleats with OVR mods), and coin packs.
+   *  Phase 3+ will gate upgrades behind weekly training camp sessions.
+   *  Phase 4 will add real-money coin purchases and online leaderboards.
+   */
+  private _getCareerUpgradeSlots() {
+    const career = this.state.activeCareer!;
+    const a = career.attributes;
+    // Cost increases 15% each purchase (base 100 coins)
+    const baseCost = 100;
+    const purchaseCount = (career: CareerSaveSlot) => {
+      // Count how many total upgrades have been applied by comparing to base
+      const base = baseAttrForPos(career.position);
+      let count = 0;
+      (Object.keys(base) as (keyof CareerAttributes)[]).forEach(k => {
+        count += Math.max(0, (a[k] ?? base[k]!) - (base[k] ?? 0));
+      });
+      return Math.max(0, count);
+    };
+    const pc = purchaseCount(career);
+
+    return [
+      { key: 'spd' as const, name: 'SPEED',     icon: '⚡', current: a.spd ?? 70, cost: Math.round(baseCost * Math.pow(1.15, pc)) },
+      { key: 'thp' as const, name: 'THROW PWR', icon: '🏈', current: a.thp ?? 65, cost: Math.round(baseCost * Math.pow(1.15, pc)) },
+      { key: 'cat' as const, name: 'CATCHING',  icon: '🧯', current: a.cat ?? 68, cost: Math.round(baseCost * Math.pow(1.15, pc)) },
+      { key: 'sta' as const, name: 'STAMINA',   icon: '💪', current: a.sta ?? 80, cost: Math.round(baseCost * Math.pow(1.15, pc)) },
+    ];
   }
 
   private rCareerRelationships() {
@@ -23505,16 +23718,16 @@ export class GameEngine {
 
     // 1. PLAY NEXT GAME
     if (mx > bX && mx < bX + 200 && my > btnY2 && my < btnY2 + 42) {
+      // Phase 1 — fix: HS/College careers face level-appropriate opponents
       const teamIdx = TEAMS.findIndex(t => t.abbr === career.teamAbbr);
-      if (teamIdx >= 0) {
-        s.selectedTeam1 = teamIdx;
-        s.selectedTeam2 = (teamIdx + 8) % TEAMS.length;
-        s.homeTeam = TEAMS[teamIdx]!;
-        s.awayTeam = TEAMS[s.selectedTeam2]!;
-      } else {
+      if ((career.level === "High School" || career.level === "College") && teamIdx < 0) {
         s.homeTeam = this._careerSyntheticTeam(career);
-        s.selectedTeam1 = 0;
-        s.selectedTeam2 = Math.min(7, TEAMS.length - 1);
+        s.awayTeam = this._pickCareerOpponent(career);
+        s.selectedTeam1 = 0; s.selectedTeam2 = 0;
+      } else {
+        s.selectedTeam1 = teamIdx >= 0 ? teamIdx : 0;
+        s.selectedTeam2 = (s.selectedTeam1 + 8) % TEAMS.length;
+        s.homeTeam = teamIdx >= 0 ? TEAMS[teamIdx]! : this._careerSyntheticTeam(career);
         s.awayTeam = TEAMS[s.selectedTeam2]!;
       }
       s.careerGameActive = true;
@@ -23559,16 +23772,16 @@ export class GameEngine {
 
     // 5. PRACTICE (original)
     if (mx > bX && mx < bX + 130 && my > btnY2 && my < btnY2 + 42) {
+      // Phase 1 — fix: HS/College practice uses level-appropriate opponent
       const teamIdx = TEAMS.findIndex(t => t.abbr === career.teamAbbr);
-      if (teamIdx >= 0) {
-        s.selectedTeam1 = teamIdx;
-        s.selectedTeam2 = (teamIdx + 8) % TEAMS.length;
-        s.homeTeam = TEAMS[teamIdx]!;
-        s.awayTeam = TEAMS[s.selectedTeam2]!;
-      } else {
+      if ((career.level === "High School" || career.level === "College") && teamIdx < 0) {
         s.homeTeam = this._careerSyntheticTeam(career);
-        s.selectedTeam1 = 0;
-        s.selectedTeam2 = Math.min(7, TEAMS.length - 1);
+        s.awayTeam = this._pickCareerOpponent(career);
+        s.selectedTeam1 = 0; s.selectedTeam2 = 0;
+      } else {
+        s.selectedTeam1 = teamIdx >= 0 ? teamIdx : 0;
+        s.selectedTeam2 = (s.selectedTeam1 + 8) % TEAMS.length;
+        s.homeTeam = teamIdx >= 0 ? TEAMS[teamIdx]! : this._careerSyntheticTeam(career);
         s.awayTeam = TEAMS[s.selectedTeam2]!;
       }
       s.careerGameActive = false;
