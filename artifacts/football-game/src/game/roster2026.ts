@@ -24,12 +24,12 @@
 // archetypes, AI tendencies and coaching styles for the deeper modes.
 // ─────────────────────────────────────────────────────────────────────────────
 
-export type QBArchetype  = 'Scrambler' | 'Field General' | 'Gunslinger' | 'Mobile Passer' | 'Vetran' | 'Mobile Passer' | 'Elite Adaptive';
-export type RBArchetype  = 'Power' | 'Elusive' | 'Receiving';
-export type WRArchetype  = 'Deep Threat' | 'Route Technician' | 'Possession';
+export type QBArchetype  = 'Scrambler' | 'Field General' | 'Gunslinger' | 'Mobile Passer' | 'Vetran' | 'Mobile Passer'  | 'Game_Manager' | 'Elite Adaptive';
+export type RBArchetype  = 'Power' | 'Elusive' | 'Receiving' | 'Elusive Speedster' | 'Workhorse';
+export type WRArchetype  = 'Deep Threat' | 'Route Technician' | 'Slot' | 'Possession' | 'YAC Specialist' ;
 export type TEArchetype  = 'Vertical' | 'Blocking' | 'Receiving';
 export type OLArchetype  = 'Pass Protector' | 'Run Blocker' | 'Athletic';
-export type DefArchetype = 'Pass Rusher' | 'Run Stopper' | 'Ball Hawk' | 'Hybrid';
+export type DefArchetype = 'Pass Rusher' | 'Run Stopper' | 'Ball Hawk' | 'Hybrid' | 'Disruptor'| 'Playmaking Safety' | 'Run-Stuffing Safety' | 'Coverage Safety' | 'Press Man' | 'Versatile Coverage LB' | 'Run-Stuffing LB' | 'Pass-Rushing LB' | 'Coverage LB' | 'Run-Stuffing LB' | 'Pass-Rushing LB' | 'Coverage LB' | 'Shutdown Corner' | 'Man Coverage Corner' | 'Nose Takele' ;
 export type STArchetype  = 'Power Leg' | 'Accuracy' | 'Directional';
 
 export type Archetype =
@@ -39,16 +39,16 @@ export type Archetype =
 export type Tendency =
   // QB
   | 'scramble_often' | 'pocket_passer' | 'aggressive_deep' | 'check_down'
-  | 'play_action' | 'rpo_run' | 'off_platform' | 'quick_release'
-  | 'escape_pressure' | 'safe_decisions'
+  | 'play_action' | 'rpo_run' | 'off_platform' | 'quick_release' | 'loves deep shots' | 'loves short shots' | 'loves medium shots' | 'excellent pocket presence' | 'poor pocket presence' | 'quick release' | 'conservative' | 'accurate distributor' | 'aggressive' | 'high pocket presence' 
+  | 'escape_pressure' | 'safe_decisions' | 'pocket_guardian' | 'Game_Manager' | 'Elite_Adaptive' | 'high variance' | 'low variance' | 'high accuracy' | 'low accuracy'
   // RB
-  | 'break_tackles' | 'cutback' | 'pass_catcher' | 'patient_runner'
+  | 'break_tackles' | 'cutback' | 'pass_catcher' | 'patient_runner' 
   | 'home_run_hitter' | 'pass_block'
   // WR / TE
-  | 'contested_catch' | 'yac_threat' | 'deep_threat' | 'crisp_routes'
-  | 'red_zone_target' | 'block_tight'
+  | 'contested_catch' | 'yac_threat' | 'deep_threat' | 'crisp_routes' | 'Vertical Threat' | 'Blocking'
+  | 'red_zone_target' | 'block_tight' | 'block_vertical' | 'block_horizontal' | 'block_inside' | 'block_outside'
   // OL
-  | 'pull_blocker' | 'reach_block' | 'anchor'
+  | 'pull_blocker' | 'reach_block' | 'anchor' | 'bull_rush'
   // DEF
   | 'edge_speed' | 'bull_rush' | 'spy_qb' | 'gap_shoot' | 'two_gap'
   | 'blitz_threat' | 'press_man' | 'zone_drop' | 'jump_routes' | 'big_hitter';
@@ -251,15 +251,10 @@ export const ROSTER_DB_2026: Record<string, TeamRoster2026> = {
       // ==================== QUARTERBACKS ====================
       {
         num: 17, name: 'Nathan Brooks', pos: 'QB',ovr: 97, arch: 'Gunslinger', age: 30, experience_years: 8, inj: 88, sta: 90, clutch_factor: 95, spd: 88, agi: 82, str: 92, awr: 92, thp: 98, tha: 89, tend: ['aggressive_deep', "rpo_run", "escape_pressure"]},
-      {num: 11, name: 'Ryan Whitaker', pos: 'QB', ovr: 72, arch: 'Field General', age: 28, experience_years: 6, inj: 82, sta: 78, clutch_factor: 74, spd: 65, awr: 78, thp: 84, tha: 80, tend: ['safe_decisions', 'check_down']
-      },
-      {num: 6, name: 'Tyler Brennan', pos: 'QB', ovr: 68, arch: 'Mobile Passer', age: 24, experience_years: 1,
-        inj: 85, sta: 88, clutch_factor: 70, spd: 84, thp: 86, tha: 74},
+      {num: 11, name: 'Ryan Whitaker', pos: 'QB', ovr: 72, arch: 'Field General', age: 28, experience_years: 6, inj: 82, sta: 78, clutch_factor: 74, spd: 65, awr: 78, thp: 84, tha: 80, tend: ['safe_decisions', 'check_down'] },
+      {num: 6, name: 'Tyler Brennan', pos: 'QB', ovr: 68, arch: 'Mobile Passer', age: 24, experience_years: 1, inj: 85, sta: 88, clutch_factor: 70, spd: 84, thp: 86, tha: 74},
       // ==================== RUNNING BACKS ====================
-      {
-        num: 4,
-        name: "Marcus Coleman",
-        pos: "RB",
+      { num: 4, name: "Marcus Coleman", pos: 'RB',
         ovr: 88,
         arch: "Elusive",
         age: 26,
@@ -272,11 +267,8 @@ export const ROSTER_DB_2026: Record<string, TeamRoster2026> = {
         agi: 91,
         str: 78,
         cat: 78,
-        awr: 82,
-        tend: ["cutback", "home_run_hitter"]
-      },
-      {
-        num: 26,
+        awr: 82, tend: ["cutback", "home_run_hitter"] },
+      { num: 26,
         name: "Darius Powell",
         pos: "RB",
         ovr: 76,
@@ -327,11 +319,9 @@ export const ROSTER_DB_2026: Record<string, TeamRoster2026> = {
         "tend": ["contested_catch", "red_zone_target"]
       },
       {
-        num: 10,
-        name: "Khalil Brooks",
+        num: 10, name: "Khalil Brooks",
         pos: "WR",
-        ovr: 84,
-        arch: "Route Technician",
+        ovr: 84, arch: "Route Technician",
         age: 26,
         experience_years: 4,
         inj: 88,
@@ -343,16 +333,7 @@ export const ROSTER_DB_2026: Record<string, TeamRoster2026> = {
         awr: 84,
         tend: ["yac_threat", "crisp_routes"]
       },
-      { num: 0, name: "Keon Mitchell", pos: "WR", ovr: 80, arch: "Deep Threat", age: 24,
-        experience_years: 2,
-        inj: 82,
-        sta: 85,
-        clutch_factor: 80,
-        spd: 94,
-        cat: 78,
-        rte: 76,
-        tend: ["deep_threat"]
-      },
+      { num: 0, name: "Keon Mitchell", pos: "WR", ovr: 80, arch: "Deep Threat", age: 24, experience_years: 2, inj: 82, sta: 85, clutch_factor: 80, spd: 94, cat: 78, rte: 76, tend: ["deep_threat"] },
       { num: 13, name: "Jamal Palmer", pos: 'WR', ovr: 76, arch: "Possession", age: 25, experience_years: 3, inj: 84, sta: 82, clutch_factor: 75, spd: 87, cat: 82, rte: 80
       },
       { num: 19, name: "Marcus Shakir", pos: "WR", ovr: 74, arch: "Route Technician", age: 27, experience_years: 4, inj: 80, sta: 83, clutch_factor: 72, spd: 88, rte: 82 },
@@ -404,27 +385,10 @@ export const ROSTER_DB_2026: Record<string, TeamRoster2026> = {
     coaching: { hc: 'Mike McDaniel', off: 'West Coast', def: 'Zone Coverage', fourthDownAggression: 70, tempo: 'Fast', notes: 'Pre-snap motion + outside-zone identity, leans on speed' },
     players: [
       // ==================== QUARTERBACKS ====================
-      {
-        "num": 7,
-        "name": "Malik Donovan",
-        "pos": "QB",
-        "ovr": 82,
-        "arch": "Mobile Passer",
-        "age": 27,
-        "experience_years": 5,
-        "inj": 84,
-        "sta": 88,
-        "clutch_factor": 83,
-        "spd": 88,
-        "agi": 86,
-        "str": 82,
-        "awr": 80,
-        "thp": 92,
-        "tha": 82,
-        "tend": ["scramble_often", "rpo_run", "escape_pressure"]
-      },
-      {
-        "num": 14,
+      { num: 7, name: "Malik Donovan", pos: 'QB', ovr: 82, arch: "Mobile Passer", age: 27, experience_years: 5, inj: 84, sta: 88, clutch_factor: 83, spd: 88, agi: 86, str: 82, awr: 80,
+        thp: 92, tha: 82,
+        "tend": ["scramble_often", "rpo_run", "escape_pressure"] },
+      { "num": 14,
         "name": "Quinn Ellis",
         "pos": "QB",
         "ovr": 74,
@@ -1522,10 +1486,12 @@ export const ROSTER_DB_2026: Record<string, TeamRoster2026> = {
     abbr: 'ARC', team: 'Arizona C',
     coaching: { hc: 'Jonathan Gannon', off: 'Vertical Attack', def: 'Hybrid', fourthDownAggression: 72, tempo: 'Fast', notes: 'Murray scramble + Harrison Jr. shot plays' },
     players: [
-      { num: 1, name:'K. Murray',      pos:'QB',  ovr:88, age: 30, experience_years: 8, arch:'Scrambler',      spd:96, acc:94, agi:96, str:84, awr:84, thp:92, tha:88, sta:88, inj:80, tend:['scramble_often','rpo_run','escape_pressure','off_platform'] },
-      { num: 4, name:'C. Brissett',    pos:'QB',  ovr:74, age: 27, experience_years: 5, arch:'Field General',  spd:68, awr:84, thp:84, tha:82 },
-      { num: 0, name:'J. Conner',      pos:'RB',  ovr:84, age: 23, experience_years: 1, arch:'Power',          spd:84, str:90, cat:78, awr:84, sta:86, tend:['break_tackles','patient_runner'] },
-      { num:34, name:'T. Benson',      pos:'RB',  ovr:78, age: 23, experience_years: 1, arch:'Power',          spd:84, str:88, awr:78 },
+      { num: 1, name:'Jace Branson',      pos:'QB',  ovr:78, age: 33, experience_years: 11, arch:'Game_Manager',      spd:70, acc:74, agi:73, str:80, awr:88, thp:84, tha:82, sta:86, inj:80, tend:['excellent pocket presence', 'conservative'] },
+      { num: 15, name:'Grant Manning',      pos:'QB',  ovr:74, age: 30, experience_years: 8, arch:'Gunslinger',      spd:75, acc:77, agi:76, str:80, awr:74, thp:85, tha:82, sta:82, inj:79, tend:['loves deep shots','rpo_run','escape_pressure','off_platform'] },
+      { num: 19, name:'Carson Blake',      pos:'QB',  ovr:77, age: 23, experience_years: 1, arch:'Field General',      spd:78, acc:80, agi:79, str:82, awr:84, thp:83, tha:84, sta:84, inj:81, tend:['accurate distributor'] },
+      { num: 4, name:'Jeremiah Love',      pos:'RB',  ovr:85, age: 21, experience_years: 1, arch:'Elusive Speedster',          spd:94, acc:93, agi:92, str:78, cat:81, awr:84, sta:88, tend:['home_run_hitter'] },
+      { num: 6, name:'James Connors',      pos:'RB',  ovr:76, age: 31, experience_years: 1, arch:'Power',          spd:82, str:87, cat:78, awr:84, sta:86, tend:['break_tackles','patient_runner'] },
+      { num:34, name:'Tyler Aldridge',      pos:'RB',  ovr:78, age: 23, experience_years: 1, arch:'Power',          spd:86, acc:85, str:88, awr:78 },
       { num:14, name:'M. Harrison Jr.',pos:'WR',  ovr:90, age: 30, experience_years: 8, arch:'Possession',     spd:90, str:84, cat:92, rte:88, awr:84, tend:['contested_catch','red_zone_target','crisp_routes'] },
       { num:13, name:'M. Wilson',      pos:'WR',  ovr:78, age: 25, experience_years: 3, arch:'Deep Threat',    spd:92, cat:80, rte:74, tend:['deep_threat'] },
       { num:11, name:'G. Dortch',      pos:'WR',  ovr:74, age: 24, experience_years: 2, arch:'Possession',     spd:84, cat:80, rte:74 },

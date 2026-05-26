@@ -1142,6 +1142,10 @@ export class GameEngine {
       this.checkGuestWarningClick(x, y);
       return;
     }
+    if (ph === "playoff_bracket") {
+      this.checkPlayoffBracketClick(x, y);
+      return;
+    }
     if (ph === "favorite_team") {
       this.checkFavoriteTeamClick(x, y);
       return;
@@ -1729,6 +1733,7 @@ export class GameEngine {
     // previous game when the user quits to menu and starts a new match.
     this._cpuRecentPlays = [];
     this._cpuLastTargetId = null;
+
     this.state = {
       phase: "landing",
       down: 1,
@@ -1755,7 +1760,7 @@ export class GameEngine {
         hotSeatMode: false,
         onScreenKeyboard: 'auto',
         refereeGender: 'random',
-        useV2Engine: false, // Phase 1 v2 engine OFF by default — see src/game/v2/README.md
+        useV2Engine: false,
         autoTrade: false,
       },
       homeJersey: "Home",
@@ -1896,7 +1901,17 @@ export class GameEngine {
       atmosphere: null,
       fieldWear: null,
       crowdSeed: 0,
+
+      // ── PLAYOFF MODE STATE ─────────────────────────────
+      playoffSeeds: [],
+      playoffRound: 0,
+      playoffMatchup: null,
+      playoffs: null,
+      champion: null,
+      playoffStartRound: 0,      // New field
+      playoffBracketAnim: 0,     // New field (for animation)
     };
+
     this.camera = {
       x: FW / 2,
       y: FH / 2,
@@ -1907,7 +1922,6 @@ export class GameEngine {
       shakeMag: 0,
       shakeFade: 0.82,
     };
-    this.ball = this.mkBall(FW / 2, FH / 2);
     this.players = [];
     this.particles = [];
     this.commentaryText = "";
@@ -1915,77 +1929,6 @@ export class GameEngine {
     this.activeSlider = null;
     this.loadPlaybookPrefs();
   }
-
-  private startGame() {
-    const s = this.state;
-    const diffs: DiffKey[] = [
-      "Rookie",
-      "Pro",
-      "All-Star",
-      "Champion",
-      "Hall of Fame",
-    ];
-    s.difficulty = diffs[s.selectedDifficulty];
-    // Sync indices FROM the displayed team objects — whatever match_prep / career_pregame
-    // set is the source of truth.  For synthetic career teams (HS / College) that are
-    // NOT in the TEAMS array the lookup returns -1 — in that case we leave homeTeam /
-    // awayTeam untouched so the broadcast shows the correct team, not the NFL default.
-    const _ti1 = TEAMS.findIndex(t => t.abbr === s.homeTeam.abbr);
-    const _ti2 = TEAMS.findIndex(t => t.abbr === s.awayTeam.abbr);
-    if (_ti1 >= 0) { s.selectedTeam1 = _ti1; s.homeTeam = TEAMS[_ti1]!; }
-    // else: s.homeTeam already holds the synthetic career team — keep it
-    if (_ti2 >= 0) { s.selectedTeam2 = _ti2; s.awayTeam = TEAMS[_ti2]!; }
-    // else: s.awayTeam already holds the synthetic career team — keep it
-    s.homeScore = 0;
-    s.awayScore = 0;
-    s.quarter = 1;
-    s.timeRemaining = 180;
-    s.possession = "home";
-    s.fieldPosition = 20;
-    s.down = 1;
-    s.distance = 10;
-    s.firstDownMarker = 30;
-    s.commentaryStep = 0;
-    s.coinTossWinner = null;
-    s.kickingTeam = "away";
-    s.phase = "commentary";
-    s.phaseTimer = 0;
-    this.camera.x = FW / 2;
-    this.camera.y = FH / 2;
-    this.camera.zoom = 1.0;
-    this.camera.targetZoom = 1.0;
-    this.particles = [];
-    // ── Wind: randomized at game start based on weather ──
-    const _windBase = s.settings.weather === 'Snow' ? 26 : s.settings.weather === 'Rain' ? 18 :
-                      s.settings.weather === 'Thin Air' ? 4 : 8;
-    s.windX = rnd(-_windBase, _windBase);
-    s.throwType = 'touch';
-    s.throwHeight = 'normal';
-    s.passAimTimer = 0;
-    this.commentaryText = "";
-    this.commentaryTimer = 0;
-    // ── Stadium / Lighting / Atmosphere world setup ──
-    this._initWorldForGame();
-  }
-
-  private mkBall(x: number, y: number): Ball {
-    return {
-      x,
-      y,
-      z: 0,
-      vx: 0,
-      vy: 0,
-      vz: 0,
-      spin: 0,
-      spinDir: 1,
-      carrier: null,
-      inFlight: false,
-      landed: false,
-      incomplete: false,
-      shadow: 0,
-    };
-  }
-
   private getFriction(): number {
     const w = this.state.settings.weather;
     if (w === "Snow") return 0.9;
@@ -2413,7 +2356,6 @@ export class GameEngine {
         if (s.careerCoachMsgTimer > 0) s.careerCoachMsgTimer = Math.max(0, s.careerCoachMsgTimer - 1);
       }
     }
-    this.ball = this.mkBall(QB.x, QB.y);
     this.ball.carrier = QB;
     s.snapFieldPosition = s.fieldPosition;
     this._qbScramblingThisPlay = false;
@@ -2518,6 +2460,12 @@ export class GameEngine {
       case "play_now_sub":
         this.menuAnimT += dt;
         break;
+        case "playoff_bracket":
+          this.menuAnimT += dt;
+          break;
+        case "playoff_game":
+          // Handled in main gameplay flow
+          break;
       case "coming_soon":
         this.menuAnimT += dt;
         if (
@@ -2760,7 +2708,7 @@ export class GameEngine {
       return;
     }
   }
-
+  
   // ─── PHASE: GUEST WARNING ────────────────────────────
   private checkGuestWarningClick(mx: number, my: number) {
     const cx = CW / 2,
@@ -2821,82 +2769,170 @@ export class GameEngine {
       this.state.phase = "main_menu";
   }
 
-  // ─── PHASE: MAIN MENU ────────────────────────────────
-  private checkMainMenuClick(mx: number, my: number) {
-    // Defensive: any time the user lands back at the main menu, clear the
-    // franchise-active flag so an aborted franchise game (ESC out of match_prep)
-    // doesn't intercept a subsequent Exhibition game's game_over screen.
-    this.state.franchiseActiveGame = false;
-    const cx = CW / 2,
-      cy = CH / 2;
-    const buttons: [string, string][] = [
-      ["play_now", "Play Now"],
-      ["franchise", "Franchise Mode"],
-      ["career", "Career Mode"],
-      ["customization", "Customization"],
-      ["legends", "Gridiron Legends"],
-      ["playoff", "Playoff Mode"],
-      ["practice", "Practice"],
-      ["settings", "Settings"],
-    ];
-    for (let i = 0; i < 8; i++) {
-      const col = i < 4 ? 0 : 1,
-        row = i % 4;
-      // Match render-side stagger: ignore clicks on buttons not yet on-screen
-      const btnT = clamp((this.menuIntroT - 0.4 - row * 0.08) / 0.35, 0, 1);
-      if (btnT < 0.6) continue;
-      const bx = col === 0 ? cx - 380 : cx + 20,
-        by = cy - 140 + row * 72;
-      if (mx > bx && mx < bx + 360 && my > by && my < by + 64) {
-        const id = buttons[i][0];
-        if (id === "play_now") {
-          const s = this.state;
-          // Seed match_prep with the user's favorite team as HOME
-          // and a default CPU opponent — both indices + objects kept in sync
-          s.selectedTeam1 = s.favoriteTeamIdx;
-          s.selectedTeam2 = (s.favoriteTeamIdx + 8) % TEAMS.length;
-          s.homeTeam = TEAMS[s.selectedTeam1]!;
-          s.awayTeam = TEAMS[s.selectedTeam2]!;
-          s.controlledTeam = "home";
-          s.phase = "match_prep";
-          this.menuAnimT = 0;
-        } else if (id === "franchise") {
-          this.enterFranchiseMode();
-          this.menuAnimT = 0;
-        } else if (id === "settings") {
-          this.prevModalPhase = "main_menu";
-          this.state.phase = "settings_menu";
-          this.menuAnimT = 0;
-        } else if (id === "practice") {
-          this.state.phase = "practice_setup";
-          this.menuAnimT = 0;
-        } else if (id === "career") {
-          this._careerSlots = loadCareerSlots();
-          this.state.phase = "career_hub";
-          this.menuAnimT = 0;
-        } else if (id === "customization") {
-          // Phase 1 of the customization suite — opens the editor hub.
-          // The hub currently exposes one fully-functional tile (Edit
-          // Players, which reuses the existing player_customize screen);
-          // remaining tiles surface "Coming Soon" affordances so the
-          // user can see the planned layout without dead clicks.
-          this.state.phase = "customization_hub";
-          this.menuAnimT = 0;
-        } else {
-          this.state.comingSoonText = buttons[i][1];
-          this.state.phase = "coming_soon";
-          this.menuAnimT = 0;
-        }
-        return;
+// ─── PHASE: MAIN MENU ────────────────────────────────
+private checkMainMenuClick(mx: number, my: number) {
+  this.state.franchiseActiveGame = false;
+  const cx = CW / 2, cy = CH / 2;
+  const buttons: [string, string][] = [
+    ["play_now", "Play Now"], ["franchise", "Franchise Mode"],
+    ["career", "Career Mode"], ["customization", "Customization"],
+    ["legends", "Gridiron Legends"], ["playoff", "Playoff Mode"],
+    ["practice", "Practice"], ["settings", "Settings"],
+  ];
+  for (let i = 0; i < 8; i++) {
+    const col = i < 4 ? 0 : 1, row = i % 4;
+    const btnT = clamp((this.menuIntroT - 0.4 - row * 0.08) / 0.35, 0, 1);
+    if (btnT < 0.6) continue;
+    const bx = col === 0 ? cx - 380 : cx + 20, by = cy - 140 + row * 72;
+    if (mx > bx && mx < bx + 360 && my > by && my < by + 64) {
+      const id = buttons[i][0];
+      if (id === "play_now") {
+        const s = this.state;
+        s.selectedTeam1 = s.favoriteTeamIdx;
+        s.selectedTeam2 = (s.favoriteTeamIdx + 8) % TEAMS.length;
+        s.homeTeam = TEAMS[s.selectedTeam1]!;
+        s.awayTeam = TEAMS[s.selectedTeam2]!;
+        s.controlledTeam = "home";
+        s.phase = "match_prep";
+        this.menuAnimT = 0;
+      } else if (id === "franchise") {
+        this.enterFranchiseMode();
+        this.menuAnimT = 0;
+      } else if (id === "settings") {
+        this.prevModalPhase = "main_menu";
+        this.state.phase = "settings_menu";
+        this.menuAnimT = 0;
+      } else if (id === "practice") {
+        this.state.phase = "practice_setup";
+        this.menuAnimT = 0;
+      } else if (id === "career") {
+        this._careerSlots = loadCareerSlots();
+        this.state.phase = "career_hub";
+        this.menuAnimT = 0;
+      } else if (id === "customization") {
+        this.state.phase = "customization_hub";
+        this.menuAnimT = 0;
+      } else if (id === "playoff") {
+        this.handlePlayoffSetup();
+        this.menuAnimT = 0;
+      } else {
+        this.state.comingSoonText = buttons[i][1];
+        this.state.phase = "coming_soon";
+        this.menuAnimT = 0;
       }
+      return;
     }
-    if (mx > cx + 260 && mx < cx + 390 && my > cy + 200 && my < cy + 228) {
-      this.state.phase = "landing";
-      this.state.guestMode = false;
+  }
+  if (mx > cx + 260 && mx < cx + 390 && my > cy + 200 && my < cy + 228) {
+    this.state.phase = "landing";
+    this.state.guestMode = false;
+  }
+}
+// ─── PLAYOFF MODE ─────────────────────────────────────────────────────
+handlePlayoffSetup() {
+  const s = this.state;
+  s.playoffSeeds = [];
+  s.playoffRound = 0;
+  s.playoffMatchup = null;
+  s.playoffs = null;
+  s.champion = null;
+  s.phase = "playoff_bracket";
+}
+
+private transitionToPlayoffGame(home: NFLTeam, away: NFLTeam) {
+  const s = this.state;
+  s.playoffMatchup = { home, away };
+  s.homeTeam = home;
+  s.awayTeam = away;
+  s.controlledTeam = "home";
+  s.phase = "match_prep";
+}
+
+startNextPlayoffGame() {
+  const fr = this.state.franchise;
+  const roundMatchups = fr?.playoffs?.rounds?.[this.state.playoffRound]?.matchups || [];
+  const next = roundMatchups.find((m: any) => !m.winner);
+  if (next) this.transitionToPlayoffGame(next.home, next.away);
+}
+
+finishPlayoffGame(winner: NFLTeam) {
+  const s = this.state;
+  const fr = s.franchise as any;
+  const roundDone = fr?.advancePlayoffRound?.(winner) ?? false;
+  if (roundDone) {
+    if (s.playoffRound >= (s.playoffs?.rounds?.length ?? 1) - 1) {
+      s.champion = winner;
+      s.phase = "franchise_champion";
+    } else {
+      s.playoffRound++;
+      this.startNextPlayoffGame();
+    }
+  } else {
+    this.startNextPlayoffGame();
+  }
+}
+
+private checkPlayoffBracketClick(mx: number, my: number) {
+  const s = this.state;
+  const cx = CW / 2;
+
+  if (mx > 14 && mx < 102 && my > 12 && my < 40) {
+    s.phase = "main_menu";
+    return;
+  }
+
+  // Quick Start Round Buttons
+  const btnY = 85;
+  const roundNames = ["Wild Card", "Divisional", "Conference", "Championship"];
+  for (let i = 0; i < 4; i++) {
+    const bx = cx - 280 + i * 145;
+    if (mx > bx && mx < bx + 130 && my > btnY && my < btnY + 42) {
+      s.playoffRound = i;
+      const teamsToUse = s.playoffSeeds.length >= 8 ? s.playoffSeeds : TEAMS.slice(0, 12);
+      (this.state.franchise as any).setupCustomPlayoffs(teamsToUse);
+      this.startNextPlayoffGame();
       return;
     }
   }
 
+  // Generate Full Bracket Button
+  if (mx > cx - 150 && mx < cx + 150 && my > CH - 75 && my < CH - 35) {
+    const teamsToUse = s.playoffSeeds.length >= 8 ? s.playoffSeeds : TEAMS.slice(0, 12);
+    (this.state.franchise as any).setupCustomPlayoffs(teamsToUse);
+    this.startNextPlayoffGame();
+  }
+}
+
+private drawPlayoffBracket(ctx: CanvasRenderingContext2D) {
+  const s = this.state;
+  if (!s.playoffs?.rounds) return;
+
+  const startX = 55, spacingX = 195, startY = 145, rowH = 54;
+  ctx.textAlign = "left";
+  ctx.font = "bold 15px Arial";
+  ctx.lineWidth = 2.5;
+
+  s.playoffs.rounds.forEach((round: any, r: number) => {
+    const x = startX + r * spacingX;
+    round.matchups.forEach((m: any, i: number) => {
+      const y = startY + i * rowH * Math.pow(2, Math.max(0, r - 1));
+      
+      ctx.strokeStyle = m.winner ? "#4ade80" : "#777";
+      ctx.strokeRect(x, y, 172, 48);
+
+      ctx.fillStyle = "#ffffff";
+      ctx.fillText(m.home.name.substring(0, 12), x + 14, y + 22);
+      ctx.fillText("vs", x + 74, y + 22);
+      ctx.fillText(m.away.name.substring(0, 12), x + 102, y + 22);
+
+      if (m.winner) {
+        ctx.fillStyle = "#4ade80";
+        ctx.fillText("WINNER", x + 14, y + 42);
+      }
+    });
+  });
+}
+  
   // ─── PHASE: PLAY NOW SUB ─────────────────────────────
   private checkPlayNowSubClick(mx: number, my: number) {
     const cx = CW / 2,
@@ -15169,6 +15205,7 @@ export class GameEngine {
     this.state.phase = "franchise_hub";
   }
 
+  
   // ── PLAYOFF BRACKET RENDER ─────────────────────────────────────────────
   private rFranchisePlayoffs() {
     const ctx = this.ctx;

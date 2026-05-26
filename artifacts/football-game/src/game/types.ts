@@ -339,6 +339,8 @@ export type GamePhase =
   // New roster / staff screens
   | 'franchise_roster' | 'franchise_boxscores' | 'franchise_depthchart'
   | 'franchise_coaching_carousel'
+
+  |'playoff_setup' | 'playoff_bracket' | 'playoff_game' | 'playoff_results' | 'checkPlayoffBracketClick' | 'drawPlayoffBracket'
   // Trades
   | 'franchise_trade'
   // Practice Mode
@@ -613,6 +615,14 @@ export interface GameState {
     habitDetected: { type: 'good' | 'bad'; text: string } | null;
     coachFeedback: string; drillName: string;
   } | null;
+  // Playoff Mode (add these)
+  playoffSeeds: NFLTeam[];
+  playoffRound: number;
+  playoffMatchup: { home: NFLTeam; away: NFLTeam } | null;
+  playoffs: { rounds: { name: string; matchups: any[] }[] } | null;
+  champion: NFLTeam | null;
+  playoffStartRound: number;
+  playoffBracketAnim: number;        // for animations
   /** Active career save slot loaded into memory, or null when not in Career Mode. */
   activeCareer: import('./career').CareerSaveSlot | null;
   /** Combined / legacy player name (auto-derived = `${first} ${last}`.trim()). */
