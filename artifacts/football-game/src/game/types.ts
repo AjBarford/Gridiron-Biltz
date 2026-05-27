@@ -404,6 +404,11 @@ export interface GameSliders {
    * When false (Manual), offers queue in the GM panel for user review.
    */
   autoTrade: boolean;
+  /**
+   * Menu Music. When true, background music loops on the main menu and
+   * related screens. Automatically fades out when a game starts.
+   */
+  menuMusicEnabled: boolean;
 }
 
 /** Universal text-input field IDs (Career Mode name entry, etc.) */
