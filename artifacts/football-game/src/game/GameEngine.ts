@@ -9902,11 +9902,57 @@ private finishPlayoffGame(winner: NFLTeam) {
   }
 
   /** Average OVR of top-22 rated players on the team */
+  /** Weighted OFF/DEF/ST ratings. Elite players (OVR>84) receive a logarithmic
+   *  bonus so a 95-OVR QB impacts the score far more than a 72-OVR backup. */
+  private _teamRatings(abbr: string): { ovr: number; off: number; def: number; st: number } {
+    const db = ROSTER_DB_2026[abbr];
+    if (!db) return { ovr: 76, off: 76, def: 76, st: 70 };
+    const pl = db.players;
+    // Pick top-N players at a set of positions
+    const byPos = (poses: string[], n: number) =>
+      pl.filter(p => poses.includes(p.pos as string)).sort((a, b) => b.ovr - a.ovr).slice(0, n);
+    // Elite bonus: every OVR point above 84 counts 1.8× (rewards superstars)
+    const eff = (ovr: number) => Math.min(99, ovr + Math.max(0, ovr - 84) * 0.8);
+    const wsum = (group: { ovr: number }[], w: number) => ({
+      s: group.reduce((acc, p) => acc + eff(p.ovr) * w, 0),
+      n: group.length * w,
+    });
+
+    // ── Offense: QB matters most, then pass-catchers, RB, OL ──────────────
+    const oGroups = [
+      wsum(byPos(['QB'],        1), 2.5),
+      wsum(byPos(['WR', 'TE'], 2), 1.4),
+      wsum(byPos(['RB'],        1), 1.2),
+      wsum(byPos(['OL','OT','G','C'], 3), 0.85),
+    ];
+    const offS = oGroups.reduce((a, g) => a + g.s, 0);
+    const offN = oGroups.reduce((a, g) => a + g.n, 0);
+    const off  = Math.round(offN > 0 ? offS / offN : 76);
+
+    // ── Defense: edge-rushers & CBs drive the score ───────────────────────
+    const dGroups = [
+      wsum(byPos(['EDGE','DE','DL','DT'], 2), 1.6),
+      wsum(byPos(['LB','MLB','OLB'],      2), 1.2),
+      wsum(byPos(['CB'],                  2), 1.4),
+      wsum(byPos(['S','FS','SS'],         2), 1.0),
+    ];
+    const defS = dGroups.reduce((a, g) => a + g.s, 0);
+    const defN = dGroups.reduce((a, g) => a + g.n, 0);
+    const def  = Math.round(defN > 0 ? defS / defN : 76);
+
+    // ── Special Teams: K/P weighted heavily ───────────────────────────────
+    const stGroups = [wsum(byPos(['K'], 1), 2.0), wsum(byPos(['P'], 1), 1.5)];
+    const stSum = stGroups.reduce((a, g) => a + g.s, 0);
+    const stN   = stGroups.reduce((a, g) => a + g.n, 0);
+    const st    = Math.round(stN > 0 ? stSum / stN : 70);
+
+    // Overall: 40% off / 40% def / 20% st
+    const ovr = Math.round(off * 0.40 + def * 0.40 + st * 0.20);
+    return { ovr, off, def, st };
+  }
+
   private _teamOvr(abbr: string): number {
-    const players = ROSTER_DB_2026[abbr]?.players ?? [];
-    if (!players.length) return 76;
-    const top = [...players].sort((a, b) => b.ovr - a.ovr).slice(0, 22);
-    return Math.round(top.reduce((sum, p) => sum + p.ovr, 0) / top.length);
+    return this._teamRatings(abbr).ovr;
   }
 
   private rMatchPrep() {
@@ -9936,18 +9982,27 @@ private finishPlayoffGame(winner: NFLTeam) {
     ctx.fillText(AT.city, LP_W / 2, HDR + 144);
     ctx.font = 'bold 21px Arial'; ctx.fillStyle = AT.textColor ?? "#fff";
     ctx.fillText(AT.name, LP_W / 2, HDR + 170);
-    // OVR pill
-    const aOvr = this._teamOvr(AT.abbr);
+    // OVR pill + OFF / DEF / ST pills
+    const aRat = this._teamRatings(AT.abbr);
     ctx.fillStyle = "rgba(0,0,0,0.45)"; ctx.beginPath();
-    ctx.roundRect(LP_W / 2 - 44, HDR + 180, 88, 26, 13); ctx.fill();
-    ctx.fillStyle = "#FFE500"; ctx.font = 'bold 13px Arial';
-    ctx.fillText(`OVR ${aOvr}`, LP_W / 2, HDR + 197);
-    // Coaching tag
-    const aC = ROSTER_DB_2026[AT.abbr]?.coaching;
-    if (aC) {
-      ctx.fillStyle = "rgba(255,255,255,0.38)"; ctx.font = "10px Arial";
-      ctx.fillText(`${aC.off} · ${aC.def}`, LP_W / 2, HDR + 218);
-    }
+    ctx.roundRect(LP_W / 2 - 44, HDR + 180, 88, 24, 12); ctx.fill();
+    ctx.fillStyle = "#FFE500"; ctx.font = 'bold 13px Arial'; ctx.textAlign = "center";
+    ctx.fillText(`OVR ${aRat.ovr}`, LP_W / 2, HDR + 196);
+    // Three mini-pills: OFF · DEF · ST
+    const _aStats: [string, number, string][] = [
+      ['OFF', aRat.off, '#4fc3f7'],
+      ['DEF', aRat.def, '#ef9a9a'],
+      ['ST',  aRat.st,  '#a5d6a7'],
+    ];
+    _aStats.forEach(([lbl, val, col], i) => {
+      const px = LP_W / 2 - 38 + i * 26;
+      ctx.fillStyle = 'rgba(0,0,0,0.38)'; ctx.beginPath();
+      ctx.roundRect(px, HDR + 206, 24, 16, 3); ctx.fill();
+      ctx.fillStyle = col; ctx.font = 'bold 6px Arial'; ctx.textAlign = 'center';
+      ctx.fillText(lbl, px + 12, HDR + 214);
+      ctx.fillStyle = '#fff'; ctx.font = 'bold 9px Arial';
+      ctx.fillText(String(val), px + 12, HDR + 223);
+    });
     // Jersey swatch
     const aJcol = applyJersey(AT, s.awayJersey);
     ctx.fillStyle = aJcol.tc; ctx.beginPath();
@@ -9988,16 +10043,26 @@ private finishPlayoffGame(winner: NFLTeam) {
     ctx.fillText(HT.city, RP_X + 170, HDR + 144);
     ctx.font = 'bold 21px Arial'; ctx.fillStyle = HT.textColor ?? "#fff";
     ctx.fillText(HT.name, RP_X + 170, HDR + 170);
-    const hOvr = this._teamOvr(HT.abbr);
+    // OVR pill + OFF / DEF / ST pills (home team)
+    const hRat = this._teamRatings(HT.abbr);
     ctx.fillStyle = "rgba(0,0,0,0.45)"; ctx.beginPath();
-    ctx.roundRect(RP_X + 126, HDR + 180, 88, 26, 13); ctx.fill();
-    ctx.fillStyle = "#FFE500"; ctx.font = 'bold 13px Arial';
-    ctx.fillText(`OVR ${hOvr}`, RP_X + 170, HDR + 197);
-    const hC = ROSTER_DB_2026[HT.abbr]?.coaching;
-    if (hC) {
-      ctx.fillStyle = "rgba(255,255,255,0.38)"; ctx.font = "10px Arial";
-      ctx.fillText(`${hC.off} \u00b7 ${hC.def}`, RP_X + 170, HDR + 218);
-    }
+    ctx.roundRect(RP_X + 126, HDR + 180, 88, 24, 12); ctx.fill();
+    ctx.fillStyle = "#FFE500"; ctx.font = 'bold 13px Arial'; ctx.textAlign = "center";
+    ctx.fillText(`OVR ${hRat.ovr}`, RP_X + 170, HDR + 196);
+    const _hStats: [string, number, string][] = [
+      ['OFF', hRat.off, '#4fc3f7'],
+      ['DEF', hRat.def, '#ef9a9a'],
+      ['ST',  hRat.st,  '#a5d6a7'],
+    ];
+    _hStats.forEach(([lbl, val, col], i) => {
+      const px = RP_X + 132 + i * 26;
+      ctx.fillStyle = 'rgba(0,0,0,0.38)'; ctx.beginPath();
+      ctx.roundRect(px, HDR + 206, 24, 16, 3); ctx.fill();
+      ctx.fillStyle = col; ctx.font = 'bold 6px Arial'; ctx.textAlign = 'center';
+      ctx.fillText(lbl, px + 12, HDR + 214);
+      ctx.fillStyle = '#fff'; ctx.font = 'bold 9px Arial';
+      ctx.fillText(String(val), px + 12, HDR + 223);
+    });
     const hJcol = applyJersey(HT, s.homeJersey);
     ctx.fillStyle = hJcol.tc; ctx.beginPath();
     ctx.roundRect(RP_X + 130, HDR + 228, 80, 18, 4); ctx.fill();
@@ -15823,6 +15888,7 @@ private finishPlayoffGame(winner: NFLTeam) {
   private _pendingSlotNum = 0;
   private _pendingEraId: EraId = 'modern';
   private _pendingRole: FranchiseRole = 'coach';
+  private _pendingTeamIdx = 0;
   // Staff-wizard transient state (cleared on entry, persisted to franchise on commit)
   private _staffWizStep: number = 0;
   private _staffDraft: import('./staffProfile').StaffProfile | null = null;
@@ -16535,8 +16601,8 @@ private finishPlayoffGame(winner: NFLTeam) {
 
   private checkNewEraClick(mx:number,my:number){
     if(this._backHit(mx,my)){this.state.phase='franchise_slot_select';return;}
-    // Continue button
-    if(mx>500&&mx<700&&my>440&&my<470){this.state.phase='franchise_new_role';return;}
+    // Continue button → team picker first
+    if(mx>500&&mx<700&&my>440&&my<470){this.state.phase='franchise_new_team';return;}
     const cols=3; const cw=270; const ch=140; const gx=12; const gy=14;
     const ox=(CW-cols*(cw+gx*2))/2+gx;
     ERAS.forEach((era,i)=>{
@@ -16590,10 +16656,10 @@ private finishPlayoffGame(winner: NFLTeam) {
   }
 
   private checkNewRoleClick(mx:number,my:number){
-    if(this._backHit(mx,my)){this.state.phase='franchise_new_era';return;}
+    if(this._backHit(mx,my)){this.state.phase='franchise_new_team';return;}
     if(mx>CW/2-100&&mx<CW/2+100&&my>442&&my<472){
-      // March mode skips the staff wizard entirely
-      if(this._pendingRole==='march_to_october'){this.state.phase='franchise_new_team';return;}
+      // March mode: team already chosen, skip staff wizard, create immediately
+      if(this._pendingRole==='march_to_october'){this._createAndLaunchFranchise();return;}
       this._staffDraft=null; this._staffWizStep=0;
       this.state.phase='franchise_staff_choice'; return;
     }
@@ -16610,78 +16676,114 @@ private finishPlayoffGame(winner: NFLTeam) {
   // ── TEAM PICKER (new franchise) ──────────────────────────────────────────
 
   private rFranchiseNewTeam() {
-    const c=this.ctx; const W=CW; const H=CH;
-    this._drawFranchiseBg('SELECT YOUR TEAM','Choose the franchise you want to build');
-    const cols=8; const rows=4; const cw=110; const ch=74;
-    const ox=(W-cols*cw)/2; const oy=62;
+    const c=this.ctx; const W=CW;
+    this._drawFranchiseBg('SELECT YOUR TEAM','Click your team then hit CONTINUE');
+    const cols=8; const cw=110; const ch=80;
+    const ox=(W-cols*cw)/2; const oy=54;
     for(let i=0;i<Math.min(32,TEAMS.length);i++){
       const t=TEAMS[i]!;
       const era=getEra(this._pendingEraId);
       const ov=era.teamOverrides[t.abbr];
-      const dispCity=ov?.city??t.city; const dispName=ov?.name??t.name;
+      const dispCity=ov?.city??t.city;
       const col=i%cols; const row=Math.floor(i/cols);
       const sx=ox+col*cw; const sy=oy+row*ch;
-      c.fillStyle=t.primary+'cc';
-      c.strokeStyle='rgba(255,255,255,0.18)'; c.lineWidth=1;
+      const sel = i===this._pendingTeamIdx;
+      // Card background
+      c.fillStyle = sel ? t.primary+'ee' : t.primary+'99';
+      c.strokeStyle = sel ? '#FFE500' : 'rgba(255,255,255,0.18)';
+      c.lineWidth = sel ? 2.5 : 1;
       c.beginPath(); c.roundRect(sx+2,sy+2,cw-4,ch-4,5); c.fill(); c.stroke();
-      c.font='bold 14px "Arial Black",sans-serif'; c.fillStyle=t.textColor??'#fff';
-      c.textAlign='center'; c.fillText(t.abbr,sx+cw/2,sy+28);
-      c.font='10px Arial'; c.fillStyle='rgba(255,255,255,0.75)';
-      c.fillText(dispCity,sx+cw/2,sy+44); c.fillText(dispName,sx+cw/2,sy+57);
+      // Team abbreviation
+      c.font='bold 14px "Arial Black",sans-serif';
+      c.fillStyle = sel ? '#FFE500' : (t.textColor??'#fff');
+      c.textAlign='center'; c.fillText(t.abbr,sx+cw/2,sy+22);
+      // City
+      c.font='9px Arial'; c.fillStyle='rgba(255,255,255,0.68)';
+      c.fillText(dispCity,sx+cw/2,sy+34);
+      // Ratings
+      const rat=this._teamRatings(t.abbr);
+      c.font='bold 10px Arial'; c.fillStyle='#FFE500';
+      c.fillText(`OVR ${rat.ovr}`,sx+cw/2,sy+48);
+      // OFF left · DEF right on same line
+      c.font='bold 8px Arial';
+      c.fillStyle='#4fc3f7'; c.textAlign='left';
+      c.fillText(`OFF ${rat.off}`,sx+5,sy+62);
+      c.fillStyle='#ef9a9a'; c.textAlign='right';
+      c.fillText(`DEF ${rat.def}`,sx+cw-5,sy+62);
+      // Selected tick
+      if(sel){
+        c.font='bold 10px Arial'; c.fillStyle='#FFE500'; c.textAlign='right';
+        c.fillText('✓',sx+cw-4,sy+14);
+      }
     }
+    // CONTINUE button
+    const bx=W/2-100; const by=CH-44;
+    c.fillStyle='rgba(100,200,120,0.25)';
+    c.beginPath(); c.roundRect(bx,by,200,32,6); c.fill();
+    c.strokeStyle='rgba(100,200,120,0.6)'; c.lineWidth=1.5; c.stroke();
+    c.font='bold 14px "Arial Black"'; c.fillStyle='#7ef0a0'; c.textAlign='center';
+    c.fillText('CONTINUE →',W/2,by+21);
     c.textAlign='left';
   }
 
+  /** Extract franchise creation into a shared helper so it can be called
+   *  from both the "Use Existing Staff" shortcut and the full staff wizard. */
+  private _createAndLaunchFranchise(): void {
+    const i = this._pendingTeamIdx;
+    const fr = createFranchise(i);
+    fr.eraId = this._pendingEraId;
+    fr.role  = this._pendingRole;
+    fr.slotNum = this._pendingSlotNum;
+    fr.weeklyFocus = 'balanced';
+    if (fr.role === 'owner') { fr.budget = 200; fr.stadiumRating = 50; }
+    fr.draftClass = generateDraftClass(fr.season + 1);
+    fr.draftClass.scoutPoints = 0;
+    const t = TEAMS[i]!;
+    const era = getEra(this._pendingEraId);
+    const ov = era.teamOverrides[t.abbr];
+    fr.displayName = `${ov?.city ?? t.city} ${fr.season}`;
+    // Attach staff profile (inherited or custom wizard)
+    if (this._staffDraft) {
+      if (!this._staffDraft.isCustom && !this._staffDraft.name) {
+        const coaching = ROSTER_DB_2026[t.abbr]?.coaching;
+        const inheritedName =
+          this._staffDraft.role === 'hc' ? (coaching?.hc ?? `${t.city} HC`) :
+          this._staffDraft.role === 'oc' ? (coaching?.ocName ?? `${t.city} OC`) :
+          this._staffDraft.role === 'dc' ? (coaching?.dcName ?? `${t.city} DC`) :
+          this._staffDraft.role === 'gm' ? `${t.city} GM` :
+          `${t.city} Owner`;
+        this._staffDraft.name = inheritedName;
+        const parts = inheritedName.split(/\s+/);
+        if (parts.length >= 2) {
+          this._staffDraft.firstName = parts[0]!;
+          this._staffDraft.lastName  = parts.slice(1).join(' ');
+        } else {
+          this._staffDraft.displayName = inheritedName;
+        }
+      }
+      fr.staffProfile = this._staffDraft;
+    }
+    saveFranchise(fr);
+    this.state.franchise = fr;
+    void this.persistCurrentSlot();
+    this._staffDraft = null;
+    this.state.phase = 'franchise_hub';
+  }
+
   private checkNewTeamClick(mx:number,my:number){
-    if(this._backHit(mx,my)){this.state.phase='franchise_new_role';return;}
-    const cols=8; const cw=110; const ch=74;
-    const ox=(CW-cols*cw)/2; const oy=62;
+    if(this._backHit(mx,my)){this.state.phase='franchise_new_era';return;}
+    // CONTINUE button
+    if(mx>CW/2-100&&mx<CW/2+100&&my>CH-44&&my<CH-12){
+      this.state.phase='franchise_new_role'; return;
+    }
+    // Team card click — just select, don't create yet
+    const cols=8; const cw=110; const ch=80;
+    const ox=(CW-cols*cw)/2; const oy=54;
     for(let i=0;i<Math.min(32,TEAMS.length);i++){
       const col=i%cols; const row=Math.floor(i/cols);
       const sx=ox+col*cw; const sy=oy+row*ch;
       if(mx>sx+2&&mx<sx+cw-2&&my>sy+2&&my<sy+ch-2){
-        // Create new franchise
-        const fr=createFranchise(i);
-        fr.eraId=this._pendingEraId;
-        fr.role=this._pendingRole;
-        fr.slotNum=this._pendingSlotNum;
-        fr.weeklyFocus='balanced';
-        if(fr.role==='owner'){ fr.budget=200; fr.stadiumRating=50; }
-        // Eagerly init draft class
-        fr.draftClass=generateDraftClass(fr.season+1);
-        fr.draftClass.scoutPoints=0;
-        const t=TEAMS[i]!; const era=getEra(this._pendingEraId);
-        const ov=era.teamOverrides[t.abbr];
-        fr.displayName=`${ov?.city??t.city} ${fr.season}`;
-        // Attach the staff identity profile if the user built/inherited one
-        if(this._staffDraft){
-          // For inherited profiles, fill name from the team's coaching staff
-          if(!this._staffDraft.isCustom && !this._staffDraft.name){
-            const coaching = ROSTER_DB_2026[t.abbr]?.coaching;
-            const inheritedName =
-              this._staffDraft.role==='hc'? (coaching?.hc ?? `${t.city} HC`) :
-              this._staffDraft.role==='oc'? (coaching?.ocName ?? `${t.city} OC`) :
-              this._staffDraft.role==='dc'? (coaching?.dcName ?? `${t.city} DC`) :
-              this._staffDraft.role==='gm'? `${t.city} GM` :
-              `${t.city} Owner`;
-            this._staffDraft.name = inheritedName;
-            // Also split into first/last so the v3A name fields stay populated for later edits
-            const parts = inheritedName.split(/\s+/);
-            if (parts.length >= 2) {
-              this._staffDraft.firstName = parts[0]!;
-              this._staffDraft.lastName  = parts.slice(1).join(' ');
-            } else {
-              this._staffDraft.displayName = inheritedName;
-            }
-          }
-          fr.staffProfile = this._staffDraft;
-        }
-        saveFranchise(fr);
-        this.state.franchise=fr;
-        void this.persistCurrentSlot();
-        this._staffDraft=null;
-        this.state.phase='franchise_hub';
-        return;
+        this._pendingTeamIdx=i; return;
       }
     }
   }
@@ -25086,11 +25188,13 @@ private finishPlayoffGame(winner: NFLTeam) {
   //  DC / GM / Owner (after role select, before team pick).
   //
   //  Phase chain (custom):
-  //    franchise_new_role → franchise_staff_choice → franchise_staff_create
-  //                       → franchise_staff_summary → franchise_new_team
-  //
-  //  Phase chain (existing):
-  //    franchise_new_role → franchise_staff_choice → franchise_new_team
+  //  New phase chain (team selected BEFORE role):
+  //    slot_select → new_era → franchise_new_team → franchise_new_role
+  //      → franchise_staff_choice
+  //          [USE EXISTING]  → _createAndLaunchFranchise() → franchise_hub
+  //          [CREATE NEW]    → franchise_staff_preset → franchise_staff_create
+  //                          → franchise_staff_summary → _createAndLaunchFranchise()
+  //      [march_to_october]  → _createAndLaunchFranchise() → franchise_hub (no staff)
   // ═══════════════════════════════════════════════════════════════════════
 
   // ── Preset name pool (until full text-input keyboard is wired) ─────────
@@ -25168,11 +25272,10 @@ private finishPlayoffGame(winner: NFLTeam) {
       const sx=ox+i*(cw+gx);
       if (mx>sx && mx<sx+cw && my>sy && my<sy+ch) {
         if (i===0) {
-          // Existing — build inherited draft from default off/def styles; the
-          // actual team-specific philosophy is finalized at team-pick time.
+          // Existing — use the team's real coaching philosophy; team already chosen
           const role = this._allowedStaffRoles()[0]!;
           this._staffDraft = inheritedStaffDraft(role, 'pro_style', 'hybrid');
-          this.state.phase='franchise_new_team'; return;
+          this._createAndLaunchFranchise(); return;
         } else {
           const role = this._allowedStaffRoles()[0]!;
           this._staffDraft = newStaffDraft(role);
@@ -25808,8 +25911,8 @@ private finishPlayoffGame(winner: NFLTeam) {
       this.state.phase='franchise_staff_create'; return;
     }
     if (mx>CW-210 && mx<CW-40 && my>by && my<by+32) {
-      // CONTINUE — proceed to team selection
-      this.state.phase='franchise_new_team'; return;
+      // CONTINUE — staff wizard complete, create franchise and enter hub
+      this._createAndLaunchFranchise(); return;
     }
   }
 }
