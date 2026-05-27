@@ -1922,6 +1922,7 @@ export class GameEngine {
       shakeMag: 0,
       shakeFade: 0.82,
     };
+    this.ball = this.mkBall(FW / 2, FH / 2);
     this.players = [];
     this.particles = [];
     this.commentaryText = "";
@@ -1929,6 +1930,18 @@ export class GameEngine {
     this.activeSlider = null;
     this.loadPlaybookPrefs();
   }
+
+  private startGame() {
+  const s = this.state;
+  const diffs: DiffKey[] = [
+  "Rookie",
+  "Pro",
+  "All-Star",
+  "Champion",
+  "Hall of Fame",
+  ];
+  s.difficulty = diffs[s.selectedDifficulty]; }
+  
   private getFriction(): number {
     const w = this.state.settings.weather;
     if (w === "Snow") return 0.9;
@@ -2829,7 +2842,7 @@ private checkMainMenuClick(mx: number, my: number) {
   }
 }
 // ─── PLAYOFF MODE ─────────────────────────────────────────────────────
-handlePlayoffSetup() {
+private handlePlayoffSetup() {
   const s = this.state;
   s.playoffSeeds = [];
   s.playoffRound = 0;
@@ -2848,14 +2861,14 @@ private transitionToPlayoffGame(home: NFLTeam, away: NFLTeam) {
   s.phase = "match_prep";
 }
 
-startNextPlayoffGame() {
-  const fr = this.state.franchise;
-  const roundMatchups = fr?.playoffs?.rounds?.[this.state.playoffRound]?.matchups || [];
+private startNextPlayoffGame() {
+  const s = this.state;
+  const roundMatchups = s.playoffs?.rounds?.[s.playoffRound]?.matchups || [];
   const next = roundMatchups.find((m: any) => !m.winner);
   if (next) this.transitionToPlayoffGame(next.home, next.away);
 }
 
-finishPlayoffGame(winner: NFLTeam) {
+private finishPlayoffGame(winner: NFLTeam) {
   const s = this.state;
   const fr = s.franchise as any;
   const roundDone = fr?.advancePlayoffRound?.(winner) ?? false;
@@ -2872,66 +2885,115 @@ finishPlayoffGame(winner: NFLTeam) {
   }
 }
 
-private checkPlayoffBracketClick(mx: number, my: number) {
-  const s = this.state;
-  const cx = CW / 2;
+  private checkPlayoffBracketClick(mx: number, my: number) {
+    const s = this.state;
+    const cx = CW / 2;
 
-  if (mx > 14 && mx < 102 && my > 12 && my < 40) {
-    s.phase = "main_menu";
-    return;
-  }
+    // Back
+    if (mx > 14 && mx < 102 && my > 12 && my < 40) {
+      s.phase = "main_menu";
+      return;
+    }
 
-  // Quick Start Round Buttons
-  const btnY = 85;
-  const roundNames = ["Wild Card", "Divisional", "Conference", "Championship"];
-  for (let i = 0; i < 4; i++) {
-    const bx = cx - 280 + i * 145;
-    if (mx > bx && mx < bx + 130 && my > btnY && my < btnY + 42) {
-      s.playoffRound = i;
+    // Round Buttons
+    const btnY = 85;
+    for (let i = 0; i < 4; i++) {
+      const bx = cx - 280 + i * 145;
+      if (mx > bx && mx < bx + 130 && my > btnY && my < btnY + 42) {
+        s.playoffRound = i;
+        return;
+      }
+    }
+
+    // Generate Button
+    if (mx > cx - 160 && mx < cx + 160 && my > CH - 85 && my < CH - 33) {
       const teamsToUse = s.playoffSeeds.length >= 8 ? s.playoffSeeds : TEAMS.slice(0, 12);
       (this.state.franchise as any).setupCustomPlayoffs(teamsToUse);
       this.startNextPlayoffGame();
-      return;
     }
   }
+  
+  private drawPlayoffBracket(ctx: CanvasRenderingContext2D) {
+    const s = this.state;
+    if (!s.playoffs?.rounds) return;
 
-  // Generate Full Bracket Button
-  if (mx > cx - 150 && mx < cx + 150 && my > CH - 75 && my < CH - 35) {
-    const teamsToUse = s.playoffSeeds.length >= 8 ? s.playoffSeeds : TEAMS.slice(0, 12);
-    (this.state.franchise as any).setupCustomPlayoffs(teamsToUse);
-    this.startNextPlayoffGame();
-  }
-}
+    const startX = 55, spacingX = 195, startY = 145, rowH = 54;
+    ctx.textAlign = "left";
+    ctx.font = "bold 15px Arial";
+    ctx.lineWidth = 2.5;
 
-private drawPlayoffBracket(ctx: CanvasRenderingContext2D) {
-  const s = this.state;
-  if (!s.playoffs?.rounds) return;
+    s.playoffs.rounds.forEach((round: any, r: number) => {
+      const x = startX + r * spacingX;
+      round.matchups.forEach((m: any, i: number) => {
+        const y = startY + i * rowH * Math.pow(2, Math.max(0, r - 1));
+        ctx.strokeStyle = m.winner ? "#4ade80" : "#777";
+        ctx.strokeRect(x, y, 172, 48);
 
-  const startX = 55, spacingX = 195, startY = 145, rowH = 54;
-  ctx.textAlign = "left";
-  ctx.font = "bold 15px Arial";
-  ctx.lineWidth = 2.5;
+        ctx.fillStyle = "#fff";
+        ctx.fillText(m.home.name.substring(0,12), x+14, y+22);
+        ctx.fillText("vs", x+74, y+22);
+        ctx.fillText(m.away.name.substring(0,12), x+102, y+22);
 
-  s.playoffs.rounds.forEach((round: any, r: number) => {
-    const x = startX + r * spacingX;
-    round.matchups.forEach((m: any, i: number) => {
-      const y = startY + i * rowH * Math.pow(2, Math.max(0, r - 1));
-      
-      ctx.strokeStyle = m.winner ? "#4ade80" : "#777";
-      ctx.strokeRect(x, y, 172, 48);
-
-      ctx.fillStyle = "#ffffff";
-      ctx.fillText(m.home.name.substring(0, 12), x + 14, y + 22);
-      ctx.fillText("vs", x + 74, y + 22);
-      ctx.fillText(m.away.name.substring(0, 12), x + 102, y + 22);
-
-      if (m.winner) {
-        ctx.fillStyle = "#4ade80";
-        ctx.fillText("WINNER", x + 14, y + 42);
-      }
+        if (m.winner) {
+          ctx.fillStyle = "#4ade80";
+          ctx.fillText("WINNER", x+14, y+42);
+        }
+      });
     });
-  });
-}
+  }
+
+  // ─── PLAYOFF BRACKET RENDER ───────────────────────────────────────────
+  private rPlayoffBracket() {
+    const ctx = this.ctx;
+    const cx = CW / 2;
+    const s = this.state;
+
+    // Semi-transparent dark overlay on top of the field background
+    ctx.save();
+    ctx.fillStyle = "rgba(7,17,31,0.82)";
+    ctx.fillRect(0, 0, CW, CH);
+    ctx.restore();
+
+    // Title
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 36px Arial";
+    ctx.textAlign = "center";
+    ctx.fillText("PLAYOFF MODE", cx, 68);
+
+    // Draw Bracket
+    this.drawPlayoffBracket(ctx);
+
+    // Round Selection Buttons
+    ctx.font = "bold 17px Arial";
+    const roundNames = ["Wild Card", "Divisional", "Conference", "Championship"];
+    for (let i = 0; i < 4; i++) {
+      const bx = cx - 280 + i * 145;
+      const active = s.playoffRound === i;
+      ctx.fillStyle = active ? "#22c55e" : "#1e40af";
+      ctx.fillRect(bx, 92, 130, 44);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillText(roundNames[i], bx + 65, 118);
+    }
+
+    // Generate Button
+    ctx.fillStyle = "#22c55e";
+    ctx.fillRect(cx - 160, CH - 85, 320, 52);
+    ctx.fillStyle = "#000000";
+    ctx.font = "bold 20px Arial";
+    ctx.fillText("GENERATE BRACKET & START", cx, CH - 52);
+
+    // Back Button (top-left, matches other menus)
+    ctx.fillStyle = "rgba(255,255,255,0.14)";
+    ctx.beginPath();
+    ctx.roundRect(14, 12, 88, 28, 5);
+    ctx.fill();
+    ctx.fillStyle = "#aac8ff";
+    ctx.font = "bold 12px Arial";
+    ctx.textAlign = "center";
+    ctx.fillText("◄ BACK", 58, 30);
+
+    ctx.textAlign = "left";
+  }
   
   // ─── PHASE: PLAY NOW SUB ─────────────────────────────
   private checkPlayNowSubClick(mx: number, my: number) {
@@ -2952,7 +3014,7 @@ private drawPlayoffBracket(ctx: CanvasRenderingContext2D) {
       return;
     }
   }
-
+  
   // ─── PHASE: TEAM SELECT ──────────────────────────────
   private doTeamSelect(_dt: number) {
     const s = this.state;
@@ -3026,6 +3088,24 @@ private drawPlayoffBracket(ctx: CanvasRenderingContext2D) {
     }
   }
 
+  private mkBall(x: number, y: number): Ball {
+  return {
+  x,
+  y,
+  z: 0,
+  vx: 0,
+  vy: 0,
+  vz: 0,
+  spin: 0,
+  spinDir: 1,
+  carrier: null,
+  inFlight: false,
+  landed: false,
+  incomplete: false,
+  shadow: 0,
+  };
+  }
+  
   // ─── PHASE: MATCH PREP ───────────────────────────────
   private doMatchPrep(dt: number) {
     // Animate team-panel fades (0→1 over 0.25 s when a team is cycled)
@@ -3154,7 +3234,7 @@ private drawPlayoffBracket(ctx: CanvasRenderingContext2D) {
       return;
     }
   }
-
+  
   // ─── SETTINGS MENU ───────────────────────────────────
   private rSettingsMenu() {
     const ctx = this.ctx, s = this.state, cx = CW / 2;
@@ -7095,6 +7175,7 @@ private drawPlayoffBracket(ctx: CanvasRenderingContext2D) {
     else if (ph === "career_relationships")  this.rCareerRelationships();
     else if (ph === "career_pregame")      this.rCareerPregame();
     else if (ph === "career_results")      this.rCareerResults();
+    else if (ph === "playoff_bracket")     this.rPlayoffBracket();
     else if (ph === "live" || ph === "ball_in_air") { this.rLiveHint(); this.rCatchWindow(); }
     else if (ph === "pause") this.rPause();
     // Career HUD — objectives pill + player lock badge during gameplay
@@ -14297,7 +14378,7 @@ private drawPlayoffBracket(ctx: CanvasRenderingContext2D) {
     s.phase = s.phase === "franchise_champion" ? "franchise_champion" : "franchise_hub";
     void this.persistCurrentSlot();
   }
-
+  
   // ── HUB CLICK HANDLER ──────────────────────────────────────────────────
   private checkFranchiseHubClick(mx: number, my: number) {
     const fr = this.state.franchise;
@@ -18200,7 +18281,7 @@ private drawPlayoffBracket(ctx: CanvasRenderingContext2D) {
       return;
     }
   }
-
+  
   // ══════════════════════════════════════════════════════════════════════════
   // ROSTER SELECT — choose base game or a saved slot for franchise/career
   // ══════════════════════════════════════════════════════════════════════════

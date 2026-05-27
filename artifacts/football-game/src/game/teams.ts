@@ -3,7 +3,7 @@ import type { NFLTeam } from './types';
 // 2026 Simulation Roster — key players per team. Default name pool fills the rest.
 export const TEAMS: NFLTeam[] = [
   // AFC East
-  { name: 'Buffalo B', tier:'Pro',      city: 'Buffalo',       abbr: 'BUF', primary: '#00338D', secondary: '#C60C30', textColor: '#ffffff',
+  { name: 'Buffalo Gaurdians', tier:'Pro',      city: 'Buffalo',       abbr: 'BUF', primary: '#00338D', secondary: '#C60C30', textColor: '#ffffff',
     roster: {
       QB: [{ num:17, name:'J. Allen',   style:'Cannon Arm' }],
       RB: [{ num: 4, name:'J. Cook' }],
