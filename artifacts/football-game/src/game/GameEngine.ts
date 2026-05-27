@@ -1934,15 +1934,51 @@ export class GameEngine {
   }
 
   private startGame() {
-  const s = this.state;
-  const diffs: DiffKey[] = [
-  "Rookie",
-  "Pro",
-  "All-Star",
-  "Champion",
-  "Hall of Fame",
-  ];
-  s.difficulty = diffs[s.selectedDifficulty]; }
+    const s = this.state;
+    const diffs: DiffKey[] = ["Rookie", "Pro", "All-Star", "Champion", "Hall of Fame"];
+    s.difficulty = diffs[s.selectedDifficulty];
+    // ── Reset all per-game state ──────────────────────────────────────────
+    s.homeScore = 0;
+    s.awayScore = 0;
+    s.quarter   = 1;
+    s.timeRemaining = 900;
+    s.down     = 1;
+    s.distance = 10;
+    s.fieldPosition  = 20;
+    s.firstDownMarker = 30;
+    s.possession  = 'away';    // home receives; coin toss may change this
+    s.kickingTeam = 'away';
+    s.coinTossWinner  = null;
+    s.coinTossUserPick = null;
+    s.coinTossElect   = null;
+    s.momentumHome = 0;
+    s.momentumAway = 0;
+    s.consecutiveRunGains = 0;
+    s.selectedPlay    = null;
+    s.selectedDefPlay = null;
+    s.gameStats  = {};
+    s.phaseTimer = 0;
+    s.commentaryStep = 0;
+    s.activePassState = null;
+    s.activePlayState = null;
+    s.penaltyFlag     = false;
+    s.delayOfGameFlag = false;
+    s.cpuAdjustWarning = false;
+    s.sidelineReaction = 'none';
+    s.celebrationTimer = 0;
+    s.playerOutTimer   = 0;
+    this.players  = [];
+    this.particles = [];
+    this.commentaryText  = '';
+    this.commentaryTimer = 0;
+    this.camera.x = FW / 2;
+    this.camera.y = FH / 2;
+    this.camera.zoom = 1.0;
+    this.camera.targetZoom = 1.0;
+    this._initWorldForGame();
+    // ── Launch broadcast chain ────────────────────────────────────────────
+    s.phase = 'commentary';
+  }
   
   private getFriction(): number {
     const w = this.state.settings.weather;
@@ -14904,12 +14940,31 @@ private finishPlayoffGame(winner: NFLTeam) {
     if (this.state.phase === "franchise_champion") return;
 
     // Action button column — must match rFranchiseHub geometry exactly
-    const BX = 500, BW = CW - 500 - 10, BH = 32, BGAP = 6, B0Y = 62;
+    const BX = 500, BW = CW - 500 - 10, BH = 28, BGAP = 4, B0Y = 62;
     const labels = this.getHubButtons();
     for (let i = 0; i < labels.length; i++) {
       const by = B0Y + i * (BH + BGAP);
       if (mx > BX && mx < BX + BW && my > by && my < by + BH) {
         this.handleHubAction(labels[i]!.id);
+        return;
+      }
+    }
+    // Left-column extra buttons (results, playoffs, coaching carousel)
+    // These start at y=315, below the defending champion strip at y=260-306
+    const LP = 14, LW = 472;
+    const EBH = 28, EBGAP = 5;
+    const fr2 = this.state.franchise!;
+    const leftExtras: { id: string }[] = [];
+    leftExtras.push({ id: 'results' });
+    if (fr2.week >= 18) leftExtras.push({ id: 'playoffs' });
+    if (fr2.champion !== null && fr2.draftClass && !fr2.draftClass.completed) {
+      leftExtras.push({ id: 'coaching' });
+    }
+    const eStartY = 315;
+    for (let i = 0; i < leftExtras.length; i++) {
+      const by = eStartY + i * (EBH + EBGAP);
+      if (mx > LP && mx < LP + LW && my > by && my < by + EBH) {
+        this.handleHubAction(leftExtras[i]!.id);
         return;
       }
     }
@@ -14950,14 +15005,8 @@ private finishPlayoffGame(winner: NFLTeam) {
     out.push({ id: 'trades',     label: '🔄  TRADES' });
     out.push({ id: 'roster',     label: '👥  ROSTER' });
     out.push({ id: 'depthchart', label: '📋  DEPTH CHART' });
-    out.push({ id: 'wheel',       label: '🛞  TEAM WHEEL' });
     out.push({ id: 'roster_file', label: `💾  ROSTER FILE (${getActiveSlotLabel()})` });
     out.push({ id: 'boxscores',  label: '📊  BOX SCORES' });
-    out.push({ id: 'results',    label: '📰  LAST RESULTS' });
-    if (fr.week >= 18) out.push({ id: 'playoffs', label: '🏈  PLAYOFF BRACKET' });
-    if (fr.champion !== null && fr.draftClass && !fr.draftClass.completed) {
-      out.push({ id: 'coaching', label: '🎙  COACHING CAROUSEL' });
-    }
     out.push({ id: 'reset', label: '🗑  CHANGE FRANCHISE' });
     return out;
   }
@@ -15317,32 +15366,57 @@ private finishPlayoffGame(winner: NFLTeam) {
       ctx.fillText("No news yet.", LP + 12, tickY + 28);
     }
 
+    // ── LEFT COLUMN — extra quick-access buttons below defending champ ──
+    const eStartY = 315;
+    const EBH = 28, EBGAP = 5;
+    const leftExtras: { id: string; label: string }[] = [];
+    leftExtras.push({ id: 'results', label: '📰  LAST RESULTS' });
+    if (fr.week >= 18) leftExtras.push({ id: 'playoffs', label: '🏈  PLAYOFF BRACKET' });
+    if (fr.champion !== null && fr.draftClass && !fr.draftClass.completed) {
+      leftExtras.push({ id: 'coaching', label: '🎙  COACHING CAROUSEL' });
+    }
+    for (let i = 0; i < leftExtras.length; i++) {
+      const by = eStartY + i * (EBH + EBGAP);
+      const eb = leftExtras[i]!;
+      ctx.fillStyle = "#0d1a2d";
+      ctx.beginPath(); ctx.roundRect(LP, by, LW, EBH, 4); ctx.fill();
+      ctx.strokeStyle = "rgba(212,175,55,0.18)"; ctx.lineWidth = 1;
+      ctx.strokeRect(LP + 0.5, by + 0.5, LW - 1, EBH - 1);
+      ctx.fillStyle = "rgba(255,255,255,0.80)";
+      ctx.font = "12px sans-serif";
+      ctx.textAlign = "left";
+      ctx.fillText(eb.label, LP + 14, by + EBH / 2 + 5);
+    }
+
     // ── RIGHT COLUMN — Action buttons ──
     const buttons = this.getHubButtons();
-    const BX = 500, BW = CW - 500 - 10, BH = 32, BGAP = 6, B0Y = 62;
+    const BX = 500, BW = CW - 500 - 10, BH = 28, BGAP = 4, B0Y = 62;
     for (let i = 0; i < buttons.length; i++) {
       const by = B0Y + i * (BH + BGAP);
       const btn = buttons[i]!;
       const isPlay = btn.id === 'play';
       const isSim  = btn.id === 'sim';
+      const isReset = btn.id === 'reset';
 
       // Button fill
       if (isPlay) {
         ctx.fillStyle = "#c8951a";
       } else if (isSim) {
         ctx.fillStyle = "#1a3a5c";
+      } else if (isReset) {
+        ctx.fillStyle = "#1a0f0f";
       } else {
         ctx.fillStyle = "#0f1e30";
       }
       ctx.beginPath(); ctx.roundRect(BX, by, BW, BH, 5); ctx.fill();
 
       // Border
-      ctx.strokeStyle = isPlay ? "#ffd700" : "rgba(212,175,55,0.2)";
+      ctx.strokeStyle = isPlay ? "#ffd700" : isReset ? "rgba(180,40,40,0.4)" : "rgba(212,175,55,0.2)";
       ctx.lineWidth = isPlay ? 1.5 : 1;
       ctx.strokeRect(BX + 0.5, by + 0.5, BW - 1, BH - 1);
 
       // Label
-      ctx.fillStyle = isPlay ? "#fff" : "rgba(255,255,255,0.85)";
+      ctx.fillStyle = isPlay ? "#fff" : isReset ? "rgba(255,120,120,0.85)" : "rgba(255,255,255,0.85)";
       ctx.font = isPlay ? 'bold 13px sans-serif' : '12px sans-serif';
       ctx.textAlign = "left";
       ctx.fillText(btn.label, BX + 14, by + BH / 2 + 5);
