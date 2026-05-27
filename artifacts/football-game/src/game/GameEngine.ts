@@ -2844,102 +2844,242 @@ private checkMainMenuClick(mx: number, my: number) {
 // ─── PLAYOFF MODE ─────────────────────────────────────────────────────
 private handlePlayoffSetup() {
   const s = this.state;
-  s.playoffSeeds = [];
-  s.playoffRound = 0;
+  s.playoffSeeds   = [];
+  s.playoffRound   = 0;
+  s.playoffStartRound = 0;
   s.playoffMatchup = null;
-  s.playoffs = null;
-  s.champion = null;
+  s.playoffs       = null;
+  s.champion       = null;
   s.phase = "playoff_bracket";
+}
+
+/**
+ * Build a fully self-contained playoff bracket — no franchise object needed.
+ * Uses s.playoffStartRound to determine how many teams are required.
+ *   Wild Card (0)       → 12 teams, 6 first-round games
+ *   Divisional (1)      →  8 teams, 4 first-round games
+ *   Conf. Championship (2) → 4 teams, 2 first-round games
+ *   Super Bowl (3)      →  2 teams, 1 game
+ */
+private _buildStandalonePlayoff(): void {
+  const s = this.state;
+  const roundLabels = ["Wild Card", "Divisional", "Conf. Championship", "Super Bowl"];
+  const startRound  = Math.max(0, Math.min(3, s.playoffStartRound ?? 0));
+  const teamCounts  = [12, 8, 4, 2];
+  const needed      = teamCounts[startRound];
+
+  // Use seeded teams if provided, otherwise fall back to first N teams
+  const pool: NFLTeam[] = s.playoffSeeds.length >= needed
+    ? s.playoffSeeds.slice(0, needed)
+    : TEAMS.slice(0, needed);
+
+  // First-round matchups: top seed (index 0) hosts lowest seed (index N-1), etc.
+  const matchups: { home: NFLTeam; away: NFLTeam; winner: NFLTeam | null; played: boolean }[] = [];
+  const half = Math.floor(pool.length / 2);
+  for (let i = 0; i < half; i++) {
+    matchups.push({ home: pool[i], away: pool[pool.length - 1 - i], winner: null, played: false });
+  }
+
+  // Pre-allocate empty slots for each future round
+  const rounds: { name: string; matchups: any[] }[] = [];
+  rounds.push({ name: roundLabels[startRound], matchups });
+  for (let r = startRound + 1; r < 4; r++) {
+    rounds.push({ name: roundLabels[r], matchups: [] });
+  }
+
+  s.playoffs     = { rounds };
+  s.playoffRound = 0; // always 0-indexed into the rounds[] array
+}
+
+/** Called after each playoff game: marks winner, advances or crowns champion. */
+private _advancePlayoffBracket(winner: NFLTeam): void {
+  const s = this.state;
+  if (!s.playoffs) return;
+
+  const currentRound = s.playoffs.rounds[s.playoffRound];
+
+  // Mark the first unfinished matchup
+  const matchup = currentRound.matchups.find((m: any) => !m.winner);
+  if (matchup) {
+    matchup.winner = winner;
+    matchup.played = true;
+  }
+
+  // Check if every game in this round is done
+  const allDone = currentRound.matchups.every((m: any) => !!m.winner);
+  if (!allDone) {
+    // More games in same round — play them
+    this.startNextPlayoffGame();
+    return;
+  }
+
+  // Advance to next round
+  const nextIdx = s.playoffRound + 1;
+  if (nextIdx >= s.playoffs.rounds.length) {
+    // Final round complete — crown champion!
+    s.champion = winner;
+    s.phase = "franchise_champion";
+    // [AUDIO] play "Super Bowl Champion" fanfare: AudioManager.play("championship_fanfare")
+    return;
+  }
+
+  // Seed next round from this round's winners
+  const winners: NFLTeam[] = currentRound.matchups.map((m: any) => m.winner as NFLTeam);
+  const nextMatchups: any[] = [];
+  for (let i = 0; i < Math.floor(winners.length / 2); i++) {
+    nextMatchups.push({ home: winners[i], away: winners[winners.length - 1 - i], winner: null, played: false });
+  }
+  // Bye if odd number of winners
+  if (winners.length % 2 === 1) {
+    nextMatchups.push({ home: winners[Math.floor(winners.length / 2)], away: winners[Math.floor(winners.length / 2)], winner: null, played: false });
+  }
+  s.playoffs.rounds[nextIdx].matchups = nextMatchups;
+  s.playoffRound = nextIdx;
+  this.startNextPlayoffGame();
 }
 
 private transitionToPlayoffGame(home: NFLTeam, away: NFLTeam) {
   const s = this.state;
-  s.playoffMatchup = { home, away };
-  s.homeTeam = home;
-  s.awayTeam = away;
-  s.controlledTeam = "home";
+  s.playoffMatchup  = { home, away };
+  s.homeTeam        = home;
+  s.awayTeam        = away;
+  s.controlledTeam  = "home";
   s.phase = "match_prep";
+  // [AUDIO] play playoff game intro sting: AudioManager.play("playoff_matchup_reveal")
 }
 
 private startNextPlayoffGame() {
   const s = this.state;
-  const roundMatchups = s.playoffs?.rounds?.[s.playoffRound]?.matchups || [];
+  const roundMatchups = s.playoffs?.rounds?.[s.playoffRound]?.matchups ?? [];
   const next = roundMatchups.find((m: any) => !m.winner);
-  if (next) this.transitionToPlayoffGame(next.home, next.away);
+  if (next) {
+    this.transitionToPlayoffGame(next.home as NFLTeam, next.away as NFLTeam);
+  } else {
+    // All games played — return to bracket view
+    s.phase = "playoff_bracket";
+  }
 }
 
 private finishPlayoffGame(winner: NFLTeam) {
-  const s = this.state;
-  const fr = s.franchise as any;
-  const roundDone = fr?.advancePlayoffRound?.(winner) ?? false;
-  if (roundDone) {
-    if (s.playoffRound >= (s.playoffs?.rounds?.length ?? 1) - 1) {
-      s.champion = winner;
-      s.phase = "franchise_champion";
-    } else {
-      s.playoffRound++;
-      this.startNextPlayoffGame();
-    }
-  } else {
-    this.startNextPlayoffGame();
-  }
+  this._advancePlayoffBracket(winner);
 }
 
   private checkPlayoffBracketClick(mx: number, my: number) {
     const s = this.state;
     const cx = CW / 2;
 
-    // Back
+    // Back button
     if (mx > 14 && mx < 102 && my > 12 && my < 40) {
       s.phase = "main_menu";
       return;
     }
 
-    // Round Buttons
-    const btnY = 85;
-    for (let i = 0; i < 4; i++) {
-      const bx = cx - 280 + i * 145;
-      if (mx > bx && mx < bx + 130 && my > btnY && my < btnY + 42) {
-        s.playoffRound = i;
+    // If bracket not yet generated: round selector cards
+    if (!s.playoffs) {
+      const cardW = 175, cardH = 68, cardGap = 14;
+      const totalW = 4 * cardW + 3 * cardGap;
+      const cardStartX = cx - totalW / 2;
+      const cardY = CH / 2 - 34 + 20;
+      for (let i = 0; i < 4; i++) {
+        const bx = cardStartX + i * (cardW + cardGap);
+        if (mx > bx && mx < bx + cardW && my > cardY && my < cardY + cardH) {
+          s.playoffStartRound = i;
+          return;
+        }
+      }
+      // Generate & Start button
+      if (mx > cx - 180 && mx < cx + 180 && my > CH - 76 && my < CH - 24) {
+        this._buildStandalonePlayoff();
+        // [AUDIO] play bracket-reveal sting: AudioManager.play("playoff_bracket_reveal")
+        this.startNextPlayoffGame();
+        return;
+      }
+    } else {
+      // Bracket generated — show next game button
+      if (mx > cx - 180 && mx < cx + 180 && my > CH - 76 && my < CH - 24) {
+        this.startNextPlayoffGame();
         return;
       }
     }
-
-    // Generate Button
-    if (mx > cx - 160 && mx < cx + 160 && my > CH - 85 && my < CH - 33) {
-      const teamsToUse = s.playoffSeeds.length >= 8 ? s.playoffSeeds : TEAMS.slice(0, 12);
-      (this.state.franchise as any).setupCustomPlayoffs(teamsToUse);
-      this.startNextPlayoffGame();
-    }
   }
-  
-  private drawPlayoffBracket(ctx: CanvasRenderingContext2D) {
+
+  /** Draw an interactive bracket tree when s.playoffs is populated. */
+  private _drawLiveBracket(ctx: CanvasRenderingContext2D) {
     const s = this.state;
     if (!s.playoffs?.rounds) return;
 
-    const startX = 55, spacingX = 195, startY = 145, rowH = 54;
+    const rounds = s.playoffs.rounds;
+    const numRounds = rounds.length;
+    const boxW = 148, boxH = 36, padX = 22, padY = 8;
+    const totalW = numRounds * (boxW + padX) - padX;
+    const startX = (CW - totalW) / 2;
+    const startY = 145;
+    const maxMatchups = rounds[0]?.matchups.length ?? 1;
+    const slotH = Math.max(boxH + padY, Math.floor((CH - startY - 90) / maxMatchups));
+
+    ctx.save();
     ctx.textAlign = "left";
-    ctx.font = "bold 15px Arial";
-    ctx.lineWidth = 2.5;
+    ctx.font = "bold 13px Arial";
+    ctx.lineWidth = 1.5;
 
-    s.playoffs.rounds.forEach((round: any, r: number) => {
-      const x = startX + r * spacingX;
+    rounds.forEach((round: any, r: number) => {
+      const x = startX + r * (boxW + padX);
+      // Round label
+      ctx.fillStyle = "#fbbf24";
+      ctx.font = "bold 11px Arial";
+      ctx.textAlign = "center";
+      ctx.fillText(round.name.toUpperCase(), x + boxW / 2, startY - 12);
+      ctx.font = "bold 13px Arial";
+
       round.matchups.forEach((m: any, i: number) => {
-        const y = startY + i * rowH * Math.pow(2, Math.max(0, r - 1));
-        ctx.strokeStyle = m.winner ? "#4ade80" : "#777";
-        ctx.strokeRect(x, y, 172, 48);
+        const spacing = slotH * Math.pow(2, r);
+        const y = startY + i * spacing + (spacing - boxH) / 2;
 
-        ctx.fillStyle = "#fff";
-        ctx.fillText(m.home.name.substring(0,12), x+14, y+22);
-        ctx.fillText("vs", x+74, y+22);
-        ctx.fillText(m.away.name.substring(0,12), x+102, y+22);
+        // Box
+        const won = !!m.winner;
+        ctx.fillStyle = won ? "rgba(34,197,94,0.18)" : "rgba(255,255,255,0.07)";
+        ctx.strokeStyle = won ? "#22c55e" : "rgba(255,255,255,0.35)";
+        ctx.beginPath();
+        ctx.roundRect(x, y, boxW, boxH, 5);
+        ctx.fill();
+        ctx.stroke();
 
-        if (m.winner) {
+        // Teams
+        ctx.fillStyle = m.winner === m.home ? "#4ade80" : "#cbd5e1";
+        ctx.textAlign = "left";
+        ctx.fillText((m.home?.abbr ?? "TBD").substring(0, 4), x + 8, y + 14);
+        ctx.fillStyle = "rgba(255,255,255,0.4)";
+        ctx.fillText("vs", x + boxW / 2 - 8, y + 14);
+        ctx.fillStyle = m.winner === m.away ? "#4ade80" : "#cbd5e1";
+        ctx.fillText((m.away?.abbr ?? "TBD").substring(0, 4), x + boxW - 38, y + 14);
+
+        // Winner label
+        if (won) {
           ctx.fillStyle = "#4ade80";
-          ctx.fillText("WINNER", x+14, y+42);
+          ctx.font = "10px Arial";
+          ctx.textAlign = "center";
+          ctx.fillText(`▶ ${(m.winner.abbr ?? "").substring(0, 4)} WINS`, x + boxW / 2, y + 29);
+          ctx.font = "bold 13px Arial";
+        }
+
+        // Connector line to next round
+        if (r < numRounds - 1) {
+          const nextSpacing = slotH * Math.pow(2, r + 1);
+          const pairIdx = Math.floor(i / 2);
+          const nextY = startY + pairIdx * nextSpacing + (nextSpacing - boxH) / 2 + boxH / 2;
+          ctx.strokeStyle = "rgba(255,255,255,0.18)";
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(x + boxW, y + boxH / 2);
+          ctx.lineTo(x + boxW + padX / 2, y + boxH / 2);
+          ctx.lineTo(x + boxW + padX / 2, nextY);
+          ctx.lineTo(x + boxW + padX, nextY);
+          ctx.stroke();
+          ctx.lineWidth = 1.5;
         }
       });
     });
+    ctx.restore();
   }
 
   // ─── PLAYOFF BRACKET RENDER ───────────────────────────────────────────
@@ -2948,42 +3088,206 @@ private finishPlayoffGame(winner: NFLTeam) {
     const cx = CW / 2;
     const s = this.state;
 
-    // Semi-transparent dark overlay on top of the field background
-    ctx.save();
-    ctx.fillStyle = "rgba(7,17,31,0.82)";
+    // ── BROADCAST BACKGROUND ─────────────────────────────────────────────
+    // Deep stadium night sky
+    const bg = ctx.createLinearGradient(0, 0, 0, CH);
+    bg.addColorStop(0, "#050c1a");
+    bg.addColorStop(0.55, "#0a1528");
+    bg.addColorStop(1, "#07101f");
+    ctx.fillStyle = bg;
     ctx.fillRect(0, 0, CW, CH);
+
+    // Spotlight rays fanning from top-center
+    ctx.save();
+    const rays = 7;
+    for (let i = 0; i < rays; i++) {
+      const angle = -0.55 + (i / (rays - 1)) * 1.1;
+      const rayGrad = ctx.createLinearGradient(cx, -20, cx + Math.sin(angle) * 620, 620);
+      rayGrad.addColorStop(0, "rgba(255,230,100,0.09)");
+      rayGrad.addColorStop(1, "rgba(255,230,100,0)");
+      ctx.fillStyle = rayGrad;
+      ctx.beginPath();
+      ctx.moveTo(cx, -20);
+      ctx.lineTo(cx + Math.sin(angle - 0.08) * 960, 620);
+      ctx.lineTo(cx + Math.sin(angle + 0.08) * 960, 620);
+      ctx.closePath();
+      ctx.fill();
+    }
     ctx.restore();
 
-    // Title
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "bold 36px Arial";
+    // Subtle diamond field-hash pattern across bottom third
+    ctx.save();
+    ctx.globalAlpha = 0.04;
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 1;
+    for (let x = -40; x < CW + 40; x += 48) {
+      ctx.beginPath();
+      ctx.moveTo(x, CH * 0.62);
+      ctx.lineTo(x + 24, CH);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(x + 24, CH * 0.62);
+      ctx.lineTo(x, CH);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    ctx.restore();
+
+    // Gold top accent bar
+    const goldBar = ctx.createLinearGradient(0, 0, CW, 0);
+    goldBar.addColorStop(0, "rgba(180,140,0,0)");
+    goldBar.addColorStop(0.3, "rgba(255,215,0,0.85)");
+    goldBar.addColorStop(0.7, "rgba(255,215,0,0.85)");
+    goldBar.addColorStop(1, "rgba(180,140,0,0)");
+    ctx.fillStyle = goldBar;
+    ctx.fillRect(0, 0, CW, 4);
+
+    // ── TROPHY ICON (canvas paths) ────────────────────────────────────────
+    ctx.save();
+    ctx.translate(cx, 64);
+    ctx.fillStyle = "rgba(255,215,0,0.18)";
+    ctx.strokeStyle = "rgba(255,215,0,0.55)";
+    ctx.lineWidth = 2;
+    // Cup body
+    ctx.beginPath();
+    ctx.moveTo(-22, -18);
+    ctx.bezierCurveTo(-24, 10, -16, 22, 0, 26);
+    ctx.bezierCurveTo(16, 22, 24, 10, 22, -18);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Handles
+    ctx.beginPath(); ctx.arc(-26, -8, 6, 0.8, 2.35); ctx.stroke();
+    ctx.beginPath(); ctx.arc(26, -8, 6, 0.8, 2.35, true); ctx.stroke();
+    // Base
+    ctx.fillStyle = "rgba(255,215,0,0.25)";
+    ctx.fillRect(-12, 26, 24, 6);
+    ctx.fillRect(-18, 32, 36, 4);
+    ctx.restore();
+
+    // ── TITLE ────────────────────────────────────────────────────────────
     ctx.textAlign = "center";
-    ctx.fillText("PLAYOFF MODE", cx, 68);
+    ctx.shadowColor = "rgba(255,215,0,0.5)";
+    ctx.shadowBlur = 18;
+    ctx.fillStyle = "#fbbf24";
+    ctx.font = "bold 28px Arial";
+    ctx.fillText("PLAYOFF MODE", cx, 116);
+    ctx.shadowBlur = 0;
 
-    // Draw Bracket
-    this.drawPlayoffBracket(ctx);
+    // ── BRANCH: Setup (no bracket yet) vs Live Bracket ───────────────────
+    if (!s.playoffs) {
+      // Setup screen — pick starting round
+      ctx.fillStyle = "rgba(255,255,255,0.55)";
+      ctx.font = "13px Arial";
+      ctx.fillText("SELECT YOUR STARTING ROUND", cx, 140);
 
-    // Round Selection Buttons
-    ctx.font = "bold 17px Arial";
-    const roundNames = ["Wild Card", "Divisional", "Conference", "Championship"];
-    for (let i = 0; i < 4; i++) {
-      const bx = cx - 280 + i * 145;
-      const active = s.playoffRound === i;
-      ctx.fillStyle = active ? "#22c55e" : "#1e40af";
-      ctx.fillRect(bx, 92, 130, 44);
-      ctx.fillStyle = "#ffffff";
-      ctx.fillText(roundNames[i], bx + 65, 118);
+      const roundData = [
+        { label: "Wild Card",          sub: "12 teams · 6 games",   color: "#1d4ed8" },
+        { label: "Divisional",         sub: "8 teams · 4 games",    color: "#7e22ce" },
+        { label: "Conf. Championship", sub: "4 teams · 2 games",    color: "#be185d" },
+        { label: "Super Bowl",         sub: "2 teams · 1 game",     color: "#b45309" },
+      ];
+      const cardW = 175, cardH = 72, cardGap = 14;
+      const totalW = 4 * cardW + 3 * cardGap;
+      const cardStartX = cx - totalW / 2;
+      const cardY = CH / 2 - 36 + 20;
+
+      roundData.forEach((rd, i) => {
+        const bx = cardStartX + i * (cardW + cardGap);
+        const active = (s.playoffStartRound ?? 0) === i;
+        // Card fill
+        ctx.save();
+        ctx.fillStyle = active ? rd.color : "rgba(255,255,255,0.06)";
+        ctx.strokeStyle = active ? rd.color : "rgba(255,255,255,0.18)";
+        ctx.lineWidth = active ? 0 : 1;
+        ctx.beginPath();
+        ctx.roundRect(bx, cardY, cardW, cardH, 8);
+        ctx.fill();
+        if (!active) ctx.stroke();
+        ctx.restore();
+        // Active glow border
+        if (active) {
+          ctx.save();
+          ctx.shadowColor = rd.color;
+          ctx.shadowBlur = 16;
+          ctx.strokeStyle = "#fff";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.roundRect(bx, cardY, cardW, cardH, 8);
+          ctx.stroke();
+          ctx.restore();
+        }
+        // Label
+        ctx.fillStyle = active ? "#ffffff" : "rgba(255,255,255,0.7)";
+        ctx.font = `bold 14px Arial`;
+        ctx.textAlign = "center";
+        ctx.fillText(rd.label, bx + cardW / 2, cardY + 28);
+        ctx.fillStyle = active ? "rgba(255,255,255,0.8)" : "rgba(255,255,255,0.38)";
+        ctx.font = "11px Arial";
+        ctx.fillText(rd.sub, bx + cardW / 2, cardY + 48);
+        // Checkmark on active
+        if (active) {
+          ctx.fillStyle = "#ffffff";
+          ctx.font = "bold 14px Arial";
+          ctx.fillText("✓", bx + cardW / 2, cardY + 66);
+        }
+      });
+
+      // Generate & Start button (pulsing gold)
+      const pulse = 0.88 + Math.sin(this._uiTime * 3.5) * 0.12;
+      ctx.save();
+      ctx.shadowColor = `rgba(250,204,21,${0.4 * pulse})`;
+      ctx.shadowBlur = 20 * pulse;
+      const btnGrad = ctx.createLinearGradient(cx - 180, 0, cx + 180, 0);
+      btnGrad.addColorStop(0, "#b45309");
+      btnGrad.addColorStop(0.5, "#f59e0b");
+      btnGrad.addColorStop(1, "#b45309");
+      ctx.fillStyle = btnGrad;
+      ctx.beginPath();
+      ctx.roundRect(cx - 180, CH - 76, 360, 48, 10);
+      ctx.fill();
+      ctx.restore();
+      ctx.fillStyle = "#0a1020";
+      ctx.font = "bold 18px Arial";
+      ctx.textAlign = "center";
+      ctx.fillText("▶  GENERATE BRACKET & START", cx, CH - 44);
+
+    } else {
+      // Live bracket view — show the tree + next game button
+      this._drawLiveBracket(ctx);
+
+      // Current round label
+      const roundName = s.playoffs.rounds[s.playoffRound]?.name ?? "";
+      ctx.fillStyle = "rgba(251,191,36,0.9)";
+      ctx.font = "bold 13px Arial";
+      ctx.textAlign = "center";
+      ctx.fillText(`CURRENT ROUND: ${roundName.toUpperCase()}`, cx, 138);
+
+      // Next game button
+      const hasNext = s.playoffs.rounds[s.playoffRound]?.matchups.some((m: any) => !m.winner);
+      if (hasNext) {
+        const btnGrad = ctx.createLinearGradient(cx - 180, 0, cx + 180, 0);
+        btnGrad.addColorStop(0, "#14532d");
+        btnGrad.addColorStop(0.5, "#22c55e");
+        btnGrad.addColorStop(1, "#14532d");
+        ctx.fillStyle = btnGrad;
+        ctx.beginPath();
+        ctx.roundRect(cx - 180, CH - 76, 360, 48, 10);
+        ctx.fill();
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "bold 17px Arial";
+        ctx.textAlign = "center";
+        ctx.fillText("▶  PLAY NEXT GAME", cx, CH - 44);
+      } else {
+        ctx.fillStyle = "rgba(74,222,128,0.85)";
+        ctx.font = "bold 17px Arial";
+        ctx.textAlign = "center";
+        ctx.fillText("✓ ALL GAMES COMPLETE", cx, CH - 50);
+      }
     }
 
-    // Generate Button
-    ctx.fillStyle = "#22c55e";
-    ctx.fillRect(cx - 160, CH - 85, 320, 52);
-    ctx.fillStyle = "#000000";
-    ctx.font = "bold 20px Arial";
-    ctx.fillText("GENERATE BRACKET & START", cx, CH - 52);
-
-    // Back Button (top-left, matches other menus)
-    ctx.fillStyle = "rgba(255,255,255,0.14)";
+    // ── BACK BUTTON ───────────────────────────────────────────────────────
+    ctx.fillStyle = "rgba(255,255,255,0.1)";
     ctx.beginPath();
     ctx.roundRect(14, 12, 88, 28, 5);
     ctx.fill();
@@ -2993,6 +3297,7 @@ private finishPlayoffGame(winner: NFLTeam) {
     ctx.fillText("◄ BACK", 58, 30);
 
     ctx.textAlign = "left";
+    ctx.shadowBlur = 0;
   }
   
   // ─── PHASE: PLAY NOW SUB ─────────────────────────────
@@ -3617,6 +3922,8 @@ private finishPlayoffGame(winner: NFLTeam) {
       s.phase = "broadcast_intro";
       s.phaseTimer = 0;
       s.broadcastScene = 0;
+      // [AUDIO] AudioManager.play("broadcast_intro_music")   — TV broadcast theme sting
+      // [AUDIO] AudioManager.startLoop("crowd_ambient_stadium") — start crowd ambient loop
     }
   }
 
@@ -4113,6 +4420,8 @@ private finishPlayoffGame(winner: NFLTeam) {
         s.delayOfGameFlag = true;
         s.penaltyFlag = true;
         this.throwFlagFromNearestRef();
+        // [AUDIO] AudioManager.play("referee_whistle") + AudioManager.play("ref_penalty_call")
+        // ref_penalty_call: "Flag on the play — delay of game — offense, five yards"
         this.showCommentary("🟡 DELAY OF GAME — 5 yard penalty");
         s.distance += 5;
         s.playClock = 25;
@@ -4144,6 +4453,8 @@ private finishPlayoffGame(winner: NFLTeam) {
     }
     this.state.phase = "live";
     this.state.phaseTimer = 0;
+    // [AUDIO] AudioManager.play("snap_hut_sound")      — QB cadence / snap thud
+    // [AUDIO] AudioManager.play("crowd_snap_murmur")   — crowd anticipation murmur
   }
 
   // ─── PHASE: LIVE ─────────────────────────────────────────────────────────
@@ -4641,6 +4952,7 @@ private finishPlayoffGame(winner: NFLTeam) {
     this.checkTackle();
     if (QB.isTackled) {
       this.passTarget = null;
+      // [AUDIO] AudioManager.play("sack_crowd_roar") + AudioManager.play("hit_thud_heavy")
       this.showCommentary(getCommentary("sack"));
     }
     this.camera.targetZoom = 1.0;
@@ -5070,6 +5382,12 @@ private finishPlayoffGame(winner: NFLTeam) {
    *  │  consistent across all code paths.                                   │
    *  └──────────────────────────────────────────────────────────────────────┘
    */
+  // ── [AUDIO] INCOMPLETE PASS ───────────────────────────────────────────
+  // Called by Play Resolver. Distinguish cause for sound variety:
+  //   if (cause === 'broken_up') AudioManager.play("pass_deflected_thud")
+  //   else if (cause === 'batted') AudioManager.play("pass_batted_down")
+  //   else AudioManager.play("incomplete_whistle")
+  // ─────────────────────────────────────────────────────────────────────
   private _resolveIncompletePass(
     resultText: string = "Incomplete Pass",
     cause?: PassCause,
@@ -5099,6 +5417,11 @@ private finishPlayoffGame(winner: NFLTeam) {
    * Always: credits passAtt + passInt to QB and ints to defender (single site),
    * mutates ball + carrier flags, fires particles + commentary.
    */
+  // ── [AUDIO] INTERCEPTION ──────────────────────────────────────────────
+  // Called by the Play Resolver (single source). Add to body below:
+  //   AudioManager.play("interception_crowd_gasp")   // home/away variant
+  //   AudioManager.play("interception_sting")        // broadcast stab
+  // ─────────────────────────────────────────────────────────────────────
   private _resolveInterception(opts: {
     defender: Player;
     location: { x: number; y: number };
@@ -5160,6 +5483,11 @@ private finishPlayoffGame(winner: NFLTeam) {
    * Note: stat-credit hooks (forcedFumbles / fumblesRec) are TODO — current
    * engine doesn't track them yet. Possession flip + commentary + FX unified.
    */
+  // ── [AUDIO] FUMBLE ────────────────────────────────────────────────────
+  // Called by Play Resolver. Add to body below:
+  //   AudioManager.play("fumble_crowd_gasp")
+  //   AudioManager.play("fumble_whistle")   // ref whistle on the pile
+  // ─────────────────────────────────────────────────────────────────────
   private _resolveFumble(opts: {
     carrier: Player;
     recoverer: Player;
@@ -5381,6 +5709,7 @@ private finishPlayoffGame(winner: NFLTeam) {
       s.distance = 10;
       s.firstDownMarker = Math.min(100, s.fieldPosition + 10); this._signalRefs('first_down', 1.6);
       txt += "\u2014FIRST DOWN!";
+      // [AUDIO] AudioManager.play("first_down_crowd_cheer") + AudioManager.play("ref_first_down_signal")
       this.showCommentary(getCommentary("first_down"));
     } else {
       s.down++;
@@ -5408,6 +5737,8 @@ private finishPlayoffGame(winner: NFLTeam) {
         // Career game mode — compute rewards and show post-game report instead
         if (s.careerGameActive) { this._finalizeCareerGame(); return; }
         s.phase = "game_over";
+        // [AUDIO] AudioManager.play("final_whistle") + AudioManager.play("crowd_game_over")
+        // If playoff game: AudioManager.play("playoff_win_fanfare") or "playoff_loss_sting"
         return;
       }
       if (s.quarter === 3) {
@@ -5524,6 +5855,16 @@ private finishPlayoffGame(winner: NFLTeam) {
   }
   private doTouchdown(dt: number) {
     const s = this.state;
+    // ── [AUDIO] TOUCHDOWN ─────────────────────────────────────────────────
+    // Fires once per touchdown (phaseTimer resets to 0 at entry).
+    // Trigger crowd roar + celebratory horn on the FIRST frame (phaseTimer ≈ 0):
+    //   if (s.phaseTimer === 0) {
+    //     AudioManager.play("crowd_touchdown_roar")   // big stadium eruption
+    //     AudioManager.play("touchdown_horn")          // broadcast airhorn
+    //     AudioManager.play("td_celebration_music")    // short fanfare sting
+    //   }
+    // Fade crowd back to ambient after ~3 s using AudioManager.fadeToAmbient().
+    // ─────────────────────────────────────────────────────────────────────
     s.phaseTimer += dt;
     s.tdAnimTimer += dt;
     // Camera lock on the scorer for the first 3 seconds of the celebration,
@@ -6783,6 +7124,17 @@ private finishPlayoffGame(winner: NFLTeam) {
     if (!this.state.sliders.commentaryEnabled) return;
     this.commentaryText = text;
     this.commentaryTimer = 3.5;
+    // ── [AUDIO] COMMENTARY ────────────────────────────────────────────────
+    // The `text` parameter already contains the commentary phrase.
+    // To play a commentary voice line, look up `text` in a voiceover map:
+    //   AudioManager.playCommentary(text)
+    // Recommended: map each commentary key (touchdown, big_run, interception,
+    // sack, first_down, incomplete, fumble…) to an audio file in an object:
+    //   const COMMENTARY_AUDIO: Record<CommentaryCtx, string> = {
+    //     touchdown: "audio/commentary/td_01.mp3", ... }
+    //   then call AudioManager.playRandom("commentary", COMMENTARY_AUDIO[key])
+    // Multiple takes per phrase → randomly pick one to avoid repetition.
+    // ─────────────────────────────────────────────────────────────────────
   }
 
   // ─── CAMERA ──────────────────────────────────────────
@@ -7087,6 +7439,10 @@ private finishPlayoffGame(winner: NFLTeam) {
       this.rIntro();
       return;
     }
+    if (ph === "playoff_bracket") {
+      this.rPlayoffBracket();
+      return;
+    }
 
     ctx.save();
     ctx.translate(CW / 2 + this.camera.shakeX, CH / 2 + this.camera.shakeY);
@@ -7175,7 +7531,7 @@ private finishPlayoffGame(winner: NFLTeam) {
     else if (ph === "career_relationships")  this.rCareerRelationships();
     else if (ph === "career_pregame")      this.rCareerPregame();
     else if (ph === "career_results")      this.rCareerResults();
-    else if (ph === "playoff_bracket")     this.rPlayoffBracket();
+    // playoff_bracket renders in the early-return block above (own background)
     else if (ph === "live" || ph === "ball_in_air") { this.rLiveHint(); this.rCatchWindow(); }
     else if (ph === "pause") this.rPause();
     // Career HUD — objectives pill + player lock badge during gameplay
@@ -12024,6 +12380,7 @@ private finishPlayoffGame(winner: NFLTeam) {
       this.spawnParts(CW / 2, CH / 2, 20, "#44ff88", "star");
       this.camera.shakeMag = 8;
       s.resultText = `✅ FIELD GOAL — ${fgDist} yds — GOOD! +3 pts`;
+      // [AUDIO] AudioManager.play("field_goal_good") + AudioManager.play("crowd_touchdown_roar")
       this.showCommentary("Field goal is GOOD!");
     } else {
       s.resultText = `❌ FIELD GOAL — ${fgDist} yds — NO GOOD!  ${!powerOk ? "Too short!" : "Off target!"}`;
@@ -13318,6 +13675,8 @@ private finishPlayoffGame(winner: NFLTeam) {
     if (!this.mouse.down) this._introMouseConsumed = false;
     if (s.phaseTimer > 4.5 || skip) {
       s.phase = "coin_toss";
+      // [AUDIO] AudioManager.play("coin_toss_crowd_murmur") — soft crowd ambient
+      // [AUDIO] AudioManager.play("ref_coin_toss_dialogue") — referee announcing coin toss
       s.phaseTimer = 0;
       s.coinTossWinner = null;
       s.coinTossUserPick = null;
@@ -13332,6 +13691,9 @@ private finishPlayoffGame(winner: NFLTeam) {
     const s = this.state;
     s.phase = "tunnel_entrance";
     s.phaseTimer = 0;
+    // [AUDIO] AudioManager.play("tunnel_entrance_crowd_roar")  — stadium intro roar
+    // [AUDIO] AudioManager.play("pregame_hype_music")          — pump-up music sting
+    // [AUDIO] AudioManager.play("announcer_team_intro")        — "And now... your [TEAM NAME]!"
     // Pull starting QB from home roster for the star-player overlay card
     const qb = s.homeTeam.roster?.["QB"]?.[0];
     const star = qb ? { name: qb.name, num: qb.num, posLabel: "Quarterback" } : null;
