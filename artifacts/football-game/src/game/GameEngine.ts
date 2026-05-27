@@ -197,6 +197,7 @@ import {
   type RefereeSignal,
 } from "./sprites/refereeSprite";
 import { type StaffPreset, presetsForRole, applyPresetToDraft } from "./staffPresets";
+import { AudioManager } from './audio';
 
 // ═══════════════════════════════════════════════════════════════════════════
 //  GRIDIRON BLITZ — FEATURE EXPANSION GUIDE
@@ -1762,6 +1763,7 @@ export class GameEngine {
         refereeGender: 'random',
         useV2Engine: false,
         autoTrade: false,
+        menuMusicEnabled: true,
       },
       homeJersey: "Home",
       awayJersey: "Away",
@@ -2859,11 +2861,11 @@ private handlePlayoffSetup() {
  *   Wild Card (0)       → 12 teams, 6 first-round games
  *   Divisional (1)      →  8 teams, 4 first-round games
  *   Conf. Championship (2) → 4 teams, 2 first-round games
- *   Super Bowl (3)      →  2 teams, 1 game
+ *   The Big Game (3)   →  2 teams, 1 game
  */
 private _buildStandalonePlayoff(): void {
   const s = this.state;
-  const roundLabels = ["Wild Card", "Divisional", "Conf. Championship", "Super Bowl"];
+  const roundLabels = ["Wild Card", "Divisional", "Conf. Championship", "The Big Game"];
   const startRound  = Math.max(0, Math.min(3, s.playoffStartRound ?? 0));
   const teamCounts  = [12, 8, 4, 2];
   const needed      = teamCounts[startRound];
@@ -2919,7 +2921,7 @@ private _advancePlayoffBracket(winner: NFLTeam): void {
     // Final round complete — crown champion!
     s.champion = winner;
     s.phase = "franchise_champion";
-    // [AUDIO] play "Super Bowl Champion" fanfare: AudioManager.play("championship_fanfare")
+    AudioManager.play("championship_fanfare", { cooldownMs: 5000 });
     return;
   }
 
@@ -2945,7 +2947,7 @@ private transitionToPlayoffGame(home: NFLTeam, away: NFLTeam) {
   s.awayTeam        = away;
   s.controlledTeam  = "home";
   s.phase = "match_prep";
-  // [AUDIO] play playoff game intro sting: AudioManager.play("playoff_matchup_reveal")
+  AudioManager.play("playoff_matchup_reveal");
 }
 
 private startNextPlayoffGame() {
@@ -2963,6 +2965,88 @@ private startNextPlayoffGame() {
 private finishPlayoffGame(winner: NFLTeam) {
   this._advancePlayoffBracket(winner);
 }
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  PLAYOFF BROADCAST PRESENTATION — EXPANSION GUIDE
+//  ─────────────────────────────────────────────────────────────────────────
+//  THIS BLOCK IS A GUIDE ONLY. No behavior is implemented here yet.
+//  This presentation layer works identically across all three modes:
+//  Franchise, Career, and Playoff Mode — they all route through the same
+//  phases, just with different context flags (s.franchiseActiveGame,
+//  s.careerGameActive, or standalone playoff).
+//
+//  ── REGULAR PLAYOFF BROADCAST (Wild Card / Divisional / Conf. Championship)
+//
+//  1. NEW PHASE: Add 'playoff_broadcast' to the GamePhase union in types.ts.
+//     Then wire it in these 6 places (see replit.md "Adding a new phase"):
+//       • types.ts: add to GamePhase union
+//       • ESC blacklist (×2 locations in GameEngine)
+//       • camera-reset list
+//       • settings-eligible list
+//       • render() router (call rPlayoffBroadcast())
+//       • onMouseDown() click router (call checkPlayoffBroadcastClick())
+//
+//  2. TRIGGER: In transitionToPlayoffGame(), replace s.phase = "match_prep"
+//     with s.phase = "playoff_broadcast" so every playoff game gets the intro.
+//
+//  3. RENDER — rPlayoffBroadcast(): ~5-7 second cinematic sequence:
+//       Scene 1 — Dark field, gold spotlight, round name fades in
+//                 e.g. "NFC CHAMPIONSHIP GAME · SUNDAY 6:30 PM"
+//       Scene 2 — Home team logo + city name slides in from the left
+//       Scene 3 — "VS" graphic center stage; away team slides in from right
+//       Scene 4 — Stadium wide-shot (rStadium with zoom-in, atmosphere on)
+//       Scene 5 — Network bug (bottom-right), score banner stub,
+//                 fade to black → advance to match_prep
+//     Skip: any click or Esc jumps straight to match_prep.
+//
+//  4. AUDIO (activate by filling paths in audio.ts → AUDIO_FILES):
+//       AudioManager.play("broadcast_intro_music");
+//       AudioManager.play("announcer_team_intro");
+//       AudioManager.startLoop("crowd_ambient_stadium");
+//
+//  ── THE BIG GAME — EXTRA-SPECIAL PRESENTATION ────────────────────────────
+//
+//  Triggered on the final round (s.playoffRound === s.playoffs.rounds.length - 1).
+//  Detect in transitionToPlayoffGame():
+//    const isBigGame = s.playoffs?.rounds &&
+//      s.playoffRound === s.playoffs.rounds.length - 1;
+//    s.phase = isBigGame ? "big_game_broadcast" : "playoff_broadcast";
+//
+//  1. NEW PHASE: Add 'big_game_broadcast' to GamePhase (same 6 wiring sites).
+//
+//  2. RENDER — rBigGameBroadcast(): Full ~12-15 second broadcast opener:
+//       Scene 1  — Full black screen. Slow gold particle burst from center.
+//                  "THE BIG GAME" title animates in: scale 0→1 with glow,
+//                  gold drop shadow, city name below in silver caps.
+//       Scene 2  — Trophy reveal: draw the Lombardi-style trophy using canvas
+//                  arcs/lines; spin it via ctx.rotate(sin(time)*0.1).
+//                  Gold particle streams cascade from the base.
+//       Scene 3  — Both team logos side by side. Stadium name bar slides up
+//                  from the bottom: "PLAYED AT ALLEGIANT STADIUM · LAS VEGAS"
+//                  (use s.homeTeam.stadium if added to teams.ts, else city).
+//                  Confetti falls from the top of the canvas.
+//       Scene 4  — "KICKOFF · TONIGHT · 6:30 PM" in bold broadcast serif.
+//                  Network bug fades in at bottom-right. Crowd roar builds.
+//       Scene 5  — Slow fade to white → fade to black → match_prep.
+//     Skip: click or Esc at any point → match_prep immediately.
+//
+//  3. CAREER PERSONALISATION: If s.careerGameActive, overlay the player's
+//     name + jersey number on Scene 1: "FEATURING #22 D. HARRIS · QB".
+//
+//  4. AUDIO — The Big Game gets extra orchestral layers:
+//       AudioManager.play("championship_fanfare");   // big orchestral hit
+//       AudioManager.play("pregame_hype_music");     // pump-up sting
+//       AudioManager.play("announcer_team_intro");   // "Ladies and gentlemen…"
+//       AudioManager.startLoop("crowd_ambient_stadium");
+//
+//  5. TROPHY CEREMONY PHASE — after champion is crowned ('franchise_champion'
+//     phase or career final win), add a 'trophy_ceremony' phase:
+//       • Spinning trophy + confetti flood + "CHAMPIONS" banner
+//       • Player/coach runs toward trophy animation (simple lerp)
+//       • AudioManager.play("championship_fanfare") with 5 s cooldown
+//       • Auto-advance after 6 s or on click → results / franchise_champion
+//
+// ═══════════════════════════════════════════════════════════════════════════
 
   private checkPlayoffBracketClick(mx: number, my: number) {
     const s = this.state;
@@ -2990,7 +3074,7 @@ private finishPlayoffGame(winner: NFLTeam) {
       // Generate & Start button
       if (mx > cx - 180 && mx < cx + 180 && my > CH - 76 && my < CH - 24) {
         this._buildStandalonePlayoff();
-        // [AUDIO] play bracket-reveal sting: AudioManager.play("playoff_bracket_reveal")
+        AudioManager.play("playoff_bracket_reveal");
         this.startNextPlayoffGame();
         return;
       }
@@ -3185,7 +3269,7 @@ private finishPlayoffGame(winner: NFLTeam) {
         { label: "Wild Card",          sub: "12 teams · 6 games",   color: "#1d4ed8" },
         { label: "Divisional",         sub: "8 teams · 4 games",    color: "#7e22ce" },
         { label: "Conf. Championship", sub: "4 teams · 2 games",    color: "#be185d" },
-        { label: "Super Bowl",         sub: "2 teams · 1 game",     color: "#b45309" },
+        { label: "The Big Game",        sub: "2 teams · 1 game",     color: "#b45309" },
       ];
       const cardW = 175, cardH = 72, cardGap = 14;
       const totalW = 4 * cardW + 3 * cardGap;
@@ -3736,6 +3820,24 @@ private finishPlayoffGame(winner: NFLTeam) {
       ctx.arc(act ? ppx + ppw - 9 : ppx + 9, ppy + 9, 7, 0, Math.PI * 2); ctx.fill();
     }
 
+    // ── Left column: Menu Music toggle (y=440..472) ──
+    {
+      const ty = 440, tw = PW, act = s.sliders.menuMusicEnabled;
+      ctx.fillStyle = act ? "rgba(60,100,220,0.18)" : "rgba(255,255,255,0.06)";
+      ctx.beginPath(); ctx.roundRect(LX, ty, tw, 32, 6); ctx.fill();
+      ctx.strokeStyle = act ? "rgba(60,100,220,0.50)" : "rgba(255,255,255,0.10)";
+      ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = "rgba(255,255,255,0.80)"; ctx.font = 'bold 11px Arial'; ctx.textAlign = "left";
+      ctx.fillText("Menu Music", LX + 10, ty + 14);
+      ctx.font = "10px Arial"; ctx.fillStyle = "rgba(255,255,255,0.40)";
+      ctx.fillText("Background music on menus \u00b7 stops when game starts", LX + 10, ty + 26);
+      const ppw = 38, pph = 18, ppy = ty + 7, ppx = LX + tw - 48;
+      ctx.fillStyle = act ? "#3060dc" : "rgba(255,255,255,0.15)"; ctx.beginPath();
+      ctx.roundRect(ppx, ppy, ppw, pph, 9); ctx.fill();
+      ctx.fillStyle = "#fff"; ctx.beginPath();
+      ctx.arc(act ? ppx + ppw - 9 : ppx + 9, ppy + 9, 7, 0, Math.PI * 2); ctx.fill();
+    }
+
     ctx.font = "11px Arial"; ctx.fillStyle = "rgba(255,255,255,0.22)";
     ctx.textAlign = "center"; ctx.fillText("Click sliders to set value  \u00b7  Esc to close", cx, CH - 16);
     ctx.textAlign = "left";
@@ -3811,6 +3913,16 @@ private finishPlayoffGame(winner: NFLTeam) {
     // Auto Trade toggle (left, y=400..432)
     if (my > 400 && my < 432 && mx >= LX && mx <= LX + PW) {
       s.sliders.autoTrade = !s.sliders.autoTrade;
+      return;
+    }
+    // Menu Music toggle (left, y=440..472)
+    if (my > 440 && my < 472 && mx >= LX && mx <= LX + PW) {
+      s.sliders.menuMusicEnabled = !s.sliders.menuMusicEnabled;
+      if (s.sliders.menuMusicEnabled) {
+        if (!AudioManager.isPlaying('menu_music')) AudioManager.startLoop('menu_music');
+      } else {
+        AudioManager.stopMenuMusic();
+      }
       return;
     }
   }
@@ -3922,8 +4034,8 @@ private finishPlayoffGame(winner: NFLTeam) {
       s.phase = "broadcast_intro";
       s.phaseTimer = 0;
       s.broadcastScene = 0;
-      // [AUDIO] AudioManager.play("broadcast_intro_music")   — TV broadcast theme sting
-      // [AUDIO] AudioManager.startLoop("crowd_ambient_stadium") — start crowd ambient loop
+      AudioManager.play("broadcast_intro_music");
+      AudioManager.startLoop("crowd_ambient_stadium");
     }
   }
 
@@ -4420,8 +4532,8 @@ private finishPlayoffGame(winner: NFLTeam) {
         s.delayOfGameFlag = true;
         s.penaltyFlag = true;
         this.throwFlagFromNearestRef();
-        // [AUDIO] AudioManager.play("referee_whistle") + AudioManager.play("ref_penalty_call")
-        // ref_penalty_call: "Flag on the play — delay of game — offense, five yards"
+        AudioManager.play("referee_whistle");
+        AudioManager.play("ref_penalty_call");
         this.showCommentary("🟡 DELAY OF GAME — 5 yard penalty");
         s.distance += 5;
         s.playClock = 25;
@@ -4453,8 +4565,8 @@ private finishPlayoffGame(winner: NFLTeam) {
     }
     this.state.phase = "live";
     this.state.phaseTimer = 0;
-    // [AUDIO] AudioManager.play("snap_hut_sound")      — QB cadence / snap thud
-    // [AUDIO] AudioManager.play("crowd_snap_murmur")   — crowd anticipation murmur
+    AudioManager.play("snap_hut_sound");
+    AudioManager.play("crowd_snap_murmur");
   }
 
   // ─── PHASE: LIVE ─────────────────────────────────────────────────────────
@@ -4952,8 +5064,9 @@ private finishPlayoffGame(winner: NFLTeam) {
     this.checkTackle();
     if (QB.isTackled) {
       this.passTarget = null;
-      // [AUDIO] AudioManager.play("sack_crowd_roar") + AudioManager.play("hit_thud_heavy")
-      this.showCommentary(getCommentary("sack"));
+      AudioManager.play("sack_crowd_roar");
+      AudioManager.play("hit_thud_heavy");
+      this.showCommentary(getCommentary("sack"), "sack");
     }
     this.camera.targetZoom = 1.0;
   }
@@ -5382,30 +5495,20 @@ private finishPlayoffGame(winner: NFLTeam) {
    *  │  consistent across all code paths.                                   │
    *  └──────────────────────────────────────────────────────────────────────┘
    */
-  // ── [AUDIO] INCOMPLETE PASS ───────────────────────────────────────────
-  // Called by Play Resolver. Distinguish cause for sound variety:
-  //   if (cause === 'broken_up') AudioManager.play("pass_deflected_thud")
-  //   else if (cause === 'batted') AudioManager.play("pass_batted_down")
-  //   else AudioManager.play("incomplete_whistle")
-  // ─────────────────────────────────────────────────────────────────────
-  private _resolveIncompletePass(
-    resultText: string = "Incomplete Pass",
-    cause?: PassCause,
-  ) {
+  private _resolveIncompletePass(resultText = "Incomplete Pass", cause?: PassCause) {
     const s = this.state;
-    // Effective cause: explicit arg → envelope cause → 'incomplete'
     const eff: PassCause = cause ?? s.activePassState?.cause ?? 'incomplete';
-    // Update envelope so any downstream consumer (replay, stats) sees the final cause
     if (s.activePassState) s.activePassState.cause = eff;
-    // Map cause → commentary key
+    if      (eff === 'broken_up') AudioManager.play("pass_deflected_thud");
+    else if (eff === 'batted')    AudioManager.play("pass_batted_down");
+    else                          AudioManager.play("incomplete_whistle");
     const key: CommentaryCtx =
-      eff === 'overthrown'   ? 'overthrown' :
-      eff === 'dropped'      ? 'dropped_pass' :
-      eff === 'broken_up'    ? 'broken_up' :
-      eff === 'batted'       ? 'batted' :
-                               'incomplete';
-    this.showCommentary(getCommentary(key));
-    // Ref nearest the ball signals incomplete (arms swept low) for 1.5s
+      eff === 'overthrown' ? 'overthrown'  :
+      eff === 'dropped'    ? 'dropped_pass' :
+      eff === 'broken_up'  ? 'broken_up'   :
+      eff === 'batted'     ? 'batted'       :
+                             'incomplete';
+    this.showCommentary(getCommentary(key), 'incomplete');
     this._signalRefs('incomplete', 1.5, this.ball.x, this.ball.y);
     this.endPlay(0, resultText);
   }
@@ -5417,11 +5520,6 @@ private finishPlayoffGame(winner: NFLTeam) {
    * Always: credits passAtt + passInt to QB and ints to defender (single site),
    * mutates ball + carrier flags, fires particles + commentary.
    */
-  // ── [AUDIO] INTERCEPTION ──────────────────────────────────────────────
-  // Called by the Play Resolver (single source). Add to body below:
-  //   AudioManager.play("interception_crowd_gasp")   // home/away variant
-  //   AudioManager.play("interception_sting")        // broadcast stab
-  // ─────────────────────────────────────────────────────────────────────
   private _resolveInterception(opts: {
     defender: Player;
     location: { x: number; y: number };
@@ -5431,7 +5529,8 @@ private finishPlayoffGame(winner: NFLTeam) {
   }) {
     const { defender, location, userOnOffense, liveReturn } = opts;
     const s = this.state;
-    // ── Stat credit (single site — was duplicated in 3 places) ──
+    AudioManager.play("interception_crowd_gasp");
+    AudioManager.play("interception_sting");
     this.addStat(defender, "ints", 1);
     const qb = this.players.find((p) => p.role === "QB" && p.isOffense);
     if (qb) {
@@ -5483,11 +5582,6 @@ private finishPlayoffGame(winner: NFLTeam) {
    * Note: stat-credit hooks (forcedFumbles / fumblesRec) are TODO — current
    * engine doesn't track them yet. Possession flip + commentary + FX unified.
    */
-  // ── [AUDIO] FUMBLE ────────────────────────────────────────────────────
-  // Called by Play Resolver. Add to body below:
-  //   AudioManager.play("fumble_crowd_gasp")
-  //   AudioManager.play("fumble_whistle")   // ref whistle on the pile
-  // ─────────────────────────────────────────────────────────────────────
   private _resolveFumble(opts: {
     carrier: Player;
     recoverer: Player;
@@ -5495,7 +5589,8 @@ private finishPlayoffGame(winner: NFLTeam) {
   }) {
     const { carrier, recoverer, location } = opts;
     const s = this.state;
-    // ── Carrier loses the ball ──
+    AudioManager.play("fumble_crowd_gasp");
+    AudioManager.play("fumble_whistle");
     carrier.isTackled = true;
     carrier.vx = 0;
     carrier.vy = 0;
@@ -5709,8 +5804,9 @@ private finishPlayoffGame(winner: NFLTeam) {
       s.distance = 10;
       s.firstDownMarker = Math.min(100, s.fieldPosition + 10); this._signalRefs('first_down', 1.6);
       txt += "\u2014FIRST DOWN!";
-      // [AUDIO] AudioManager.play("first_down_crowd_cheer") + AudioManager.play("ref_first_down_signal")
-      this.showCommentary(getCommentary("first_down"));
+      AudioManager.play("first_down_crowd_cheer");
+      AudioManager.play("ref_first_down_signal");
+      this.showCommentary(getCommentary("first_down"), "first_down");
     } else {
       s.down++;
       if (s.down > 4) {
@@ -5737,8 +5833,8 @@ private finishPlayoffGame(winner: NFLTeam) {
         // Career game mode — compute rewards and show post-game report instead
         if (s.careerGameActive) { this._finalizeCareerGame(); return; }
         s.phase = "game_over";
-        // [AUDIO] AudioManager.play("final_whistle") + AudioManager.play("crowd_game_over")
-        // If playoff game: AudioManager.play("playoff_win_fanfare") or "playoff_loss_sting"
+        AudioManager.play("final_whistle");
+        AudioManager.play("crowd_game_over");
         return;
       }
       if (s.quarter === 3) {
@@ -5855,16 +5951,11 @@ private finishPlayoffGame(winner: NFLTeam) {
   }
   private doTouchdown(dt: number) {
     const s = this.state;
-    // ── [AUDIO] TOUCHDOWN ─────────────────────────────────────────────────
-    // Fires once per touchdown (phaseTimer resets to 0 at entry).
-    // Trigger crowd roar + celebratory horn on the FIRST frame (phaseTimer ≈ 0):
-    //   if (s.phaseTimer === 0) {
-    //     AudioManager.play("crowd_touchdown_roar")   // big stadium eruption
-    //     AudioManager.play("touchdown_horn")          // broadcast airhorn
-    //     AudioManager.play("td_celebration_music")    // short fanfare sting
-    //   }
-    // Fade crowd back to ambient after ~3 s using AudioManager.fadeToAmbient().
-    // ─────────────────────────────────────────────────────────────────────
+    if (s.phaseTimer < 0.05) {
+      AudioManager.play("crowd_touchdown_roar", { cooldownMs: 8000 });
+      AudioManager.play("touchdown_horn",       { cooldownMs: 8000 });
+      AudioManager.play("td_celebration_music", { cooldownMs: 8000 });
+    }
     s.phaseTimer += dt;
     s.tdAnimTimer += dt;
     // Camera lock on the scorer for the first 3 seconds of the celebration,
@@ -7120,21 +7211,12 @@ private finishPlayoffGame(winner: NFLTeam) {
     }
   }
 
-  private showCommentary(text: string) {
+  private showCommentary(text: string, audioKey?: string) {
     if (!this.state.sliders.commentaryEnabled) return;
     this.commentaryText = text;
     this.commentaryTimer = 3.5;
-    // ── [AUDIO] COMMENTARY ────────────────────────────────────────────────
-    // The `text` parameter already contains the commentary phrase.
-    // To play a commentary voice line, look up `text` in a voiceover map:
-    //   AudioManager.playCommentary(text)
-    // Recommended: map each commentary key (touchdown, big_run, interception,
-    // sack, first_down, incomplete, fumble…) to an audio file in an object:
-    //   const COMMENTARY_AUDIO: Record<CommentaryCtx, string> = {
-    //     touchdown: "audio/commentary/td_01.mp3", ... }
-    //   then call AudioManager.playRandom("commentary", COMMENTARY_AUDIO[key])
-    // Multiple takes per phrase → randomly pick one to avoid repetition.
-    // ─────────────────────────────────────────────────────────────────────
+    // Voice lines: add file paths to COMMENTARY_LINES[audioKey] in audio.ts to activate
+    if (audioKey) AudioManager.playCommentaryVariant(audioKey);
   }
 
   // ─── CAMERA ──────────────────────────────────────────
@@ -7254,6 +7336,11 @@ private finishPlayoffGame(winner: NFLTeam) {
       if (this._isMenuPhase(ph) && this._isMenuPhase(this.lastRenderedPhase as GamePhase)) {
         this.wipeT = 0;
       }
+      // Menu music: start when landing on main menu, fade out when game begins
+      if ((ph === 'main_menu' || ph === 'landing') && this.state.sliders.menuMusicEnabled) {
+        if (!AudioManager.isPlaying('menu_music')) AudioManager.startLoop('menu_music');
+      }
+      if (ph === 'broadcast_intro' || ph === 'kickoff') AudioManager.stopMenuMusic();
       this.lastRenderedPhase = ph;
     }
     this.menuIntroT += dt;
@@ -12380,8 +12467,9 @@ private finishPlayoffGame(winner: NFLTeam) {
       this.spawnParts(CW / 2, CH / 2, 20, "#44ff88", "star");
       this.camera.shakeMag = 8;
       s.resultText = `✅ FIELD GOAL — ${fgDist} yds — GOOD! +3 pts`;
-      // [AUDIO] AudioManager.play("field_goal_good") + AudioManager.play("crowd_touchdown_roar")
-      this.showCommentary("Field goal is GOOD!");
+      AudioManager.play("field_goal_good");
+      AudioManager.play("crowd_touchdown_roar");
+      this.showCommentary("Field goal is GOOD!", "field_goal_good");
     } else {
       s.resultText = `❌ FIELD GOAL — ${fgDist} yds — NO GOOD!  ${!powerOk ? "Too short!" : "Off target!"}`;
       this.switchPossession();
@@ -13675,8 +13763,8 @@ private finishPlayoffGame(winner: NFLTeam) {
     if (!this.mouse.down) this._introMouseConsumed = false;
     if (s.phaseTimer > 4.5 || skip) {
       s.phase = "coin_toss";
-      // [AUDIO] AudioManager.play("coin_toss_crowd_murmur") — soft crowd ambient
-      // [AUDIO] AudioManager.play("ref_coin_toss_dialogue") — referee announcing coin toss
+      AudioManager.play("coin_toss_crowd_murmur");
+      AudioManager.play("ref_coin_toss_dialogue");
       s.phaseTimer = 0;
       s.coinTossWinner = null;
       s.coinTossUserPick = null;
@@ -13691,9 +13779,9 @@ private finishPlayoffGame(winner: NFLTeam) {
     const s = this.state;
     s.phase = "tunnel_entrance";
     s.phaseTimer = 0;
-    // [AUDIO] AudioManager.play("tunnel_entrance_crowd_roar")  — stadium intro roar
-    // [AUDIO] AudioManager.play("pregame_hype_music")          — pump-up music sting
-    // [AUDIO] AudioManager.play("announcer_team_intro")        — "And now... your [TEAM NAME]!"
+    AudioManager.play("tunnel_entrance_crowd_roar");
+    AudioManager.play("pregame_hype_music");
+    AudioManager.play("announcer_team_intro");
     // Pull starting QB from home roster for the star-player overlay card
     const qb = s.homeTeam.roster?.["QB"]?.[0];
     const star = qb ? { name: qb.name, num: qb.num, posLabel: "Quarterback" } : null;

@@ -28,6 +28,7 @@ export type AudioKey =
   | "crowd_game_over"             // 1-shot — end-of-game reaction
   | "sack_crowd_roar"             // 1-shot — defensive crowd roar on sack
   | "interception_crowd_gasp"     // 1-shot — gasp/roar on INT
+  | "interception_sting"          // 1-shot — broadcast stab on INT
   | "fumble_crowd_gasp"           // 1-shot — gasp on fumble
   | "first_down_crowd_cheer"      // 1-shot — cheer on first down
   | "coin_toss_crowd_murmur"      // 1-shot — soft murmur before coin toss
@@ -83,6 +84,7 @@ const AUDIO_FILES: Record<AudioKey, string> = {
   crowd_game_over:             "",  // → "audio/crowd/game_over.mp3"
   sack_crowd_roar:             "",  // → "audio/crowd/sack_roar.mp3"
   interception_crowd_gasp:     "",  // → "audio/crowd/int_gasp.mp3"
+  interception_sting:          "",  // → "audio/sfx/interception_sting.mp3"
   fumble_crowd_gasp:           "",  // → "audio/crowd/fumble_gasp.mp3"
   first_down_crowd_cheer:      "",  // → "audio/crowd/first_down.mp3"
   coin_toss_crowd_murmur:      "",  // → "audio/crowd/coin_toss_murmur.mp3"
