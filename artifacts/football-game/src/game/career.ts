@@ -280,6 +280,8 @@ export interface CareerSaveSlot {
   coachTrust?: number;
   /** Current depth-chart standing — determines playing time and game-day role. */
   depthChartRole?: DepthChartRole;
+  /** Games completed in the current season (0 = none yet). Used for week/date display. */
+  weekNumber?: number;
 }
 
 // ── Base attributes by position ──────────────────────────────────────────────

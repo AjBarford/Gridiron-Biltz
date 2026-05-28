@@ -187,7 +187,10 @@ import {
   MY_PLAYER_POSITIONS,
   getMyPlayer, saveMyPlayer, resetMyPlayer,
 } from "./myPlayer";
-import { COLLEGE_TEAMS, HS_TEAMS, type CollegeTeam as CTeam, type HSTeam as HSTm } from './careerTeams';
+import { COLLEGE_TEAMS, HS_TEAMS, type CollegeTeam as CTeam, type HSTeam as HSTm,
+  lookupCareerTeamOvr, getCareerTeamColors,
+  franchiseWeekToDate, careerGameDate, hsSeasonLabel, colSeasonLabel,
+} from './careerTeams';
 import {
   preloadRefereeSprites,
   getRefereeFrame,
@@ -469,7 +472,19 @@ function lookupRatings(
   num: number,
 ): RatedPlayer | undefined {
   const team = ROSTER_DB_2026[abbr];
-  if (!team) return undefined;
+  if (!team) {
+    // Fall back to career-level team ratings (HS/College programs).
+    // All stats set to team OVR so HS/College players are proportionally weaker.
+    const o = lookupCareerTeamOvr(abbr);
+    if (o !== undefined) {
+      return {
+        num, name: '', pos: 'QB' as Position, arch: 'Pocket Passer' as Archetype,
+        ovr: o, spd: o, acc: o, agi: o, str: o, awr: o,
+        thp: o, tha: o, cat: o, rte: o, tak: o, psr: o, cov: o, sta: o, inj: 80,
+      };
+    }
+    return undefined;
+  }
   const exact = team.players.find(
     (p) => p.num === num && roleMatchesPos(role, p.pos),
   );
@@ -15646,7 +15661,7 @@ private finishPlayoffGame(winner: NFLTeam) {
 
     ctx.fillStyle = "rgba(255,255,255,0.55)";
     ctx.font = "13px sans-serif";
-    ctx.fillText(`${fr.season} Season  ·  ${franchisePhaseLabel(fr.week)}`, 210, 35);
+    ctx.fillText(`${fr.season} Season  ·  ${franchisePhaseLabel(fr.week)}  ·  ${franchiseWeekToDate(fr.season, fr.week)}`, 210, 35);
     this.rFranchiseEraBanner();
 
     // QUIT button
@@ -23648,7 +23663,15 @@ private finishPlayoffGame(winner: NFLTeam) {
     ctx.fillStyle = textClr; ctx.font = 'bold 24px "Arial Black"'; ctx.textAlign = "left";
     ctx.fillText(career.playerName, 108, 42);
     ctx.fillStyle = "rgba(255,255,255,0.68)"; ctx.font = "bold 11px Arial";
-    ctx.fillText(`${career.position}  ·  ${career.archetype}  ·  ${career.teamCity}  ·  ${career.season} Season`, 108, 60);
+    ctx.fillText(`${career.position}  ·  ${career.archetype}  ·  ${career.teamCity}`, 108, 60);
+    // Week / date calendar line
+    const _nextGame = (career.weekNumber ?? 0) + 1;
+    const _wkLabel  = career.level === 'High School' ? hsSeasonLabel(_nextGame) :
+                      career.level === 'College'     ? colSeasonLabel(_nextGame) :
+                      _nextGame <= 17 ? `Week ${_nextGame}  ·  Regular Season` : `Playoffs`;
+    const _dateStr  = careerGameDate(career.level, career.season, _nextGame);
+    ctx.fillStyle = "rgba(255,255,255,0.45)"; ctx.font = "bold 10px Arial";
+    ctx.fillText(`${career.season} Season  ·  ${_wkLabel}  ·  ${_dateStr}`, 108, 74);
 
     // OVR badge (top-right)
     const ovrClr = career.ovr >= 90 ? "#ffd700" : career.ovr >= 80 ? "#40e060" : "#88aaff";
@@ -23873,33 +23896,32 @@ private finishPlayoffGame(winner: NFLTeam) {
   private _careerSyntheticTeam(career: CareerSaveSlot): import('./types').NFLTeam {
     const lv = career.level;
     if (lv === 'College') {
-      // CollegeTeam has name + abbr but no brand colors — use prestige-based palette
-      const ct = COLLEGE_TEAMS.find(t => t.abbr === career.teamAbbr);
-      // Assign a simple color set derived from the abbr's char-code so teams look distinct
-      const seed  = career.teamAbbr.charCodeAt(0) + (career.teamAbbr.charCodeAt(1) ?? 0);
-      const hue   = (seed * 37) % 360;
+      const ct     = COLLEGE_TEAMS.find(t => t.abbr === career.teamAbbr);
+      const colors = getCareerTeamColors(career.teamAbbr);
+      const seed   = career.teamAbbr.charCodeAt(0) + (career.teamAbbr.charCodeAt(1) ?? 0);
+      const hue    = (seed * 37) % 360;
       return {
         name:      ct?.name ?? career.teamName ?? career.teamAbbr,
         city:      career.teamCity ?? '',
         abbr:      career.teamAbbr,
         tier:      'College',
-        primary:   `hsl(${hue},55%,28%)`,
-        secondary: `hsl(${(hue + 45) % 360},70%,58%)`,
+        primary:   colors?.primary   ?? `hsl(${hue},55%,28%)`,
+        secondary: colors?.secondary ?? `hsl(${(hue + 45) % 360},70%,58%)`,
         textColor: '#ffffff',
       };
     }
     if (lv === 'High School') {
-      // HSTeam has name/city/state but no abbr or colors
-      const ht = HS_TEAMS.find(t => t.name === career.teamName || t.city === career.teamCity);
-      const seed  = career.teamAbbr.charCodeAt(0) + (career.teamAbbr.charCodeAt(1) ?? 0);
-      const hue   = (seed * 53 + 120) % 360;
+      const ht     = HS_TEAMS.find(t => t.abbr === career.teamAbbr || t.name === career.teamName);
+      const colors = getCareerTeamColors(career.teamAbbr);
+      const seed   = career.teamAbbr.charCodeAt(0) + (career.teamAbbr.charCodeAt(1) ?? 0);
+      const hue    = (seed * 53 + 120) % 360;
       return {
         name:      ht?.name ?? career.teamName ?? career.teamAbbr,
         city:      career.teamCity ?? '',
         abbr:      career.teamAbbr,
         tier:      'High School',
-        primary:   `hsl(${hue},50%,25%)`,
-        secondary: `hsl(${(hue + 60) % 360},65%,55%)`,
+        primary:   colors?.primary   ?? `hsl(${hue},50%,25%)`,
+        secondary: colors?.secondary ?? `hsl(${(hue + 60) % 360},65%,55%)`,
         textColor: '#ffffff',
       };
     }
@@ -23914,33 +23936,29 @@ private finishPlayoffGame(winner: NFLTeam) {
   private _pickCareerOpponent(career: CareerSaveSlot): import("./types").NFLTeam {
     const lv = career.level;
     if (lv === "High School") {
-      // Pick a random HS team (excluding player's own school if possible)
-      const pool = HS_TEAMS.filter(t => t.name !== career.teamName && t.city !== career.teamCity);
-      const pick = pool[Math.floor(Math.random() * pool.length)] ?? HS_TEAMS[Math.floor(Math.random() * HS_TEAMS.length)];
-      const seed = pick.name.charCodeAt(0) + pick.name.charCodeAt(1) + pick.city.charCodeAt(0);
-      const hue = (seed * 53 + 120) % 360;
+      // Pick a random HS team (excluding player's own school)
+      const pool = HS_TEAMS.filter(t => t.abbr !== career.teamAbbr);
+      const pick = pool[Math.floor(Math.random() * pool.length)] ?? HS_TEAMS[0]!;
       return {
         name: pick.name,
         city: pick.city,
-        abbr: pick.name.substring(0, 3).toUpperCase(),
+        abbr: pick.abbr,
         tier: "High School",
-        primary: `hsl(${hue},50%,25%)`,
-        secondary: `hsl(${(hue + 60) % 360},65%,55%)`,
+        primary:   pick.primary,
+        secondary: pick.secondary,
         textColor: "#ffffff",
       } as import("./types").NFLTeam;
     }
     if (lv === "College") {
       const pool = COLLEGE_TEAMS.filter(t => t.abbr !== career.teamAbbr);
-      const pick = pool[Math.floor(Math.random() * pool.length)] ?? COLLEGE_TEAMS[Math.floor(Math.random() * COLLEGE_TEAMS.length)];
-      const seed = pick.abbr.charCodeAt(0) + pick.abbr.charCodeAt(1) + pick.abbr.charCodeAt(2);
-      const hue = (seed * 37) % 360;
+      const pick = pool[Math.floor(Math.random() * pool.length)] ?? COLLEGE_TEAMS[0]!;
       return {
         name: pick.name,
         city: pick.conference || "",
         abbr: pick.abbr,
         tier: "College",
-        primary: `hsl(${hue},55%,28%)`,
-        secondary: `hsl(${(hue + 45) % 360},70%,58%)`,
+        primary:   pick.primary,
+        secondary: pick.secondary,
         textColor: "#ffffff",
       } as import("./types").NFLTeam;
     }
@@ -24353,6 +24371,7 @@ private finishPlayoffGame(winner: NFLTeam) {
       career.ovr, career.coachTrust, starRating, career.level,
     );
     career.lastPlayed = new Date().toISOString();
+    career.weekNumber = (career.weekNumber ?? 0) + 1;
 
     // Persist
     this._careerSlots = writeCareerSlot(this._careerActiveSlotIdx, career);

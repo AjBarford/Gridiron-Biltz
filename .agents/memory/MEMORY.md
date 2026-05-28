@@ -1,0 +1,2 @@
+- [Career team identity](career-team-identity.md) — HS/College teams now have full abbr/colors/stadium; never use hsl() seeding for career teams.
+- [Career coins system](career-coins.md) — Phase 1 coins fully wired: earn in _finalizeCareerGame, spend in upgrade screen; formula and upgrade cost rules documented.
