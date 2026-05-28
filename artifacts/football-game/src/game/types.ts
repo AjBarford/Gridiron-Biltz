@@ -413,6 +413,11 @@ export interface GameSliders {
    * related screens. Automatically fades out when a game starts.
    */
   menuMusicEnabled: boolean;
+  /**
+   * Quarter length in minutes. Options: 1,2,3,4,5,8,10,12,15. Default 5.
+   * Old saves without this field default to 5.
+   */
+  quarterLength: number;
 }
 
 /** Universal text-input field IDs (Career Mode name entry, etc.) */
@@ -503,6 +508,9 @@ export interface GameState {
   down: number; distance: number; fieldPosition: number; snapFieldPosition: number;
   homeScore: number; awayScore: number;
   quarter: number; timeRemaining: number;
+  clockRunning: boolean;       // true while ball is in play (stops on incomplete, OOB, TO, etc.)
+  homeTimeouts: number;        // timeouts remaining this half (resets to 3 at halftime)
+  awayTimeouts: number;
   homeTeam: NFLTeam; awayTeam: NFLTeam;
   possession: 'home' | 'away';
   selectedPlay: Play | null;

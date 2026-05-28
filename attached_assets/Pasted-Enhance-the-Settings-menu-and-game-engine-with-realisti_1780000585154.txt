@@ -1,0 +1,37 @@
+Enhance the Settings menu and game engine with realistic quarter and timeout mechanics, matching Madden style.
+
+1. Quarter Length Setting:
+   - Add "Quarter Length" in Settings (same UI style as other sliders)
+   - Options: 1 min, 2 min, 3 min, 4 min, 5 min, 8 min, 10 min, 12 min, 15 min
+   - Default: 5 minutes
+   - Store in this.state.sliders.quarterLength (number)
+   - Persist in saves (localStorage / franchise / career)
+   - Old saves default to 5 minutes
+   - When starting any game (Play Now, Franchise, Career, Playoff), set s.timeRemaining = this.state.sliders.quarterLength * 60;
+
+2. Real-Time Clock:
+   - Clock counts down naturally during plays (live, pre_snap, pass_mode, etc.)
+   - Only stop/pause clock on: incomplete passes, out of bounds, touchdowns, turnovers, penalties, timeouts, quarter end
+   - After each play ends, show updated time smoothly
+   - Update in doLive(), doPreSnap(), doPassMode(), etc.
+
+3. Timeouts System (3 per half, per team):
+   - Each team starts with 3 timeouts per half
+   - Timeouts reset to 3 for both teams at halftime
+   - Store: s.homeTimeouts and s.awayTimeouts (reset at half)
+   - Add small "TIMEOUT" button (top-left, below scoreboard) visible only before play call or before snap
+   - Clicking calls timeout for user's controlled team, stops clock, and consumes 1 timeout
+   - Button disappears / disabled when team has 0 timeouts left in current half
+   - Also add "Call Timeout" button in Pause menu (disabled if 0 left)
+
+4. CPU Timeout Behavior:
+   - CPU calls timeouts intelligently (e.g. at end of half, when trailing late, 2-minute warning situations)
+   - Not too often — make it feel realistic
+
+5. UI & Polish:
+   - Show timeouts remaining next to each team's score (like Madden)
+   - Update rMatchPrep(), HUD render, pause menu, and live game UI
+   - Works in ALL modes: Play Now, Franchise, Career, Playoff
+   - Make sure it doesn't break existing clock logic
+
+Make everything polished, clean, and bug-free with good backward compatibility.

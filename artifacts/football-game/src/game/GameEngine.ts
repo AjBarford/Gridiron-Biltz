@@ -1339,6 +1339,15 @@ export class GameEngine {
     if (ph === "result" || ph === "turnover") {
       this.state.phaseTimer = 99;
     }
+    // Timeout button during pre_snap (bottom-right of HUD bar)
+    if (ph === "pre_snap" && this.state.possession === this.state.controlledTeam) {
+      const s = this.state;
+      const userTOs = s.controlledTeam === 'home' ? s.homeTimeouts : s.awayTimeouts;
+      if (userTOs > 0 && x > CW - 132 && x < CW - 14 && y > CH - 52 && y < CH - 16) {
+        this.callTimeout(s.controlledTeam);
+        return;
+      }
+    }
     if (ph === "live" && userOnOffense) {
       this.state.phase = "pass_mode";
       this.state.passAimTimer = 0;
@@ -1786,7 +1795,10 @@ export class GameEngine {
       homeScore: 0,
       awayScore: 0,
       quarter: 1,
-      timeRemaining: 180,
+      timeRemaining: 300,
+      clockRunning: false,
+      homeTimeouts: 3,
+      awayTimeouts: 3,
       homeTeam: TEAMS[13],
       awayTeam: TEAMS[17],
       possession: "home",
@@ -1806,6 +1818,7 @@ export class GameEngine {
         useV2Engine: false,
         autoTrade: false,
         menuMusicEnabled: true,
+        quarterLength: 5,
       },
       homeJersey: "Home",
       awayJersey: "Away",
@@ -1988,7 +2001,10 @@ export class GameEngine {
     s.homeScore = 0;
     s.awayScore = 0;
     s.quarter   = 1;
-    s.timeRemaining = 900;
+    s.timeRemaining = (s.sliders.quarterLength ?? 5) * 60;
+    s.clockRunning  = false;
+    s.homeTimeouts  = 3;
+    s.awayTimeouts  = 3;
     s.down     = 1;
     s.distance = 10;
     s.fieldPosition  = 20;
@@ -2043,6 +2059,8 @@ export class GameEngine {
     const s = this.state;
     s.playClock = 25;
     s.delayOfGameFlag = false;
+    // ── Game clock starts on snap ─────────────────────────────────────────
+    s.clockRunning = true;
     s.lineOfScrimmage = PF_X0 + s.fieldPosition * YARD;
     s.offsideWarningTimer = 0;
     s.falseStartTimer = 0;
@@ -3821,11 +3839,28 @@ private finishPlayoffGame(winner: NFLTeam) {
     ctx.fillStyle = "rgba(255,255,255,0.40)"; ctx.font = "10px Arial";
     ctx.textAlign = "right"; ctx.fillText(`${Math.round(s.sliders.qbAccuracy)}%`, RX + PW, 128); ctx.textAlign = "left";
 
-    // Controls reference box (y=172..302)
+    // Quarter Length row (right column, y=168..198)
+    ctx.fillStyle = "rgba(255,255,255,0.50)"; ctx.font = "11px Arial"; ctx.textAlign = "left";
+    ctx.fillText("Quarter Length", RX, 168);
+    const qLengths = [1,2,3,4,5,8,10,12,15];
+    const curQL = s.sliders.quarterLength ?? 5;
+    const qlGap = 3, qlBtnW = Math.floor((PW - (qLengths.length - 1) * qlGap) / qLengths.length);
+    qLengths.forEach((ql, i) => {
+      const bx = RX + i * (qlBtnW + qlGap), act = curQL === ql;
+      ctx.fillStyle = act ? "#FFE500" : "rgba(255,255,255,0.07)";
+      ctx.beginPath(); ctx.roundRect(bx, 172, qlBtnW, 22, 4); ctx.fill();
+      ctx.strokeStyle = act ? "#FFE500" : "rgba(255,255,255,0.10)"; ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = act ? "#000" : "rgba(255,255,255,0.60)";
+      ctx.font = act ? 'bold 9px Arial' : '9px Arial'; ctx.textAlign = "center";
+      ctx.fillText(`${ql}m`, bx + qlBtnW / 2, 187);
+    });
+    ctx.textAlign = "left";
+
+    // Controls reference box (y=222..352)
     ctx.fillStyle = "#e8d06a"; ctx.font = 'bold 11px "Arial Black"';
-    ctx.fillText("CONTROLS REFERENCE", RX, 172);
+    ctx.fillText("CONTROLS REFERENCE", RX, 222);
     ctx.fillStyle = "rgba(255,255,255,0.05)"; ctx.beginPath();
-    ctx.roundRect(RX, 180, PW, 130, 8); ctx.fill();
+    ctx.roundRect(RX, 230, PW, 130, 8); ctx.fill();
     ctx.strokeStyle = "rgba(255,255,255,0.08)"; ctx.lineWidth = 1; ctx.stroke();
     const hints = [
       "B key \u2014 Box Score overlay during game",
@@ -3835,7 +3870,7 @@ private finishPlayoffGame(winner: NFLTeam) {
       "Mouse LMB \u2014 Pass aiming arc",
     ];
     ctx.font = "11px Arial"; ctx.fillStyle = "rgba(255,255,255,0.55)";
-    hints.forEach((h, i) => ctx.fillText("\u2022 " + h, RX + 12, 200 + i * 20));
+    hints.forEach((h, i) => ctx.fillText("\u2022 " + h, RX + 12, 250 + i * 20));
 
     // ── Left column: On-Screen Keyboard mode (y=320..352) ──
     {
@@ -3975,6 +4010,16 @@ private finishPlayoffGame(winner: NFLTeam) {
     // QB Accuracy (right, track y=132..142)
     if (my > 124 && my < 148 && mx >= RX && mx <= RX + PW) {
       s.sliders.qbAccuracy = Math.max(0, Math.min(100, Math.round(((mx - RX) / PW) * 100)));
+      return;
+    }
+    // Quarter Length buttons (right, y=172..194)
+    if (my > 168 && my < 198 && mx >= RX && mx <= RX + PW) {
+      const qLengths = [1,2,3,4,5,8,10,12,15];
+      const qlGap = 3, qlBtnW = Math.floor((PW - (qLengths.length - 1) * qlGap) / qLengths.length);
+      for (let i = 0; i < qLengths.length; i++) {
+        const bx = RX + i * (qlBtnW + qlGap);
+        if (mx >= bx && mx < bx + qlBtnW) { s.sliders.quarterLength = qLengths[i]!; break; }
+      }
       return;
     }
     // Hot Seat Mode toggle (left, y=280..312)
@@ -4254,10 +4299,56 @@ private finishPlayoffGame(winner: NFLTeam) {
       this.initState();
       return;
     }
-    // Controls toggle
+    // Call Timeout button (shifted to cy+108)
     if (mx > cx - 100 && mx < cx + 100 && my > cy + 108 && my < cy + 146) {
+      const s = this.state;
+      const team = s.controlledTeam;
+      const tos = team === 'home' ? s.homeTimeouts : s.awayTimeouts;
+      if (tos > 0) {
+        this.callTimeout(team);
+        this.togglePause(); // resume after calling timeout
+      }
+      return;
+    }
+    // Controls toggle (shifted to cy+162)
+    if (mx > cx - 100 && mx < cx + 100 && my > cy + 162 && my < cy + 200) {
       this.toggleShowControls();
       return;
+    }
+  }
+
+  /** Call a timeout for the given team. Stops clock, consumes 1 timeout. */
+  private callTimeout(team: 'home' | 'away') {
+    const s = this.state;
+    const tos = team === 'home' ? s.homeTimeouts : s.awayTimeouts;
+    if (tos <= 0) return;
+    if (team === 'home') s.homeTimeouts--;
+    else s.awayTimeouts--;
+    s.clockRunning = false;
+    // Reset play clock so offense gets a full 25s after the timeout
+    s.playClock = 25;
+    s.phaseTimer = 0;
+    const abbr = team === 'home' ? s.homeTeam.abbr : s.awayTeam.abbr;
+    const left = team === 'home' ? s.homeTimeouts : s.awayTimeouts;
+    this.showCommentary(`⏱  TIMEOUT — ${abbr}  ·  ${left} remaining this half`);
+    AudioManager.play("referee_whistle");
+  }
+
+  /** CPU intelligently calls timeouts in late-game situations. */
+  private _checkCPUTimeout() {
+    const s = this.state;
+    // CPU only calls timeout when it holds possession
+    const cpuTeam: 'home' | 'away' = s.controlledTeam === 'home' ? 'away' : 'home';
+    if (s.possession !== cpuTeam) return;
+    const cpuTOs = cpuTeam === 'home' ? s.homeTimeouts : s.awayTimeouts;
+    if (cpuTOs <= 0) return;
+    const cpuScore = cpuTeam === 'home' ? s.homeScore : s.awayScore;
+    const userScore = cpuTeam === 'home' ? s.awayScore : s.homeScore;
+    // Conditions: late in Q2 or Q4, trailing or tied, clock < 90s
+    const lateHalf = (s.quarter === 2 || s.quarter === 4) && s.timeRemaining < 90;
+    const cpuNeedsClock = cpuScore <= userScore;
+    if (lateHalf && cpuNeedsClock && Math.random() < 0.40) {
+      this.callTimeout(cpuTeam);
     }
   }
 
@@ -4835,6 +4926,16 @@ private finishPlayoffGame(winner: NFLTeam) {
   private doLive(dt: number) {
     const s = this.state;
     s.phaseTimer += dt;
+    // ── Real-time game clock (runs while ball is in play) ─────────────────
+    if (s.clockRunning && s.timeRemaining > 0) {
+      s.timeRemaining = Math.max(0, s.timeRemaining - dt);
+      // Two-minute warning — fire once when crossing 120s in Q2 or Q4
+      const ql = (s.sliders.quarterLength ?? 5) * 60;
+      if (s.timeRemaining <= 120 && s.timeRemaining + dt > 120 && ql > 120 &&
+          (s.quarter === 2 || s.quarter === 4)) {
+        this.showCommentary('⏱  TWO-MINUTE WARNING');
+      }
+    }
     const userOnOffense = s.possession === s.controlledTeam;
     const carrier = this.players.find((p) => p.isCarrier && !p.isTackled);
     if (carrier) {
@@ -5264,6 +5365,10 @@ private finishPlayoffGame(winner: NFLTeam) {
   private doPassMode(dt: number) {
     const s = this.state;
     s.phaseTimer += dt;
+    // ── Real-time clock continues running while QB is aiming ──────────────
+    if (s.clockRunning && s.timeRemaining > 0) {
+      s.timeRemaining = Math.max(0, s.timeRemaining - dt);
+    }
     s.passAimTimer += dt; // tracks how long QB has been aiming (release timing quality)
     // Q key cycles throw type: Touch (balanced) → Bullet (flat, fast) → Lob (high arc, slow)
     if (this.keysJP.has('KeyQ') || this.keysJP.has('q')) {
@@ -5748,6 +5853,8 @@ private finishPlayoffGame(winner: NFLTeam) {
     const s = this.state;
     const eff: PassCause = cause ?? s.activePassState?.cause ?? 'incomplete';
     if (s.activePassState) s.activePassState.cause = eff;
+    // Incomplete pass stops the clock (same as real football)
+    this.state.clockRunning = false;
     if      (eff === 'broken_up') AudioManager.play("pass_deflected_thud");
     else if (eff === 'batted')    AudioManager.play("pass_batted_down");
     else                          AudioManager.play("incomplete_whistle");
@@ -6074,10 +6181,15 @@ private finishPlayoffGame(winner: NFLTeam) {
         return;
       }
     }
-    s.timeRemaining -= Math.max(5, rnd(5, 14));
+    // ── Stop the game clock — play just ended ────────────────────────────
+    s.clockRunning = false;
+    // ── CPU timeout: intelligent stop-clock in late-game situations ───────
+    this._checkCPUTimeout();
+    // ── Quarter transition when clock has expired ─────────────────────────
     if (s.timeRemaining <= 0) {
       s.quarter++;
-      s.timeRemaining = 180;
+      const ql = (s.sliders.quarterLength ?? 5) * 60;
+      s.timeRemaining = ql;
       if (s.quarter > 4) {
         // Career game mode — compute rewards and show post-game report instead
         if (s.careerGameActive) { this._finalizeCareerGame(); return; }
@@ -6089,6 +6201,9 @@ private finishPlayoffGame(winner: NFLTeam) {
       if (s.quarter === 3) {
         // Career AI: halftime = major fatigue recovery
         if (s.careerGameActive) s.careerFatigue = Math.max(0, s.careerFatigue - 35);
+        // Halftime: reset timeouts for both teams
+        s.homeTimeouts = 3;
+        s.awayTimeouts = 3;
         s.kickingTeam = s.kickingTeam === "home" ? "away" : "home";
         s.possession = s.kickingTeam === "home" ? "away" : "home";
         s.down = 1;
@@ -8398,6 +8513,11 @@ private finishPlayoffGame(winner: NFLTeam) {
       ctx.font = "10px sans-serif";
       ctx.fillText("▶", 130, 27);
     }
+    // Home timeout dots (3 small circles inside top-right of home block)
+    for (let i = 0; i < 3; i++) {
+      ctx.fillStyle = i < (s.homeTimeouts ?? 3) ? '#ffe044' : 'rgba(255,255,255,0.18)';
+      ctx.beginPath(); ctx.arc(112 - i * 9, 9, 3.2, 0, Math.PI * 2); ctx.fill();
+    }
 
     // Away block
     ctx.fillStyle = away.primary;
@@ -8419,6 +8539,11 @@ private finishPlayoffGame(winner: NFLTeam) {
       ctx.fillStyle = "#FFE500";
       ctx.font = "8px sans-serif";
       ctx.fillText("◀", CW - 130, 28);
+    }
+    // Away timeout dots (3 small circles inside top-left of away block)
+    for (let i = 0; i < 3; i++) {
+      ctx.fillStyle = i < (s.awayTimeouts ?? 3) ? '#ffe044' : 'rgba(255,255,255,0.18)';
+      ctx.beginPath(); ctx.arc((CW - 112) + i * 9, 9, 3.2, 0, Math.PI * 2); ctx.fill();
     }
 
     // Center clock + quarter
@@ -8911,14 +9036,39 @@ private finishPlayoffGame(winner: NFLTeam) {
         ctx.fillText(pl.description, CW / 2, CH - 22);
       }
 
-      // ── Controls hint (right) ─────────────────────────────────────────────
+      // ── TIMEOUT button (right side of HUD bar) ───────────────────────────
+      const userTOs = s.controlledTeam === 'home' ? s.homeTimeouts : s.awayTimeouts;
+      const toX = CW - 132, toY = CH - 52, toW = 118, toH = 36;
+      const toHov = this.mouse.x > toX && this.mouse.x < toX + toW &&
+                    this.mouse.y > toY && this.mouse.y < toY + toH;
+      if (userTOs > 0) {
+        ctx.fillStyle = toHov ? '#ffb033' : 'rgba(200,110,0,0.82)';
+        ctx.beginPath(); ctx.roundRect(toX, toY, toW, toH, 6); ctx.fill();
+        ctx.strokeStyle = '#ffb033'; ctx.lineWidth = 1; ctx.stroke();
+        ctx.fillStyle = '#fff';
+        ctx.font = 'bold 10px "Arial Black"';
+        ctx.textAlign = "center";
+        ctx.fillText(`⏱ TIMEOUT (${userTOs})`, toX + toW / 2, toY + 14);
+        ctx.font = '8px Arial';
+        ctx.fillStyle = 'rgba(255,255,255,0.65)';
+        ctx.fillText('click to stop clock', toX + toW / 2, toY + 27);
+      } else {
+        ctx.fillStyle = 'rgba(80,60,40,0.60)';
+        ctx.beginPath(); ctx.roundRect(toX, toY, toW, toH, 6); ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.25)';
+        ctx.font = 'bold 10px "Arial Black"';
+        ctx.textAlign = "center";
+        ctx.fillText('⏱ NO TIMEOUTS', toX + toW / 2, toY + 22);
+      }
+
+      // ── Controls hint (right of SNAP, left of TIMEOUT) ───────────────────
       ctx.fillStyle = "rgba(255,255,255,0.40)";
       ctx.font = '9px "Courier New",monospace';
       ctx.textAlign = "right";
       const hint = isRunPlay
         ? "SPACE/ENTER — Snap  ·  1-4 — Hot routes"
         : "SPACE/ENTER — Snap  ·  Hold CLICK — Aim & throw  ·  1-4 — Hot routes";
-      ctx.fillText(hint, CW - 12, CH - 14);
+      ctx.fillText(hint, toX - 8, CH - 14);
 
       // Hot-route legend
       const routeMap = ["1: Slant", "2: Out", "3: Post", "4: Corner"];
@@ -9380,12 +9530,12 @@ private finishPlayoffGame(winner: NFLTeam) {
       cy = CH / 2;
     ctx.fillStyle = "rgba(0,0,0,0.78)";
     ctx.fillRect(0, 0, CW, CH);
-    // Extended panel to fit 4 buttons + controls toggle
+    // Extended panel to fit 5 buttons (added timeout row)
     ctx.fillStyle = "#0d1322";
-    ctx.fillRect(cx - 140, cy - 140, 280, 358);
+    ctx.fillRect(cx - 140, cy - 140, 280, 412);
     ctx.strokeStyle = "#2a3a60";
     ctx.lineWidth = 2;
-    ctx.strokeRect(cx - 140, cy - 140, 280, 358);
+    ctx.strokeRect(cx - 140, cy - 140, 280, 412);
     ctx.fillStyle = "#FFE500";
     ctx.font = 'bold 22px "Courier New",monospace';
     ctx.textAlign = "center";
@@ -9419,11 +9569,20 @@ private finishPlayoffGame(winner: NFLTeam) {
     btn("▶  RESUME  [P / ESC]", cy - 50, "#fff", "#1a3060", "#4488ee");
     btn("↺  RESTART GAME", cy + 4, "#aaa", "#1a2535", "#3a5070");
     btn("✕  QUIT TO MENU", cy + 54, "#887", "#1a1520", "#504060");
-    // Controls toggle button
+    // Timeout button
+    const userTOs = s.controlledTeam === 'home' ? s.homeTimeouts : s.awayTimeouts;
+    const toLabel = userTOs > 0
+      ? `⏱  CALL TIMEOUT  (${userTOs} left)`
+      : `⏱  NO TIMEOUTS LEFT`;
+    btn(toLabel, cy + 108,
+      userTOs > 0 ? "#ffcc44" : "#555",
+      userTOs > 0 ? "#2a1f00" : "#141414",
+      userTOs > 0 ? "#cc8800" : "#333");
+    // Controls toggle button (shifted down)
     const ctrlOn = this.showControls;
     btn(
       `🕹  CONTROLS: ${ctrlOn ? "ON" : "OFF"}`,
-      cy + 108,
+      cy + 162,
       ctrlOn ? "#44ff88" : "#ff6666",
       ctrlOn ? "#0d2a18" : "#2a0d0d",
       ctrlOn ? "#33cc66" : "#cc3333",
@@ -19786,7 +19945,11 @@ private finishPlayoffGame(winner: NFLTeam) {
     s.homeTeam  = TEAMS[s.selectedTeam1]!;
     s.awayTeam  = TEAMS[s.selectedTeam2]!;
     s.homeScore = 0; s.awayScore = 0;
-    s.quarter   = 1; s.timeRemaining = 900;
+    s.quarter   = 1;
+    s.timeRemaining = (s.sliders.quarterLength ?? 5) * 60;
+    s.clockRunning  = false;
+    s.homeTimeouts  = 3;
+    s.awayTimeouts  = 3;
     s.possession = s.controlledTeam;
     s.fieldPosition = 20;
     s.down = 1; s.distance = 10;
