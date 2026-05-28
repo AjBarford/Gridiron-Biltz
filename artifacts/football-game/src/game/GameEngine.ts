@@ -4554,75 +4554,93 @@ private finishPlayoffGame(winner: NFLTeam) {
     }
   }
 
+
   // ─── PHASE: PRE-SNAP ─────────────────────────────────
   private doPreSnap(dt: number) {
     const s = this.state;
     s.phaseTimer += dt;
-    // Tick the visible play clock down between snaps.
+    // Tick the visible play clock down between snaps. 
     s.playClock = Math.max(0, s.playClock - dt);
     const userOnOffense = s.possession === s.controlledTeam;
-    if (userOnOffense) {
-      // Manual snap (still supported for keyboard players)
-      if (this.keysJP.has(" ") || this.keysJP.has("Enter")) {
-        this.snapBall();
-        return;
-      }
-      // Hold-to-aim: instantly snap into pass_mode if user is already aiming
-      if (this.mouse.down) {
-        this.snapBall();
-        s.phase = "pass_mode";
-        s.passAimTimer = 0;
-        return;
-      }
-      // Mobile-friendly auto-snap: after picking a play in the playbook the
-      // ball hikes itself ~0.6s later so a single tap = play started.
-      if (s.phaseTimer > 0.6) {
-        this.snapBall();
-        return;
-      }
-      // Delay of game — the auto-snap should always beat the play clock,
-      // but if a paused/stalled state somehow lets the clock hit 0, flag it.
-      if (s.playClock <= 0 && !s.delayOfGameFlag) {
-        s.delayOfGameFlag = true;
-        s.penaltyFlag = true;
-        this.throwFlagFromNearestRef();
-        AudioManager.play("referee_whistle");
-        AudioManager.play("ref_penalty_call");
-        this.showCommentary("🟡 DELAY OF GAME — 5 yard penalty");
-        s.distance += 5;
-        s.playClock = 25;
-      }
-    } else {
-      if (s.phaseTimer > 2.0) this.snapBall();
-    }
-  }
-  private snapBall() {
-    const play = this.state.selectedPlay!,
-      QB = this.players.find((p) => p.role === "QB")!,
-      RB = this.players.find((p) => p.role === "RB")!;
-    const userOnOffense = this.state.possession === this.state.controlledTeam;
-    if (play.isRun) {
-      QB.isCarrier = false;
-      QB.isUserControlled = false;
-      RB.isCarrier = true;
-      RB.routeActive = false;
-      if (userOnOffense) {
-        // Career lock: only hand control to RB when the career player IS the RB,
-        // or when there is no career game active, or when in ghost-sim mode.
-        const _st    = this.state;
-        const _carPos = _st.careerGameActive ? (_st.activeCareer?.position ?? '') : '';
-        const _giveRB = !_st.careerGameActive || _carPos === 'RB' || _st.careerSimulating;
-        if (_giveRB) RB.isUserControlled = true;
-        // QB/WR/TE/OL career: player stays on field but RB is AI-controlled.
-      }
-      this.ball.carrier = RB;
-    }
-    this.state.phase = "live";
-    this.state.phaseTimer = 0;
-    AudioManager.play("snap_hut_sound");
-    AudioManager.play("crowd_snap_murmur");
-  }
+    const userOnDefense = !userOnOffense;
 
+    if (userOnOffense) {
+      // Manual snap (still supported for keyboard players) 
+      if (this.keysJP.has(" ") || this.keysJP.has("Enter")) { 
+        this.snapBall(); 
+        return; 
+      } 
+
+      // Hold-to-aim: instantly snap into pass_mode if user is already aiming 
+      if (this.mouse.down) { 
+        this.snapBall(); 
+        s.phase = "pass_mode"; 
+        s.passAimTimer = 0; 
+        return; 
+      } 
+
+      // Mobile-friendly auto-snap: after picking a play in the playbook the 
+      // ball hikes itself ~0.6s later so a single tap = play started. 
+      if (s.phaseTimer > 0.6) { 
+        this.snapBall(); 
+        return; 
+      } 
+
+      // Delay of game — the auto-snap should always beat the play clock, 
+      // but if a paused/stalled state somehow lets the clock hit 0, flag it. 
+      if (s.playClock <= 0 && !s.delayOfGameFlag) { 
+        s.delayOfGameFlag = true; 
+        s.penaltyFlag = true; 
+        this.throwFlagFromNearestRef(); 
+        AudioManager.play("referee_whistle"); 
+        AudioManager.play("ref_penalty_call"); 
+        this.showCommentary("🟡 DELAY OF GAME — 5 yard penalty"); 
+        s.distance += 5; 
+        s.playClock = 25; 
+      } 
+    } else {
+      // CPU / Defense auto-snap (slightly faster for realism)
+      if (s.phaseTimer > (userOnDefense && s.careerGameActive ? 1.6 : 2.0)) {
+        this.snapBall();
+      }
+    }
+  }
+  
+  private snapBall() {
+    const play = this.state.selectedPlay!, 
+      QB = this.players.find((p) => p.role === "QB")!, 
+      RB = this.players.find((p) => p.role === "RB")!; 
+    const userOnOffense = this.state.possession === this.state.controlledTeam; 
+
+    if (play.isRun) { 
+      // Original career lock logic preserved
+      QB.isCarrier = false; 
+      QB.isUserControlled = false; 
+      RB.isCarrier = false; // will be set after handoff
+      RB.routeActive = false; 
+
+      if (userOnOffense) { 
+        // Career lock: only hand control to RB when the career player IS the RB, 
+        // or when there is no career game active, or when in ghost-sim mode. 
+        const _st    = this.state; 
+        const _carPos = _st.careerGameActive ? (_st.activeCareer?.position ?? '') : ''; 
+        const _giveRB = !_st.careerGameActive || _carPos === 'RB' || _st.careerSimulating; 
+        if (_giveRB) RB.isUserControlled = true; 
+        // QB/WR/TE/OL career: player stays on field but RB is AI-controlled. 
+      } 
+
+      this.ball.carrier = QB; // Ball starts with QB for realistic handoff
+    } else {
+      this.ball.carrier = QB;
+      QB.isCarrier = true;
+    }
+
+    this.state.phase = "live"; 
+    this.state.phaseTimer = 0; 
+    AudioManager.play("snap_hut_sound"); 
+    AudioManager.play("crowd_snap_murmur"); 
+
+  }
   // ─── PHASE: LIVE ─────────────────────────────────────────────────────────
   // Core real-time gameplay loop — called every frame while phase === 'live'.
   //
