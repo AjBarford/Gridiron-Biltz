@@ -70,7 +70,7 @@ export const TEAMS: NFLTeam[] = [
     roster: { QB:[{num:4,name:'D. Prescott'}], WR:[{num:88,name:'C. Lamb'}], LB:[{num:14,name:'G. Pickens',style:'Tank'}] } },
   { name: 'New York G',   tier:'Pro',   city: 'New York',      abbr: 'NYG', primary: '#0B2265', secondary: '#A71930', textColor: '#ffffff',
     roster: {
-      QB:[{num:6,name:'J. Dart',style:'Scrambler'}],
+      QB:[{num:6,name:'Jason Dart',style:'Scrambler'}],
       RB:[{num:44,name:'C. Skattebo',style:'Tank'},{num:26,name:'T. Tracy'}],
       WR:[{num:1,name:'M. Nabers'},{num:13,name:'D. Mooney'}],
       LT:[{num:78,name:'A. Thomas',style:'Tank'}],
@@ -107,7 +107,7 @@ export const TEAMS: NFLTeam[] = [
     roster: {
       QB:[{num:1,name:'C. Beck',style:'Scrambler'}],
       RB:[{num:0,name:'J. Love',style:'Scrambler'}],
-      WR:[{num:14,name:'M. Harrison Jr.'}],
+      WR:[{num:11,name:'M. Harrison Jr.'},{num:14, name:'Michael Wilson'}],
     } },
   { name: 'Los Angeles R', tier:'Pro',  city: 'Los Angeles',   abbr: 'LAR', primary: '#003594', secondary: '#FFA300', textColor: '#ffffff',
     roster: {
@@ -122,7 +122,7 @@ export const TEAMS: NFLTeam[] = [
       RB:[{num:23,name:'C. McCaffrey'}],
       WR:[{num:13,name:'M. Evans',style:'Tank'},{num:5,name:'C. Kirk'}],
     } },
-  { name: 'Seattle S',  tier:'Pro',    city: 'Seattle',       abbr: 'SEA', primary: '#002244', secondary: '#69BE28', textColor: '#ffffff',
+  { name: 'Seattle Emeralds',  tier:'Pro',    city: 'Seattle',       abbr: 'SEA', primary: '#002244', secondary: '#69BE28', textColor: '#ffffff',
     roster: {
       QB:[{num:14,name:'S. Darnold',style:'Cannon Arm'}],
       RB:[{num:7,name:'K. Walker III'}],

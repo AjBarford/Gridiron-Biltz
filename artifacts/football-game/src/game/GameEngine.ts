@@ -660,6 +660,7 @@ export class GameEngine {
   private _jEdType: JerseyType = 'Home';
   // Shared team-browser index for Roster Stats + Depth Chart (null = user team)
   private _frTeamViewIdx: number | null = null;
+  private _rosterScrollOffset = 0;   // rows scrolled down in franchise/career roster
   // Phase to return to from player_profile overlay
   private _profileReturnPhase: GamePhase = 'franchise_stats';
   // Trade builder state
@@ -1618,6 +1619,23 @@ export class GameEngine {
         : (tidx - 1 + TEAMS.length) % TEAMS.length;
       if (col === 0) s.selectedTeam1 = next; else s.selectedTeam2 = next;
     }
+  }
+
+  /** Mouse-wheel / trackpad scroll — forwarded from the React canvas wrapper. */
+  public onWheelScroll(dy: number): void {
+    const ph = this.state.phase;
+    if (ph === 'franchise_roster') {
+      const abbr = TEAMS[this._frTeamViewIdx ?? this.state.franchise?.userTeamIdx ?? 0]?.abbr ?? '';
+      const total = ROSTER_DB_2026[abbr]?.players.length ?? 0;
+      const VISIBLE = 19;
+      const maxOff = Math.max(0, total - VISIBLE);
+      this._rosterScrollOffset = Math.max(0, Math.min(maxOff, this._rosterScrollOffset + (dy > 0 ? 3 : -3)));
+    }
+  }
+
+  /** Vertical swipe from touch layer (dy > 0 = swipe down = scroll up). */
+  public onSwipeVertical(dy: number): void {
+    this.onWheelScroll(-dy / 8);
   }
 
   /** Whether the on-screen joystick/button overlay is enabled. */
@@ -17228,6 +17246,20 @@ private finishPlayoffGame(winner: NFLTeam) {
 
   // ── ROSTER STATS ─────────────────────────────────────────────────────────
 
+  /** Derive potential rating when not explicitly set in the roster DB. */
+  private _derivePotential(p: import('./roster2026').RatedPlayer): number {
+    if (p.potential !== undefined) return p.potential;
+    const age = p.age ?? 27;
+    const bonus = Math.max(0, (26 - age) * 1.8);
+    return Math.min(99, Math.round(p.ovr + bonus));
+  }
+
+  /** Derive draft round from OVR when not explicitly set. */
+  private _deriveDraftRound(p: import('./roster2026').RatedPlayer): number {
+    if (p.draftRound !== undefined) return p.draftRound;
+    return p.ovr >= 90 ? 1 : p.ovr >= 82 ? 1 : p.ovr >= 76 ? 2 : p.ovr >= 70 ? 3 : p.ovr >= 64 ? 4 : p.ovr >= 58 ? 5 : 6;
+  }
+
   private rFranchiseRoster() {
     const ctx = this.ctx, fr = this.state.franchise;
     if (!fr) return;
@@ -17248,9 +17280,6 @@ private finishPlayoffGame(winner: NFLTeam) {
     ctx.fillStyle = '#aac8ff'; ctx.font = 'bold 18px Arial'; ctx.textAlign = 'center';
     ctx.fillText('◄', 26, selY + 15);
     ctx.fillText('►', CW - 26, selY + 15);
-    ctx.fillStyle = '#0c1320'; ctx.beginPath(); ctx.roundRect(52, 54, 116, 24, 4); ctx.fill();
-    ctx.strokeStyle = '#d4af37'; ctx.strokeRect(52.5, 54.5, 115, 23);
-    ctx.fillStyle = '#d4af37'; ctx.font = 'bold 10px Arial'; ctx.fillText('TEAM WHEEL', 110, 70);
     ctx.fillStyle = '#fff'; ctx.font = 'bold 13px Arial';
     ctx.fillText(`${team?.city ?? ''} ${team?.name ?? ''}  (${abbr})`, CW / 2, selY + 15);
 
@@ -17259,63 +17288,94 @@ private finishPlayoffGame(winner: NFLTeam) {
       ctx.fillStyle = 'rgba(255,255,255,0.5)'; ctx.font = '14px Arial';
       ctx.fillText('No roster data.', CW / 2, CH / 2); ctx.textAlign = 'left'; return;
     }
-    const POS_ORDER = ['QB','RB','WR','TE','OL','DL','LB','CB','S','K','P'];
+    const POS_ORDER = ['QB','RB','WR','TE','OL','LT','LG','C','RG','RT','DL','LE','RE','DT','EDGE','LB','MLB','OLB','CB','S','FS','SS','K','P'];
     const sorted = [...roster.players].sort((a, b) => {
-      const ai = POS_ORDER.indexOf(a.pos) === -1 ? 99 : POS_ORDER.indexOf(a.pos);
-      const bi = POS_ORDER.indexOf(b.pos) === -1 ? 99 : POS_ORDER.indexOf(b.pos);
+      const ai = POS_ORDER.indexOf(a.pos as string) === -1 ? 99 : POS_ORDER.indexOf(a.pos as string);
+      const bi = POS_ORDER.indexOf(b.pos as string) === -1 ? 99 : POS_ORDER.indexOf(b.pos as string);
       return ai !== bi ? ai - bi : b.ovr - a.ovr;
     });
+
+    const VISIBLE = 19;
+    const totalRows = sorted.length;
+    const maxOff = Math.max(0, totalRows - VISIBLE);
+    this._rosterScrollOffset = Math.max(0, Math.min(maxOff, this._rosterScrollOffset));
+    const page = sorted.slice(this._rosterScrollOffset, this._rosterScrollOffset + VISIBLE);
 
     // Header row
     const hx = 20, hy = 82, rh = 21;
     ctx.fillStyle = 'rgba(255,255,255,0.08)'; ctx.fillRect(hx, hy, CW - 40, rh);
     ctx.font = 'bold 10px Arial'; ctx.fillStyle = '#FFE500'; ctx.textAlign = 'left';
     ctx.fillText('#',    hx + 4,  hy + 14);
-    ctx.fillText('POS',  hx + 26, hy + 14);
+    ctx.fillText('POS',  hx + 28, hy + 14);
     ctx.fillText('NAME', hx + 62, hy + 14);
     ctx.textAlign = 'center';
-    ctx.fillText('OVR',  hx + 240, hy + 14);
-    ctx.fillText('SPD',  hx + 278, hy + 14);
-    ctx.fillText('AWR',  hx + 316, hy + 14);
-    ctx.fillText('ARCH', hx + 380, hy + 14);
-    ctx.fillText('YDS',  hx + 460, hy + 14);
-    ctx.fillText('TDs',  hx + 510, hy + 14);
+    ctx.fillText('OVR',  hx + 230, hy + 14);
+    ctx.fillText('POT',  hx + 270, hy + 14);
+    ctx.fillText('SPD',  hx + 310, hy + 14);
+    ctx.fillText('AWR',  hx + 348, hy + 14);
+    ctx.fillText('ARCH', hx + 420, hy + 14);
+    ctx.fillText('YDS',  hx + 510, hy + 14);
+    ctx.fillText('TDs',  hx + 548, hy + 14);
     ctx.textAlign = 'left';
 
-    const maxRows = Math.floor((CH - hy - rh - 4) / rh);
-    sorted.slice(0, maxRows).forEach((p, i) => {
+    page.forEach((p, i) => {
       const ry = hy + rh + i * rh;
       ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.035)' : 'transparent';
       ctx.fillRect(hx, ry, CW - 40, rh);
       const ovrColor = p.ovr >= 90 ? '#7ef0a0' : p.ovr >= 75 ? '#FFE500' : p.ovr >= 60 ? '#fff' : '#f08080';
+      const pot = this._derivePotential(p);
+      const potColor = pot >= 90 ? '#c080ff' : pot >= 80 ? '#88c8ff' : pot >= 70 ? 'rgba(255,255,255,0.55)' : '#888';
       ctx.fillStyle = 'rgba(255,255,255,0.70)'; ctx.font = '10px Arial'; ctx.textAlign = 'left';
       ctx.fillText(String(p.num), hx + 4, ry + 14);
       ctx.fillStyle = '#aac8ff';
-      ctx.fillText(p.pos, hx + 26, ry + 14);
+      ctx.fillText(String(p.pos), hx + 28, ry + 14);
       ctx.fillStyle = '#e8f4ff';
       ctx.fillText(p.name, hx + 62, ry + 14);
       ctx.textAlign = 'center';
       ctx.fillStyle = ovrColor;
-      ctx.fillText(String(p.ovr), hx + 240, ry + 14);
+      ctx.fillText(String(p.ovr), hx + 230, ry + 14);
+      ctx.fillStyle = potColor;
+      ctx.fillText(String(pot), hx + 270, ry + 14);
       ctx.fillStyle = 'rgba(255,255,255,0.60)';
-      ctx.fillText(String(p.spd ?? 70), hx + 278, ry + 14);
-      ctx.fillText(String(p.awr ?? 70), hx + 316, ry + 14);
+      ctx.fillText(String(p.spd ?? 70), hx + 310, ry + 14);
+      ctx.fillText(String(p.awr ?? 70), hx + 348, ry + 14);
       ctx.fillStyle = '#e8d06a';
-      ctx.fillText(p.arch ?? '—', hx + 380, ry + 14);
+      ctx.fillText(p.arch ?? '—', hx + 420, ry + 14);
       const key = `${abbr}|${p.num}|${p.pos}`;
       const st = fr.seasonStats?.[key];
       ctx.fillStyle = 'rgba(255,255,255,0.55)';
       if (st) {
         const yds = (st.passYds ?? 0) + (st.rushYds ?? 0) + (st.recYds ?? 0);
         const tds = (st.passTD ?? 0) + (st.rushTD ?? 0) + (st.recTD ?? 0);
-        ctx.fillText(yds > 0 ? String(yds) : '—', hx + 460, ry + 14);
-        ctx.fillText(tds > 0 ? String(tds) : '—', hx + 510, ry + 14);
+        ctx.fillText(yds > 0 ? String(yds) : '—', hx + 510, ry + 14);
+        ctx.fillText(tds > 0 ? String(tds) : '—', hx + 548, ry + 14);
       } else {
-        ctx.fillText('—', hx + 460, ry + 14);
         ctx.fillText('—', hx + 510, ry + 14);
+        ctx.fillText('—', hx + 548, ry + 14);
       }
       ctx.textAlign = 'left';
     });
+
+    // ── Scroll indicators (right edge)
+    if (maxOff > 0) {
+      const sx = CW - 22, barH = VISIBLE * rh, barTop = hy + rh;
+      ctx.fillStyle = 'rgba(255,255,255,0.06)';
+      ctx.fillRect(sx, barTop, 10, barH);
+      const thumbH = Math.max(20, barH * VISIBLE / totalRows);
+      const thumbY = barTop + (barH - thumbH) * this._rosterScrollOffset / maxOff;
+      ctx.fillStyle = 'rgba(212,175,55,0.55)';
+      ctx.beginPath(); ctx.roundRect(sx + 1, thumbY, 8, thumbH, 3); ctx.fill();
+      // Arrow hints
+      const arrowX = sx + 5;
+      ctx.fillStyle = this._rosterScrollOffset > 0 ? '#FFE500' : 'rgba(255,255,255,0.2)';
+      ctx.font = 'bold 10px Arial'; ctx.textAlign = 'center';
+      ctx.fillText('▲', arrowX, barTop - 4);
+      ctx.fillStyle = this._rosterScrollOffset < maxOff ? '#FFE500' : 'rgba(255,255,255,0.2)';
+      ctx.fillText('▼', arrowX, barTop + barH + 12);
+      // Row count hint
+      ctx.fillStyle = 'rgba(255,255,255,0.30)'; ctx.font = '9px Arial';
+      ctx.fillText(`${this._rosterScrollOffset + 1}–${Math.min(this._rosterScrollOffset + VISIBLE, totalRows)} / ${totalRows}`, arrowX, hy + 10);
+    }
   }
 
   // ── ROSTER VIEW CLICK HANDLER ─────────────────────────────────────────────
@@ -17324,29 +17384,39 @@ private finishPlayoffGame(winner: NFLTeam) {
     const teamIdx = this._frTeamViewIdx ?? fr.userTeamIdx;
     // BACK
     if (mx > 14 && mx < 96 && my > 12 && my < 38) { this.state.phase = 'franchise_hub'; return; }
-    // Team selector arrows (y=54..78)
+    // Team selector arrows (y=54..78) — also reset scroll when team changes
     if (my > 54 && my < 78) {
       const n = TEAMS.length;
-      if (mx < 50) { this._frTeamViewIdx = (teamIdx - 1 + n) % n; return; }
-      if (mx > CW - 50) { this._frTeamViewIdx = (teamIdx + 1) % n; return; }
+      if (mx < 50) { this._frTeamViewIdx = (teamIdx - 1 + n) % n; this._rosterScrollOffset = 0; return; }
+      if (mx > CW - 50) { this._frTeamViewIdx = (teamIdx + 1) % n; this._rosterScrollOffset = 0; return; }
+    }
+    // Scroll arrows (right edge, above/below the scroll bar)
+    if (mx > CW - 24) {
+      const abbr2 = TEAMS[teamIdx]?.abbr ?? '';
+      const total2 = ROSTER_DB_2026[abbr2]?.players.length ?? 0;
+      const VISIBLE2 = 19; const hx2 = 20; const hy2 = 82; const rh2 = 21;
+      const barTop2 = hy2 + rh2;
+      if (my < barTop2 - 2) { this._rosterScrollOffset = Math.max(0, this._rosterScrollOffset - 3); return; }
+      const barBot2 = barTop2 + VISIBLE2 * rh2;
+      if (my > barBot2 + 2) { this._rosterScrollOffset = Math.min(Math.max(0, total2 - VISIBLE2), this._rosterScrollOffset + 3); return; }
     }
     // Player row click → profile
     const abbr = TEAMS[teamIdx]?.abbr ?? '';
     const roster = ROSTER_DB_2026[abbr]; if (!roster) return;
-    const POS_ORDER = ['QB','RB','WR','TE','OL','DL','LB','CB','S','K','P'];
+    const POS_ORDER = ['QB','RB','WR','TE','OL','LT','LG','C','RG','RT','DL','LE','RE','DT','EDGE','LB','MLB','OLB','CB','S','FS','SS','K','P'];
     const sorted = [...roster.players].sort((a, b) => {
-      const ai = POS_ORDER.indexOf(a.pos) === -1 ? 99 : POS_ORDER.indexOf(a.pos);
-      const bi = POS_ORDER.indexOf(b.pos) === -1 ? 99 : POS_ORDER.indexOf(b.pos);
+      const ai = POS_ORDER.indexOf(a.pos as string) === -1 ? 99 : POS_ORDER.indexOf(a.pos as string);
+      const bi = POS_ORDER.indexOf(b.pos as string) === -1 ? 99 : POS_ORDER.indexOf(b.pos as string);
       return ai !== bi ? ai - bi : b.ovr - a.ovr;
     });
+    const VISIBLE = 19;
     const hx = 20, hy = 82, rh = 21;
-    const maxRows = Math.floor((CH - hy - rh - 4) / rh);
-    const rows = sorted.slice(0, maxRows);
-    for (let i = 0; i < rows.length; i++) {
+    const page = sorted.slice(this._rosterScrollOffset, this._rosterScrollOffset + VISIBLE);
+    for (let i = 0; i < page.length; i++) {
       const ry = hy + rh + i * rh;
-      if (my > ry && my < ry + rh && mx > hx && mx < CW - 20) {
-        const p = rows[i]!;
-        this.state.profilePlayer = { name: p.name, abbr, pos: p.pos, num: p.num, age: (p as any).age ?? 27, ovr: p.ovr };
+      if (my > ry && my < ry + rh && mx > hx && mx < CW - 24) {
+        const p = page[i]!;
+        this.state.profilePlayer = { name: p.name, abbr, pos: p.pos, num: p.num, age: p.age ?? 27, ovr: p.ovr };
         this._profileReturnPhase = 'franchise_roster';
         this.state.phase = 'player_profile';
         return;
@@ -19831,25 +19901,63 @@ private finishPlayoffGame(winner: NFLTeam) {
 
     // Ratings from ROSTER_DB_2026
     const dbPlayer = ROSTER_DB_2026[p.abbr]?.players.find(pl => pl.num === p.num && pl.pos === p.pos);
-    const ratingY = 176;
+    const pot = dbPlayer ? this._derivePotential(dbPlayer) : p.ovr;
+    const draftRound = dbPlayer ? this._deriveDraftRound(dbPlayer) : undefined;
+    const draftYear  = dbPlayer?.draftYear ?? (2026 - (dbPlayer?.experience_years ?? 3));
+    const draftTeam  = dbPlayer?.draftTeam ?? p.abbr;
+
+    // ── Potential + Draft row (between OVR badge and ratings) ──────────────
+    const potY = 96;
+    // Potential pill (right of OVR badge)
+    const potColor = pot >= 95 ? '#d8a0ff' : pot >= 88 ? '#c080ff' : pot >= 80 ? '#88aaff' : pot >= 70 ? 'rgba(255,255,255,0.55)' : '#777';
+    ctx.fillStyle = "rgba(0,0,0,0.45)";
+    ctx.beginPath(); ctx.roundRect(144, potY, 110, 52, 8); ctx.fill();
+    ctx.fillStyle = potColor; ctx.font = 'bold 26px "Arial Black"'; ctx.textAlign = "center";
+    ctx.fillText(String(pot), 199, potY + 38);
+    ctx.fillStyle = "rgba(255,255,255,0.45)"; ctx.font = "bold 9px Arial";
+    ctx.fillText("POTENTIAL", 199, potY + 50);
+
+    // Draft info strip
+    const draftRoundOrd = draftRound === 1 ? '1st' : draftRound === 2 ? '2nd' : draftRound === 3 ? '3rd' : `${draftRound}th`;
+    const draftStr = `${draftYear} Draft  ·  ${draftTeam}  ·  ${draftRoundOrd} Rd${dbPlayer?.draftPick ? `  ·  Pick #${dbPlayer.draftPick}` : ''}`;
+    ctx.fillStyle = "rgba(255,255,255,0.06)";
+    ctx.beginPath(); ctx.roundRect(270, potY, CW - 290, 52, 6); ctx.fill();
+    ctx.fillStyle = "#d4af37"; ctx.font = 'bold 9px Arial'; ctx.textAlign = "left";
+    ctx.fillText("DRAFT HISTORY", 284, potY + 16);
+    ctx.fillStyle = "rgba(255,255,255,0.70)"; ctx.font = "11px Arial";
+    ctx.fillText(draftStr, 284, potY + 34);
+    if (dbPlayer?.experience_years !== undefined) {
+      ctx.fillStyle = "rgba(255,255,255,0.35)"; ctx.font = "10px Arial";
+      ctx.fillText(`${dbPlayer.experience_years} year${dbPlayer.experience_years !== 1 ? 's' : ''} experience`, 284, potY + 50);
+    }
+
+    const ratingY = 164;
     ctx.fillStyle = secondary; ctx.font = 'bold 10px "Arial Black"'; ctx.textAlign = "left";
     ctx.fillText("RATINGS", 20, ratingY);
+
+    const rtePos = ['WR', 'RB', 'TE'];
     const ratingPairs: [string, number][] = ([
-      ["SPD", dbPlayer?.spd], ["AWR", dbPlayer?.awr],
-      ["THP", dbPlayer?.thp], ["THA", dbPlayer?.tha],
-      ["PSR", dbPlayer?.psr], ["RTE", dbPlayer?.rte],
-      ["CAT", dbPlayer?.cat], ["COV", dbPlayer?.cov],
+      ["SPD", dbPlayer?.spd],
+      ["AWR", dbPlayer?.awr],
+      ["THP", dbPlayer?.thp],
+      ["THA", dbPlayer?.tha],
+      ["RTE", (rtePos.includes(p.pos) || rtePos.includes(p.pos)) ? dbPlayer?.rte : undefined],
+      ["CAT", dbPlayer?.cat],
+      ["PSR", dbPlayer?.psr],
+      ["COV", dbPlayer?.cov],
+      ["TAK", dbPlayer?.tak],
+      ["STR", dbPlayer?.str],
     ] as [string, number | undefined][]).filter(([,v]) => v !== undefined) as [string, number][];
 
-    const rw = 108, rh = 52;
+    const rw = 92, rh = 52;
     ratingPairs.forEach(([lbl, val], i) => {
-      const rx = 20 + i * (rw + 6);
+      const rx = 20 + i * (rw + 5);
       if (rx + rw > CW - 10) return;
       const bc = val >= 90 ? "#ffd700" : val >= 80 ? "#40e060" : val >= 70 ? "#88aaff" : "#888";
       ctx.fillStyle = "rgba(255,255,255,0.05)";
       ctx.beginPath(); ctx.roundRect(rx, ratingY + 8, rw, rh, 5); ctx.fill();
       ctx.fillStyle = bc; ctx.fillRect(rx, ratingY + 8 + rh - 3, Math.round(val * rw / 99), 3);
-      ctx.fillStyle = "#fff"; ctx.font = "bold 20px Arial"; ctx.textAlign = "center";
+      ctx.fillStyle = "#fff"; ctx.font = "bold 18px Arial"; ctx.textAlign = "center";
       ctx.fillText(String(val), rx + rw / 2, ratingY + 8 + rh - 10);
       ctx.fillStyle = "rgba(255,255,255,0.45)"; ctx.font = "9px Arial";
       ctx.fillText(lbl, rx + rw / 2, ratingY + 8 + rh + 10);

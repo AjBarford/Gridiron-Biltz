@@ -76,13 +76,22 @@ export interface RatedPlayer {
   spd?: number; acc?: number; agi?: number; str?: number; awr?: number;
   // QB
   thp?: number; tha?: number;
-  // Skill
+  // Skill — route running applies to WR / RB / TE
   cat?: number; rte?: number;
   // Defense
   tak?: number; psr?: number; cov?: number;
   // Conditioning
   sta?: number; inj?: number;
   tend?: Tendency[];
+  // Development
+  /** Developmental ceiling (0-99). Drives growth rate and max OVR.
+   *  Omitting lets the engine derive it from age + OVR. */
+  potential?: number;
+  // Draft history (omitting any field lets the engine derive it)
+  draftYear?: number;
+  draftTeam?: string;
+  draftRound?: number;
+  draftPick?: number;
 }
 
 export type OffensiveStyle = 'Air Raid' | 'West Coast' | 'Balanced' | 'Run Heavy' | 'Vertical Attack' | 'RPO-focused';
@@ -1587,7 +1596,7 @@ export const ROSTER_DB_2026: Record<string, TeamRoster2026> = {
       { num:22, name:'Z. Charbonnet',  pos:'RB',  ovr:78, age: 24, experience_years: 2, arch:'Receiving',      spd:84, cat:84, agi:88, tend:['pass_catcher'] },
       { num:16, name:'T. Lockett',     pos:'WR',  ovr:84, age: 27, experience_years: 5, arch:'Route Technician', spd:88, cat:88, rte:90, awr:90, tend:['crisp_routes','deep_threat'] },
       { num: 4, name:'D. Metcalf',     pos:'WR',  ovr:90, age: 27, experience_years: 5, arch:'Possession',     spd:90, str:96, cat:88, rte:80, awr:84, tend:['contested_catch','red_zone_target','deep_threat'] },
-      { num:11, name:'J. Smith-Njigba',pos:'WR',  ovr:84, age: 25, experience_years: 3, arch:'Route Technician', spd:88, agi:90, cat:88, rte:88, awr:82, tend:['yac_threat','crisp_routes'] },
+      { num:11, name:'Jaxson Smith-Njigba',pos:'WR',  ovr:96, age: 25, experience_years: 3, arch:'Route Technician', spd:93, agi:96, cat:92, rte:92, awr:85, tend:['yac_threat','crisp_routes'] },
       { num:88, name:'A. Fant',        pos:'TE',  ovr:78, age: 25, experience_years: 3, arch:'Receiving',      spd:84, cat:84, rte:78, awr:80 },
       { num:77, name:'C. Cross',       pos:'LT',  ovr:84, age: 27, experience_years: 5, arch:'Pass Protector', str:84, agi:84, awr:84 },
       { num:60, name:'L. Bradford',    pos:'LG',  ovr:74, age: 27, experience_years: 5, arch:'Run Blocker',    str:84, awr:74 },
@@ -1600,7 +1609,7 @@ export const ROSTER_DB_2026: Record<string, TeamRoster2026> = {
       { num:52, name:'D. Hall',        pos:'RE',  ovr:78, age: 26, experience_years: 4, arch:'Pass Rusher',    spd:88, psr:84, tend:['edge_speed'] },
       { num:54, name:'B. Wagner',      pos:'MLB', ovr:88, age: 28, experience_years: 6, arch:'Run Stopper',    spd:84, tak:96, cov:80, awr:96, tend:['big_hitter'] },
       { num:42, name:'T. Knight',      pos:'OLB', ovr:78, age: 25, experience_years: 3, arch:'Hybrid',         spd:84, tak:84, cov:78 },
-      { num:21, name:'D. Witherspoon', pos:'CB',  ovr:84, age: 25, experience_years: 3, arch:'Hybrid',         spd:88, cov:86, awr:82, tend:['press_man'] },
+      { num:21, name:'D. Witherspoon', pos:'CB',  ovr:87, age: 25, experience_years: 3, arch:'Hybrid',         spd:89, cov:88, awr:83, tend:['press_man'] },
       { num:23, name:'R. Bryant',      pos:'CB',  ovr:78, age: 27, experience_years: 5, arch:'Hybrid',         spd:88, cov:80 },
       { num: 3, name:'J. Love',        pos:'FS',  ovr:80, age: 28, experience_years: 6, arch:'Ball Hawk',      spd:86, cov:84, awr:80 },
       { num: 6, name:'C. Nwosu',       pos:'SS',  ovr:74, age: 24, experience_years: 2, arch:'Run Stopper',    spd:80, tak:84, cov:74 },

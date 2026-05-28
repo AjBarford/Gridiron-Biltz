@@ -207,10 +207,15 @@ export default function Game() {
     const t = e.changedTouches[0];
     const dx = t.clientX - swipeStartX.current;
     const dy = t.clientY - swipeStartY.current;
-    // Horizontal swipe threshold: 40px, must be more horizontal than vertical
+    // Horizontal swipe: threshold 40px, clearly more horizontal than vertical
     if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.4) {
       engine.onSwipeHorizontal(dx);
       return; // swipe consumed — don't also fire a click
+    }
+    // Vertical swipe: threshold 40px, clearly more vertical than horizontal
+    if (Math.abs(dy) > 40 && Math.abs(dy) > Math.abs(dx) * 1.4) {
+      engine.onSwipeVertical(dy);
+      return;
     }
     const { cx, cy } = coordsFromTouch(t);
     engine.onMouseUp(cx, cy, 0);
@@ -246,6 +251,7 @@ export default function Game() {
         onMouseDown={handleCanvasMouseDown}
         onMouseUp={handleCanvasMouseUp}
         onContextMenu={(e) => e.preventDefault()}
+        onWheel={(e) => { e.preventDefault(); engineRef.current?.onWheelScroll(e.deltaY); }}
         // Touch handlers always registered — they only fire on real touch devices
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}
