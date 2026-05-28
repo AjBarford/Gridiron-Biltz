@@ -1,0 +1,27 @@
+Update the football game engine. Keep ALL previously added code: hotRoutes, preSnapAdjustments, lineOfScrimmage, offsideWarningTimer, falseStartTimer, handlePreSnapAdjustments, assignHotRoute, updatePreSnapAIBehaviors, checkPreSnapPenalties, trigger*Penalty methods, scheduleHandoff, career defense guard, and the full combined doPreSnap + snapBall from previous instructions. Do not remove or alter any of that.
+
+BUG FIX & IMPROVEMENTS:
+
+1. SNAP BUTTON (Mobile + PC) - Critical Fix:
+   - Rename/repurpose the existing "Pass" button to "Snap" button in UI.
+   - On mobile/touch: Tapping the Snap button (when in pre-snap and userOnOffense) should ALWAYS call snapBall() first, then ONLY if it's a passing play transition to "pass_mode" with passAimTimer=0.
+   - It must NOT auto-enter pass_mode or throw the ball immediately on snap for passing plays.
+   - On PC: Keep Space/Enter for manual snap. Make Snap button also trigger on click.
+   - Preserve original hold-to-aim mouse behavior and auto-snap timing (0.6s).
+   - Works for both run and pass plays. After snap, passing plays enter pass_mode cleanly for user aiming/throwing.
+
+2. PASSING ACCURACY (2D Old-School Style):
+   - When user throws in pass_mode, the QB must throw directly and accurately to the exact target point/circle shown on screen (user aim position).
+   - Eliminate underthrows/overthrows. Use precise velocity calculation based on distance to target, player throw power, and wind (if any). Ball flight should be realistic but forgiving for old-school feel.
+   - Receiver catch logic should trigger cleanly when ball reaches target area.
+
+3. ADVANCED DEFENSE AI (Madden-like, without breaking existing logic):
+   - Improve Linebackers (MLB/OLB) and Safeties: They must actively pursue the ball carrier (RB on runs, scrambling QB, or receivers after catch).
+   - If ball carrier breaks past DL, LBs/safeties immediately close in with pursuit angles (not stand still).
+   - After a tackle, safeties quickly reset toward their deep zone coverage positions for next play.
+   - LBs respect run/pass keys but pursue aggressively when ball is out. Do NOT remove existing blocking, DL rush, or assignment logic.
+   - Safeties: Balanced — do not blitz every play, but react fast to ball location. Use pursuit paths with some randomness for realism.
+   - Works for CPU defense and user-controlled defense in career mode.
+   - Keep 2D old-school feel: smooth but not overly complex physics.
+
+Output ONLY the updated methods (doPreSnap, snapBall, input handlers, passing logic, defense AI update loop) + any new helper functions. Ensure no new bugs, full backward compatibility, and test mentally for mobile/PC/career modes.

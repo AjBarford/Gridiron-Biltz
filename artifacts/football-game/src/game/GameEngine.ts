@@ -1649,16 +1649,40 @@ export class GameEngine {
   }
 
   /**
+   * Mobile SNAP button — hikes the ball without entering pass_mode.
+   * For passing plays, the user then swipes to aim (injectPassDown).
+   * For run plays, the handoff starts immediately after snap.
+   */
+  public injectSnap() {
+    if (this.state.phase === "pre_snap" &&
+        this.state.possession === this.state.controlledTeam) {
+      this.snapBall();
+      // Pass plays stay in "live" — user swipes with injectPassDown to aim.
+    }
+  }
+
+  /**
    * Mobile pass: set mouse-down without triggering click handlers.
-   * Enters pass_mode from pre_snap (checked in update loop via mouse.down)
-   * or from live phase (checked in onMouseDown).
+   * When called during pre_snap on a passing play: snaps the ball first,
+   * then immediately enters pass_mode for aiming (hold-to-aim flow).
+   * On run plays or defense, just tracks the touch position.
    */
   public injectPassDown(cx: number, cy: number) {
-    // For live phase, onMouseDown already handles phase transition
-    if (this.state.phase === "live" &&
-        this.state.possession === this.state.controlledTeam) {
-      this.state.phase = "pass_mode";
-      this.state.passAimTimer = 0;
+    const s = this.state;
+    // Pre-snap + user on offense: snap the ball, then enter pass_mode only for pass plays
+    if (s.phase === "pre_snap" && s.possession === s.controlledTeam) {
+      this.snapBall();
+      if (!s.selectedPlay?.isRun) {
+        s.phase = "pass_mode";
+        s.passAimTimer = 0;
+      }
+      this.mouse = { x: cx, y: cy, down: true };
+      return;
+    }
+    // Live phase: enter pass_mode for aiming
+    if (s.phase === "live" && s.possession === s.controlledTeam) {
+      s.phase = "pass_mode";
+      s.passAimTimer = 0;
     }
     this.mouse = { x: cx, y: cy, down: true };
   }
@@ -4587,20 +4611,23 @@ private finishPlayoffGame(winner: NFLTeam) {
         return; 
       } 
 
-      // Hold-to-aim: instantly snap into pass_mode if user is already aiming 
-      if (this.mouse.down) { 
-        this.snapBall(); 
-        s.phase = "pass_mode"; 
-        s.passAimTimer = 0; 
-        return; 
-      } 
+      // Hold-to-aim: snap the ball, then enter pass_mode ONLY for passing plays.
+      // Run plays must NOT enter pass_mode — they hand off to the RB instead.
+      if (this.mouse.down) {
+        this.snapBall();
+        if (!s.selectedPlay?.isRun) {
+          s.phase = "pass_mode";
+          s.passAimTimer = 0;
+        }
+        return;
+      }
 
-      // Mobile-friendly auto-snap: after picking a play in the playbook the 
-      // ball hikes itself ~0.6s later so a single tap = play started. 
-      if (s.phaseTimer > 0.6) { 
-        this.snapBall(); 
-        return; 
-      } 
+      // Mobile-friendly auto-snap: after picking a play in the playbook the
+      // ball hikes itself ~0.6s later so a single tap = play started.
+      if (s.phaseTimer > 0.6) {
+        this.snapBall();
+        return;
+      }
 
       // Delay of game — the auto-snap should always beat the play clock, 
       // but if a paused/stalled state somehow lets the clock hit 0, flag it. 
@@ -5361,7 +5388,9 @@ private finishPlayoffGame(winner: NFLTeam) {
     // Smart-targeted throws get a small accuracy bonus (15%) — locking on a
     // receiver tightens the cone vs raw cursor aim that requires precise wrist work.
     const targetingBonus = snapTo ? 0.85 : 1.0;
-    const baseJitter = (100 - tha) * 0.22 * timingAccMult * targetingBonus;
+    // Old-school feel: forgiving base jitter (0.12 vs old 0.22).
+    // Snap-targeted throws get an additional 15% bonus; perfect timing further tightens.
+    const baseJitter = (100 - tha) * 0.12 * timingAccMult * targetingBonus;
     void awr;
     const jx = rnd(-baseJitter, baseJitter);
     const jy = rnd(-baseJitter, baseJitter);
@@ -5370,12 +5399,16 @@ private finishPlayoffGame(winner: NFLTeam) {
     this.ball.inFlight = true;
     this.ball.x = QB.x;
     this.ball.y = QB.y;
-    this.ball.z = 12;
+    // Launch from ground (z=0) so flight time t maps exactly to (dx,dy) target.
+    // z0=0 eliminates the systematic undershoot caused by starting at shoulder height.
+    this.ball.z = 0;
     const t = dist_ / baseSpd;
     this.ball.vx = (dx + jx) / t;
     this.ball.vy = (dy + jy) / t;
     // ── THROW HEIGHT modifier (E key) ──
     const heightMult = s.throwHeight === 'high' ? 1.40 : s.throwHeight === 'low' ? 0.60 : 1.0;
+    // vz set so ball lands at z=0 after exactly t seconds: vz = GRAVITY*t/2.
+    // arcMult and heightMult shape the arc without changing land distance.
     this.ball.vz = (GRAVITY * t) / 2 * arcMult * heightMult;
     this.ball.spin = s.throwType === 'bullet' ? 22 : s.throwType === 'lob' ? 10 : 18;
     this.ball.spinDir = dx > 0 ? 1 : -1;
@@ -6626,16 +6659,22 @@ private finishPlayoffGame(winner: NFLTeam) {
         }
         this.moveToward(p, targetX, targetY, spd, dt);
       } else if (p.role === "LB") {
+        const losX = PF_X0 + this.state.snapFieldPosition * YARD;
         if (carrier) {
-          const ip = this.intercept(p, carrier, spd * 0.9, ds.pursuit);
-          const yOff = isRunPlay ? (p.id % 2 === 0 ? -28 : 28) : 0;
-          this.moveToward(p, ip.x, ip.y + yOff, spd * 0.9, dt);
+          // Once carrier clears LOS, LBs switch from gap discipline to full pursuit
+          const carrierClearedLOS = carrier.x - losX > 18;
+          const pursuitSpd = carrierClearedLOS ? spd * 1.0 : spd * 0.88;
+          const ip = this.intercept(p, carrier, pursuitSpd, ds.pursuit);
+          // Gap discipline (inside/outside gap) only before carrier clears LOS on runs
+          const yOff = (isRunPlay && !carrierClearedLOS) ? (p.id % 2 === 0 ? -28 : 28) : 0;
+          this.moveToward(p, ip.x, ip.y + yOff, pursuitSpd, dt);
         } else {
-          // No carrier yet (pass play, QB still in pocket): drop into zone
+          // No carrier yet (QB in pocket or pass play pre-route): hook/curl drop
           const QB = this.players.find(q => q.role === "QB" && q.isOffense);
           const zoneX = QB ? QB.x + 55 : PF_X0 + this.state.fieldPosition * YARD + 80;
-          const zoneY = p.y < FH / 2 ? FH * 0.34 : FH * 0.66;
-          this.moveToward(p, zoneX, zoneY, spd * 0.52, dt);
+          // Spread LBs across hook zones (not both stacking mid-field)
+          const zoneY = p.y < FH / 2 ? FH * 0.32 : FH * 0.68;
+          this.moveToward(p, zoneX, zoneY, spd * 0.54, dt);
         }
       } else if (p.role === "CB") {
         const cid = p.coverTarget,
@@ -6647,24 +6686,31 @@ private finishPlayoffGame(winner: NFLTeam) {
         else if (carrier)
           this.moveToward(p, carrier.x, carrier.y, spd * 0.7, dt);
       } else if (p.role === "S") {
+        const losX = PF_X0 + this.state.snapFieldPosition * YARD;
         if (ballInAir) {
+          // Chase the landing zone at full speed — safeties must not loaf on deep balls
           const [lx, ly] = this.landingZone();
           this.moveToward(p, lx, ly, spd, dt);
         } else if (carrier) {
-          const ip = this.intercept(p, carrier, spd * 0.88, ds.pursuit);
-          this.moveToward(p, ip.x, ip.y, spd * 0.88, dt);
+          // Last line of defense: full-speed pursuit once carrier breaks into open field
+          const carrierInOpenField = carrier.x - losX > 30;
+          const safetySpd = carrierInOpenField ? spd * 1.0 : spd * 0.88;
+          const ip = this.intercept(p, carrier, safetySpd, ds.pursuit);
+          this.moveToward(p, ip.x, ip.y, safetySpd, dt);
         } else {
-          // No ball in air, no carrier: track deepest threat / play centerfield
+          // No ball in air, no carrier: over-the-top coverage + centerfield drift
           const deepThreat = this.players
             .filter(q => q.isOffense && !q.isTackled &&
               (q.role === "WR" || q.role === "TE") && q.routeActive)
             .sort((a, b) => b.x - a.x)[0];
           if (deepThreat) {
-            this.moveToward(p, deepThreat.x - 28, deepThreat.y, spd * 0.68, dt);
+            // Stay ~28-42px behind the deepest WR — slight per-player randomness for realism
+            const overhang = 28 + (p.id % 3) * 7;
+            this.moveToward(p, deepThreat.x - overhang, deepThreat.y, spd * 0.72, dt);
           } else {
-            // Centerfield: drift to deep coverage zone
+            // Centerfield: drift to deep zone, converge toward mid-field y
             const deepX = PF_X0 + this.state.fieldPosition * YARD + 195;
-            this.moveToward(p, deepX, FH / 2, spd * 0.42, dt);
+            this.moveToward(p, deepX, FH / 2, spd * 0.44, dt);
           }
         }
       }
@@ -8830,32 +8876,66 @@ private finishPlayoffGame(winner: NFLTeam) {
   }
 
   private rPreSnap() {
-    const ctx = this.ctx,
-      s = this.state,
-      userOnOffense = s.possession === s.controlledTeam;
-    ctx.fillStyle = "rgba(0,0,0,0.65)";
-    ctx.fillRect(0, CH - 55, CW, 55);
-    ctx.fillStyle = "#ffe066";
-    ctx.font = 'bold 13px "Courier New",monospace';
-    ctx.textAlign = "center";
+    const ctx = this.ctx, s = this.state;
+    const userOnOffense = s.possession === s.controlledTeam;
+    const isRunPlay = s.selectedPlay?.isRun ?? false;
+
+    // Bottom HUD bar
+    ctx.fillStyle = "rgba(0,0,0,0.72)";
+    ctx.fillRect(0, CH - 58, CW, 58);
+    ctx.strokeStyle = "rgba(255,255,255,0.10)";
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(0, CH - 58); ctx.lineTo(CW, CH - 58); ctx.stroke();
+
     if (userOnOffense) {
-      ctx.fillText(
-        "AUTO-SNAP IN PROGRESS — HOLD [LEFT CLICK] TO AIM PASS",
-        CW / 2,
-        CH - 28,
-      );
+      // ── SNAP button (left side) ───────────────────────────────────────────
+      const snapX = 14, snapY = CH - 52, snapW = 90, snapH = 36;
+      const snapHov = this.mouse.x > snapX && this.mouse.x < snapX + snapW &&
+                      this.mouse.y > snapY && this.mouse.y < snapY + snapH;
+      ctx.fillStyle = snapHov ? "#ffe066" : "rgba(255,224,102,0.85)";
+      ctx.beginPath(); ctx.roundRect(snapX, snapY, snapW, snapH, 6); ctx.fill();
+      ctx.fillStyle = "#111";
+      ctx.font = 'bold 13px "Arial Black"';
+      ctx.textAlign = "center";
+      ctx.fillText("▶ SNAP", snapX + snapW / 2, snapY + 23);
+
+      // ── Play label (center) ───────────────────────────────────────────────
       const pl = s.selectedPlay;
       if (pl) {
-        ctx.fillStyle = "#fff";
-        ctx.font = '10px "Courier New",monospace';
-        ctx.fillText(`▶ ${pl.name} · ${pl.description}`, CW / 2, CH - 10);
+        ctx.fillStyle = "#ffe066";
+        ctx.font = 'bold 11px "Courier New",monospace';
+        ctx.textAlign = "center";
+        ctx.fillText(`${pl.name}`, CW / 2, CH - 38);
+        ctx.fillStyle = "rgba(255,255,255,0.58)";
+        ctx.font = '9px "Courier New",monospace';
+        ctx.fillText(pl.description, CW / 2, CH - 22);
       }
+
+      // ── Controls hint (right) ─────────────────────────────────────────────
+      ctx.fillStyle = "rgba(255,255,255,0.40)";
+      ctx.font = '9px "Courier New",monospace';
+      ctx.textAlign = "right";
+      const hint = isRunPlay
+        ? "SPACE/ENTER — Snap  ·  1-4 — Hot routes"
+        : "SPACE/ENTER — Snap  ·  Hold CLICK — Aim & throw  ·  1-4 — Hot routes";
+      ctx.fillText(hint, CW - 12, CH - 14);
+
+      // Hot-route legend
+      const routeMap = ["1: Slant", "2: Out", "3: Post", "4: Corner"];
+      ctx.fillStyle = "rgba(255,255,255,0.25)";
+      ctx.font = '8px "Courier New",monospace';
+      ctx.textAlign = "right";
+      ctx.fillText(routeMap.join("  ·  "), CW - 12, CH - 3);
     } else {
-      ctx.fillText("CPU HIKING SOON — GET IN POSITION!", CW / 2, CH - 28);
+      ctx.fillStyle = "#ffe066";
+      ctx.font = 'bold 12px "Courier New",monospace';
+      ctx.textAlign = "center";
+      ctx.fillText("CPU HIKING SOON — GET IN POSITION!", CW / 2, CH - 36);
       ctx.fillStyle = "#00ddff";
       ctx.font = '10px "Courier New",monospace';
-      ctx.fillText("WASD: Move MLB #54  ·  SHIFT: Sprint", CW / 2, CH - 10);
+      ctx.fillText("WASD: Move  ·  SHIFT: Sprint  ·  TAB: Switch", CW / 2, CH - 16);
     }
+    ctx.textAlign = "left";
   }
 
   private rPassMode() {
