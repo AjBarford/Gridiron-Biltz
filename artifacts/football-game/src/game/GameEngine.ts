@@ -4741,9 +4741,9 @@ private finishPlayoffGame(winner: NFLTeam) {
         this.triggerDelayOfGamePenalty();
       } 
     } else { 
-      // CPU / Defense auto-snap
-      const snapDelay = (userOnDefense && s.careerGameActive) ? 1.6 : 2.0;
-      if (s.phaseTimer > snapDelay) this.snapBall(); 
+      // CPU on offense — snap quickly so defense can't sit forever.
+      // 0.8 s gives a brief read-and-react window without feeling sluggish.
+      if (s.phaseTimer > 0.8) this.snapBall(); 
     }
 
     // Advanced Pre-Snap Penalties (Offside / False Start)
@@ -6553,8 +6553,11 @@ private finishPlayoffGame(winner: NFLTeam) {
     const carrier = this.players.find((p) => p.isCarrier && !p.isTackled);
     const defFormation = this.state.selectedDefPlay?.id ?? "man_coverage";
     const isRunPlay = this.state.selectedPlay?.isRun ?? false;
-    const runDelay = isRunPlay && this.state.phaseTimer < 1.5;
-    // aiPassRush slider affects rush speed (0.6-1.4x multiplier)
+    // Brief read-and-react window — only DL get the run-block delay.
+    // LBs, CBs, and safeties must pursue immediately or the RB walks into open field.
+    const runDelay = isRunPlay && this.state.phaseTimer < 0.5;
+    // aiPassRush slider scales DL pass-rush speed only (0.6-1.4×).
+    // Non-DL defenders always run at full speed to pursue the carrier.
     const rushMult = 0.6 + (this.state.sliders.aiPassRush / 100) * 0.8;
 
     // ── CARRIER SWARM PURSUIT ──────────────────────────────────────────
@@ -6566,7 +6569,8 @@ private finishPlayoffGame(winner: NFLTeam) {
     // a human is at the wheel). Skips user-controlled defender + tackled.
     if (carrier && !carrier.isTackled) {
       const losX = PF_X0 + this.state.snapFieldPosition * YARD;
-      const carrierPastLOS = carrier.x - losX > 22;
+      // Trigger swarm pursuit as soon as the carrier clears the line of scrimmage.
+      const carrierPastLOS = carrier.x - losX > 5;
       if (carrierPastLOS) {
         for (const d of this.players) {
           if (d.isOffense || d.isTackled || d.isUserControlled) continue;
@@ -6586,9 +6590,11 @@ private finishPlayoffGame(winner: NFLTeam) {
 
     for (const p of this.players) {
       if (p.isUserControlled || p.isTackled || p.isOffense) continue;
-      const spd = p.maxSpeed * ds.speed * rushMult;
+      // DL use rushMult (pass-rush slider); all other defenders run at full speed
+      const spd = p.maxSpeed * ds.speed * (p.role === 'DL' ? rushMult : 1.0);
 
-      if (runDelay && (p.role === "DL" || p.role === "LB")) {
+      // Only DL get the brief gap-read delay on run plays.
+      if (runDelay && p.role === "DL") {
         p.vx *= 0.82;
         p.vy *= 0.82;
         continue;
@@ -6812,9 +6818,14 @@ private finishPlayoffGame(winner: NFLTeam) {
         if (ballInAir) {
           const [lx, ly] = this.landingZone();
           this.moveToward(p, lx, ly, spd, dt);
+        } else if (isRunPlay && carrier) {
+          // Run play: CBs must abandon coverage and close on the carrier immediately.
+          // A CB shadowing a WR on a run play is wasted — real CBs crash on runs.
+          const ip = this.intercept(p, carrier, spd * 0.90, ds.pursuit);
+          this.moveToward(p, ip.x, ip.y, spd * 0.90, dt);
         } else if (cov) this.moveToward(p, cov.x + 22, cov.y, spd * 0.93, dt);
         else if (carrier)
-          this.moveToward(p, carrier.x, carrier.y, spd * 0.7, dt);
+          this.moveToward(p, carrier.x, carrier.y, spd * 0.75, dt);
       } else if (p.role === "S") {
         const losX = PF_X0 + this.state.snapFieldPosition * YARD;
         if (ballInAir) {
@@ -6822,11 +6833,9 @@ private finishPlayoffGame(winner: NFLTeam) {
           const [lx, ly] = this.landingZone();
           this.moveToward(p, lx, ly, spd, dt);
         } else if (carrier) {
-          // Last line of defense: full-speed pursuit once carrier breaks into open field
-          const carrierInOpenField = carrier.x - losX > 30;
-          const safetySpd = carrierInOpenField ? spd * 1.0 : spd * 0.88;
-          const ip = this.intercept(p, carrier, safetySpd, ds.pursuit);
-          this.moveToward(p, ip.x, ip.y, safetySpd, dt);
+          // Safeties are the last line — always pursue at full speed once snapped
+          const ip = this.intercept(p, carrier, spd, ds.pursuit);
+          this.moveToward(p, ip.x, ip.y, spd, dt);
         } else {
           // No ball in air, no carrier: over-the-top coverage + centerfield drift
           const deepThreat = this.players

@@ -91,6 +91,9 @@ export default function MobileControls({ engine, canvasRef, isTouchDevice }: Pro
   const isGameplay  = GAMEPLAY_PHASES.includes(phase);
   const isKickMeter = phase === 'kick_meter';
 
+  // True when the user's team is about to hike — show SNAP instead of PASS
+  const isPreSnapMode = phase === 'pre_snap';
+
   // ── Joystick state ────────────────────────────────────────────────────────
   const joystickRef   = useRef<HTMLDivElement>(null);
   const joyTouchId    = useRef<number | null>(null);
@@ -154,7 +157,19 @@ export default function MobileControls({ engine, canvasRef, isTouchDevice }: Pro
     }
   }, [releaseAllJoyKeys]);
 
-  // ── PASS button ──────────────────────────────────────────────────────────
+  // ── SNAP button (pre_snap phase, user on offense) ─────────────────────────
+  const [snapActive, setSnapActive] = useState(false);
+  const onSnapStart = useCallback((e: React.TouchEvent) => {
+    e.preventDefault(); e.stopPropagation();
+    setSnapActive(true);
+    engine?.injectSnap();
+  }, [engine]);
+  const onSnapEnd = useCallback((e: React.TouchEvent) => {
+    e.preventDefault();
+    setSnapActive(false);
+  }, []);
+
+  // ── PASS button (live/pass_mode phases) ───────────────────────────────────
   const passTouchId = useRef<number | null>(null);
   const passStart   = useRef<{ vx: number; vy: number } | null>(null);
   const passLastCx  = useRef(CANVAS_W / 2);
@@ -417,31 +432,59 @@ export default function MobileControls({ engine, canvasRef, isTouchDevice }: Pro
             )}
           </div>
 
-          {/* PASS — hold & drag to aim on touch; label only on desktop */}
-          <div
-            onTouchStart={isTouchDevice ? onPassStart : undefined}
-            onTouchMove={isTouchDevice ? onPassMove   : undefined}
-            onTouchEnd={isTouchDevice ? onPassEnd    : undefined}
-            onTouchCancel={isTouchDevice ? onPassEnd : undefined}
-            style={{
-              ...btnBase,
-              width: 74, height: 74, position: 'relative',
-              background: passActive ? 'rgba(220,40,40,0.90)' : 'rgba(150,20,20,0.60)',
-              border: `2px solid ${passActive ? 'rgba(255,130,130,1)' : 'rgba(220,80,80,0.80)'}`,
-              boxShadow: passActive ? '0 0 22px rgba(255,80,80,0.85)' : '0 2px 12px rgba(0,0,0,0.55)',
-              transform: passActive ? 'scale(0.93)' : 'scale(1)',
-              fontSize: passActive ? 20 : 13,
-            }}
-          >
-            {passActive ? '🎯' : 'PASS'}
-            {!isTouchDevice && (
-              <div style={{
-                position: 'absolute', bottom: -18, fontSize: 8,
-                color: 'rgba(255,255,255,0.45)',
-                fontFamily: '"Courier New",monospace', whiteSpace: 'nowrap',
-              }}>HOLD MOUSE</div>
-            )}
-          </div>
+          {/* SNAP (pre_snap) / PASS (live) — context-aware bottom button.
+              In pre_snap: single tap snaps the ball immediately (no drag needed).
+              In live/pass_mode: hold & drag to aim, release to throw. */}
+          {isPreSnapMode ? (
+            <div
+              onTouchStart={isTouchDevice ? onSnapStart : undefined}
+              onTouchEnd={isTouchDevice ? onSnapEnd    : undefined}
+              onTouchCancel={isTouchDevice ? onSnapEnd : undefined}
+              style={{
+                ...btnBase,
+                width: 74, height: 74, position: 'relative',
+                background: snapActive ? 'rgba(40,200,40,0.92)' : 'rgba(20,140,20,0.72)',
+                border: `2px solid ${snapActive ? 'rgba(120,255,120,1)' : 'rgba(80,220,80,0.85)'}`,
+                boxShadow: snapActive ? '0 0 22px rgba(60,255,60,0.85)' : '0 2px 12px rgba(0,0,0,0.55)',
+                transform: snapActive ? 'scale(0.93)' : 'scale(1)',
+                fontSize: snapActive ? 20 : 12,
+              }}
+            >
+              {snapActive ? '▶' : 'SNAP'}
+              {!isTouchDevice && (
+                <div style={{
+                  position: 'absolute', bottom: -18, fontSize: 8,
+                  color: 'rgba(255,255,255,0.45)',
+                  fontFamily: '"Courier New",monospace', whiteSpace: 'nowrap',
+                }}>SPACE</div>
+              )}
+            </div>
+          ) : (
+            <div
+              onTouchStart={isTouchDevice ? onPassStart : undefined}
+              onTouchMove={isTouchDevice ? onPassMove   : undefined}
+              onTouchEnd={isTouchDevice ? onPassEnd    : undefined}
+              onTouchCancel={isTouchDevice ? onPassEnd : undefined}
+              style={{
+                ...btnBase,
+                width: 74, height: 74, position: 'relative',
+                background: passActive ? 'rgba(220,40,40,0.90)' : 'rgba(150,20,20,0.60)',
+                border: `2px solid ${passActive ? 'rgba(255,130,130,1)' : 'rgba(220,80,80,0.80)'}`,
+                boxShadow: passActive ? '0 0 22px rgba(255,80,80,0.85)' : '0 2px 12px rgba(0,0,0,0.55)',
+                transform: passActive ? 'scale(0.93)' : 'scale(1)',
+                fontSize: passActive ? 20 : 13,
+              }}
+            >
+              {passActive ? '🎯' : 'PASS'}
+              {!isTouchDevice && (
+                <div style={{
+                  position: 'absolute', bottom: -18, fontSize: 8,
+                  color: 'rgba(255,255,255,0.45)',
+                  fontFamily: '"Courier New",monospace', whiteSpace: 'nowrap',
+                }}>HOLD MOUSE</div>
+              )}
+            </div>
+          )}
         </div>
       )}
 
