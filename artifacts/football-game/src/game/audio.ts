@@ -64,6 +64,9 @@ export type AudioKey =
   // UI sounds
   | "menu_click_soft"             // soft UI tap (navigation)
   | "menu_click_hard"             // harder UI confirm/select
+  // Pre-snap / play adjustment
+  | "audible_click"               // 1-shot — hot-route assignment
+  | "handoff_sound"               // 1-shot — run handoff contact
 ;
 
 // ── File path map ─────────────────────────────────────────────────────────
@@ -120,6 +123,8 @@ const AUDIO_FILES: Record<AudioKey, string> = {
   // UI ────────────────────────────────────────────────────────────────────
   menu_click_soft:             "",  // → "audio/sfx/click_soft.mp3"
   menu_click_hard:             "",  // → "audio/sfx/click_hard.mp3"
+  audible_click:               "",  // → "audio/sfx/audible_click.mp3"
+  handoff_sound:               "",  // → "audio/sfx/handoff.mp3"
 };
 
 // ── Commentary voice-line variant pools ──────────────────────────────────

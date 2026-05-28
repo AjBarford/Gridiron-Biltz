@@ -1814,6 +1814,11 @@ export class GameEngine {
       kickMeterAccuracy: 50,
       kickMeterPower: 0,
       penaltyFlag: false,
+      hotRoutes: new Map(),
+      preSnapAdjustments: new Map(),
+      lineOfScrimmage: 480,   // default mid-field; overwritten by setupPlay()
+      offsideWarningTimer: 0,
+      falseStartTimer: 0,
       lastPlayIsRun: false,
       consecutiveRunGains: 0,
       franchise: null,
@@ -2014,6 +2019,11 @@ export class GameEngine {
     const s = this.state;
     s.playClock = 25;
     s.delayOfGameFlag = false;
+    s.lineOfScrimmage = PF_X0 + s.fieldPosition * YARD;
+    s.offsideWarningTimer = 0;
+    s.falseStartTimer = 0;
+    s.hotRoutes.clear();
+    s.preSnapAdjustments.clear();
     const sx = PF_X0 + s.fieldPosition * YARD,
       cy = FH / 2;
     const play = s.selectedPlay!;
@@ -4555,16 +4565,22 @@ private finishPlayoffGame(winner: NFLTeam) {
   }
 
 
-  // ─── PHASE: PRE-SNAP ─────────────────────────────────
+  // ─── PHASE: PRE-SNAP ───────────────────────────────── 
   private doPreSnap(dt: number) {
-    const s = this.state;
-    s.phaseTimer += dt;
+    const s = this.state; 
+    s.phaseTimer += dt; 
     // Tick the visible play clock down between snaps. 
-    s.playClock = Math.max(0, s.playClock - dt);
-    const userOnOffense = s.possession === s.controlledTeam;
+    s.playClock = Math.max(0, s.playClock - dt); 
+    s.offsideWarningTimer = Math.max(0, s.offsideWarningTimer - dt);
+    s.falseStartTimer = Math.max(0, s.falseStartTimer - dt);
+
+    const userOnOffense = s.possession === s.controlledTeam; 
     const userOnDefense = !userOnOffense;
 
-    if (userOnOffense) {
+    // === DYNAMIC ROUTE ADJUSTMENTS & HOT ROUTES ===
+    this.handlePreSnapAdjustments();
+
+    if (userOnOffense) { 
       // Manual snap (still supported for keyboard players) 
       if (this.keysJP.has(" ") || this.keysJP.has("Enter")) { 
         this.snapBall(); 
@@ -4589,21 +4605,131 @@ private finishPlayoffGame(winner: NFLTeam) {
       // Delay of game — the auto-snap should always beat the play clock, 
       // but if a paused/stalled state somehow lets the clock hit 0, flag it. 
       if (s.playClock <= 0 && !s.delayOfGameFlag) { 
-        s.delayOfGameFlag = true; 
-        s.penaltyFlag = true; 
-        this.throwFlagFromNearestRef(); 
-        AudioManager.play("referee_whistle"); 
-        AudioManager.play("ref_penalty_call"); 
-        this.showCommentary("🟡 DELAY OF GAME — 5 yard penalty"); 
-        s.distance += 5; 
-        s.playClock = 25; 
+        this.triggerDelayOfGamePenalty();
       } 
-    } else {
-      // CPU / Defense auto-snap (slightly faster for realism)
-      if (s.phaseTimer > (userOnDefense && s.careerGameActive ? 1.6 : 2.0)) {
-        this.snapBall();
+    } else { 
+      // CPU / Defense auto-snap
+      const snapDelay = (userOnDefense && s.careerGameActive) ? 1.6 : 2.0;
+      if (s.phaseTimer > snapDelay) this.snapBall(); 
+    }
+
+    // Advanced Pre-Snap Penalties (Offside / False Start)
+    this.checkPreSnapPenalties();
+  }
+
+  private handlePreSnapAdjustments() {
+    if (this.state.phase !== "pre_snap") return;
+
+    // Hot Routes (press 1-4)
+    if (this.keysJP.has("1")) this.assignHotRoute(0, "slant");
+    if (this.keysJP.has("2")) this.assignHotRoute(1, "out");
+    if (this.keysJP.has("3")) this.assignHotRoute(2, "post");
+    if (this.keysJP.has("4")) this.assignHotRoute(3, "corner");
+
+    // Dynamic motion / AI reads (expand as needed)
+    this.updatePreSnapAIBehaviors();
+  }
+
+  private assignHotRoute(receiverIndex: number, newRoute: string) {
+    // p.isOffense is true for the possession team's players
+    const eligible = this.players.filter(p =>
+      ['WR', 'TE'].includes(p.role) && p.isOffense,
+    );
+    const target = eligible[receiverIndex];
+    if (target) {
+      this.state.hotRoutes.set(String(target.id), newRoute);
+      AudioManager.play("audible_click");
+      target.currentRoute = newRoute;
+    }
+  }
+
+  private updatePreSnapAIBehaviors() {
+    const s = this.state;
+    this.players.forEach(p => {
+      if (!p.isOffense) {
+        // Defensive AI pre-snap reads
+        p.aiAggression = s.selectedPlay?.isRun ? 0.75 : 0.45;
+      } else if (['WR', 'TE'].includes(p.role)) {
+        const hot = s.hotRoutes.get(String(p.id));
+        if (hot) p.currentRoute = hot;
+      }
+    });
+  }
+
+  private checkPreSnapPenalties() {
+    const s = this.state;
+    const los = s.lineOfScrimmage;
+
+    // False Start — offensive player crosses LOS before snap
+    const offenseCrossed = this.players.some(p =>
+      p.isOffense && Math.abs(p.x - los) > 2 && !['OL', 'C', 'LG', 'RG', 'LT', 'RT'].includes(p.role),
+    );
+    if (offenseCrossed && s.falseStartTimer <= 0) {
+      s.falseStartTimer = 1.0;
+      this.triggerFalseStart();
+    }
+
+    // Offside — defensive player crosses LOS before snap
+    const defenseCrossed = this.players.some(p => !p.isOffense && p.x < los - 1.5);
+    if (defenseCrossed) {
+      if (s.offsideWarningTimer <= 0) {
+        s.offsideWarningTimer = 1.1;
+        this.showCommentary("⚠️ OFFSIDE WARNING");
+      } else if (s.phaseTimer > 0.7) {
+        this.triggerOffsidePenalty();
       }
     }
+  }
+
+  private triggerDelayOfGamePenalty() {
+    const s = this.state;
+    s.delayOfGameFlag = true; 
+    s.penaltyFlag = true; 
+    this.throwFlagFromNearestRef(); 
+    AudioManager.play("referee_whistle"); 
+    AudioManager.play("ref_penalty_call"); 
+    this.showCommentary("🟡 DELAY OF GAME — 5 yard penalty"); 
+    s.distance += 5; 
+    s.playClock = 25; 
+    this.resetToPreSnap(); // optional safety
+  }
+
+  private triggerFalseStart() {
+    const s = this.state;
+    AudioManager.play("referee_whistle"); 
+    AudioManager.play("ref_penalty_call"); 
+    this.showCommentary("🟡 FALSE START — 5 yard penalty"); 
+    s.distance += 5; 
+    s.playClock = 25;
+    this.resetToPreSnap();
+  }
+
+  private triggerOffsidePenalty() {
+    const s = this.state;
+    AudioManager.play("referee_whistle"); 
+    AudioManager.play("ref_penalty_call"); 
+    this.showCommentary("🟡 OFFSIDE — 5 yard penalty");
+    s.distance -= 5; // benefits offense
+    this.resetToPreSnap();
+  }
+
+  /** Reset the play state back to pre-snap after a penalty. */
+  private resetToPreSnap() {
+    const s = this.state;
+    s.phase = 'pre_snap';
+    s.phaseTimer = 0;
+    s.playClock = 25;
+    s.delayOfGameFlag = false;
+    s.offsideWarningTimer = 0;
+    s.falseStartTimer = 0;
+    s.hotRoutes.clear();
+    s.preSnapAdjustments.clear();
+  }
+
+  /** Stub — simulates the opponent's offensive possession during career defense guard. */
+  private simulateOpponentOffense(): void {
+    // Future: advance opponent drive, update score, call endPlay() path
+    // For now, just let the normal AI loop handle it (no-op guard).
   }
   
   private snapBall() {
@@ -4613,10 +4739,9 @@ private finishPlayoffGame(winner: NFLTeam) {
     const userOnOffense = this.state.possession === this.state.controlledTeam; 
 
     if (play.isRun) { 
-      // Original career lock logic preserved
       QB.isCarrier = false; 
       QB.isUserControlled = false; 
-      RB.isCarrier = false; // will be set after handoff
+      RB.isCarrier = false; 
       RB.routeActive = false; 
 
       if (userOnOffense) { 
@@ -4629,7 +4754,7 @@ private finishPlayoffGame(winner: NFLTeam) {
         // QB/WR/TE/OL career: player stays on field but RB is AI-controlled. 
       } 
 
-      this.ball.carrier = QB; // Ball starts with QB for realistic handoff
+      this.ball.carrier = QB; // Start with QB for realistic handoff
     } else {
       this.ball.carrier = QB;
       QB.isCarrier = true;
@@ -4640,6 +4765,25 @@ private finishPlayoffGame(winner: NFLTeam) {
     AudioManager.play("snap_hut_sound"); 
     AudioManager.play("crowd_snap_murmur"); 
 
+    // Clear pre-snap adjustments
+    this.state.hotRoutes.clear();
+    this.state.preSnapAdjustments.clear();
+
+    // Realistic Run Handoff (works for CPU + user)
+    if (play.isRun) {
+      this.scheduleHandoff(QB, RB, 160);
+    }
+  }
+
+  private scheduleHandoff(QB: Player, RB: Player, delayMs: number) {
+    setTimeout(() => {
+      if (this.state.phase === "live" && this.ball.carrier === QB) {
+        QB.isCarrier = false;
+        RB.isCarrier = true;
+        this.ball.carrier = RB;
+        AudioManager.play("handoff_sound"); // optional
+      }
+    }, delayMs);
   }
   // ─── PHASE: LIVE ─────────────────────────────────────────────────────────
   // Core real-time gameplay loop — called every frame while phase === 'live'.

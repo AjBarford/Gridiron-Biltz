@@ -10,6 +10,10 @@ export interface Player {
   id: number;
   name: string;
   x: number; y: number;
+  /** Pre-snap AI aggression level (0–1). Set by updatePreSnapAIBehaviors. */
+  aiAggression?: number;
+  /** Active hot-route name override assigned this play. Cleared on snap. */
+  currentRoute?: string;
   vx: number; vy: number;
   role: PlayerRole;
   isOffense: boolean;
@@ -533,6 +537,12 @@ export interface GameState {
   kickMeterPower: number;
   // Penalty
   penaltyFlag: boolean;
+  // Pre-snap adjustment maps (cleared on snap)
+  hotRoutes: Map<string, string>;          // playerId → route name
+  preSnapAdjustments: Map<string, number>; // playerId → motion offset
+  lineOfScrimmage: number;                 // x-coord of LOS this play
+  offsideWarningTimer: number;             // cooldown before second offside call
+  falseStartTimer: number;                 // cooldown before second false-start call
   // Sequencing / AI memory
   lastPlayIsRun: boolean;
   consecutiveRunGains: number;
