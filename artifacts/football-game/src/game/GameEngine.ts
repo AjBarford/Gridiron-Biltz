@@ -18636,7 +18636,7 @@ private finishPlayoffGame(winner: NFLTeam) {
           const a = this._cceAppear;
           switch (i) {
             case 0: a.skinTone = (a.skinTone + dir + 8) % 8; break;
-            case 1: a.hairIdx = (a.hairIdx + dir + 11) % 11; break;
+            case 1: a.hairIdx = (a.hairIdx + dir + 19) % 19; break;
             case 2: a.hairColor = staffCycle(STAFF_HAIR_COLORS, (a.hairColor ?? 'brown') as StaffHairColor, dir as 1 | -1); break;
             case 3: a.facialHair = staffCycle(FACIAL_HAIRS, a.facialHair, dir as 1 | -1); break;
             case 4: a.accessory = staffCycle(ACCESSORIES, (a.accessory ?? 'none') as StaffAccessory, dir as 1 | -1); break;
@@ -18867,7 +18867,7 @@ private finishPlayoffGame(winner: NFLTeam) {
         // Carousel: 5 slots centered on current hairIdx
         const TW = 60, TH = 76, TSTRIDE = 70, IX0 = CNX + 40;
         for (let slot = 0; slot < 5; slot++) {
-          const hi = ((ap.hairIdx + slot - 2) % 11 + 11) % 11;
+          const hi = ((ap.hairIdx + slot - 2) % 19 + 19) % 19;
           const tx = IX0 + slot * TSTRIDE, ty = CNY0;
           const sel = slot === 2;
           drawStaffPortrait(ctx, tx, ty, TW, TH, { ...ap, hairIdx: hi });
@@ -18880,8 +18880,8 @@ private finishPlayoffGame(winner: NFLTeam) {
         ctx.fillText('\u25ba', CNX + CNW - 14, CNY0 + TH / 2 + 6);
         // Pagination dots
         const dotY = CNY0 + TH + 22;
-        for (let d = 0; d < 11; d++) {
-          const dx = CNX + CNW / 2 + (d - 5) * 11;
+        for (let d = 0; d < 19; d++) {
+          const dx = CNX + CNW / 2 + (d - 9) * 7;
           ctx.fillStyle = d === ap.hairIdx ? '#FFE500' : 'rgba(255,255,255,0.25)';
           ctx.beginPath(); ctx.arc(dx, dotY, d === ap.hairIdx ? 3.5 : 2, 0, Math.PI * 2); ctx.fill();
         }
@@ -19088,7 +19088,7 @@ private finishPlayoffGame(winner: NFLTeam) {
     if (mx >= TAB_X && mx <= TAB_X + TAB_W && my >= RND_Y && my <= RND_Y + 26) {
       ap.faceIdx      = Math.floor(Math.random() * 8);
       ap.skinTone     = Math.floor(Math.random() * 8);
-      ap.hairIdx      = Math.floor(Math.random() * 11);
+      ap.hairIdx      = Math.floor(Math.random() * 19);
       ap.hairColor    = STAFF_HAIR_COLORS[Math.floor(Math.random() * STAFF_HAIR_COLORS.length)]!;
       ap.facialHair   = FACIAL_HAIRS[Math.floor(Math.random() * FACIAL_HAIRS.length)]!;
       ap.eyeColor     = STAFF_EYE_COLORS[Math.floor(Math.random() * STAFF_EYE_COLORS.length)]!;
@@ -19155,18 +19155,18 @@ private finishPlayoffGame(winner: NFLTeam) {
           // Prev/next arrows
           if (my >= CNY0 && my <= CNY0 + TH) {
             if (mx <= CNX + 38) {
-              ap.hairIdx = (ap.hairIdx - 1 + 11) % 11;
+              ap.hairIdx = (ap.hairIdx - 1 + 19) % 19;
               this._cmpData = { ...this._cmpData, appearance: { ...ap } }; return;
             }
             if (mx >= CNX + CNW - 28) {
-              ap.hairIdx = (ap.hairIdx + 1) % 11;
+              ap.hairIdx = (ap.hairIdx + 1) % 19;
               this._cmpData = { ...this._cmpData, appearance: { ...ap } }; return;
             }
             // Carousel thumbnail clicks
             for (let slot = 0; slot < 5; slot++) {
               const tx = IX0 + slot * TSTRIDE;
               if (mx >= tx && mx <= tx + TW) {
-                ap.hairIdx = ((ap.hairIdx + slot - 2) % 11 + 11) % 11;
+                ap.hairIdx = ((ap.hairIdx + slot - 2) % 19 + 19) % 19;
                 this._cmpData = { ...this._cmpData, appearance: { ...ap } }; return;
               }
             }
@@ -21754,7 +21754,7 @@ private finishPlayoffGame(winner: NFLTeam) {
       case 'hair': {
         const TW = 60, TH = 76, TSTRIDE = 70, IX0 = CNX + 40;
         for (let slot = 0; slot < 5; slot++) {
-          const hi = ((ap.hairIdx + slot - 2) % 11 + 11) % 11;
+          const hi = ((ap.hairIdx + slot - 2) % 19 + 19) % 19;
           const tx = IX0 + slot * TSTRIDE, ty = CNY0;
           drawStaffPortrait(ctx, tx, ty, TW, TH, { ...ap, hairIdx: hi });
           _dtb(tx, ty, TW, TH, slot === 2); _tlb(HSN2[hi] ?? '', tx, ty, TW, TH, slot === 2);
@@ -21762,8 +21762,8 @@ private finishPlayoffGame(winner: NFLTeam) {
         ctx.fillStyle = '#9ab8f0'; ctx.font = 'bold 18px Arial'; ctx.textAlign = 'center';
         ctx.fillText('\u25c4', CNX + 20, CNY0 + TH / 2 + 6); ctx.fillText('\u25ba', CNX + CNW - 14, CNY0 + TH / 2 + 6);
         const dotY2 = CNY0 + TH + 22;
-        for (let d = 0; d < 11; d++) {
-          const dx = CNX + CNW / 2 + (d - 5) * 11;
+        for (let d = 0; d < 19; d++) {
+          const dx = CNX + CNW / 2 + (d - 9) * 7;
           ctx.fillStyle = d === ap.hairIdx ? '#FFE500' : 'rgba(255,255,255,0.25)';
           ctx.beginPath(); ctx.arc(dx, dotY2, d === ap.hairIdx ? 3.5 : 2, 0, Math.PI * 2); ctx.fill();
         }
@@ -21942,7 +21942,7 @@ private finishPlayoffGame(winner: NFLTeam) {
     if (mx >= TAB_X && mx <= TAB_X + TAB_W && my >= RND_Y && my <= RND_Y + 26) {
       ap.faceIdx      = Math.floor(Math.random() * 8);
       ap.skinTone     = Math.floor(Math.random() * 8);
-      ap.hairIdx      = Math.floor(Math.random() * 11);
+      ap.hairIdx      = Math.floor(Math.random() * 19);
       ap.hairColor    = STAFF_HAIR_COLORS[Math.floor(Math.random() * STAFF_HAIR_COLORS.length)]!;
       ap.facialHair   = FACIAL_HAIRS[Math.floor(Math.random() * FACIAL_HAIRS.length)]!;
       ap.eyeColor     = STAFF_EYE_COLORS[Math.floor(Math.random() * STAFF_EYE_COLORS.length)]!;
@@ -21971,11 +21971,11 @@ private finishPlayoffGame(winner: NFLTeam) {
         case 'hair': {
           const TW = 60, TH = 76, TSTRIDE = 70, IX0 = CNX + 40;
           if (my >= CNY0 && my <= CNY0 + TH) {
-            if (mx <= CNX + 38) { ap.hairIdx = (ap.hairIdx - 1 + 11) % 11; this._cmpData = { ...this._cmpData, appearance: { ...ap } }; return; }
-            if (mx >= CNX + CNW - 28) { ap.hairIdx = (ap.hairIdx + 1) % 11; this._cmpData = { ...this._cmpData, appearance: { ...ap } }; return; }
+            if (mx <= CNX + 38) { ap.hairIdx = (ap.hairIdx - 1 + 19) % 19; this._cmpData = { ...this._cmpData, appearance: { ...ap } }; return; }
+            if (mx >= CNX + CNW - 28) { ap.hairIdx = (ap.hairIdx + 1) % 19; this._cmpData = { ...this._cmpData, appearance: { ...ap } }; return; }
             for (let slot = 0; slot < 5; slot++) {
               const tx = IX0 + slot * TSTRIDE;
-              if (mx >= tx && mx <= tx + TW) { ap.hairIdx = ((ap.hairIdx + slot - 2) % 11 + 11) % 11; this._cmpData = { ...this._cmpData, appearance: { ...ap } }; return; }
+              if (mx >= tx && mx <= tx + TW) { ap.hairIdx = ((ap.hairIdx + slot - 2) % 19 + 19) % 19; this._cmpData = { ...this._cmpData, appearance: { ...ap } }; return; }
             }
           }
           if (ap.hairIdx !== 10) {
@@ -26499,7 +26499,7 @@ private finishPlayoffGame(winner: NFLTeam) {
         //  12 Tattoos    | (no right neighbor)
         const a = d.appearance;
         if (i===0)       a.bodyType    = staffCycle(STAFF_BODY_TYPES, a.bodyType, dir);
-        else if (i===1)  a.hairIdx     = (a.hairIdx + dir + 11) % 11;
+        else if (i===1)  a.hairIdx     = (a.hairIdx + dir + 19) % 19;
         else if (i===2)  a.heightIn    = Math.max(60, Math.min(84, a.heightIn + dir));
         else if (i===3)  a.hairColor   = staffCycle(STAFF_HAIR_COLORS, (a.hairColor    ?? 'brown') as StaffHairColor, dir);
         else if (i===4)  a.weightLb    = Math.max(140, Math.min(340, a.weightLb + dir*5));

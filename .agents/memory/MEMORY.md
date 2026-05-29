@@ -1,2 +1,4 @@
 - [Career team identity](career-team-identity.md) — HS/College teams now have full abbr/colors/stadium; never use hsl() seeding for career teams.
 - [Career coins system](career-coins.md) — Phase 1 coins fully wired: earn in _finalizeCareerGame, spend in upgrade screen; formula and upgrade cost rules documented.
+- [Hair style system](hair-style-system.md) — Two separate hair systems; staffPortrait uses hairIdx 0-18 (% 19), career editor uses HAIR_STYLES[0-27]; all 5 HSN arrays in GameEngine.ts must stay in sync.
+- [Archetype attributes](archetype-attributes.md) — baseAttrForArchetype() in career.ts; key format 'POS|Archetype'; called before bodyAttrAdjust in createCareerSlot; clamps to [50,99].
