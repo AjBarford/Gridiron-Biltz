@@ -135,11 +135,13 @@ export function drawStaffPortrait(
   ctx.imageSmoothingEnabled = prevSmooth;
 }
 
-// ─── Hair styles (10 variants — silhouette + crown shape) ───────────────
+// ─── Hair styles (19 variants — silhouette + crown shape) ───────────────
+// Indices 0-10: classic procedural styles
+// Indices 11-18: new dreadlock / braid / fade styles (from attached sprite sheet)
 type Fill = (cx: number, cy: number, cw: number, ch: number, color: string) => void;
 
 function drawHair(idx: number, fill: Fill, color: string): void {
-  const i = ((idx % 11) + 11) % 11;
+  const i = ((idx % 19) + 19) % 19;
   switch (i) {
     case 0: // Short crew
       fill(9, 6, 14, 3, color); fill(8, 8, 1, 3, color); fill(23, 8, 1, 3, color);
@@ -180,6 +182,71 @@ function drawHair(idx: number, fill: Fill, color: string): void {
       fill(9, 6, 14, 1, color);
       break;
     case 10: // Bold / Shaved Head — bare scalp, no hair colour drawn
+      break;
+
+    // ── New styles 11-18 (dreadlocks / braids / fades) ──────────────────
+    case 11: // Long Dreads — shoulder-length hanging dreadlocks
+      fill(9, 6, 14, 3, color);                           // crown band
+      fill(8, 8, 2, 18, color);                           // far-left outer dread
+      fill(11, 9, 2, 16, color);                          // left-inner dread
+      fill(14, 9, 2, 15, color);                          // center-left dread
+      fill(17, 9, 2, 15, color);                          // center-right dread
+      fill(20, 9, 2, 16, color);                          // right-inner dread
+      fill(23, 8, 2, 18, color);                          // far-right outer dread
+      // Dread tip shading (1-px darker tip)
+      fill(8, 25, 2, 1, darken(color, 0.65));
+      fill(23, 25, 2, 1, darken(color, 0.65));
+      break;
+    case 12: // Dread Bun — dreads gathered into a top-knot bun
+      fill(12, 3, 8, 5, color);                           // bun mass
+      fill(14, 2, 4, 1, color);                           // bun crown tip
+      fill(10, 6, 12, 2, color);                          // bun base
+      fill(9, 7, 14, 2, color);                           // connect to head
+      fill(8, 8, 2, 5, color);                            // left side wrap
+      fill(22, 8, 2, 5, color);                           // right side wrap
+      break;
+    case 13: // Mid Dreads — chin-length dreadlocks
+      fill(9, 6, 14, 3, color);                           // crown
+      fill(8, 8, 2, 10, color);                           // left outer dread
+      fill(11, 9, 2, 9, color);                           // left-center dread
+      fill(14, 9, 2, 9, color);                           // center dread
+      fill(17, 9, 2, 9, color);                           // right-center dread
+      fill(21, 8, 2, 10, color);                          // right outer dread
+      break;
+    case 14: // Flat Top Fade — classic flat-top with faded sides
+      fill(10, 5, 12, 2, color);                          // flat top platform
+      fill(9, 6, 14, 2, color);                           // flat top base (wide)
+      fill(9, 8, 14, 1, color);                           // crown connection
+      // Clean fade — no side hair
+      break;
+    case 15: // Braided Rows — horizontal cornrows across the skull
+      fill(9, 6, 14, 1, color);                           // front hairline
+      fill(9, 8, 14, 1, color);                           // row 2
+      fill(9, 10, 14, 1, color);                          // row 3
+      fill(9, 12, 14, 1, color);                          // row 4
+      fill(8, 7, 2, 7, color);                            // left side
+      fill(22, 7, 2, 7, color);                           // right side
+      break;
+    case 16: // Braided Bun — thick braids piled into an updo bun
+      fill(11, 4, 10, 5, color);                          // bun mass
+      fill(13, 3, 6, 1, color);                           // bun top
+      fill(9, 7, 14, 2, color);                           // crown connection
+      fill(8, 8, 2, 4, color);                            // left side braid
+      fill(22, 8, 2, 4, color);                           // right side braid
+      break;
+    case 17: // Short Fade — very short crop with tapered sides
+      fill(10, 7, 12, 2, color);                          // top cap
+      fill(9, 8, 14, 1, color);                           // wide mid band
+      fill(9, 9, 6, 1, color);                            // left taper
+      fill(17, 9, 6, 1, color);                           // right taper
+      break;
+    case 18: // Side Dread — dreads swept to one side / undercut
+      fill(9, 6, 14, 3, color);                           // crown
+      fill(8, 8, 2, 13, color);                           // far-left dread sweep
+      fill(10, 8, 2, 12, color);                          // left-center sweep
+      fill(12, 9, 2, 11, color);                          // center sweep
+      fill(14, 9, 2, 9, color);                           // trailing sweep
+      fill(23, 8, 2, 5, color);                           // short right side
       break;
   }
 }

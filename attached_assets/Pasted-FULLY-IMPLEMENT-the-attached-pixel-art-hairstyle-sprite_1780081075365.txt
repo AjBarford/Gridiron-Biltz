@@ -1,0 +1,171 @@
+FULLY IMPLEMENT the attached pixel-art hairstyle sprite sheet directly into my retro football game as actual selectable in-game hairstyles.
+
+IMPORTANT:
+These are NOT references or inspiration images.
+These are the REAL hairstyle assets that must be added and made functional inside the game.
+
+The uploaded hairstyle sheet must be imported, sliced, assigned, rendered, saved, and fully usable in all player and coach customization systems.
+
+IMPLEMENTATION REQUIREMENTS
+
+Add these hairstyles as fully selectable customization options for:
+
+* Career Mode players
+* Franchise Mode coaches
+* Custom players
+* Generated rookies
+* NPC players
+* Customization Hub
+* Team editor
+* Create-a-player system
+
+The hairstyles must appear as actual in-game options in menus and gameplay.
+
+The attached hairstyles include:
+
+* Long dreadlocks
+* Dread bun
+* Medium dreadlocks
+* Flat top fade
+* Cornrows
+* Braided bun
+* Short textured fade
+* Side dread undercut
+
+SYSTEM IMPLEMENTATION
+
+Create a complete hairstyle system that:
+
+* Imports the attached hairstyle image
+* Automatically slices each hairstyle into separate sprite assets
+* Registers each hairstyle with a unique ID
+* Adds them into the customization database
+* Displays them in hairstyle selection menus
+* Saves hairstyle selections permanently
+* Loads hairstyles correctly in gameplay and menus
+
+Each hairstyle must:
+
+* Attach correctly to the player head sprite
+* Stay aligned during animations
+* Render in gameplay
+* Render in menus
+* Render in portraits
+* Render in cutscenes
+* Render in franchise screens
+
+VERY IMPORTANT:
+Hair must NEVER disappear when:
+
+* Changing skin tone
+* Changing eye color
+* Editing face presets
+* Editing facial hair
+* Changing uniforms
+* Equipping helmets
+* Loading save files
+* Simulating seasons
+* Switching teams
+* Editing generated players
+
+Hair rendering must be completely independent from:
+
+* Skin shaders
+* Face textures
+* Eye colors
+* Beard systems
+* Accessories
+
+TECHNICAL REQUIREMENTS
+
+Implement:
+
+* Separate hairstyle sprite layer
+* Transparency support
+* Correct pixel scaling
+* Sprite anchoring points
+* Helmet compatibility
+* Coach headset compatibility
+* Animation compatibility
+
+Fix and prevent:
+
+* Clipping
+* White outlines
+* Transparency bugs
+* Floating hair
+* Misalignment
+* Flickering
+* Missing sprites
+* Reset bugs
+* Save corruption
+* Layering issues
+
+PIXEL ART RULES
+
+Keep the exact retro pixel-art style from the uploaded sheet.
+
+DO NOT:
+
+* Blur sprites
+* Anti-alias sprites
+* Smooth edges
+* Convert to realistic hair
+* Resize inconsistently
+* Upscale with filters
+
+Maintain:
+
+* Sharp pixel edges
+* Retro football game appearance
+* Sega Genesis / SNES sports-game style
+* Consistent shading
+* Consistent sprite sizing
+
+MENU IMPLEMENTATION
+
+Add hairstyle selection UI with:
+
+* Scrollable hairstyle list
+* Preview thumbnails
+* Left/right selector
+* Hairstyle names
+* Live preview updates
+* Instant sprite refresh
+
+GAMEPLAY COMPATIBILITY
+
+The hairstyles must work during:
+
+* Gameplay
+* Running animations
+* Tackles
+* Celebrations
+* Cutscenes
+* Interviews
+* Sideline scenes
+* ESPN-style profile portraits
+
+Dreadlocks and braids should have subtle retro-style movement animation during gameplay.
+
+SAVE SYSTEM
+
+Save:
+
+* Hairstyle ID
+* Hair color
+* Hairline type
+* Accessories
+
+Ensure hairstyles persist permanently across:
+
+* Career saves
+* Franchise saves
+* Roster saves
+* Imported/exported files
+
+FINAL REQUIREMENT
+
+The uploaded hairstyle image must become a fully functional hairstyle asset pack inside the game — not placeholder art, not concept art, and not references.
+
+The hairstyles must be fully implemented, selectable, stable, bug-free, and visible everywhere in the game.

@@ -18489,7 +18489,7 @@ private finishPlayoffGame(winner: NFLTeam) {
 
       // Appearance cycler rows (8 rows × 28px, starting y=204)
       const CY0 = 204, CY_GAP = 28, CLABX = 276, CBOXX = 280, CBOXW = 190, CBOXH = 24;
-      const HSN = ['Crew','Spikes','Side Part','Slick','Long','Buzz','Receding','Afro','Mohawk','Cornrows','Bold'];
+      const HSN = ['Crew','Spikes','Side Part','Slick','Long','Buzz','Receding','Afro','Mohawk','Cornrows','Bold','Long Dreads','Dread Bun','Mid Dreads','Flat Top','Braided Rows','Braided Bun','Short Fade','Side Dread'];
       const cyclerRows: [string, string][] = [
         ['Skin Tone',   `Tone ${ap.skinTone + 1}`],
         ['Hair Style',  HSN[ap.hairIdx] ?? `Style ${ap.hairIdx + 1}`],
@@ -18807,7 +18807,7 @@ private finishPlayoffGame(winner: NFLTeam) {
 
     // ── CENTER PANEL: visual selectors ────────────────────────────────────
     const FACE_PRESETS = ['Default','Sharp','Strong Jaw','Round','Veteran','Athletic','Fierce','Classic'];
-    const HSN = ['Crew','Spikes','Side Part','Slick','Long','Buzz','Receding','Afro','Mohawk','Cornrows','Bold'];
+    const HSN = ['Crew','Spikes','Side Part','Slick','Long','Buzz','Receding','Afro','Mohawk','Cornrows','Bold','Long Dreads','Dread Bun','Mid Dreads','Flat Top','Braided Rows','Braided Bun','Short Fade','Side Dread'];
     void HSN_SB;
 
     // Section header
@@ -19022,7 +19022,7 @@ private finishPlayoffGame(winner: NFLTeam) {
     ctx.fillText(fullName.toUpperCase().slice(0, 16), RPV_X + RPV_W / 2, CARD_Y + 16);
     ctx.fillStyle = '#FFE500'; ctx.font = '9px Arial';
     ctx.fillText(`${this._cmpData.position}  \u00b7  #${this._cmpData.jerseyNum}  \u00b7  ${this._cmpData.hand === 'R' ? 'Right' : 'Left'} Hand`, RPV_X + RPV_W / 2, CARD_Y + 31);
-    const HSN_r = ['Crew','Spikes','Side Part','Slick','Long','Buzz','Receding','Afro','Mohawk','Cornrows','Bold'];
+    const HSN_r = ['Crew','Spikes','Side Part','Slick','Long','Buzz','Receding','Afro','Mohawk','Cornrows','Bold','Long Dreads','Dread Bun','Mid Dreads','Flat Top','Braided Rows','Braided Bun','Short Fade','Side Dread'];
     ctx.fillStyle = 'rgba(255,255,255,0.30)'; ctx.font = '8px Arial';
     ctx.fillText(`${HSN_r[ap.hairIdx] ?? 'Crew'}  \u00b7  Tone ${ap.skinTone + 1}`, RPV_X + RPV_W / 2, CARD_Y + 46);
 
@@ -21691,7 +21691,7 @@ private finishPlayoffGame(winner: NFLTeam) {
     ctx.fillStyle = 'rgba(255,255,255,0.10)'; ctx.fillRect(TAB_X, DIV_Y, TAB_W, 1);
     ctx.fillStyle = 'rgba(255,229,0,0.40)'; ctx.font = 'bold 8px Arial'; ctx.textAlign = 'center';
     ctx.fillText('YOUR PLAYER', TAB_X + TAB_W / 2, DIV_Y + 12);
-    const HSN_sb2 = ['Crew','Spikes','Side Part','Slick','Long','Buzz','Receding','Afro','Mohawk','Cornrows','Bold'];
+    const HSN_sb2 = ['Crew','Spikes','Side Part','Slick','Long','Buzz','Receding','Afro','Mohawk','Cornrows','Bold','Long Dreads','Dread Bun','Mid Dreads','Flat Top','Braided Rows','Braided Bun','Short Fade','Side Dread'];
     const infoRows2 = [
       { label: 'NAME', value: (s.careerCreateName || '\u2014').slice(0, 14) },
       { label: 'POS',  value: s.careerCreatePos  || '\u2014' },
@@ -21710,7 +21710,7 @@ private finishPlayoffGame(winner: NFLTeam) {
 
     // CENTER PANEL
     const FACE_PRESETS2 = ['Default','Sharp','Strong Jaw','Round','Veteran','Athletic','Fierce','Classic'];
-    const HSN2 = ['Crew','Spikes','Side Part','Slick','Long','Buzz','Receding','Afro','Mohawk','Cornrows','Bold'];
+    const HSN2 = ['Crew','Spikes','Side Part','Slick','Long','Buzz','Receding','Afro','Mohawk','Cornrows','Bold','Long Dreads','Dread Bun','Mid Dreads','Flat Top','Braided Rows','Braided Bun','Short Fade','Side Dread'];
     const catLabels2: Record<string, string> = {
       face:'FACE PRESET', hair:'HAIR STYLE', facialHair:'FACIAL HAIR',
       skinTone:'SKIN TONE', eyeColor:'EYE COLOR', accessory:'ACCESSORY',
@@ -21868,7 +21868,7 @@ private finishPlayoffGame(winner: NFLTeam) {
     ctx.fillStyle = '#FFE500'; ctx.font = '9px Arial';
     ctx.fillText(`${s.careerCreatePos}  \u00b7  ${s.careerCreateArch}`, RPV_X + RPV_W / 2, CARD_Y2 + 31);
     ctx.fillStyle = 'rgba(255,255,255,0.30)'; ctx.font = '8px Arial';
-    const HSN_r2 = ['Crew','Spikes','Side Part','Slick','Long','Buzz','Receding','Afro','Mohawk','Cornrows','Bold'];
+    const HSN_r2 = ['Crew','Spikes','Side Part','Slick','Long','Buzz','Receding','Afro','Mohawk','Cornrows','Bold','Long Dreads','Dread Bun','Mid Dreads','Flat Top','Braided Rows','Braided Bun','Short Fade','Side Dread'];
     ctx.fillText(`${HSN_r2[ap.hairIdx] ?? 'Crew'}  \u00b7  Tone ${ap.skinTone + 1}`, RPV_X + RPV_W / 2, CARD_Y2 + 46);
 
     const HELM_Y2 = CARD_Y2 + 68;

@@ -453,6 +453,104 @@ export function ratingPreviewForPos(pos: string): [string, number][] {
   return t[pos] ?? t2[pos] ?? [["SPD",72],["AWR",70],["STR",68],["ACC",70],["AGI",70],["STA",80]];
 }
 
+// ── Archetype-specific attribute modifiers ────────────────────────────────────
+/**
+ * Applies archetype-specific stat biases on top of the position base.
+ * Called in createCareerSlot BEFORE bodyAttrAdjust so body size can still
+ * override. Each archetype shifts 2-3 key ratings ±4–8 points so players
+ * of the same position but different archetypes start with meaningfully
+ * different attribute distributions.
+ *
+ * ADD A NEW ARCHETYPE: just add a `case 'POS|Archetype Name':` block.
+ * Use `cl()` to keep values in [50, 99].
+ */
+export function baseAttrForArchetype(
+  pos: string,
+  archetype: string,
+  base: CareerAttributes,
+): CareerAttributes {
+  const cl = (v: number) => Math.min(99, Math.max(50, v));
+  const a = { ...base };
+  switch (`${pos}|${archetype}`) {
+    // ── Quarterback ──────────────────────────────────────────────────────
+    case 'QB|Gunslinger':      a.thp=cl(a.thp+8); a.psr=cl(a.psr+4); a.awr=cl(a.awr-3); a.spd=cl(a.spd-2); break;
+    case 'QB|Scrambler':       a.spd=cl(a.spd+8); a.agi=cl(a.agi+6); a.thp=cl(a.thp-4); a.tha=cl(a.tha-2); break;
+    case 'QB|Field General':   a.awr=cl(a.awr+8); a.tha=cl(a.tha+4); a.psr=cl(a.psr+2); a.spd=cl(a.spd-4); break;
+    case 'QB|Game Manager':    a.tha=cl(a.tha+6); a.awr=cl(a.awr+4); a.thp=cl(a.thp-6); a.spd=cl(a.spd-2); break;
+    // ── Running Back ─────────────────────────────────────────────────────
+    case 'RB|Elusive':         a.agi=cl(a.agi+8); a.spd=cl(a.spd+4); a.str=cl(a.str-4); break;
+    case 'RB|Power':           a.str=cl(a.str+8); a.sta=cl(a.sta+4); a.spd=cl(a.spd-4); a.agi=cl(a.agi-2); break;
+    case 'RB|Speed Back':      a.spd=cl(a.spd+8); a.agi=cl(a.agi+4); a.str=cl(a.str-4); break;
+    case 'RB|Receiving Back':  a.cat=cl(a.cat+8); a.rte=cl(a.rte+4); a.str=cl(a.str-4); break;
+    // ── Wide Receiver ────────────────────────────────────────────────────
+    case 'WR|Deep Threat':     a.spd=cl(a.spd+8); a.agi=cl(a.agi+2); a.cat=cl(a.cat-2); a.rte=cl(a.rte-2); break;
+    case 'WR|Possession':      a.cat=cl(a.cat+8); a.rte=cl(a.rte+4); a.spd=cl(a.spd-6); break;
+    case 'WR|Slot':            a.agi=cl(a.agi+8); a.rte=cl(a.rte+4); a.str=cl(a.str-4); break;
+    case 'WR|Route Technician':a.rte=cl(a.rte+8); a.awr=cl(a.awr+4); a.spd=cl(a.spd-2); break;
+    // ── Tight End ────────────────────────────────────────────────────────
+    case 'TE|Receiving':       a.cat=cl(a.cat+8); a.rte=cl(a.rte+4); a.str=cl(a.str-4); break;
+    case 'TE|Blocking':        a.str=cl(a.str+8); a.tak=cl(a.tak+4); a.cat=cl(a.cat-4); a.rte=cl(a.rte-2); break;
+    case 'TE|Hybrid':          a.cat=cl(a.cat+4); a.str=cl(a.str+4); break;
+    // ── Offensive Tackle ─────────────────────────────────────────────────
+    case 'OT|Mauler':          a.str=cl(a.str+8); a.tak=cl(a.tak+4); a.agi=cl(a.agi-4); break;
+    case 'OT|Pass Protector':  a.agi=cl(a.agi+8); a.awr=cl(a.awr+4); a.str=cl(a.str-2); break;
+    case 'OT|Finesse Blocker': a.agi=cl(a.agi+6); a.awr=cl(a.awr+6); a.str=cl(a.str-4); break;
+    // ── Guard ────────────────────────────────────────────────────────────
+    case 'G|Pulling Guard':    a.spd=cl(a.spd+6); a.agi=cl(a.agi+4); a.str=cl(a.str-4); break;
+    case 'G|Power Blocker':    a.str=cl(a.str+8); a.tak=cl(a.tak+4); a.agi=cl(a.agi-2); break;
+    case 'G|Finesse Blocker':  a.agi=cl(a.agi+6); a.awr=cl(a.awr+4); a.str=cl(a.str-2); break;
+    // ── Center ───────────────────────────────────────────────────────────
+    case 'C|Field General':    a.awr=cl(a.awr+8); a.psr=cl(a.psr+4); a.str=cl(a.str-2); break;
+    case 'C|Power Center':     a.str=cl(a.str+8); a.tak=cl(a.tak+4); a.awr=cl(a.awr-2); break;
+    case 'C|Agile Snapper':    a.agi=cl(a.agi+6); a.awr=cl(a.awr+4); a.str=cl(a.str-2); break;
+    // ── Defensive Tackle ─────────────────────────────────────────────────
+    case 'DT|Nose Tackle':     a.str=cl(a.str+8); a.tak=cl(a.tak+6); a.spd=cl(a.spd-5); a.psr=cl(a.psr-2); break;
+    case 'DT|Penetrator':      a.spd=cl(a.spd+6); a.psr=cl(a.psr+8); a.str=cl(a.str-4); a.tak=cl(a.tak-2); break;
+    case 'DT|Two-Gap Anchor':  a.str=cl(a.str+6); a.awr=cl(a.awr+6); a.tak=cl(a.tak+2); a.spd=cl(a.spd-4); break;
+    // ── Defensive End ────────────────────────────────────────────────────
+    case 'DE|Pass Rusher':     a.psr=cl(a.psr+8); a.spd=cl(a.spd+4); a.str=cl(a.str-4); break;
+    case 'DE|Run Stopper':     a.str=cl(a.str+8); a.tak=cl(a.tak+6); a.psr=cl(a.psr-4); break;
+    case 'DE|Power Rusher':    a.str=cl(a.str+6); a.psr=cl(a.psr+6); a.spd=cl(a.spd-2); break;
+    // ── Edge Rusher ──────────────────────────────────────────────────────
+    case 'EDGE|Speed Rusher':  a.spd=cl(a.spd+8); a.psr=cl(a.psr+4); a.str=cl(a.str-4); break;
+    case 'EDGE|Power Rusher':  a.str=cl(a.str+8); a.psr=cl(a.psr+4); a.spd=cl(a.spd-4); break;
+    case 'EDGE|Hybrid Rusher': a.psr=cl(a.psr+6); a.spd=cl(a.spd+4); a.str=cl(a.str+2); break;
+    // ── Outside Linebacker ───────────────────────────────────────────────
+    case 'OLB|Pass Coverage':  a.cov=cl(a.cov+8); a.spd=cl(a.spd+4); a.tak=cl(a.tak-4); break;
+    case 'OLB|Run Stopper':    a.str=cl(a.str+6); a.tak=cl(a.tak+6); a.cov=cl(a.cov-4); break;
+    case 'OLB|Blitzer':        a.psr=cl(a.psr+8); a.spd=cl(a.spd+4); a.cov=cl(a.cov-4); break;
+    // ── Middle Linebacker ────────────────────────────────────────────────
+    case 'MLB|Field General':  a.awr=cl(a.awr+8); a.cov=cl(a.cov+4); a.str=cl(a.str-2); break;
+    case 'MLB|Run Stopper':    a.str=cl(a.str+6); a.tak=cl(a.tak+6); a.awr=cl(a.awr-2); break;
+    case 'MLB|Blitzer':        a.psr=cl(a.psr+8); a.spd=cl(a.spd+4); a.tak=cl(a.tak-2); break;
+    // ── Cornerback ───────────────────────────────────────────────────────
+    case 'CB|Ball Hawk':       a.cov=cl(a.cov+8); a.awr=cl(a.awr+4); a.tak=cl(a.tak-4); break;
+    case 'CB|Hybrid':          a.cov=cl(a.cov+4); a.tak=cl(a.tak+4); break;
+    case 'CB|Run Stopper':     a.tak=cl(a.tak+8); a.str=cl(a.str+4); a.cov=cl(a.cov-4); break;
+    // ── Free Safety ──────────────────────────────────────────────────────
+    case 'FS|Deep Safety':     a.cov=cl(a.cov+8); a.spd=cl(a.spd+4); a.tak=cl(a.tak-4); break;
+    case 'FS|Box Safety':      a.tak=cl(a.tak+8); a.str=cl(a.str+4); a.cov=cl(a.cov-4); break;
+    case 'FS|Hybrid':          a.cov=cl(a.cov+4); a.tak=cl(a.tak+4); break;
+    // ── Strong Safety ────────────────────────────────────────────────────
+    case 'SS|Box Safety':      a.tak=cl(a.tak+8); a.str=cl(a.str+6); a.cov=cl(a.cov-4); break;
+    case 'SS|Coverage Safety': a.cov=cl(a.cov+8); a.spd=cl(a.spd+4); a.tak=cl(a.tak-4); break;
+    case 'SS|All-Purpose':     a.tak=cl(a.tak+4); a.cov=cl(a.cov+4); break;
+    // ── Special Teams ────────────────────────────────────────────────────
+    case 'K|Power Kicker':     a.thp=cl(a.thp+8); a.acc=cl(a.acc+2); break;
+    case 'K|Precision Kicker': a.acc=cl(a.acc+8); a.awr=cl(a.awr+4); a.thp=cl(a.thp-2); break;
+    case 'P|Directional Punter':a.acc=cl(a.acc+6); a.awr=cl(a.awr+4); break;
+    case 'P|Distance Punter':  a.thp=cl(a.thp+8); a.acc=cl(a.acc+2); break;
+    // ── Legacy alias positions ────────────────────────────────────────────
+    case 'LB|Run Stopper':     a.str=cl(a.str+6); a.tak=cl(a.tak+6); break;
+    case 'LB|Hybrid':          a.cov=cl(a.cov+4); a.tak=cl(a.tak+4); break;
+    case 'LB|Ball Hawk':       a.cov=cl(a.cov+8); a.spd=cl(a.spd+4); a.tak=cl(a.tak-4); break;
+    case 'S|Ball Hawk':        a.cov=cl(a.cov+8); a.spd=cl(a.spd+4); a.tak=cl(a.tak-4); break;
+    case 'S|Hybrid':           a.cov=cl(a.cov+4); a.tak=cl(a.tak+4); break;
+    case 'S|Run Stopper':      a.tak=cl(a.tak+8); a.str=cl(a.str+4); a.cov=cl(a.cov-4); break;
+  }
+  return a;
+}
+
 // ── Archetype description one-liners ─────────────────────────────────────────
 export function archetypeDesc(arch: string): string {
   const d: Record<string, string> = {
@@ -637,8 +735,9 @@ export function createCareerSlot(
   const limits = POSITION_BODY_LIMITS[position];
   const height = opts.height ?? limits?.defH ?? 73;
   const weight = opts.weight ?? limits?.defW ?? 215;
-  const baseAttrs = baseAttrForPos(position);
-  const bodyAttrs = bodyAttrAdjust(position, height, weight, baseAttrs);
+  const baseAttrs  = baseAttrForPos(position);
+  const archAttrs  = baseAttrForArchetype(position, archetype, baseAttrs);
+  const bodyAttrs  = bodyAttrAdjust(position, height, weight, archAttrs);
   // Apply Gridiron DNA shape, then normalize to the universal career floor (65 OVR).
   // Every created player starts here regardless of build — preset choice biases
   // the *shape* of the rating distribution, not the ceiling.
@@ -903,6 +1002,9 @@ export const HAIR_STYLES: readonly string[] = [
   'Afro', 'High Top', 'Cornrows', 'Box Braids', 'Dreads Short',
   'Dreads Long', 'Twists', 'Mohawk', 'Pompadour', 'Slick Back',
   'Curly Top', 'Wavy Med', 'Long Straight', 'Top Knot', 'Skin Bald',
+  // New styles (indices 20-27) — pixel-art dread/braid/fade pack
+  'Long Dreads', 'Dread Bun', 'Mid Dreads', 'Flat Top Fade',
+  'Braided Rows', 'Braided Bun', 'Short Fade', 'Side Dread',
 ];
 export const FACIAL_HAIR_STYLES: readonly string[] = [
   'Clean Shaven', 'Stubble', 'Mustache', 'Goatee',
