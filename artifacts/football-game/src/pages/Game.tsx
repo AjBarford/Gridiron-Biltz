@@ -189,7 +189,15 @@ export default function Game() {
     swipeStartX.current = t.clientX;
     swipeStartY.current = t.clientY;
     const { cx, cy } = coordsFromTouch(t);
-    if (!engine.tryTapPlayer(cx, cy)) engine.onMouseDown(cx, cy, 0);
+    // When the QB is dropping back and user is on offense, a canvas tap should
+    // AIM a pass at that location — not switch control to a nearby receiver.
+    // getCanPass() is true only when QB is carrier in live/pass_mode with user
+    // possession, so run plays (RB carrying) still use tryTapPlayer normally.
+    if (engine.getCanPass()) {
+      engine.injectPassDown(cx, cy);
+    } else {
+      if (!engine.tryTapPlayer(cx, cy)) engine.onMouseDown(cx, cy, 0);
+    }
     engine.onMouseMove(cx, cy);
     syncTextField();
   }, [syncTextField]);

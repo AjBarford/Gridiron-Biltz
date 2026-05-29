@@ -1681,6 +1681,18 @@ export class GameEngine {
   }
 
   /**
+   * Returns true when the user's QB is the ball carrier during live/pass_mode.
+   * Used by Game.tsx to route a canvas tap to injectPassDown instead of
+   * tryTapPlayer, so tapping the field aims a pass rather than switching players.
+   */
+  public getCanPass(): boolean {
+    const s = this.state;
+    if (s.possession !== s.controlledTeam) return false;
+    if (!['live', 'pass_mode'].includes(s.phase)) return false;
+    return this.players.some(p => p.role === 'QB' && p.isCarrier && !p.isTackled);
+  }
+
+  /**
    * Mobile SWITCH button — cycles to the next nearest uncontrolled defender.
    * injectJustPressed('Tab') only adds to keysJP; it never reaches the keyboard
    * event handler that calls switchDefender(). This method calls it directly.
@@ -4760,9 +4772,9 @@ private finishPlayoffGame(winner: NFLTeam) {
         this.triggerDelayOfGamePenalty();
       } 
     } else { 
-      // CPU on offense — snap quickly so defense can't sit forever.
-      // 0.8 s gives a brief read-and-react window without feeling sluggish.
-      if (s.phaseTimer > 0.8) this.snapBall(); 
+      // CPU on offense — snap immediately so defense can react.
+      // 0.2 s is the minimum to let the frame settle; any longer feels sluggish.
+      if (s.phaseTimer > 0.2) this.snapBall(); 
     }
 
     // Advanced Pre-Snap Penalties (Offside / False Start)
