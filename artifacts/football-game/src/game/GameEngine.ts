@@ -23651,11 +23651,14 @@ private finishPlayoffGame(winner: NFLTeam) {
     const _isHSPath  = s.careerStartLocation === 'hs_senior';
     const _isBLFPath = !_isColPath && !_isHSPath;
 
-    // For college: use the college abbr as the stored teamAbbr so career hub can identify it.
-    // For HS: store BLF team abbr as the future "destination" team (no pro team yet).
+    // For college: use the college abbr so career hub can identify the school.
+    // For HS: use the HS school abbr so the banner/teams use the right colors/identity.
+    // For BLF (pro entry): use the selected NFL team abbr.
     const _teamAbbr: string = _isColPath
       ? (COLLEGE_TEAMS[Math.min(s.careerLevelTeamIdx, COLLEGE_TEAMS.length - 1)]?.abbr ?? _blfTeam.abbr)
-      : _blfTeam.abbr;
+      : _isHSPath
+        ? (HS_TEAMS[Math.min(s.careerLevelTeamIdx, HS_TEAMS.length - 1)]?.abbr ?? _blfTeam.abbr)
+        : _blfTeam.abbr;
 
     // Resolve HS/College level team display strings for career slot metadata.
     const _levelTidx = Math.min(s.careerLevelTeamIdx, (_isColPath ? COLLEGE_TEAMS : HS_TEAMS).length - 1);
@@ -23757,12 +23760,14 @@ private finishPlayoffGame(winner: NFLTeam) {
     if (!career) { s.phase = "career_hub"; return; }
     const cx = CW / 2;
 
-    // Look up the team in BLF first; fall back to level-appropriate colours for
-    // HS/College careers whose abbr doesn't exist in the pro teams array.
-    const tm = TEAMS.find(t => t.abbr === career.teamAbbr);
-    const primary   = tm?.primary   ?? (career.level === 'College' ? '#14305e' : career.level === 'High School' ? '#153a1a' : '#1a2840');
-    const secondary = tm?.secondary ?? '#d4af37';
-    const textClr   = tm?.textColor ?? '#ffffff';
+    // HS/College careers: always use the synthetic team for correct school colors & identity.
+    // Pro (BLF) careers: look up the NFL team directly.
+    const _isHSorCol = career.level === 'High School' || career.level === 'College';
+    const _synTeam   = _isHSorCol ? this._careerSyntheticTeam(career) : null;
+    const _nflTm     = _isHSorCol ? null : TEAMS.find(t => t.abbr === career.teamAbbr);
+    const primary   = _synTeam?.primary   ?? _nflTm?.primary   ?? '#1a2840';
+    const secondary = _synTeam?.secondary ?? _nflTm?.secondary ?? '#d4af37';
+    const textClr   = _synTeam?.textColor ?? _nflTm?.textColor ?? '#ffffff';
 
     // Background
     const bg = ctx.createLinearGradient(0, 0, 0, CH);
@@ -24054,16 +24059,26 @@ private finishPlayoffGame(winner: NFLTeam) {
    * Returns a synthetic NFLTeam since HS/College teams have no abbr/color canon.
    */
   private _pickCareerOpponent(career: CareerSaveSlot): import("./types").NFLTeam {
-    const lv = career.level;
+    const lv   = career.level;
+    const week = career.weekNumber ?? 0;
+    // Deterministic per-week seed so Play and Sim always face the same opponent
+    // for a given week, making it feel like a real schedule.
+    const seed = ((career.season ?? 2026) * 1000 + week) >>> 0;
+    const det  = (n: number): number => {
+      let h = (seed ^ 0xdeadbeef) >>> 0;
+      h = Math.imul(h ^ (h >>> 16), 0x45d9f3b) >>> 0;
+      h = Math.imul(h ^ (h >>> 16), 0x45d9f3b) >>> 0;
+      return ((h ^ (h >>> 16)) >>> 0) % n;
+    };
+
     if (lv === "High School") {
-      // Pick a random HS team (excluding player's own school)
       const pool = HS_TEAMS.filter(t => t.abbr !== career.teamAbbr);
-      const pick = pool[Math.floor(Math.random() * pool.length)] ?? HS_TEAMS[0]!;
+      const pick = pool[det(pool.length)] ?? HS_TEAMS[0]!;
       return {
-        name: pick.name,
-        city: pick.city,
-        abbr: pick.abbr,
-        tier: "High School",
+        name:      pick.name,
+        city:      pick.city,
+        abbr:      pick.abbr,
+        tier:      "High School",
         primary:   pick.primary,
         secondary: pick.secondary,
         textColor: "#ffffff",
@@ -24071,24 +24086,20 @@ private finishPlayoffGame(winner: NFLTeam) {
     }
     if (lv === "College") {
       const pool = COLLEGE_TEAMS.filter(t => t.abbr !== career.teamAbbr);
-      const pick = pool[Math.floor(Math.random() * pool.length)] ?? COLLEGE_TEAMS[0]!;
+      const pick = pool[det(pool.length)] ?? COLLEGE_TEAMS[0]!;
       return {
-        name: pick.name,
-        city: pick.conference || "",
-        abbr: pick.abbr,
-        tier: "College",
+        name:      pick.name,
+        city:      pick.conference || "",
+        abbr:      pick.abbr,
+        tier:      "College",
         primary:   pick.primary,
         secondary: pick.secondary,
         textColor: "#ffffff",
       } as import("./types").NFLTeam;
     }
-    // Pro / fallback — pick from NFL TEAMS
+    // Pro — deterministic rotation from NFL TEAMS
     const teamIdx = TEAMS.findIndex(t => t.abbr === career.teamAbbr);
-    const nextOpp = (s: GameState) => {
-      const next = (s.selectedTeam2 + 1) % TEAMS.length;
-      return next === teamIdx ? (next + 1) % TEAMS.length : next;
-    };
-    const oppIdx = nextOpp(this.state);
+    const oppIdx  = (teamIdx + 1 + det(TEAMS.length - 1)) % TEAMS.length;
     return TEAMS[oppIdx]!;
   }
 
@@ -24870,19 +24881,18 @@ private finishPlayoffGame(winner: NFLTeam) {
     }
     // ▶ PLAY NEXT GAME — re-enter pregame with a fresh opponent
     if (mx > b2X && mx < b2X + btn2W && my > btnY && my < btnY + btnH && career) {
-      // Phase 1 — fix: HS/College careers face level-appropriate opponents
-      const teamIdx = TEAMS.findIndex(t => t.abbr === career.teamAbbr);
-      if ((career.level === "High School" || career.level === "College") && teamIdx < 0) {
+      if (career.level === "High School" || career.level === "College") {
         s.homeTeam = this._careerSyntheticTeam(career);
         s.awayTeam = this._pickCareerOpponent(career);
         s.selectedTeam1 = 0; s.selectedTeam2 = 0;
       } else {
+        const teamIdx = TEAMS.findIndex(t => t.abbr === career.teamAbbr);
         s.selectedTeam1 = teamIdx >= 0 ? teamIdx : 0;
         const nextOpp = (s.selectedTeam2 + 1) % TEAMS.length === teamIdx
           ? (s.selectedTeam2 + 2) % TEAMS.length
           : (s.selectedTeam2 + 1) % TEAMS.length;
         s.selectedTeam2 = nextOpp;
-        s.homeTeam = teamIdx >= 0 ? TEAMS[teamIdx]! : this._careerSyntheticTeam(career);
+        s.homeTeam = teamIdx >= 0 ? TEAMS[teamIdx]! : TEAMS[0]!;
         s.awayTeam = TEAMS[nextOpp]!;
       }
       s.careerPostgameReport  = null;
@@ -24910,18 +24920,17 @@ private finishPlayoffGame(winner: NFLTeam) {
     const career = s.activeCareer;
     if (!career) return;
 
-    // Phase 1 — fix: HS/College careers should face level-appropriate opponents
-    const teamIdx = TEAMS.findIndex(t => t.abbr === career.teamAbbr);
-    if ((career.level === "High School" || career.level === "College") && teamIdx < 0) {
+    if (career.level === "High School" || career.level === "College") {
       s.homeTeam = this._careerSyntheticTeam(career);
       s.awayTeam = this._pickCareerOpponent(career);
       s.selectedTeam1 = 0;
       s.selectedTeam2 = 0;
     } else {
+      const teamIdx = TEAMS.findIndex(t => t.abbr === career.teamAbbr);
       s.selectedTeam1 = teamIdx >= 0 ? teamIdx : 0;
       const nextIdx = (teamIdx + 7) % TEAMS.length;
       s.selectedTeam2 = nextIdx;
-      s.homeTeam = teamIdx >= 0 ? TEAMS[teamIdx]! : this._careerSyntheticTeam(career);
+      s.homeTeam = teamIdx >= 0 ? TEAMS[teamIdx]! : TEAMS[0]!;
       s.awayTeam = TEAMS[nextIdx]!;
     }
 
@@ -25114,16 +25123,15 @@ private finishPlayoffGame(winner: NFLTeam) {
 
     // 1. PLAY NEXT GAME
     if (mx > bX && mx < bX + 200 && my > btnY2 && my < btnY2 + 42) {
-      // Phase 1 — fix: HS/College careers face level-appropriate opponents
-      const teamIdx = TEAMS.findIndex(t => t.abbr === career.teamAbbr);
-      if ((career.level === "High School" || career.level === "College") && teamIdx < 0) {
+      if (career.level === "High School" || career.level === "College") {
         s.homeTeam = this._careerSyntheticTeam(career);
         s.awayTeam = this._pickCareerOpponent(career);
         s.selectedTeam1 = 0; s.selectedTeam2 = 0;
       } else {
+        const teamIdx = TEAMS.findIndex(t => t.abbr === career.teamAbbr);
         s.selectedTeam1 = teamIdx >= 0 ? teamIdx : 0;
         s.selectedTeam2 = (s.selectedTeam1 + 8) % TEAMS.length;
-        s.homeTeam = teamIdx >= 0 ? TEAMS[teamIdx]! : this._careerSyntheticTeam(career);
+        s.homeTeam = teamIdx >= 0 ? TEAMS[teamIdx]! : TEAMS[0]!;
         s.awayTeam = TEAMS[s.selectedTeam2]!;
       }
       s.careerGameActive = true;
@@ -25168,16 +25176,15 @@ private finishPlayoffGame(winner: NFLTeam) {
 
     // 5. PRACTICE (original)
     if (mx > bX && mx < bX + 130 && my > btnY2 && my < btnY2 + 42) {
-      // Phase 1 — fix: HS/College practice uses level-appropriate opponent
-      const teamIdx = TEAMS.findIndex(t => t.abbr === career.teamAbbr);
-      if ((career.level === "High School" || career.level === "College") && teamIdx < 0) {
+      if (career.level === "High School" || career.level === "College") {
         s.homeTeam = this._careerSyntheticTeam(career);
         s.awayTeam = this._pickCareerOpponent(career);
         s.selectedTeam1 = 0; s.selectedTeam2 = 0;
       } else {
+        const teamIdx = TEAMS.findIndex(t => t.abbr === career.teamAbbr);
         s.selectedTeam1 = teamIdx >= 0 ? teamIdx : 0;
         s.selectedTeam2 = (s.selectedTeam1 + 8) % TEAMS.length;
-        s.homeTeam = teamIdx >= 0 ? TEAMS[teamIdx]! : this._careerSyntheticTeam(career);
+        s.homeTeam = teamIdx >= 0 ? TEAMS[teamIdx]! : TEAMS[0]!;
         s.awayTeam = TEAMS[s.selectedTeam2]!;
       }
       s.careerGameActive = false;
