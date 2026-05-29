@@ -5039,6 +5039,31 @@ private finishPlayoffGame(winner: NFLTeam) {
         carrier.x = PF_X0;
         carrier.vx = 0;
       }
+      // ── Sideline out-of-bounds ──────────────────────────────────────────────
+      // Real football stops the clock when the ball carrier steps out of bounds.
+      // y < 24 = upper sideline; y > FH-24 = lower sideline.
+      // Gate on phaseTimer > 0.3s to avoid triggering on the very first frame
+      // before players have fully set their formation positions.
+      if ((carrier.y < 24 || carrier.y > FH - 24) && s.phaseTimer > 0.3) {
+        s.clockRunning = false;
+        carrier.vx = 0;
+        carrier.vy = 0;
+        carrier.y = clamp(carrier.y, 24, FH - 24);
+        const oobGain = Math.round(
+          (carrier.x - (PF_X0 + s.snapFieldPosition * YARD)) / YARD,
+        );
+        AudioManager.play("referee_whistle");
+        this.showCommentary(
+          oobGain > 0
+            ? `Out of Bounds — ${oobGain} yard${oobGain !== 1 ? 's' : ''}`
+            : oobGain < 0
+              ? `Out of Bounds — ${oobGain} yd loss`
+              : 'Out of Bounds — no gain',
+          'run_gain',
+        );
+        this.endPlay(oobGain, "Out of Bounds");
+        return;
+      }
     }
   }
 
@@ -6370,7 +6395,8 @@ private finishPlayoffGame(winner: NFLTeam) {
   }
   private doResult(dt: number) {
     this.state.phaseTimer += dt;
-    if (this.state.phaseTimer > 2.2) {
+    // Reduced from 2.2s → 1.4s for snappier play-to-play pacing.
+    if (this.state.phaseTimer > 1.4) {
       this.state.phase = "play_call";
       this.state.phaseTimer = 0;
       this.players = [];
@@ -6427,7 +6453,8 @@ private finishPlayoffGame(winner: NFLTeam) {
   }
   private doTurnover(dt: number) {
     this.state.phaseTimer += dt;
-    if (this.state.phaseTimer > 2.8) {
+    // Reduced from 2.8s → 1.8s — still long enough to read the turnover banner.
+    if (this.state.phaseTimer > 1.8) {
       this.state.phase = "play_call";
       this.state.phaseTimer = 0;
       this.players = [];
