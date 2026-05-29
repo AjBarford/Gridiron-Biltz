@@ -36,7 +36,7 @@ const JOYSTICK_DEAD  = 12;   // deadzone (px)
 const GAMEPLAY_PHASES: GamePhase[] = [
   'pre_snap', 'live', 'pass_mode', 'ball_in_air',
   'tackle_anim', 'result', 'touchdown', 'turnover',
-  'kickoff', 'play_call',
+  'kickoff', 'play_call', 'huddle',
 ];
 
 interface Props {
@@ -96,8 +96,10 @@ export default function MobileControls({ engine, canvasRef, isTouchDevice }: Pro
   const isKickMeter = phase === 'kick_meter';
 
   // Show SNAP only when it's OUR pre-snap (user's team has possession).
-  // When CPU is on offense during pre_snap, hide SNAP entirely.
-  const isPreSnapMode = phase === 'pre_snap' && userOnOffense;
+  // When CPU is on offense during pre_snap, hide SNAP and show a big SWITCH instead.
+  const isPreSnapMode    = phase === 'pre_snap' && userOnOffense;
+  const isDefensePreSnap = phase === 'pre_snap' && !userOnOffense;
+  const isDefenseLive    = !userOnOffense && (phase === 'live' || phase === 'ball_in_air' || phase === 'tackle_anim');
 
   // ── Joystick state ────────────────────────────────────────────────────────
   const joystickRef   = useRef<HTMLDivElement>(null);
@@ -439,9 +441,8 @@ export default function MobileControls({ engine, canvasRef, isTouchDevice }: Pro
             )}
           </div>
 
-          {/* SNAP (pre_snap) / PASS (live) — context-aware bottom button.
-              In pre_snap: single tap snaps the ball immediately (no drag needed).
-              In live/pass_mode: hold & drag to aim, release to throw. */}
+          {/* SNAP (offense pre_snap) / SWITCH-large (defense pre_snap + live)
+              / PASS (offense live) — context-aware bottom button. */}
           {isPreSnapMode ? (
             <div
               onTouchStart={isTouchDevice ? onSnapStart : undefined}
@@ -464,6 +465,29 @@ export default function MobileControls({ engine, canvasRef, isTouchDevice }: Pro
                   color: 'rgba(255,255,255,0.45)',
                   fontFamily: '"Courier New",monospace', whiteSpace: 'nowrap',
                 }}>SPACE</div>
+              )}
+            </div>
+          ) : (isDefensePreSnap || isDefenseLive) ? (
+            /* Defense: large SWITCH button — get into position / change defender */
+            <div
+              onTouchStart={isTouchDevice ? onSwitch : undefined}
+              style={{
+                ...btnBase,
+                width: 74, height: 74, position: 'relative',
+                background: 'rgba(30,120,255,0.72)',
+                border: '2px solid rgba(100,200,255,0.90)',
+                boxShadow: '0 0 14px rgba(60,140,255,0.55)',
+                fontSize: 11,
+              }}
+            >
+              🔀
+              <div style={{ fontSize: 9, marginTop: 2 }}>SWITCH</div>
+              {!isTouchDevice && (
+                <div style={{
+                  position: 'absolute', bottom: -18, fontSize: 8,
+                  color: 'rgba(255,255,255,0.45)',
+                  fontFamily: '"Courier New",monospace', whiteSpace: 'nowrap',
+                }}>TAB</div>
               )}
             </div>
           ) : (

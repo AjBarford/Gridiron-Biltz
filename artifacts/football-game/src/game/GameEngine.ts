@@ -4789,9 +4789,8 @@ private finishPlayoffGame(winner: NFLTeam) {
         this.triggerDelayOfGamePenalty();
       } 
     } else { 
-      // CPU on offense — snap immediately so defense can react.
-      // 0.2 s is the minimum to let the frame settle; any longer feels sluggish.
-      if (s.phaseTimer > 0.2) this.snapBall(); 
+      // CPU on offense — give the defense time to get set (1.5–2.4 s cadence).
+      if (s.phaseTimer > this._cpuHikeDelay()) this.snapBall(); 
     }
 
     // Advanced Pre-Snap Penalties (Offside / False Start)
@@ -4835,6 +4834,16 @@ private finishPlayoffGame(winner: NFLTeam) {
         if (hot) p.currentRoute = hot;
       }
     });
+  }
+
+  /**
+   * CPU hike cadence — deterministic per down/quarter/fieldPosition so both
+   * doPreSnap() (when to snap) and rPreSnap() (countdown display) agree.
+   * Range: 1.5 – 2.4 seconds.
+   */
+  private _cpuHikeDelay(): number {
+    const s = this.state;
+    return 1.5 + ((s.down * 7 + s.quarter * 3 + Math.floor(s.fieldPosition)) % 10) * 0.09;
   }
 
   private checkPreSnapPenalties() {
@@ -8314,6 +8323,16 @@ private finishPlayoffGame(winner: NFLTeam) {
       // Faint blue tint on defense's side of the line (broadcast look)
       ctx.fillStyle = "rgba(30,144,255,0.07)";
       ctx.fillRect(losX, 22, PF_X1 - losX, FH - 44);
+      // Glow pass first, then the sharp line on top — broadcast blue line effect
+      ctx.shadowBlur = 10;
+      ctx.shadowColor = "#1E90FF";
+      ctx.strokeStyle = "#55AAFF";
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(losX, 22);
+      ctx.lineTo(losX, FH - 22);
+      ctx.stroke();
+      ctx.shadowBlur = 0;
       ctx.strokeStyle = "#1E90FF";
       ctx.lineWidth = 3;
       ctx.beginPath();
@@ -8321,8 +8340,8 @@ private finishPlayoffGame(winner: NFLTeam) {
       ctx.lineTo(losX, FH - 22);
       ctx.stroke();
       // Small "LOS" label just above the bottom sideline stripe
-      ctx.fillStyle = "rgba(30,144,255,0.85)";
-      ctx.font = 'bold 6px "Courier New",monospace';
+      ctx.fillStyle = "rgba(30,144,255,0.92)";
+      ctx.font = 'bold 7px "Courier New",monospace';
       ctx.textAlign = "center";
       ctx.fillText("LOS", losX, FH - 25);
       ctx.setLineDash([]);
@@ -8604,6 +8623,22 @@ private finishPlayoffGame(winner: NFLTeam) {
         ctx.fillText(up.boostTimer > 0 ? 'BOOST!' : 'BOOST [R]', cx + w / 2, cy + 7);
         ctx.restore();
       }
+    }
+
+    // Penalty flag banner — pulsing yellow strip just below the scoreboard
+    if (s.penaltyFlag && this.commentaryTimer > 0) {
+      const pulse = 0.72 + 0.28 * Math.abs(Math.sin(s.phaseTimer * 7));
+      ctx.save();
+      ctx.globalAlpha = pulse;
+      ctx.fillStyle = '#cc8800';
+      ctx.fillRect(0, 50, CW, 18);
+      ctx.fillStyle = '#ffe000';
+      ctx.font = 'bold 10px "Courier New",monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const penMsg = this.commentaryText.replace(/^[🟡⚠️]\s*/u, '').toUpperCase();
+      ctx.fillText(`🟡  ${penMsg}  🟡`, CW / 2, 59);
+      ctx.restore();
     }
 
     // Scoreboard bar — full-width dark strip
@@ -9214,13 +9249,27 @@ private finishPlayoffGame(winner: NFLTeam) {
       ctx.textAlign = "right";
       ctx.fillText(routeMap.join("  ·  "), CW - 12, CH - 3);
     } else {
+      // Defense HUD: show any recent penalty, then the hike countdown
+      const hasPenalty = this.commentaryTimer > 0 &&
+        (this.commentaryText.includes('PENALTY') || this.commentaryText.includes('FALSE START') ||
+         this.commentaryText.includes('OFFSIDE') || this.commentaryText.includes('DELAY OF GAME') ||
+         this.commentaryText.includes('HOLDING'));
+      if (hasPenalty) {
+        ctx.fillStyle = "#ffdd00";
+        ctx.font = 'bold 11px "Arial Black","Courier New",monospace';
+        ctx.textAlign = "center";
+        ctx.fillText(this.commentaryText.replace(/^[🟡⚠️]\s*/u, '').toUpperCase(), CW / 2, CH - 50);
+      }
+      const hikeDelay = this._cpuHikeDelay();
+      const remaining = Math.max(0, hikeDelay - s.phaseTimer);
+      const countStr  = remaining > 0 ? `  (${remaining.toFixed(1)}s)` : '';
       ctx.fillStyle = "#ffe066";
       ctx.font = 'bold 12px "Courier New",monospace';
       ctx.textAlign = "center";
-      ctx.fillText("CPU HIKING SOON — GET IN POSITION!", CW / 2, CH - 36);
+      ctx.fillText(`CPU HIKING SOON — GET IN POSITION!${countStr}`, CW / 2, hasPenalty ? CH - 32 : CH - 36);
       ctx.fillStyle = "#00ddff";
       ctx.font = '10px "Courier New",monospace';
-      ctx.fillText("WASD: Move  ·  SHIFT: Sprint  ·  TAB: Switch", CW / 2, CH - 16);
+      ctx.fillText("WASD: Move  ·  SHIFT: Sprint  ·  TAB: Switch", CW / 2, hasPenalty ? CH - 14 : CH - 16);
     }
     ctx.textAlign = "left";
   }
@@ -14938,14 +14987,25 @@ private finishPlayoffGame(winner: NFLTeam) {
     }
     if (this.refs.length === 0) this.spawnRefs();
     const carrier = this.players.find((p) => p.isCarrier && !p.isTackled);
-    for (const r of this.refs) {
+    const los = this.state.lineOfScrimmage;
+    // Official lane Y-ranges — refs stay in their assigned zone near a sideline
+    const laneY = [
+      { min: 32,        max: 90        },  // ref 0: head linesman — top sideline
+      { min: FH - 90,   max: FH - 32   },  // ref 1: line judge — bottom sideline
+      { min: FH/2 - 70, max: FH/2 + 70 },  // ref 2: umpire — mid-field
+    ] as const;
+    for (let ri = 0; ri < this.refs.length; ri++) {
+      const r = this.refs[ri]!;
+      const lane = laneY[ri] ?? laneY[0]!;
       // Drift toward target with light wobble
       let dx = r.tx - r.x, dy = r.ty - r.y;
       const d = Math.hypot(dx, dy) || 1;
       if (d < 18) {
-        // Pick a new target near current spot to keep refs roaming
-        r.tx = clamp(r.x + (Math.random() - 0.5) * 240, PF_X0 + 40, PF_X1 - 40);
-        r.ty = clamp(r.y + (Math.random() - 0.5) * 160, 40, FH - 40);
+        // New target: stay in lane, drift along the LOS (umpire stays ahead)
+        const xSpread = ri === 2 ? 120 : 60;
+        const xBias   = ri === 2 ? 80  : 0;   // umpire hangs downfield of LOS
+        r.tx = clamp(los + xBias + (Math.random() - 0.5) * xSpread, PF_X0 + 40, PF_X1 - 40);
+        r.ty = lane.min + Math.random() * (lane.max - lane.min);
       } else {
         r.vx += (dx / d) * 60 * dt;
         r.vy += (dy / d) * 60 * dt;
@@ -15039,10 +15099,12 @@ private finishPlayoffGame(winner: NFLTeam) {
       transientSignal: null as RefereeSignal | null,
       signalT: 0,
     });
+    // Spawn refs at their sideline lanes near the initial LOS
+    const los = this.state.lineOfScrimmage;
     this.refs = [
-      seed(0, PF_X0 + 250, 80,      PF_X0 + 320, 100),
-      seed(1, PF_X0 + 600, FH - 80, PF_X0 + 540, FH - 100),
-      seed(2, PF_X0 + 880, FH / 2,  PF_X0 + 920, FH / 2 + 30),
+      seed(0, los + 20,  52,         los + 40,  60),          // head linesman — top sideline
+      seed(1, los - 20,  FH - 52,    los - 40,  FH - 60),     // line judge — bottom sideline
+      seed(2, los + 130, FH / 2,     los + 150, FH / 2 + 20), // umpire — mid-field
     ];
   }
 
