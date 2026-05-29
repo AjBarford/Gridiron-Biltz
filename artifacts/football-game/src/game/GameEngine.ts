@@ -1673,6 +1673,25 @@ export class GameEngine {
   }
 
   /**
+   * Whether the user's controlled team currently has possession (on offense).
+   * Used by MobileControls to gate the SNAP button visibility.
+   */
+  public getUserOnOffense(): boolean {
+    return this.state.possession === this.state.controlledTeam;
+  }
+
+  /**
+   * Mobile SWITCH button — cycles to the next nearest uncontrolled defender.
+   * injectJustPressed('Tab') only adds to keysJP; it never reaches the keyboard
+   * event handler that calls switchDefender(). This method calls it directly.
+   */
+  public injectSwitchDefender() {
+    const ph = this.state.phase;
+    if (["live", "pass_mode", "ball_in_air", "pre_snap"].includes(ph))
+      this.switchDefender();
+  }
+
+  /**
    * Mobile SNAP button — hikes the ball without entering pass_mode.
    * For passing plays, the user then swipes to aim (injectPassDown).
    * For run plays, the handoff starts immediately after snap.
@@ -8658,19 +8677,25 @@ private finishPlayoffGame(winner: NFLTeam) {
       ctx.fillStyle = "#ccc";
       ctx.font = 'bold 11px "Courier New",monospace';
       ctx.textAlign = "center";
-      ctx.fillText(`& ${s.distance}  ·  ${yl}`, CW / 2 - 10, 65);
+      // Guard: s.distance can reach implausible values in rare edge cases.
+      // 99+ yards to go is effectively a corrupt state — show "GOAL" instead.
+      const dispDist = (s.distance > 0 && s.distance <= 99) ? s.distance : (s.distance <= 0 ? 'GOAL' : 'GOAL');
+      ctx.fillText(`& ${dispDist}  ·  ${yl}`, CW / 2 - 10, 65);
     }
     if (
       !userOnOffense &&
       ["live", "pre_snap", "ball_in_air"].includes(s.phase)
     ) {
+      // Show the actual controlled defender's role + number (not hardcoded "MLB #54")
+      const ctrlDef = this.players.find(p => !p.isOffense && p.isUserControlled && !p.isTackled);
+      const defLabel = ctrlDef ? `DEF ${ctrlDef.role} #${ctrlDef.number}` : 'DEF';
       ctx.fillStyle = "#00ddff";
       ctx.font = 'bold 8px "Courier New",monospace';
       ctx.textAlign = "left";
-      ctx.fillText("DEF MLB #54", 138, 58);
-      ctx.fillStyle = "#556";
+      ctx.fillText(defLabel, 138, 57);
+      ctx.fillStyle = "#445566";
       ctx.font = '7px "Courier New",monospace';
-      ctx.fillText("[TAB] switch", 138, 68);
+      ctx.fillText("SWITCH → next defender", 138, 72);
     }
 
     // Pause button below scoreboard
@@ -13203,25 +13228,23 @@ private finishPlayoffGame(winner: NFLTeam) {
       const _carPos   = s.activeCareer?.position ?? '';
       if (_defRoles.includes(_carPos)) return;  // keep lock, ignore Tab
     }
-    const defs = this.players.filter((p) => !p.isOffense && !p.isTackled);
+    // Sort all live defenders by distance from ball — closest first.
+    // Each SWITCH press cycles to the NEXT in the sorted list (not always
+    // re-picking the same "closest" player, which made Switch feel broken).
+    const defs = this.players
+      .filter(p => !p.isOffense && !p.isTackled)
+      .sort((a, b) => {
+        const da = (a.x - this.ball.x) ** 2 + (a.y - this.ball.y) ** 2;
+        const db = (b.x - this.ball.x) ** 2 + (b.y - this.ball.y) ** 2;
+        return da - db;
+      });
     if (defs.length === 0) return;
-    const cur = defs.find((p) => p.isUserControlled);
-    if (cur) cur.isUserControlled = false;
-    // Find defender closest to the ball
-    const bx = this.ball.x,
-      by = this.ball.y;
-    let best = defs[0],
-      bestD = Infinity;
-    for (const d of defs) {
-      if (d === cur) continue; // prefer NOT re-picking current
-      const dd = (d.x - bx) * (d.x - bx) + (d.y - by) * (d.y - by);
-      if (dd < bestD) {
-        bestD = dd;
-        best = d;
-      }
-    }
-    best.isUserControlled = true;
-    this.spawnParts(best.x, best.y, 5, "#00ddff", "hit");
+    const curIdx = defs.findIndex(p => p.isUserControlled);
+    if (curIdx >= 0) defs[curIdx]!.isUserControlled = false;
+    const nextIdx = (curIdx + 1) % defs.length;
+    const next = defs[nextIdx]!;
+    next.isUserControlled = true;
+    this.spawnParts(next.x, next.y, 5, "#00ddff", "hit");
   }
 
   // Penalty check: called at end of play

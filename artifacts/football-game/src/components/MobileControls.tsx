@@ -47,19 +47,23 @@ interface Props {
 }
 
 export default function MobileControls({ engine, canvasRef, isTouchDevice }: Props) {
-  // ── Phase + visibility polling via RAF ───────────────────────────────────
-  const [phase, setPhase]           = useState<GamePhase>('landing');
-  const [showControls, setShow]     = useState(true);
+  // ── Phase + visibility + possession polling via RAF ──────────────────────
+  const [phase, setPhase]               = useState<GamePhase>('landing');
+  const [showControls, setShow]         = useState(true);
+  const [userOnOffense, setUserOnOff]   = useState(false);
 
   useEffect(() => {
     let rafId: number;
     let lastPhase: GamePhase = 'landing';
     let lastShow  = true;
+    let lastUOO   = false;
     function poll() {
-      const p  = engine?.getPhase()        ?? 'landing';
-      const sc = engine?.getShowControls() ?? true;
-      if (p  !== lastPhase) { lastPhase = p;  setPhase(p);  }
-      if (sc !== lastShow)  { lastShow  = sc; setShow(sc);  }
+      const p   = engine?.getPhase()          ?? 'landing';
+      const sc  = engine?.getShowControls()   ?? true;
+      const uoo = engine?.getUserOnOffense()  ?? false;
+      if (p   !== lastPhase) { lastPhase = p;   setPhase(p);       }
+      if (sc  !== lastShow)  { lastShow  = sc;  setShow(sc);       }
+      if (uoo !== lastUOO)   { lastUOO   = uoo; setUserOnOff(uoo); }
       rafId = requestAnimationFrame(poll);
     }
     rafId = requestAnimationFrame(poll);
@@ -91,8 +95,9 @@ export default function MobileControls({ engine, canvasRef, isTouchDevice }: Pro
   const isGameplay  = GAMEPLAY_PHASES.includes(phase);
   const isKickMeter = phase === 'kick_meter';
 
-  // True when the user's team is about to hike — show SNAP instead of PASS
-  const isPreSnapMode = phase === 'pre_snap';
+  // Show SNAP only when it's OUR pre-snap (user's team has possession).
+  // When CPU is on offense during pre_snap, hide SNAP entirely.
+  const isPreSnapMode = phase === 'pre_snap' && userOnOffense;
 
   // ── Joystick state ────────────────────────────────────────────────────────
   const joystickRef   = useRef<HTMLDivElement>(null);
@@ -254,9 +259,11 @@ export default function MobileControls({ engine, canvasRef, isTouchDevice }: Pro
   }, [engine]);
 
   // ── SWITCH ───────────────────────────────────────────────────────────────
+  // injectJustPressed('Tab') only adds to keysJP but never fires the keyboard
+  // event handler that calls switchDefender(). Use injectSwitchDefender() instead.
   const onSwitch = useCallback((e: React.TouchEvent) => {
     e.preventDefault(); e.stopPropagation();
-    engine?.injectJustPressed('Tab');
+    engine?.injectSwitchDefender();
   }, [engine]);
 
   // ── KICK TAP ─────────────────────────────────────────────────────────────

@@ -1,0 +1,30 @@
+Improve Defensive AI, fix major bugs, and polish core gameplay to feel more like real football / Madden.
+
+1. Defensive AI & Player Logic (Very Important):
+   - Make CPU defensive players (when user is on offense) much smarter:
+     - Defensive linemen rush the passer realistically
+     - Linebackers read and react to run/pass, fill gaps, pursue ball carrier
+     - Cornerbacks and Safeties drop into proper coverage zones based on the offensive play called
+     - All defenders actively pursue and tackle the ball carrier even after he crosses the line of scrimmage
+   - When user controls a defensive player (especially DL/LB), CPU teammates still play fundamental football (gap responsibility, coverage, pursuit)
+   - Keep it realistic but not overpowered — balanced and fun
+
+2. Fix Snap Button Bug:
+   - When user is on DEFENSE (s.controlledTeam === "away" or whatever team is defending), completely hide the "SNAP" button and any offensive buttons (like Pass)
+   - Only show defensive controls (Switch, Sprint, etc.)
+   - When CPU is on offense, they should automatically snap the ball after a realistic pre-snap delay (like Madden)
+   - Fix "1st & Unlimited" display → should show proper down & distance (1st & 10, 2nd & 7, etc.)
+
+3. Offensive AI Polish (Pre-Snap & Playcalling):
+   - Improve CPU offensive playcalling to be more realistic (mix of run/pass, situational awareness)
+   - Add realistic pre-snap behavior (audibles, motion, cadence timing) before auto-snapping
+   - Make CPU offense feel smart like All-Pro Football 2K8 / Madden
+
+4. General Polish:
+   - Clock continues to run naturally during plays and stops on incompletions, out-of-bounds, etc.
+   - Timeouts system (from previous prompt) fully integrated
+   - Make sure all changes work in Play Now, Franchise, Career, and Playoff modes
+
+Focus on making defense feel real and responsive while fixing the visible bugs in the screenshot (Snap button showing on defense + wrong down/distance text).
+
+Make it clean, stable, and backward compatible.
