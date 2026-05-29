@@ -2108,6 +2108,23 @@ export class GameEngine {
     // ── Game clock starts on snap ─────────────────────────────────────────
     s.clockRunning = true;
     s.lineOfScrimmage = PF_X0 + s.fieldPosition * YARD;
+    // ── Distance sanity recalculation ────────────────────────────────────────
+    // firstDownMarker is the authoritative absolute yard line for the 1st down.
+    // distance can drift (via penalties or returns) — recompute it here each play
+    // so the HUD always shows a sane value.
+    {
+      const toMarker = Math.round(s.firstDownMarker - s.fieldPosition);
+      if (toMarker > 0 && toMarker <= 70) {
+        s.distance = toMarker;
+      } else if (toMarker <= 0) {
+        // Ball is at or past the marker — it's goal to go
+        s.distance = Math.max(1, 100 - Math.round(s.fieldPosition));
+      } else {
+        // Way out of range — hard reset
+        s.distance = 10;
+        s.firstDownMarker = Math.min(100, s.fieldPosition + 10);
+      }
+    }
     s.offsideWarningTimer = 0;
     s.falseStartTimer = 0;
     s.hotRoutes.clear();
@@ -8259,8 +8276,33 @@ private finishPlayoffGame(winner: NFLTeam) {
   }
 
   private rFirstDown() {
-    const ctx = this.ctx,
-      fx = PF_X0 + this.state.firstDownMarker * YARD;
+    const ctx = this.ctx, s = this.state;
+
+    // ── Line of Scrimmage — solid bright blue vertical line ──────────────────
+    // This is the broadcast-standard "blue line" showing where the ball was
+    // snapped. Drawn in world space (lineOfScrimmage is PF_X0 + fp*YARD).
+    const losX = s.lineOfScrimmage;
+    if (losX > PF_X0 && losX < PF_X1) {
+      ctx.setLineDash([]);
+      // Faint blue tint on defense's side of the line (broadcast look)
+      ctx.fillStyle = "rgba(30,144,255,0.07)";
+      ctx.fillRect(losX, 22, PF_X1 - losX, FH - 44);
+      ctx.strokeStyle = "#1E90FF";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(losX, 22);
+      ctx.lineTo(losX, FH - 22);
+      ctx.stroke();
+      // Small "LOS" label just above the bottom sideline stripe
+      ctx.fillStyle = "rgba(30,144,255,0.85)";
+      ctx.font = 'bold 6px "Courier New",monospace';
+      ctx.textAlign = "center";
+      ctx.fillText("LOS", losX, FH - 25);
+      ctx.setLineDash([]);
+    }
+
+    // ── First-down marker — dashed yellow line ────────────────────────────────
+    const fx = PF_X0 + s.firstDownMarker * YARD;
     if (fx <= PF_X0 || fx >= PF_X1) return;
     ctx.strokeStyle = "#FFE500";
     ctx.lineWidth = 3;
@@ -8673,32 +8715,39 @@ private finishPlayoffGame(winner: NFLTeam) {
         s.fieldPosition <= 50
           ? `OWN ${Math.round(s.fieldPosition)}`
           : `OPP ${Math.round(100 - s.fieldPosition)}`;
-      // Down colored indicator
       const dnColor =
-        s.down === 1
-          ? "#44ff44"
-          : s.down === 2
-            ? "#ffcc00"
-            : s.down === 3
-              ? "#ff8800"
-              : "#ff4444";
-      ctx.fillStyle = dnColor;
-      ctx.font = 'bold 11px "Courier New",monospace';
-      ctx.textAlign = "left";
-      ctx.fillText(dn, 138, 65);
-      ctx.fillStyle = "#ccc";
+        s.down === 1 ? "#44ff44"
+        : s.down === 2 ? "#ffcc00"
+        : s.down === 3 ? "#ff8800"
+        : "#ff4444";
+      // Goal-to-go: ball is within 10 yards of the end zone
+      const isGoalToGo = s.fieldPosition + s.distance >= 100;
+      const dispDist = isGoalToGo ? 'GOAL' : s.distance;
+
+      // ── Combined down & distance — single centered line ───────────────────
+      // Colored down ordinal (left side of center block) + distance + position.
+      // e.g. "1ST & 10  ·  OPP 24" — left chunk in down-color, rest in grey.
       ctx.font = 'bold 11px "Courier New",monospace';
       ctx.textAlign = "center";
-      // Guard: s.distance can reach implausible values in rare edge cases.
-      // 99+ yards to go is effectively a corrupt state — show "GOAL" instead.
-      const dispDist = (s.distance > 0 && s.distance <= 99) ? s.distance : (s.distance <= 0 ? 'GOAL' : 'GOAL');
-      ctx.fillText(`& ${dispDist}  ·  ${yl}`, CW / 2 - 10, 65);
+      const centerX = CW / 2;
+      const fullText = `${dn} & ${dispDist}  ·  ${yl}`;
+      // Measure just the down ordinal portion so we can color it separately
+      const dnPart = `${dn} `;
+      const dnW = ctx.measureText(dnPart).width;
+      const fullW = ctx.measureText(fullText).width;
+      const startX = centerX - fullW / 2;
+      ctx.textAlign = "left";
+      ctx.fillStyle = dnColor;
+      ctx.fillText(dnPart, startX, 65);
+      ctx.fillStyle = "#cccccc";
+      ctx.fillText(`& ${dispDist}  ·  ${yl}`, startX + dnW, 65);
+      ctx.textAlign = "center";
     }
     if (
       !userOnOffense &&
       ["live", "pre_snap", "ball_in_air"].includes(s.phase)
     ) {
-      // Show the actual controlled defender's role + number (not hardcoded "MLB #54")
+      // Controlled defender label (role + jersey #) shown left of the HUD bar
       const ctrlDef = this.players.find(p => !p.isOffense && p.isUserControlled && !p.isTackled);
       const defLabel = ctrlDef ? `DEF ${ctrlDef.role} #${ctrlDef.number}` : 'DEF';
       ctx.fillStyle = "#00ddff";
@@ -8707,7 +8756,7 @@ private finishPlayoffGame(winner: NFLTeam) {
       ctx.fillText(defLabel, 138, 57);
       ctx.fillStyle = "#445566";
       ctx.font = '7px "Courier New",monospace';
-      ctx.fillText("SWITCH → next defender", 138, 72);
+      ctx.fillText("SWITCH  ▶  next", 138, 72);
     }
 
     // Pause button below scoreboard

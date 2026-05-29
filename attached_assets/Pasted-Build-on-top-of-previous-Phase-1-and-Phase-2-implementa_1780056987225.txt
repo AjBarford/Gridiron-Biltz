@@ -1,0 +1,34 @@
+Build on top of previous Phase 1 and Phase 2 implementations. Fix critical gameplay bugs and make the game feel fast, responsive, and fun like classic football games.
+
+1. Fix CPU Snap Delay (Highest Priority):
+   - When user is on DEFENSE, CPU offense should snap the ball much faster (after 1.5–3 seconds of pre-snap, not long delays).
+   - Make CPU pre-snap behavior realistic but quick: short cadence, occasional audible, then snap.
+   - Do NOT make the user wait too long — the game must feel smooth and enjoyable when playing defense.
+   - CPU should be smart like All-Pro Football 2K8: situational but not slow.
+
+2. Visible Line of Scrimmage:
+   - Add a clear bright blue line across the field showing the current line of scrimmage.
+   - Update it every down and after each play.
+   - Make it visible at all times (both when user is on offense and defense).
+
+3. Down & Distance Display:
+   - At the top of the screen, clearly show "1st & 10", "2nd & 7", "3rd & 4", etc.
+   - Calculate yards to first down correctly (do not show "Unlimited").
+   - Update dynamically after every play.
+
+4. Play Clock & Game Clock Improvements:
+   - Play clock starts at 25 seconds before each snap and counts down visibly.
+   - Game clock ticks down realistically second-by-second during plays.
+   - Clock stops correctly on: incomplete passes, out of bounds, touchdowns, turnovers, penalties, timeouts.
+   - After each play ends, reset play clock to 25 seconds in pre-snap phase.
+   - Clock continues after kickoffs (except after touchdowns, where it stops briefly).
+
+5. Overall Gameplay Polish:
+   - Make all transitions between plays fast and smooth.
+   - Ensure defensive AI reacts properly even if ball carrier crosses the line.
+   - Keep offense AI smart (finding holes, not always running middle).
+   - Make the entire gameplay loop feel responsive and fun — no frustrating waits.
+
+Make sure these changes apply to Play Now, Franchise, Playoff, and Career modes. Keep backward compatibility. Focus on making the game feel polished so the user never thinks "why is the CPU taking so long to snap?"
+
+Implement cleanly with good comments.
