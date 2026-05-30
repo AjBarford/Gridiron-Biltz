@@ -6,8 +6,8 @@ export const TEAMS: NFLTeam[] = [
   { name: 'Buffalo Gaurdians', tier:'Pro',      city: 'Buffalo',       abbr: 'BUF', primary: '#00338D', secondary: '#C60C30', textColor: '#ffffff',
     roster: {
       QB: [{ num:17, name:'J. Allen',   style:'Cannon Arm' }],
-      RB: [{ num: 4, name:'James Cook' }],
-      WR: [{ num:14, name:'K. Coleman' }, { num:11, name:'C. Samuel' }],
+      RB: [{ num: 4, name:'Marcus Coleman' }],
+      WR: [{ num:14, name:'K. Coleman' }, { num:2, name:'Devin Moore' }],
     } },
   { name: 'Miami D',   tier:'Pro',      city: 'Miami',         abbr: 'MIA', primary: '#008E97', secondary: '#FC4C02', textColor: '#ffffff',
     roster: { QB:[{num:7,name:'M. Willis',style:'Scrambler'}], RB:[{num:2,name:'D. Achane'}], WR:[{num:11,name:'O. Beckham Jr.'},{num:17,name:'J. Waddle'}] } },

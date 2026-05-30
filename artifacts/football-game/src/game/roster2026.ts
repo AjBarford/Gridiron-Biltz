@@ -263,9 +263,7 @@ export const ROSTER_DB_2026: Record<string, TeamRoster2026> = {
       {num: 11, name: 'Ryan Whitaker', pos: 'QB', ovr: 72, arch: 'Field General', age: 28, experience_years: 6, inj: 82, sta: 78, clutch_factor: 74, spd: 65, awr: 78, thp: 84, tha: 80, tend: ['safe_decisions', 'check_down'] },
       {num: 6, name: 'Tyler Brennan', pos: 'QB', ovr: 68, arch: 'Mobile Passer', age: 24, experience_years: 1, inj: 85, sta: 88, clutch_factor: 70, spd: 84, thp: 86, tha: 74},
       // ==================== RUNNING BACKS ====================
-      { num: 4, name: "Marcus Coleman", pos: 'RB',
-        ovr: 88,
-        arch: "Elusive",
+      { num: 4, name: "Marcus Coleman", pos: 'RB', ovr: 88, arch: "Elusive",
         age: 26,
         experience_years: 4,
         inj: 86,
