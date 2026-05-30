@@ -7360,11 +7360,11 @@ private finishPlayoffGame(winner: NFLTeam) {
         for (const skill of this.players) {
           if (skill.isCarrier || skill.isTackled || !skill.isOffense) continue;
           if (skill.role !== 'WR' && skill.role !== 'TE' && skill.role !== 'RB') continue;
-          // Pick nearest available defender that's threatening the carrier's path
+          // Pick nearest available defender threatening the carrier's path
           const candidates = downfieldDefs
             .filter(d => !taken.has(d.id))
-            // Prefer defenders ahead of or near the carrier (within 70px behind)
-            .filter(d => d.x > carrier.x - 70)
+            // Threat radius: within 90px behind the carrier OR within 55px lateral
+            .filter(d => d.x > carrier.x - 90 || d2(d.x, d.y, carrier.x, carrier.y) < 100)
             // d2() returns Euclidean distance directly — no sqrt needed.
             .map(d => ({ d, dist: d2(skill.x, skill.y, d.x, d.y) }))
             .sort((a, b) => a.dist - b.dist);
@@ -7396,8 +7396,14 @@ private finishPlayoffGame(winner: NFLTeam) {
 
       const def = this.players.find((p) => p.id === targetId);
       if (!def) {
-        // No target: RB or TE without assignment drifts toward pocket depth
-        if (!isRunPlay && QB && (ol.role === 'RB' || ol.role === 'TE')) {
+        // No target: stop forward drift so blockers don't sprint to the end zone
+        if (isRunPlay && carrier) {
+          // Hover near the carrier's lane, 30-50px ahead, matching gap side
+          const gapSide = ol.y < FH / 2 ? -1 : 1;
+          const hoverX = carrier.x + 40;
+          const hoverY = carrier.y + gapSide * 35;
+          this.moveToward(ol, hoverX, hoverY, 70, dt);
+        } else if (!isRunPlay && QB && (ol.role === 'RB' || ol.role === 'TE')) {
           this.moveToward(ol, QB.x - 28, QB.y, 80, dt);
         }
         continue;
@@ -7814,7 +7820,7 @@ private finishPlayoffGame(winner: NFLTeam) {
     for (const def of this.players.filter(
       (p) => !p.isOffense && !p.isTackled,
     )) {
-      if (d2(def.x, def.y, carrier.x, carrier.y) > 17) continue;
+      if (d2(def.x, def.y, carrier.x, carrier.y) > 26) continue;
       const defSpd = Math.sqrt(def.vx ** 2 + def.vy ** 2);
       const wRatio = def.weight / carrier.weight;
       const tackle = wRatio * (0.55 + (defSpd / (carrier.maxSpeed + 1)) * 0.45);
