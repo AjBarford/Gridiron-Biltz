@@ -6889,26 +6889,12 @@ private finishPlayoffGame(winner: NFLTeam) {
           const dyC = (carrier.y - d.y) / dist;
           // Closer defenders chase harder; falloff is linear
           const urgency = clamp(1 - dist / 320, 0.15, 1.0);
-          // Run-play pursuit hierarchy: DL crash gaps immediately, LBs are run-stoppers,
-          // Safeties engage once carrier breaks 2nd level, CBs are LAST resort.
-          // Also gate by carrier depth — far-away DBs shouldn't start sprinting the
-          // instant the RB crosses LOS; they engage when the run reaches their zone.
-          let _runPos = 1.0;
-          if (isRunPlay && carrier) {
-            const _losX = PF_X0 + this.state.snapFieldPosition * YARD;
-            const _depth = carrier.x - _losX; // px past LOS
-            if (d.role === 'DL') {
-              _runPos = 1.12; // first responders — burst through gap
-            } else if (d.role === 'LB') {
-              _runPos = 0.90; // run-stoppers: close but let DL hit first
-            } else if (d.role === 'S') {
-              // Safety engages once carrier is 8+ yards past LOS, ramping up
-              _runPos = _depth > 80 ? clamp(0.30 + (_depth - 80) / 500, 0.30, 0.68) : 0.05;
-            } else if (d.role === 'CB') {
-              // CB only engages when carrier breaks 16+ yards — they're on the perimeter
-              _runPos = _depth > 160 ? 0.52 : 0.04;
-            }
-          }
+          // Run-play pursuit speed hierarchy — everyone chases, but at different intensities.
+          // Prediction is handled separately in the man-coverage section below.
+          // DL bursts first, LBs are the primary stoppers, DBs pursue from depth.
+          const _runPos = isRunPlay
+            ? (d.role === 'DL' ? 1.08 : d.role === 'LB' ? 0.90 : d.role === 'S' ? 0.72 : d.role === 'CB' ? 0.62 : 0.90)
+            : 1.0;
           const accel = d.maxSpeed * ds.speed * 0.85 * urgency * _runPos;
           d.vx += dxC * accel * dt;
           d.vy += dyC * accel * dt;
@@ -7151,22 +7137,13 @@ private finishPlayoffGame(winner: NFLTeam) {
           const [lx, ly] = this.landingZone();
           this.moveToward(p, lx, ly, spd, dt);
         } else if (isRunPlay && carrier) {
-          // CB run pursuit — ZONE-based engagement:
-          //   < 16 yards past LOS: CB holds outside contain (edge of field), does NOT sprint in
-          //   16+ yards: CB closes at reduced speed with very low prediction (chases current spot,
-          //              not perfect intercept) — feels like a realistic angle tackle attempt
-          const _losX2 = PF_X0 + this.state.snapFieldPosition * YARD;
-          const _depth2 = carrier.x - _losX2;
-          if (_depth2 < 160) {
-            // Hold contain on the edge — don't fly across field chasing an inside run
-            const _edgeY = p.y < FH / 2 ? 80 : FH - 80;
-            this.moveToward(p, _losX2 + _depth2 * 0.5, _edgeY, spd * 0.25, dt);
-          } else {
-            // Deep carrier — close in but with minimal prediction (run toward where they ARE)
-            const ip = this.intercept(p, carrier, spd * 0.58, ds.pursuit * 0.20);
-            this.moveToward(p, ip.x, ip.y, spd * 0.58, dt);
-          }
-        } else if (cov) this.moveToward(p, cov.x + 22, cov.y, spd * 0.93, dt);
+          // CB run pursuit — chases at position-appropriate speed with LOW prediction.
+          // "Low prediction" means they aim at where the carrier IS, not where they'll be.
+          // This creates natural outside-angle pursuit — a fast RB can beat them to the edge,
+          // but a slow/east-west runner gets corralled.
+          const ip = this.intercept(p, carrier, spd * 0.65, ds.pursuit * 0.28);
+          this.moveToward(p, ip.x, ip.y, spd * 0.65, dt);
+        } else if (cov) this.moveToward(p, cov.x + 14, cov.y, spd * 0.95, dt); // tighter pass coverage cushion
         else if (carrier)
           this.moveToward(p, carrier.x, carrier.y, spd * 0.75, dt);
       } else if (p.role === "S") {
@@ -7176,17 +7153,12 @@ private finishPlayoffGame(winner: NFLTeam) {
           const [lx, ly] = this.landingZone();
           this.moveToward(p, lx, ly, spd, dt);
         } else if (carrier) {
-          // Safety run pursuit — distance-ramp engagement:
-          // They're the last line; their speed AND prediction scales with how far
-          // the carrier has already broken past the box. Close to LOS = slow/reactive;
-          // 20+ yards out = they're now the primary tackler and close fast.
-          const _losX3 = PF_X0 + this.state.snapFieldPosition * YARD;
-          const _depth3 = carrier.x - _losX3;
-          const sMult = isRunPlay
-            ? clamp(0.28 + _depth3 / 460, 0.28, 0.82)
-            : 1.0;
-          // Reduce prediction on run plays so they chase current position, not perfect angle
-          const sPursuit = isRunPlay ? ds.pursuit * clamp(0.20 + _depth3 / 800, 0.20, 0.70) : ds.pursuit;
+          // Safety run pursuit — last line of defense; comes up from depth at controlled speed.
+          // Uses low prediction on run plays so they take natural downhill angles, not
+          // magic cutoff routes. High-spd Safeties (Hybrid/Ball Hawk) will close faster
+          // because their maxSpeed is already higher via spdBoost.
+          const sMult = isRunPlay ? 0.76 : 1.0;
+          const sPursuit = isRunPlay ? ds.pursuit * 0.38 : ds.pursuit;
           const ip = this.intercept(p, carrier, spd * sMult, sPursuit);
           this.moveToward(p, ip.x, ip.y, spd * sMult, dt);
         } else {
@@ -25420,17 +25392,20 @@ private finishPlayoffGame(winner: NFLTeam) {
     );
     const cost = Math.round(baseCost * Math.pow(1.15, pc));
 
-    // Position-specific top-4 attributes — what matters most for each role
+    // Position-specific upgrade slots — 5 attributes per position, ordered by role priority.
+    // To add a new attribute: (1) add key to CareerAttributes in career.ts,
+    // (2) set a base value in baseAttrForPos(), (3) add it here with an icon.
+    // blk = Blocking, bsv = Ball Security (fumble resist).
     type Slot = { key: keyof CareerAttributes; name: string; icon: string };
     const POS_SLOTS: Record<string, Slot[]> = {
-      QB:  [{ key:'thp', name:'THROW PWR', icon:'💪' }, { key:'tha', name:'ACCURACY',  icon:'🎯' }, { key:'awr', name:'AWARENESS', icon:'🧠' }, { key:'spd', name:'SPEED',     icon:'⚡' }],
-      RB:  [{ key:'spd', name:'SPEED',     icon:'⚡' }, { key:'agi', name:'AGILITY',   icon:'🔄' }, { key:'str', name:'STRENGTH',  icon:'💪' }, { key:'cat', name:'CATCHING',  icon:'🙌' }],
-      WR:  [{ key:'spd', name:'SPEED',     icon:'⚡' }, { key:'cat', name:'CATCHING',  icon:'🙌' }, { key:'rte', name:'ROUTE RUN', icon:'🔄' }, { key:'agi', name:'AGILITY',   icon:'🎭' }],
-      TE:  [{ key:'cat', name:'CATCHING',  icon:'🙌' }, { key:'str', name:'STRENGTH',  icon:'💪' }, { key:'rte', name:'ROUTE RUN', icon:'🔄' }, { key:'spd', name:'SPEED',     icon:'⚡' }],
-      DE:  [{ key:'str', name:'STRENGTH',  icon:'💪' }, { key:'psr', name:'PASS RUSH', icon:'🏃' }, { key:'tak', name:'TACKLE',    icon:'🛑' }, { key:'spd', name:'SPEED',     icon:'⚡' }],
-      LB:  [{ key:'tak', name:'TACKLE',    icon:'🛑' }, { key:'spd', name:'SPEED',     icon:'⚡' }, { key:'awr', name:'AWARENESS', icon:'🧠' }, { key:'str', name:'STRENGTH',  icon:'💪' }],
-      CB:  [{ key:'spd', name:'SPEED',     icon:'⚡' }, { key:'cov', name:'COVERAGE',  icon:'🛡️' }, { key:'agi', name:'AGILITY',   icon:'🔄' }, { key:'awr', name:'AWARENESS', icon:'🧠' }],
-      S:   [{ key:'spd', name:'SPEED',     icon:'⚡' }, { key:'cov', name:'COVERAGE',  icon:'🛡️' }, { key:'tak', name:'TACKLE',    icon:'🛑' }, { key:'awr', name:'AWARENESS', icon:'🧠' }],
+      QB:  [{ key:'thp', name:'THROW PWR',   icon:'💪' }, { key:'tha', name:'ACCURACY',    icon:'🎯' }, { key:'awr', name:'AWARENESS',  icon:'🧠' }, { key:'acc', name:'RELEASE SPD', icon:'⏱️' }, { key:'spd', name:'SPEED',       icon:'⚡' }],
+      RB:  [{ key:'spd', name:'SPEED',        icon:'⚡' }, { key:'agi', name:'AGILITY',      icon:'🔄' }, { key:'bsv', name:'BALL SEC',    icon:'🏈' }, { key:'str', name:'STRENGTH',    icon:'💪' }, { key:'cat', name:'CATCHING',     icon:'🙌' }],
+      WR:  [{ key:'spd', name:'SPEED',        icon:'⚡' }, { key:'cat', name:'CATCHING',     icon:'🙌' }, { key:'rte', name:'ROUTE RUN',   icon:'🔄' }, { key:'agi', name:'AGILITY',      icon:'🎭' }, { key:'bsv', name:'BALL SEC',    icon:'🏈' }],
+      TE:  [{ key:'cat', name:'CATCHING',     icon:'🙌' }, { key:'blk', name:'BLOCKING',     icon:'🧱' }, { key:'str', name:'STRENGTH',    icon:'💪' }, { key:'rte', name:'ROUTE RUN',   icon:'🔄' }, { key:'spd', name:'SPEED',       icon:'⚡' }],
+      DE:  [{ key:'str', name:'STRENGTH',     icon:'💪' }, { key:'psr', name:'PASS RUSH',    icon:'🏃' }, { key:'tak', name:'TACKLE',      icon:'🛑' }, { key:'agi', name:'AGILITY',      icon:'🔄' }, { key:'spd', name:'SPEED',       icon:'⚡' }],
+      LB:  [{ key:'tak', name:'TACKLE',       icon:'🛑' }, { key:'spd', name:'SPEED',        icon:'⚡' }, { key:'awr', name:'AWARENESS',   icon:'🧠' }, { key:'str', name:'STRENGTH',    icon:'💪' }, { key:'cov', name:'COVERAGE',    icon:'🛡️' }],
+      CB:  [{ key:'spd', name:'SPEED',        icon:'⚡' }, { key:'cov', name:'COVERAGE',     icon:'🛡️' }, { key:'agi', name:'AGILITY',     icon:'🔄' }, { key:'awr', name:'AWARENESS',   icon:'🧠' }, { key:'tak', name:'TACKLE',      icon:'🛑' }],
+      S:   [{ key:'spd', name:'SPEED',        icon:'⚡' }, { key:'cov', name:'COVERAGE',     icon:'🛡️' }, { key:'tak', name:'TACKLE',      icon:'🛑' }, { key:'awr', name:'AWARENESS',   icon:'🧠' }, { key:'agi', name:'AGILITY',     icon:'🔄' }],
     };
     const slots: Slot[] = POS_SLOTS[career.position] ?? POS_SLOTS['RB']!;
     return slots.map(({ key, name, icon }) => ({
