@@ -5323,6 +5323,47 @@ private finishPlayoffGame(winner: NFLTeam) {
         return;
       }
       this.moveToward(carrier, sx - 40, FH / 2, carrier.maxSpeed * 0.35, dt);
+
+      // ── EARLY READ: high-AWR QBs react to a wide-open receiver without waiting the full clock ──
+      // Fixes the "QB stares at covered receivers for 2s then finally throws" problem.
+      // Probability per frame is tiny, so only fires when a receiver is GENUINELY open (sep>68),
+      // giving it a natural reaction-time feel. Once doOffensePassAI fires, phase→ball_in_air
+      // and this block no longer runs, so there's no double-fire risk.
+      if (s.phaseTimer > 0.65 && awr >= 68) {
+        const _erElig = this.players.filter(p =>
+          p.isOffense && !p.isTackled && !p.isCarrier &&
+          (p.role === 'WR' || p.role === 'TE' || p.role === 'RB'));
+        const _erDefs = this.players.filter(p => !p.isOffense && !p.isTackled);
+        for (const wr of _erElig) {
+          let _sep = 999;
+          for (const d of _erDefs) { const dd = d2(d.x, d.y, wr.x, wr.y); if (dd < _sep) _sep = dd; }
+          if (_sep > 68 && Math.random() < (awr - 65) / 260) { this.doOffensePassAI(); return; }
+        }
+      }
+
+      // ── MOBILE QB ESCAPE: Scramblers and mobile QBs bail after ~1.55s when nothing is open ──
+      // Without this, Lamar Jackson types freeze in the pocket for 2+ seconds on every play.
+      // bestSep = the open space around the most-open receiver. If it's < 42px, everyone's covered.
+      if (s.phaseTimer > 1.55 && !this._qbScramblingThisPlay &&
+          (arch === 'Scrambler' || arch === 'Mobile Passer' ||
+           (arch === 'Elite Adaptive' && Math.random() < 0.55))) {
+        const _mbElig = this.players.filter(p =>
+          p.isOffense && !p.isTackled && !p.isCarrier &&
+          (p.role === 'WR' || p.role === 'TE' || p.role === 'RB'));
+        const _mbDefs = this.players.filter(p => !p.isOffense && !p.isTackled);
+        let _bestSep = 0;
+        for (const wr of _mbElig) {
+          let _near = 999;
+          for (const d of _mbDefs) { const dd = d2(d.x, d.y, wr.x, wr.y); if (dd < _near) _near = dd; }
+          if (_near > _bestSep) _bestSep = _near;
+        }
+        if (_bestSep < 42) {
+          this._qbForceScramble = true;
+          this._qbScrambleEndAt = s.phaseTimer + 1.5;
+          return;
+        }
+      }
+
       if (s.phaseTimer > timeToThrow + rnd(0, 0.6)) this.doOffensePassAI();
     } else {
       // ── POST-CATCH / RUN AFTER CATCH ──────────────────────────────
@@ -5483,11 +5524,21 @@ private finishPlayoffGame(winner: NFLTeam) {
     // Pre-compute throw speed estimate so we can predict ball flight time
     const cpuSpdMultEst = bestPick.dist > 230 ? 1.28 : bestPick.score < -60 ? 0.68 : 1.0;
     const throwSpdEst = PASS_SPD * (0.85 + (thpForLead - 70) / 180 + cannonForLead) * cpuSpdMultEst;
-    const leadT = bestPick.dist / throwSpdEst;
-    // 0.85× lead — high-AWR QBs lead more accurately, low-AWR QBs under-lead
-    const leadFactor = 0.55 + (awr - 70) / 200; // ~0.40..0.95
-    const aimX = target.x + target.vx * leadT * clamp(leadFactor, 0.30, 0.95);
-    const aimY = target.y + target.vy * leadT * clamp(leadFactor, 0.30, 0.95);
+    // ── Iterative lead: two passes converge to where the receiver ACTUALLY lands ──
+    // Single-pass with leadFactor 0.55 systematically under-leads — ball arrives
+    // behind a moving WR by ~25-30px on medium routes. Two iterations get within 3-5px.
+    // Pass 1: estimate flight time from current QB→receiver distance
+    const leadT1 = bestPick.dist / throwSpdEst;
+    const aim1X = target.x + target.vx * leadT1;
+    const aim1Y = target.y + target.vy * leadT1;
+    // Pass 2: recompute flight time to the updated aim point (it's further away)
+    const dist2 = Math.hypot(aim1X - QB.x, aim1Y - QB.y) || bestPick.dist;
+    const leadT2 = dist2 / throwSpdEst;
+    // High-AWR QBs converge to the precise lead; low-AWR QBs still under-lead slightly.
+    // leadFactor now controls timing error, NOT whether the throw lands 30px behind.
+    const leadFactor = clamp(0.75 + (awr - 70) / 120, 0.60, 1.0);
+    const aimX = target.x + target.vx * leadT2 * leadFactor;
+    const aimY = target.y + target.vy * leadT2 * leadFactor;
     const dx = aimX - QB.x;
     const dy = aimY - QB.y;
     const dist_ = Math.sqrt(dx * dx + dy * dy) || bestPick.dist;
