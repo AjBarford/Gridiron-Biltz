@@ -2245,7 +2245,9 @@ export class GameEngine {
       const ratings = lookupRatings(teamRef.abbr, role, playerNum);
       const dbCoach = ROSTER_DB_2026[teamRef.abbr]?.coaching;
       // Speed gets a small per-player nudge from the player's spd rating (60..99 → -8%..+12%).
-      const spdBoost = ratings?.spd != null ? 1 + (ratings.spd - 70) / 250 : 1;
+      // Speed rating now has a meaningful impact: spd=50 → −12.5%, spd=90 → +12.5%, spd=99 → +18%
+      // Old divisor was 250 (±8%). 160 makes elite vs average speed actually noticeable.
+      const spdBoost = ratings?.spd != null ? 1 + (ratings.spd - 70) / 160 : 1;
       return {
         id,
         name: playerName,
@@ -6877,13 +6879,26 @@ private finishPlayoffGame(winner: NFLTeam) {
           const dyC = (carrier.y - d.y) / dist;
           // Closer defenders chase harder; falloff is linear
           const urgency = clamp(1 - dist / 320, 0.15, 1.0);
-          // Run plays: CBs and Safeties are planted in pass coverage position
-          // and must redirect from a backpedal — they should NOT fly in at full
-          // speed. DL get a gap-burst bonus because they're already at the line.
-          // Pass plays: all pursue equally (coverage breaks into pursuit).
-          const _runPos = isRunPlay
-            ? (d.role === 'CB' ? 0.60 : d.role === 'S' ? 0.68 : d.role === 'DL' ? 1.08 : 0.93)
-            : 1.0;
+          // Run-play pursuit hierarchy: DL crash gaps immediately, LBs are run-stoppers,
+          // Safeties engage once carrier breaks 2nd level, CBs are LAST resort.
+          // Also gate by carrier depth — far-away DBs shouldn't start sprinting the
+          // instant the RB crosses LOS; they engage when the run reaches their zone.
+          let _runPos = 1.0;
+          if (isRunPlay && carrier) {
+            const _losX = PF_X0 + this.state.snapFieldPosition * YARD;
+            const _depth = carrier.x - _losX; // px past LOS
+            if (d.role === 'DL') {
+              _runPos = 1.12; // first responders — burst through gap
+            } else if (d.role === 'LB') {
+              _runPos = 0.90; // run-stoppers: close but let DL hit first
+            } else if (d.role === 'S') {
+              // Safety engages once carrier is 8+ yards past LOS, ramping up
+              _runPos = _depth > 80 ? clamp(0.30 + (_depth - 80) / 500, 0.30, 0.68) : 0.05;
+            } else if (d.role === 'CB') {
+              // CB only engages when carrier breaks 16+ yards — they're on the perimeter
+              _runPos = _depth > 160 ? 0.52 : 0.04;
+            }
+          }
           const accel = d.maxSpeed * ds.speed * 0.85 * urgency * _runPos;
           d.vx += dxC * accel * dt;
           d.vy += dyC * accel * dt;
@@ -7104,7 +7119,10 @@ private finishPlayoffGame(winner: NFLTeam) {
           // Once carrier clears LOS, LBs switch from gap discipline to full pursuit
           const carrierClearedLOS = carrier.x - losX > 18;
           const pursuitSpd = carrierClearedLOS ? spd * 1.0 : spd * 0.88;
-          const ip = this.intercept(p, carrier, pursuitSpd, ds.pursuit);
+          // Run plays: LBs are run-stoppers and should be effective, but use slightly
+          // reduced prediction so they run realistic pursuit angles, not magic lines.
+          const lbPursuit = (isRunPlay && carrierClearedLOS) ? ds.pursuit * 0.65 : ds.pursuit;
+          const ip = this.intercept(p, carrier, pursuitSpd, lbPursuit);
           // Gap discipline (inside/outside gap) only before carrier clears LOS on runs
           const yOff = (isRunPlay && !carrierClearedLOS) ? (p.id % 2 === 0 ? -28 : 28) : 0;
           this.moveToward(p, ip.x, ip.y + yOff, pursuitSpd, dt);
@@ -7123,11 +7141,21 @@ private finishPlayoffGame(winner: NFLTeam) {
           const [lx, ly] = this.landingZone();
           this.moveToward(p, lx, ly, spd, dt);
         } else if (isRunPlay && carrier) {
-          // Run play: CB is planted deep in pass coverage and must redirect from
-          // a backpedal. They close on the carrier but well after DL and LBs —
-          // a CB blowing past the entire front seven is unrealistic and frustrating.
-          const ip = this.intercept(p, carrier, spd * 0.60, ds.pursuit);
-          this.moveToward(p, ip.x, ip.y, spd * 0.60, dt);
+          // CB run pursuit — ZONE-based engagement:
+          //   < 16 yards past LOS: CB holds outside contain (edge of field), does NOT sprint in
+          //   16+ yards: CB closes at reduced speed with very low prediction (chases current spot,
+          //              not perfect intercept) — feels like a realistic angle tackle attempt
+          const _losX2 = PF_X0 + this.state.snapFieldPosition * YARD;
+          const _depth2 = carrier.x - _losX2;
+          if (_depth2 < 160) {
+            // Hold contain on the edge — don't fly across field chasing an inside run
+            const _edgeY = p.y < FH / 2 ? 80 : FH - 80;
+            this.moveToward(p, _losX2 + _depth2 * 0.5, _edgeY, spd * 0.25, dt);
+          } else {
+            // Deep carrier — close in but with minimal prediction (run toward where they ARE)
+            const ip = this.intercept(p, carrier, spd * 0.58, ds.pursuit * 0.20);
+            this.moveToward(p, ip.x, ip.y, spd * 0.58, dt);
+          }
         } else if (cov) this.moveToward(p, cov.x + 22, cov.y, spd * 0.93, dt);
         else if (carrier)
           this.moveToward(p, carrier.x, carrier.y, spd * 0.75, dt);
@@ -7138,12 +7166,18 @@ private finishPlayoffGame(winner: NFLTeam) {
           const [lx, ly] = this.landingZone();
           this.moveToward(p, lx, ly, spd, dt);
         } else if (carrier) {
-          // Safeties are the last line of defense. On run plays they're typically
-          // 20-30 yards deep and need to close — but they should NOT arrive before
-          // the DL/LB box defenders on inside runs. Reduce run pursuit speed so the
-          // tackle hierarchy feels realistic: DL → LB → S.
-          const sMult = isRunPlay ? 0.72 : 1.0;
-          const ip = this.intercept(p, carrier, spd * sMult, ds.pursuit);
+          // Safety run pursuit — distance-ramp engagement:
+          // They're the last line; their speed AND prediction scales with how far
+          // the carrier has already broken past the box. Close to LOS = slow/reactive;
+          // 20+ yards out = they're now the primary tackler and close fast.
+          const _losX3 = PF_X0 + this.state.snapFieldPosition * YARD;
+          const _depth3 = carrier.x - _losX3;
+          const sMult = isRunPlay
+            ? clamp(0.28 + _depth3 / 460, 0.28, 0.82)
+            : 1.0;
+          // Reduce prediction on run plays so they chase current position, not perfect angle
+          const sPursuit = isRunPlay ? ds.pursuit * clamp(0.20 + _depth3 / 800, 0.20, 0.70) : ds.pursuit;
+          const ip = this.intercept(p, carrier, spd * sMult, sPursuit);
           this.moveToward(p, ip.x, ip.y, spd * sMult, dt);
         } else {
           // No ball in air, no carrier: over-the-top coverage + centerfield drift
