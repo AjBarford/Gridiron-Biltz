@@ -2626,6 +2626,8 @@ export class GameEngine {
       this.state.catchWindowTimer = Math.max(0, this.state.catchWindowTimer - dt);
     // Update referees (only meaningful during gameplay phases — guarded internally)
     this.updateRefs(dt);
+    // ── Universal freeze watchdog ─────────────────────────────────────────
+    this._watchdog(dt);
     switch (this.state.phase) {
       case "landing":
         this.doLanding(dt);
@@ -4837,14 +4839,77 @@ private finishPlayoffGame(winner: NFLTeam) {
   }
 
   /**
-   * CPU hike cadence — deterministic per down/quarter/fieldPosition so both
-   * doPreSnap() (when to snap) and rPreSnap() (countdown display) agree.
-   * Range: 0.8 – 1.25 seconds.
+   * CPU hike cadence — situation-aware so doPreSnap() and rPreSnap() agree.
+   * Both callers must use this function — never inline a constant.
+   *
+   * Situations (fastest → slowest):
+   *   hurry-up  0.3 – 0.8 s  (2-min drill OR trailing in Q3/Q4)
+   *   normal    0.8 – 1.25 s (default)
+   *   goal-line 0.9 – 1.4 s  (inside own 10 going in)
+   *   milking   1.4 – 2.0 s  (leading by 14+ late)
    */
   private _cpuHikeDelay(): number {
     const s = this.state;
-    // Range: 0.8 – 1.25 s — quick enough to feel live, varied enough to avoid rhythm
-    return 0.8 + ((s.down * 7 + s.quarter * 3 + Math.floor(s.fieldPosition)) % 10) * 0.045;
+    const cpuTeam: 'home' | 'away' = s.controlledTeam === 'home' ? 'away' : 'home';
+    const cpuScore  = cpuTeam === 'home' ? s.homeScore  : s.awayScore;
+    const userScore = cpuTeam === 'home' ? s.awayScore  : s.homeScore;
+    const scoreDiff = cpuScore - userScore;
+    const twoMin    = (s.quarter === 2 || s.quarter === 4) && s.timeRemaining < 120;
+    const trailing  = scoreDiff < 0 && (s.quarter >= 3);
+    const comfy     = scoreDiff >= 14 && (s.quarter >= 3);
+    const goalLine  = s.fieldPosition >= 90;
+    const seed      = (s.down * 7 + s.quarter * 3 + Math.floor(s.fieldPosition)) % 10;
+    if (twoMin || trailing)   return 0.3 + seed * 0.05;   // 0.30 – 0.75 s
+    if (comfy)                return 1.4 + seed * 0.06;   // 1.40 – 2.0  s
+    if (goalLine)             return 0.9 + seed * 0.05;   // 0.90 – 1.4  s
+    return                           0.8 + seed * 0.045;  // 0.80 – 1.25 s (normal)
+  }
+
+  /** Situation label used by rPreSnap() countdown HUD. */
+  private _cpuHikeSituationLabel(): string {
+    const s = this.state;
+    const cpuTeam: 'home' | 'away' = s.controlledTeam === 'home' ? 'away' : 'home';
+    const cpuScore  = cpuTeam === 'home' ? s.homeScore  : s.awayScore;
+    const userScore = cpuTeam === 'home' ? s.awayScore  : s.homeScore;
+    if ((s.quarter === 2 || s.quarter === 4) && s.timeRemaining < 120) return '⚡ 2-MINUTE DRILL';
+    if (cpuScore - userScore < 0 && s.quarter >= 3)  return '⚡ HURRY-UP OFFENSE';
+    if (s.fieldPosition >= 90)                        return '🔴 GOAL LINE — BRACE';
+    if (cpuScore - userScore >= 14 && s.quarter >= 3) return '🕐 MILKING THE CLOCK';
+    return 'CPU HIKING SOON — GET IN POSITION!';
+  }
+
+  /**
+   * Universal freeze watchdog — if a gameplay phase runs longer than its
+   * allowed maximum, force a safe recovery.  Called every frame from update().
+   * Non-gameplay phases (menus, franchise screens, etc.) are intentionally
+   * excluded — they can idle indefinitely.
+   */
+  private _watchdog(_dt: number) {
+    const s = this.state;
+    type PhaseLimit = { max: number; recover: () => void };
+    const limits: Partial<Record<typeof s.phase, PhaseLimit>> = {
+      pre_snap:    { max: 30, recover: () => { this.snapBall(); } },
+      live:        { max: 25, recover: () => { this.endPlay(0, 'Play Ended'); } },
+      pass_mode:   { max: 20, recover: () => { this.endPlay(0, 'Play Ended'); } },
+      ball_in_air: { max: 10, recover: () => { this._resolveIncompletePass('incomplete'); } },
+      tackle_anim: { max:  4, recover: () => { s.phase = 'play_call'; s.phaseTimer = 0; } },
+      result:      { max:  6, recover: () => { s.phase = 'play_call'; s.phaseTimer = 0; } },
+      turnover:    { max:  5, recover: () => { s.phase = 'play_call'; s.phaseTimer = 0; } },
+      touchdown:   { max: 10, recover: () => { s.phase = 'play_call'; s.phaseTimer = 0; } },
+      kickoff:     { max:  6, recover: () => { this.endKickoff(); } },
+      simulate_until_on_field: { max: 4, recover: () => {
+        s.possession = s.controlledTeam;
+        s.fieldPosition = 20 + Math.floor(Math.random() * 20);
+        s.down = 1; s.distance = 10;
+        s.phase = 'play_call'; s.phaseTimer = 0;
+      }},
+    };
+    const entry = limits[s.phase];
+    if (entry && s.phaseTimer > entry.max) {
+      console.warn(`[watchdog] phase=${s.phase} stuck at ${s.phaseTimer.toFixed(1)}s — recovering`);
+      s.phaseTimer = 0;
+      entry.recover();
+    }
   }
 
   private checkPreSnapPenalties() {
@@ -8790,8 +8855,8 @@ private finishPlayoffGame(winner: NFLTeam) {
         : s.down === 2 ? "#ffcc00"
         : s.down === 3 ? "#ff8800"
         : "#ff4444";
-      // Goal-to-go: ball is within 10 yards of the end zone
-      const isGoalToGo = s.fieldPosition + s.distance >= 100;
+      // Goal-to-go: first-down marker is at or past the end zone
+      const isGoalToGo = s.firstDownMarker >= 100;
       const dispDist = isGoalToGo ? 'GOAL' : s.distance;
 
       // ── Combined down & distance — single centered line ───────────────────
@@ -9274,7 +9339,7 @@ private finishPlayoffGame(winner: NFLTeam) {
       ctx.fillStyle = "#ffe066";
       ctx.font = 'bold 12px "Courier New",monospace';
       ctx.textAlign = "center";
-      ctx.fillText(`CPU HIKING SOON — GET IN POSITION!${countStr}`, CW / 2, hasPenalty ? CH - 32 : CH - 36);
+      ctx.fillText(`${this._cpuHikeSituationLabel()}${countStr}`, CW / 2, hasPenalty ? CH - 32 : CH - 36);
       ctx.fillStyle = "#00ddff";
       ctx.font = '10px "Courier New",monospace';
       ctx.fillText("WASD: Move  ·  SHIFT: Sprint  ·  TAB: Switch", CW / 2, hasPenalty ? CH - 14 : CH - 16);
