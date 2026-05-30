@@ -1,0 +1,281 @@
+REDESIGN AND UPGRADE THE ENTIRE PLAYER FACE SYSTEM, FACE SCULPT SYSTEM, HAIRSTYLE SYSTEM, AND FACIAL HAIR SYSTEM FOR MY RETRO PIXEL FOOTBALL GAME.
+
+The current face presets and hairstyles look outdated, repetitive, low quality, and lack personality. Completely overhaul the visual customization system while preserving the retro 90s pixel football art style.
+
+Use the attached screenshots as the CURRENT in-game system that needs to be replaced and improved.
+
+GOALS:
+
+* Improve visual quality
+* Add more realistic variation
+* Add personality and identity to players
+* Keep the retro pixel-art football aesthetic
+* Make players visually recognizable and unique
+* Increase immersion for career mode and franchise mode
+
+IMPORTANT:
+Do NOT convert the game into realistic graphics.
+Keep the style retro, pixelated, and sports-game inspired.
+
+====================================
+FULL FACE SYSTEM OVERHAUL
+=========================
+
+Create a brand-new modular face customization system with:
+
+* 50+ unique face presets
+* 25+ facial hair styles
+* 40+ hairstyles
+* Multiple eye shapes
+* Multiple eyebrow styles
+* Multiple nose types
+* Multiple jawlines
+* Multiple skin tone variations
+* Multiple hairlines
+
+Every face should feel unique and believable.
+
+====================================
+NEW FACE PRESETS
+================
+
+Create over 50 handcrafted pixel-art face presets with:
+
+* Different face widths
+* Different jaw structures
+* Different cheekbones
+* Different eye spacing
+* Different nose structures
+* Different lip shapes
+* Different eyebrow thicknesses
+* Different forehead sizes
+
+Include:
+
+* Young player faces
+* Veteran faces
+* Rugged faces
+* Clean-cut faces
+* Athletic faces
+* Coach faces
+* Generic NPC faces
+* Diverse ethnic appearance inspiration
+* Realistic football-player archetypes
+
+Faces should NOT all look:
+
+* Symmetrical
+* Expressionless
+* Identical
+* Flat
+* Emotionless
+
+Add subtle personality to every face.
+
+====================================
+FACE SCULPT IMPROVEMENTS
+========================
+
+Current face sculptures look stiff and flat.
+
+Improve:
+
+* Head shape variation
+* Facial proportions
+* Pixel shading depth
+* Side profile readability
+* Chin structure
+* Brow structure
+
+Add:
+
+* Better forehead definition
+* Better cheek shading
+* Better jaw depth
+* Better ear placement
+* Better eye placement
+
+Keep faces readable at small gameplay scale.
+
+====================================
+NEW HAIRSTYLE SYSTEM
+====================
+
+Create 40+ improved hairstyles with cleaner pixel-art detail and more realistic silhouettes.
+
+Replace weak-looking hairstyles with higher-quality versions.
+
+Include:
+
+* Long dreads
+* Mid dreads
+* Dread bun
+* Braided rows
+* Cornrows
+* Taper fade
+* Burst fade
+* Flat top
+* Afro
+* Curly afro
+* Waves
+* Buzz cut
+* Bald fade
+* Mohawk
+* Crew cut
+* Side-part fade
+* Braided ponytail
+* Twists
+* Sponge twists
+* Caesar cut
+* High-top fade
+* Messy curls
+* Undercut
+* Modern fades
+* Short curls
+* Tight curls
+
+Make hairstyles:
+
+* More readable
+* Better shaded
+* Better aligned
+* Less blocky
+* More stylish
+* More modern while staying retro
+
+====================================
+FACIAL HAIR OVERHAUL
+====================
+
+Add 25+ facial hair styles:
+
+* Goatee
+* Full beard
+* Chinstrap
+* Mustache
+* Stubble
+* Heavy beard
+* Trimmed beard
+* Soul patch
+* Sideburns
+* Connected beard
+* Thin mustache
+* Thick mustache
+* Neck beard
+* Designer beard styles
+
+Facial hair must:
+
+* Blend correctly with skin tones
+* Render independently from face textures
+* Scale correctly
+* Not clip through mouths or chins
+
+====================================
+SPRITE QUALITY IMPROVEMENTS
+===========================
+
+Improve all sprites with:
+
+* Better pixel shading
+* Cleaner outlines
+* Better anti-clutter readability
+* Improved contrast
+* Better lighting direction
+* More detailed silhouettes
+
+DO NOT:
+
+* Blur sprites
+* Use AI-smoothed textures
+* Use anti-aliasing
+* Lose pixel sharpness
+
+Keep:
+
+* Crisp pixels
+* Retro football-game feel
+* Sega Genesis / SNES inspiration
+* Arcade sports-game readability
+
+====================================
+CUSTOMIZATION MENU IMPROVEMENTS
+===============================
+
+Redesign the customization UI to:
+
+* Show larger previews
+* Display hairstyle names
+* Display facial hair names
+* Allow live preview rotation
+* Allow randomize button
+* Allow favorite presets
+* Allow saved presets
+
+Improve:
+
+* UI spacing
+* Highlight colors
+* Preview lighting
+* Thumbnail consistency
+
+====================================
+PLAYER VISUAL DIVERSITY
+=======================
+
+Ensure CPU-generated players look varied.
+
+Prevent:
+
+* Duplicate faces everywhere
+* Same hairstyle repetition
+* Same beard combinations
+* Same eye shapes repeatedly
+
+Create weighted randomization logic.
+
+====================================
+GAMEPLAY COMPATIBILITY
+======================
+
+All new face assets must work during:
+
+* Gameplay
+* Replays
+* Cutscenes
+* Career mode
+* Franchise mode
+* Interviews
+* Menus
+* Portraits
+* ESPN-style profile screens
+
+====================================
+ANIMATION COMPATIBILITY
+=======================
+
+Ensure:
+
+* No clipping
+* No floating hair
+* No disappearing facial hair
+* No broken portraits
+* No transparency bugs
+
+Faces and hairstyles must stay aligned during:
+
+* Running
+* Tackling
+* Celebrations
+* Sideline scenes
+* Coach animations
+
+====================================
+FINAL REQUIREMENT
+=================
+
+Completely modernize the retro face system while preserving the old-school football pixel-art identity.
+
+The new system should make every player feel visually unique, recognizable, and immersive instead of generic or repetitive.
+
+The result should feel like a high-quality retro football game with deep customization and visually appealing player creation.
