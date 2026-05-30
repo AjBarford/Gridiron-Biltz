@@ -2,3 +2,4 @@
 - [Career coins system](career-coins.md) — Phase 1 coins fully wired: earn in _finalizeCareerGame, spend in upgrade screen; formula and upgrade cost rules documented.
 - [Hair style system](hair-style-system.md) — staffPortrait hairIdx 0-25 (% 26), 26 styles total; all 5 HSN arrays in GameEngine.ts must stay in sync; FacialHair type now has 12 values.
 - [Archetype attributes](archetype-attributes.md) — baseAttrForArchetype() in career.ts; key format 'POS|Archetype'; called before bodyAttrAdjust in createCareerSlot; clamps to [50,99].
+- [Career freeze bug](career-freeze-bug.md) — `simulate_until_on_field` phase was missing from update()/render()/onMouseDown()/watchdog lists. Must add to all 4 locations when introducing new phases. Ball rendering also hidden in this phase.

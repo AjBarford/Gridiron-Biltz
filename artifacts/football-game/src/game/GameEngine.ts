@@ -1114,6 +1114,7 @@ export class GameEngine {
           "career_create",
           "career_home",
           "career_pregame",
+          "simulate_until_on_field",
         ].includes(ph)
       ) {
         this.togglePause();
@@ -1147,6 +1148,7 @@ export class GameEngine {
         "career_create",
         "career_home",
         "career_pregame",
+        "simulate_until_on_field",
       ].includes(ph)
     )
       this.playClick(false);
@@ -2298,40 +2300,44 @@ export class GameEngine {
       };
     };
 
+    // ─── Tight, realistic run formation (2nd & 10 at the 50) ─────────────
+    // OL compact — 16px (1.6y) between each lineman for a cohesive wall
     const C = mk(0, "C", sx, cy, true, 55);
-    const LG = mk(1, "LG", sx, cy - 20, true, 67);
-    const RG = mk(2, "RG", sx, cy + 20, true, 73);
-    const LT = mk(3, "LT", sx, cy - 40, true, 74);
-    const RT = mk(4, "RT", sx, cy + 40, true, 76);
-    const TE = mk(5, "TE", sx, cy - 62, true, 89);
-    const QB = mk(6, "QB", sx - 58, cy, true, 12);
-    const RB = mk(7, "RB", sx - 108, cy, true, 28);
-    const WL = mk(8, "WR", sx - 12, cy - 190, true, 88);
-    const WR2 = mk(9, "WR", sx - 12, cy + 190, true, 80);
-    const WM = mk(10, "WR", sx - 12, cy - 120, true, 84);
-    const D1 = mk(11, "DL", sx + 24, cy - 28, false, 92);
-    const D2 = mk(12, "DL", sx + 24, cy - 9, false, 96);
-    const D3 = mk(13, "DL", sx + 24, cy + 9, false, 99);
-    const D4 = mk(14, "DL", sx + 24, cy + 28, false, 91);
-    const MB = mk(15, "LB", sx + 72, cy, false, 54);
-    const LL = mk(16, "LB", sx + 72, cy - 55, false, 58);
-    const LR = mk(17, "LB", sx + 72, cy + 55, false, 51);
-    const CL = mk(18, "CB", sx + 26, cy - 190, false, 23);
-    const CR = mk(19, "CB", sx + 26, cy + 190, false, 27);
-    const FS = mk(20, "S", sx + 155, cy, false, 39);
-    const SS = mk(21, "S", sx + 155, cy - 80, false, 33);
+    const LG = mk(1, "LG", sx, cy - 16, true, 67);
+    const RG = mk(2, "RG", sx, cy + 16, true, 73);
+    const LT = mk(3, "LT", sx, cy - 32, true, 74);
+    const RT = mk(4, "RT", sx, cy + 32, true, 76);
+    const TE = mk(5, "TE", sx, cy - 50, true, 89);
+    const QB = mk(6, "QB", sx - 45, cy, true, 12);
+    const RB = mk(7, "RB", sx - 65, cy, true, 28);
+    // WRs/Slot pulled in tight for run-blocking support (9-11y wide)
+    const WL = mk(8, "WR", sx, cy - 90, true, 88);
+    const WR2 = mk(9, "WR", sx, cy + 90, true, 80);
+    const WM = mk(10, "WR", sx, cy - 55, true, 84);
+    // ─── Defense: 4-3 base, run-defense alignment ─────────────────
+    // 4 DL spread across the line, 1 yard behind LOS
+    const D1 = mk(11, "DL", sx + 10, cy - 55, false, 92);   // LE — outside LT
+    const D2 = mk(12, "DL", sx + 10, cy - 18, false, 96);   // LT — B-gap left
+    const D3 = mk(13, "DL", sx + 10, cy + 18, false, 99);   // RT — B-gap right
+    const D4 = mk(14, "DL", sx + 10, cy + 55, false, 91);   // RE — outside RT
+    // 3 LBs 5.5 yards deep, showing run keys
+    const MB = mk(15, "LB", sx + 65, cy, false, 54);        // MLB — middle
+    const LL = mk(16, "LB", sx + 65, cy - 32, false, 58);   // WLB — weak side
+    const LR = mk(17, "LB", sx + 65, cy + 32, false, 51);   // SLB — strong side
+    // CBs 6 yards off, outside leverage
+    const CL = mk(18, "CB", sx + 60, cy - 85, false, 23);
+    const CR = mk(19, "CB", sx + 60, cy + 85, false, 27);
+    // 2 Safeties 10-11 yards deep, two-high shell
+    const FS = mk(20, "S", sx + 110, cy, false, 39);
+    const SS = mk(21, "S", sx + 105, cy - 25, false, 33);
 
-    // Gap assignments: A=middle, B=inner, C=outer (for second-level blocking)
-    C.blockTarget = D2.id;
-    C.gapAssignment = "A";
-    LG.blockTarget = D1.id;
-    LG.gapAssignment = "B";
-    RG.blockTarget = D3.id;
-    RG.gapAssignment = "B";
-    LT.blockTarget = D4.id;
-    LT.gapAssignment = "C";
-    RT.blockTarget = MB.id;
-    RT.gapAssignment = "C";
+    // Gap assignments (A=middle, B=inner, C=outer)
+    C.blockTarget = D2.id;  C.gapAssignment = "A";
+    LG.blockTarget = D2.id; LG.gapAssignment = "B";
+    RG.blockTarget = D3.id; RG.gapAssignment = "B";
+    LT.blockTarget = D1.id; LT.gapAssignment = "C";
+    RT.blockTarget = D4.id; RT.gapAssignment = "C";
+    // Coverage keys
     CL.coverTarget = WL.id;
     CR.coverTarget = WR2.id;
     SS.coverTarget = WM.id;
@@ -2750,6 +2756,9 @@ export class GameEngine {
         break;
       case "kickoff":
         this.doKickoff(dt);
+        break;
+      case "simulate_until_on_field":
+        this.doSimulateUntilOnField(dt);
         break;
       case "play_call":
         this.doPlayCall(dt);
@@ -8279,6 +8288,11 @@ private finishPlayoffGame(winner: NFLTeam) {
       this.rKickoff();
       return;
     }
+    if (ph === "simulate_until_on_field") {
+      this.rSimulateUntilOnField();
+      this.rHUD();
+      return;
+    }
     if (ph === "kick_meter") {
       this.rKickMeter();
       return;
@@ -8760,6 +8774,7 @@ private finishPlayoffGame(winner: NFLTeam) {
   private rBall() {
     const ctx = this.ctx;
     if (this.ball.carrier) return;
+    if (this.state.phase === 'simulate_until_on_field') return;
     const bx = this.ball.x,
       by = this.ball.y - this.ball.z * 0.38;
     if (this.ball.z > 2) {
@@ -15075,6 +15090,26 @@ private finishPlayoffGame(winner: NFLTeam) {
       ctx.fillText("😞 Sideline groans...", CW / 2, CH - 18);
     }
     ctx.globalAlpha = 1;
+  }
+
+  // ─── SIMULATE UNTIL ON FIELD (career bench) ──────────
+  private rSimulateUntilOnField() {
+    const ctx = this.ctx, s = this.state;
+    ctx.fillStyle = 'rgba(0,0,0,0.82)';
+    ctx.fillRect(0, 0, CW, CH);
+    ctx.fillStyle = '#FFE500';
+    ctx.font = 'bold 48px "Courier New",monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('SIMULATING...', CW / 2, CH / 2 - 20);
+    ctx.fillStyle = 'rgba(255,255,255,0.55)';
+    ctx.font = '14px "Courier New",monospace';
+    ctx.fillText('Opponent drive in progress  ·  [SPACE] to skip', CW / 2, CH / 2 + 18);
+    ctx.fillStyle = '#446';
+    ctx.font = '11px "Courier New",monospace';
+    ctx.fillText(
+      `Q${s.quarter}  ·  ${s.homeTeam.name} ${s.homeScore} — ${s.awayTeam.name} ${s.awayScore}`,
+      CW / 2, CH - 14,
+    );
   }
 
   // ─── KICKOFF ─────────────────────────────────────────
