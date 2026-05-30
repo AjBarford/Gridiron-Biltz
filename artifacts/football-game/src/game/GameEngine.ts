@@ -4839,11 +4839,12 @@ private finishPlayoffGame(winner: NFLTeam) {
   /**
    * CPU hike cadence — deterministic per down/quarter/fieldPosition so both
    * doPreSnap() (when to snap) and rPreSnap() (countdown display) agree.
-   * Range: 1.5 – 2.4 seconds.
+   * Range: 0.8 – 1.25 seconds.
    */
   private _cpuHikeDelay(): number {
     const s = this.state;
-    return 1.5 + ((s.down * 7 + s.quarter * 3 + Math.floor(s.fieldPosition)) % 10) * 0.09;
+    // Range: 0.8 – 1.25 s — quick enough to feel live, varied enough to avoid rhythm
+    return 0.8 + ((s.down * 7 + s.quarter * 3 + Math.floor(s.fieldPosition)) % 10) * 0.045;
   }
 
   private checkPreSnapPenalties() {
@@ -6190,10 +6191,17 @@ private finishPlayoffGame(winner: NFLTeam) {
     // Check for penalty flag
     const pen = this.checkPenalty(gainYds);
     if (pen) {
-      txt = `🟡 ${pen}`;
       s.penaltyFlag = true;
       this.throwFlagFromNearestRef();
-    } else s.penaltyFlag = false;
+      this.showCommentary(`🟡 ${pen}`);
+      // Penalty enforced — replay the same down, do NOT advance the down counter.
+      s.resultText = `🟡 ${pen}`;
+      s.playClock = 25;
+      s.phase = 'pre_snap';
+      s.phaseTimer = 0;
+      return;
+    }
+    s.penaltyFlag = false;
 
     // ── MOMENTUM accrual (signature plays fill the meter) ────────────
     {
@@ -13408,17 +13416,19 @@ private finishPlayoffGame(winner: NFLTeam) {
     const s = this.state;
     // Holding: random low chance when OL was engaged and gain was big
     if (this.hadEngagedBlock && gainYds >= 15 && Math.random() < 0.06) {
-      // Holding on offense: 10 yd penalty
-      s.fieldPosition = clamp(s.fieldPosition - 10, 5, 95);
+      // Holding on offense: 10 yds back from original LOS, replay same down
+      s.fieldPosition = clamp(s.snapFieldPosition - 10, 5, 95);
       s.distance += 10;
       return "HOLDING — Offense — 10 yds";
     }
-    // Pass Interference: random chance when pass was batted/incomplete in certain range
-    if (!s.selectedPlay?.isRun && gainYds < 0 && Math.random() < 0.05) {
-      // DPI: spot of foul / automatic first down
+    // Pass Interference: random chance on an incomplete pass play
+    if (!s.selectedPlay?.isRun && gainYds === 0 && Math.random() < 0.05) {
+      // DPI: ball spotted at approximate spot, automatic first down
+      s.fieldPosition = clamp(s.snapFieldPosition + 15, 5, 99);
       s.down = 1;
       s.distance = 10;
-      s.firstDownMarker = Math.min(100, s.fieldPosition + 10); this._signalRefs('first_down', 1.6);
+      s.firstDownMarker = Math.min(100, s.fieldPosition + 10);
+      this._signalRefs('first_down', 1.6);
       return "PASS INTERFERENCE — Defense — Auto 1st Down";
     }
     return null;
