@@ -4993,9 +4993,17 @@ private finishPlayoffGame(winner: NFLTeam) {
   }
   
   private snapBall() {
-    const play = this.state.selectedPlay!, 
-      QB = this.players.find((p) => p.role === "QB")!, 
-      RB = this.players.find((p) => p.role === "RB")!; 
+    const play = this.state.selectedPlay;
+    const QB   = this.players.find((p) => p.role === "QB");
+    const RB   = this.players.find((p) => p.role === "RB");
+    // Guard: if players haven't spawned yet (e.g. setupPlay() failed mid-way),
+    // bail out gracefully so the game doesn't freeze in pre_snap.
+    if (!play || !QB || !RB) {
+      console.warn("[snapBall] missing play/QB/RB — forcing play_call recovery");
+      this.state.phase = "play_call";
+      this.state.phaseTimer = 0;
+      return;
+    }
     const userOnOffense = this.state.possession === this.state.controlledTeam; 
 
     if (play.isRun) { 
