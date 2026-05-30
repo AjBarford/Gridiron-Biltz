@@ -5107,6 +5107,29 @@ private finishPlayoffGame(winner: NFLTeam) {
       } else this.doOffenseAI(dt);
       this.ball.x = carrier.x;
       this.ball.y = carrier.y;
+
+      // ── OPEN-FIELD BURST (arcade feel) ─────────────────────────────────
+      // When the ball carrier breaks past the line by 12+ yards with no
+      // defender within 110px directly ahead, reward the big run with a
+      // brief speed surge — that "breaking into daylight" sensation.
+      // Fires at most once per play (boostCooldown gates repeat triggers).
+      if (carrier.boostTimer <= 0 && carrier.boostCooldown <= 0) {
+        const losX = PF_X0 + s.snapFieldPosition * YARD;
+        const pastLOS = carrier.x - losX;
+        if (pastLOS > 120) {
+          const threatsAhead = this.players.filter(d =>
+            !d.isOffense && !d.isTackled &&
+            d.x > carrier.x - 20 && d.x < carrier.x + 110 &&
+            Math.abs(d.y - carrier.y) < 70
+          );
+          if (threatsAhead.length === 0) {
+            carrier.boostTimer = 0.55;
+            carrier.boostCooldown = 99; // once per play
+            this.spawnParts(carrier.x, carrier.y, 6, '#ffe066', 'star');
+            this.spawnParts(carrier.x, carrier.y, 4, '#ff8844', 'hit');
+          }
+        }
+      }
     }
     if (!userOnOffense) {
       const ud = this.players.find(
@@ -6854,7 +6877,14 @@ private finishPlayoffGame(winner: NFLTeam) {
           const dyC = (carrier.y - d.y) / dist;
           // Closer defenders chase harder; falloff is linear
           const urgency = clamp(1 - dist / 320, 0.15, 1.0);
-          const accel = d.maxSpeed * ds.speed * 0.85 * urgency;
+          // Run plays: CBs and Safeties are planted in pass coverage position
+          // and must redirect from a backpedal — they should NOT fly in at full
+          // speed. DL get a gap-burst bonus because they're already at the line.
+          // Pass plays: all pursue equally (coverage breaks into pursuit).
+          const _runPos = isRunPlay
+            ? (d.role === 'CB' ? 0.60 : d.role === 'S' ? 0.68 : d.role === 'DL' ? 1.08 : 0.93)
+            : 1.0;
+          const accel = d.maxSpeed * ds.speed * 0.85 * urgency * _runPos;
           d.vx += dxC * accel * dt;
           d.vy += dyC * accel * dt;
         }
@@ -6863,8 +6893,9 @@ private finishPlayoffGame(winner: NFLTeam) {
 
     for (const p of this.players) {
       if (p.isUserControlled || p.isTackled || p.isOffense) continue;
-      // DL use rushMult (pass-rush slider); all other defenders run at full speed
-      const spd = p.maxSpeed * ds.speed * (p.role === 'DL' ? rushMult : 1.0);
+      // DL use rushMult (pass-rush slider) on PASS plays only — on run plays
+      // the pass-rush slider is irrelevant and DL should pursue at full speed.
+      const spd = p.maxSpeed * ds.speed * (p.role === 'DL' && !isRunPlay ? rushMult : 1.0);
 
       // Only DL get the brief gap-read delay on run plays.
       if (runDelay && p.role === "DL") {
@@ -7092,10 +7123,11 @@ private finishPlayoffGame(winner: NFLTeam) {
           const [lx, ly] = this.landingZone();
           this.moveToward(p, lx, ly, spd, dt);
         } else if (isRunPlay && carrier) {
-          // Run play: CBs must abandon coverage and close on the carrier immediately.
-          // A CB shadowing a WR on a run play is wasted — real CBs crash on runs.
-          const ip = this.intercept(p, carrier, spd * 0.90, ds.pursuit);
-          this.moveToward(p, ip.x, ip.y, spd * 0.90, dt);
+          // Run play: CB is planted deep in pass coverage and must redirect from
+          // a backpedal. They close on the carrier but well after DL and LBs —
+          // a CB blowing past the entire front seven is unrealistic and frustrating.
+          const ip = this.intercept(p, carrier, spd * 0.60, ds.pursuit);
+          this.moveToward(p, ip.x, ip.y, spd * 0.60, dt);
         } else if (cov) this.moveToward(p, cov.x + 22, cov.y, spd * 0.93, dt);
         else if (carrier)
           this.moveToward(p, carrier.x, carrier.y, spd * 0.75, dt);
@@ -7106,9 +7138,13 @@ private finishPlayoffGame(winner: NFLTeam) {
           const [lx, ly] = this.landingZone();
           this.moveToward(p, lx, ly, spd, dt);
         } else if (carrier) {
-          // Safeties are the last line — always pursue at full speed once snapped
-          const ip = this.intercept(p, carrier, spd, ds.pursuit);
-          this.moveToward(p, ip.x, ip.y, spd, dt);
+          // Safeties are the last line of defense. On run plays they're typically
+          // 20-30 yards deep and need to close — but they should NOT arrive before
+          // the DL/LB box defenders on inside runs. Reduce run pursuit speed so the
+          // tackle hierarchy feels realistic: DL → LB → S.
+          const sMult = isRunPlay ? 0.72 : 1.0;
+          const ip = this.intercept(p, carrier, spd * sMult, ds.pursuit);
+          this.moveToward(p, ip.x, ip.y, spd * sMult, dt);
         } else {
           // No ball in air, no carrier: over-the-top coverage + centerfield drift
           const deepThreat = this.players
