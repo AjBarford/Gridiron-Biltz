@@ -5437,7 +5437,14 @@ private finishPlayoffGame(winner: NFLTeam) {
     const wideOpen = scored.filter(o => o.sep > 55);
     let bestPick: (typeof scored)[0];
     if (wideOpen.length > 0) {
-      bestPick = wideOpen.reduce((a, b) => (a.sep > b.sep ? a : b));
+      // Deep-open beats short-open: a WR with 60px sep at 300px depth scores higher
+      // than an RB with 70px sep at 60px depth. Depth bonus caps at 350px so a
+      // SLIGHTLY-open deep WR can't beat a MUCH-more-open short checkdown.
+      bestPick = wideOpen.reduce((a, b) => {
+        const aVal = a.sep + Math.min(a.dist, 350) * 0.18;
+        const bVal = b.sep + Math.min(b.dist, 350) * 0.18;
+        return aVal >= bVal ? a : b;
+      });
     } else if (arch === 'Elite Adaptive' && scored.length > 1 && Math.random() < 0.30) {
       // Mahomes-style chaos read — only when nobody is truly open
       bestPick = scored[1]!;
@@ -5525,7 +5532,14 @@ private finishPlayoffGame(winner: NFLTeam) {
     const t = dist_ / throwSpd;
     this.ball.vx = (dx + jx) / t + offPlatformVx;
     this.ball.vy = (dy + jy) / t;
-    this.ball.vz = (GRAVITY * t) / 2 * cpuArcMult;
+    // Distance-proportional arc (mirrors user throwBall): short CPU passes stay flat,
+    // deep bombs arc naturally higher so they look like actual football trajectories.
+    const cpuDistArcScale = dist_ < 120
+      ? 0.55
+      : dist_ > 260
+        ? Math.min(1.50, 1.0 + (dist_ - 260) / 560)
+        : 1.0;
+    this.ball.vz = (GRAVITY * t) / 2 * cpuArcMult * cpuDistArcScale;
     this.ball.spin = s.throwType === 'bullet' ? 22 : s.throwType === 'lob' ? 10 : 18;
     this.ball.spinDir = dx > 0 ? 1 : -1;
     // Track QB tendency for mid-game defensive adaptations
@@ -5701,7 +5715,15 @@ private finishPlayoffGame(winner: NFLTeam) {
     const heightMult = s.throwHeight === 'high' ? 1.40 : s.throwHeight === 'low' ? 0.60 : 1.0;
     // vz set so ball lands at z=0 after exactly t seconds: vz = GRAVITY*t/2.
     // arcMult and heightMult shape the arc without changing land distance.
-    this.ball.vz = (GRAVITY * t) / 2 * arcMult * heightMult;
+    // Distance-proportional arc: short throws stay flat; deep balls arc higher.
+    // Bullet/lob arcMult already bends the base shape — we scale on top of that
+    // so a bullet to 300px still rises higher than a bullet to 50px.
+    const distArcScale = dist_ < 120
+      ? 0.55
+      : dist_ > 260
+        ? Math.min(1.50, 1.0 + (dist_ - 260) / 560)
+        : 1.0;
+    this.ball.vz = (GRAVITY * t) / 2 * arcMult * heightMult * distArcScale;
     this.ball.spin = s.throwType === 'bullet' ? 22 : s.throwType === 'lob' ? 10 : 18;
     this.ball.spinDir = dx > 0 ? 1 : -1;
     // ── BACK-SHOULDER detection ──
@@ -5759,8 +5781,13 @@ private finishPlayoffGame(winner: NFLTeam) {
         if (dd < bestDist) { bestDist = dd; bestRec = r; }
       }
 
-      // Expanded radius (44) because receivers are now actively tracking the ball
-      if (bestRec && bestDist < 44) {
+      // Catch radius scales with receiver's cat (hands) rating.
+      // Elite hands (cat 99) absorb slightly off-target throws; poor hands only
+      // reel in what hits them. Range: 30 px (cat 40) … 44 px (cat 70) … 56 px (cat 99).
+      const _catchRadius = bestRec
+        ? clamp(30 + (rate(bestRec, 'cat', 70) - 40) * 0.52, 28, 58)
+        : 44;
+      if (bestRec && bestDist < _catchRadius) {
         const cat = rate(bestRec, "cat", 70);
         const rte = rate(bestRec, "rte", 70);
 
@@ -5938,10 +5965,11 @@ private finishPlayoffGame(winner: NFLTeam) {
           s.phase = "live";
         } else {
           // ── BALL TIP: contested drops have ~22% chance of tipping to a nearby defender ──
-          if (isContested && Math.random() < 0.22) {
+          if (isContested && Math.random() < 0.13) {
             const tipDef: typeof defPlayers[0] | null = nearestDef;
-            // Only award tip-INT if defender is close enough to plausibly grab it
-            if (tipDef && nearestDefDist < 52) {
+            // Only award tip-INT if defender is very close — prevents "magic" intercepts
+            // where a defender barely in coverage converts every contested drop into a pick.
+            if (tipDef && nearestDefDist < 36) {
               // Sparkle FX before the resolver fires the standard hit splash
               this.spawnParts(bestRec.x, bestRec.y, 8, "#ffe066", "star");
               this._resolveInterception({

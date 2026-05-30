@@ -1,0 +1,321 @@
+PHASE: PASSING ENGINE 2.0 + QB AI OVERHAUL + BALL PHYSICS REBUILD
+
+CRITICAL REQUIREMENT:
+
+This is a 2D old-school football game.
+
+Do NOT make the passing system overly complex or dependent on 3D calculations.
+
+Keep the system lightweight, efficient, and realistic while dramatically improving passing accuracy, decision-making, and ball trajectories.
+
+====================================================
+
+1. CPU QUARTERBACK DECISION MAKING OVERHAUL
+    ====================================================
+
+Current Problems:
+
+* QB misses wide open receivers.
+* QB forces throws into coverage.
+* QB ignores deep receivers.
+* QB holds ball too long.
+* QB makes unrealistic decisions.
+
+Required Fix:
+
+Every passing play:
+
+QB scans all eligible receivers.
+
+For each receiver calculate:
+
+openScore =
+separation +
+routeLeverage +
+distanceFromDefender +
+coveragePenalty +
+awarenessBonus
+
+QB should prioritize:
+
+1. Wide open deep receiver
+2. Wide open intermediate receiver
+3. Wide open short receiver
+4. Checkdown
+
+If a receiver is significantly open deep:
+
+Throw the ball.
+
+Do not ignore obvious touchdown opportunities.
+
+====================================================
+2. RECEIVER OPENNESS DETECTION
+
+Create Open Receiver Detection System.
+
+Receiver considered OPEN when:
+
+Nearest defender distance >
+minimumSeparationThreshold
+
+Examples:
+
+0-1 yards:
+Tight coverage
+
+2-3 yards:
+Moderately open
+
+4+ yards:
+Wide open
+
+6+ yards:
+Very wide open
+
+When receiver is very wide open:
+
+Increase likelihood QB throws immediately.
+
+====================================================
+3. QB ACCURACY REBUILD
+
+Current Problems:
+
+* Overthrows.
+* Underthrows.
+* Random misses.
+* Ball not landing near target circle.
+
+Fix:
+
+When user or CPU throws:
+
+Target point =
+receiver predicted catch location
+
+NOT current receiver position.
+
+Lead receiver properly.
+
+Ball should arrive where receiver is going.
+
+Not where receiver was.
+
+Accuracy Formula:
+
+targetPoint =
+receiverPosition +
+(receiverVelocity × leadTime)
+
+This creates realistic leading passes.
+
+====================================================
+4. USER PASSING ACCURACY FIX
+
+Current Problems:
+
+User throws toward passing circle but ball misses.
+
+Required Fix:
+
+Passing circle must become authoritative target.
+
+If user aims at passing circle:
+
+Ball trajectory should attempt to hit circle location.
+
+High-rated QBs:
+
+95-99% accurate placement.
+
+Average QBs:
+
+85-95%.
+
+Low-rated QBs:
+
+70-85%.
+
+No more random extreme overthrows.
+
+No more random extreme underthrows.
+
+====================================================
+5. BALL TRAJECTORY REBUILD
+
+Current Problems:
+
+Passes look unnatural.
+
+Fix:
+
+Create realistic football arc system.
+
+Short Pass:
+
+* Low arc
+* Fast
+
+Medium Pass:
+
+* Moderate arc
+* Medium speed
+
+Deep Pass:
+
+* Higher arc
+* Longer travel
+
+Trajectory should smoothly travel:
+
+QB
+→ Arc Peak
+→ Target Point
+
+No sudden direction changes.
+
+No teleporting football.
+
+====================================================
+6. DEEP BALL LOGIC
+
+When receiver is open deep:
+
+QB should:
+
+* Step into throw.
+* Lead receiver.
+* Throw ahead of route.
+* Give receiver chance to run under ball.
+
+Deep passes should not always be underthrown.
+
+Deep passes should not always be overthrown.
+
+Landing point should be based on:
+
+Receiver speed
+Route direction
+QB throw power
+QB accuracy
+
+====================================================
+7. INTERCEPTION LOGIC FIX
+
+Current Problems:
+
+Defenders sometimes magically intercept.
+
+Fix:
+
+Defender must:
+
+* Be within interception radius.
+* Have proper angle.
+* Reach ball before receiver.
+
+No teleport interceptions.
+
+No warp-speed interceptions.
+
+No magnetic interceptions.
+
+====================================================
+8. CATCH RADIUS IMPROVEMENTS
+
+Receivers should have:
+
+Catch Radius
+
+Elite:
+Large radius
+
+Average:
+Normal radius
+
+Poor:
+Smaller radius
+
+Passes slightly off-target should still be catchable.
+
+Especially for highly rated receivers.
+
+====================================================
+9. QB ATTRIBUTE IMPACT
+
+THROW ACCURACY
+
+Controls:
+
+* Ball placement
+* Lead precision
+* Miss frequency
+
+THROW POWER
+
+Controls:
+
+* Maximum distance
+* Velocity
+* Deep ball effectiveness
+
+AWARENESS
+
+Controls:
+
+* Reading coverage
+* Finding open receivers
+* Avoiding interceptions
+
+====================================================
+10. POCKET DECISION LOGIC
+
+QB should:
+
+Scan 1st read
+Scan 2nd read
+Scan 3rd read
+Checkdown
+
+If pressure arrives:
+
+Throw away
+Checkdown
+Scramble
+Take sack
+
+Do not stand frozen.
+
+Do not ignore pass rush.
+
+====================================================
+11. ELIMINATE PASSING BUGS
+
+Prevent:
+
+* Ball freezing midair
+* Ball disappearing
+* Ball overshooting map boundaries
+* Ball locking onto wrong receiver
+* Receiver stopping route unexpectedly
+* QB throwing backward accidentally
+* Infinite pass animations
+
+====================================================
+12. FINAL GAMEPLAY GOALS
+
+Result should feel like:
+
+* Wide open receivers get the ball.
+* Deep threats are recognized.
+* User aiming circle works correctly.
+* QB accuracy ratings matter.
+* Ball arcs look realistic.
+* Passing feels smooth and responsive.
+* No random overthrows.
+* No random underthrows.
+* No unfair interceptions.
+* CPU quarterbacks make smart football decisions.
+
+System must remain optimized for a 2D retro football game and must not create performance issues, lag, soft locks, hard locks, or new gameplay bugs.
