@@ -150,6 +150,7 @@ import {
   HEAD_PRESET_NAMES, BODY_TYPES, TATTOO_LOCATIONS, TATTOO_STYLES,
   APPEARANCE_TAB_LABELS,
   BIO_FAMILY, BIO_PERSONALITY, BIO_MOTIVATION, BIO_ACADEMIC, BIO_LEADERSHIP, BIO_MEDIA,
+  COSMETICS_CATALOG, COSMETIC_DEFAULTS, type CosmeticItem,
 } from "./career";
 // Phase 3 — Gridiron DNA Builder™
 import {
@@ -1344,6 +1345,7 @@ export class GameEngine {
     if (ph === "career_create")    { this.checkCareerCreateClick(x, y); return; }
     if (ph === "career_home")         { this.checkCareerHomeClick(x, y); return; }
     if (ph === "career_upgrade")        { this.checkCareerUpgradeClick(x, y); return; }
+    if (ph === "career_shop")           { this.checkCareerShopClick(x, y); return; }
     if (ph === "career_relationships") { this.checkCareerRelationshipsClick(x, y); return; }
     if (ph === "career_pregame")      { this.checkCareerPregameClick(x, y); return; }
     if (ph === "career_results")      { this.checkCareerResultsClick(x, y); return; }
@@ -2705,6 +2707,7 @@ export class GameEngine {
       case "career_slot_menu":
       case "career_home":
       case "career_upgrade":
+      case "career_shop":
       case "career_relationships":
         this.menuAnimT += dt;
         if (this.keysJP.has("Escape")) this.state.phase = "main_menu";
@@ -6576,8 +6579,15 @@ private finishPlayoffGame(winner: NFLTeam) {
     // Determine signature celebration based on the actual ball carrier
     const carrier = this.players.find((p) => p.isCarrier);
     const cname = carrier?.name ?? "";
+    // Career player equipped celebration takes priority over generic
+    const _equipped = s.activeCareer?.equippedCosmetics?.celebration;
+    const _celMap: Record<string, string> = {
+      cel_rakai: 'Rakai Dance', cel_backflip: 'Backflip Surf',
+      cel_zombie: 'Zombieland', cel_spike: 'Generic', cel_generic: 'Generic',
+    };
     if (cname.includes("J. Dart"))           s.celebrationName = "Rakai Dance";
     else if (cname.includes("C. Skattebo"))  s.celebrationName = "Backflip Surf";
+    else if (_equipped && s.careerGameActive) s.celebrationName = (_celMap[_equipped] ?? 'Generic') as typeof s.celebrationName;
     else                                      s.celebrationName = "Generic";
     s.celebrationTimer = 3.0;
     // Lock-camera target = scorer's position at the moment of the score.
@@ -8134,7 +8144,7 @@ private finishPlayoffGame(winner: NFLTeam) {
       'main_menu', 'play_now_sub', 'team_select',
       'favorite_team', 'tutorial', 'guest_warning',
       'sliders', 'player_customize',
-      'career_hub', 'career_slot_menu', 'career_create', 'career_home',
+      'career_hub', 'career_slot_menu', 'career_create', 'career_home', 'career_shop',
       'player_profile', 'practice_setup', 'practice_eval', 'minigames_menu',
       'coming_soon', 'customization_hub', 'customization_player_editor', 'customization_team_editor',
       'franchise_hub', 'franchise_standings', 'franchise_schedule',
@@ -8359,6 +8369,7 @@ private finishPlayoffGame(winner: NFLTeam) {
     else if (ph === "career_create")    this.rCareerCreate();
     else if (ph === "career_home")         this.rCareerHome();
     else if (ph === "career_upgrade")        this.rCareerUpgrade();
+    else if (ph === "career_shop")           this.rCareerShop();
     else if (ph === "career_relationships")  this.rCareerRelationships();
     else if (ph === "career_pregame")      this.rCareerPregame();
     else if (ph === "career_results")      this.rCareerResults();
@@ -20871,6 +20882,7 @@ private finishPlayoffGame(winner: NFLTeam) {
 
   private _careerSlots: (CareerSaveSlot | null)[] = Array(CAREER_SLOT_COUNT).fill(null);
   private _careerActiveSlotIdx = 0;
+  private _careerShopTabIdx = 0;  // Phase 2: active tab in the cosmetic shop
 
   // ── Keyboard text-capture for player name entry ──────────────────────────
   private doCareerCreate(_dt: number) {
@@ -24242,6 +24254,7 @@ private finishPlayoffGame(winner: NFLTeam) {
       { label: "▶  PLAY NEXT GAME", bg: "#1a4099", fg: "#fff",        w: 200 },
       { label: "⚡  SIM GAME",      bg: "#9c3a00", fg: "#ffdd88",     w: 135 },
       { label: "⬆  UPGRADE",       bg: "#1a5c9a", fg: "#88ddff",     w: 135 },
+      { label: "✦  SHOP",          bg: "#4a2a00", fg: "#ffd700",     w: 110 },
       { label: "🤝  RELATIONSHIPS", bg: "#6b3a8c", fg: "#e0b0ff",     w: 150 },
       { label: "🏋  PRACTICE",      bg: "#0d3320", fg: "#44ff88",     w: 130 },
       { label: "✎  EDIT LOOK",     bg: "rgba(110,80,160,0.32)", fg: "#d4afff", w: 140 },
@@ -24266,8 +24279,8 @@ private finishPlayoffGame(winner: NFLTeam) {
       ctx.fillText(`${career.practiceCount} session${career.practiceCount === 1 ? '' : 's'} completed`, 14 + 220 + 12, btnY2 + 56);
     }
 
-    ctx.fillStyle = "rgba(255,255,255,0.20)"; ctx.font = "10px Arial"; ctx.textAlign = "center";
-    ctx.fillText("Phase 2 will add weekly schedule, training camp, contract negotiations, attribute upgrades, and draft integration", cx, CH - 8);
+    ctx.fillStyle = "rgba(255,215,0,0.22)"; ctx.font = "10px Arial"; ctx.textAlign = "center";
+    ctx.fillText(`✦ ${(career.coins ?? 0).toLocaleString()} Coins  ·  ${(career.cosmeticsUnlocked?.length ?? 0)} cosmetics unlocked`, cx, CH - 8);
   }
 
   // ── CLICK: Career Hub ─────────────────────────────────────────────────────
@@ -25398,25 +25411,204 @@ private finishPlayoffGame(winner: NFLTeam) {
   private _getCareerUpgradeSlots() {
     const career = this.state.activeCareer!;
     const a = career.attributes;
-    // Cost increases 15% each purchase (base 100 coins)
     const baseCost = 100;
-    const purchaseCount = (career: CareerSaveSlot) => {
-      // Count how many total upgrades have been applied by comparing to base
-      const base = baseAttrForPos(career.position);
-      let count = 0;
-      (Object.keys(base) as (keyof CareerAttributes)[]).forEach(k => {
-        count += Math.max(0, (a[k] ?? base[k]!) - (base[k] ?? 0));
-      });
-      return Math.max(0, count);
-    };
-    const pc = purchaseCount(career);
+    // Count total attribute points spent (cost scales with each purchase)
+    const base = baseAttrForPos(career.position);
+    const pc = Math.max(0,
+      (Object.keys(base) as (keyof CareerAttributes)[]).reduce((n, k) =>
+        n + Math.max(0, (a[k] ?? base[k]!) - (base[k] ?? 0)), 0)
+    );
+    const cost = Math.round(baseCost * Math.pow(1.15, pc));
 
-    return [
-      { key: 'spd' as const, name: 'SPEED',     icon: '⚡', current: a.spd ?? 70, cost: Math.round(baseCost * Math.pow(1.15, pc)) },
-      { key: 'thp' as const, name: 'THROW PWR', icon: '🏈', current: a.thp ?? 65, cost: Math.round(baseCost * Math.pow(1.15, pc)) },
-      { key: 'cat' as const, name: 'CATCHING',  icon: '🧯', current: a.cat ?? 68, cost: Math.round(baseCost * Math.pow(1.15, pc)) },
-      { key: 'sta' as const, name: 'STAMINA',   icon: '💪', current: a.sta ?? 80, cost: Math.round(baseCost * Math.pow(1.15, pc)) },
-    ];
+    // Position-specific top-4 attributes — what matters most for each role
+    type Slot = { key: keyof CareerAttributes; name: string; icon: string };
+    const POS_SLOTS: Record<string, Slot[]> = {
+      QB:  [{ key:'thp', name:'THROW PWR', icon:'💪' }, { key:'tha', name:'ACCURACY',  icon:'🎯' }, { key:'awr', name:'AWARENESS', icon:'🧠' }, { key:'spd', name:'SPEED',     icon:'⚡' }],
+      RB:  [{ key:'spd', name:'SPEED',     icon:'⚡' }, { key:'agi', name:'AGILITY',   icon:'🔄' }, { key:'str', name:'STRENGTH',  icon:'💪' }, { key:'cat', name:'CATCHING',  icon:'🙌' }],
+      WR:  [{ key:'spd', name:'SPEED',     icon:'⚡' }, { key:'cat', name:'CATCHING',  icon:'🙌' }, { key:'rte', name:'ROUTE RUN', icon:'🔄' }, { key:'agi', name:'AGILITY',   icon:'🎭' }],
+      TE:  [{ key:'cat', name:'CATCHING',  icon:'🙌' }, { key:'str', name:'STRENGTH',  icon:'💪' }, { key:'rte', name:'ROUTE RUN', icon:'🔄' }, { key:'spd', name:'SPEED',     icon:'⚡' }],
+      DE:  [{ key:'str', name:'STRENGTH',  icon:'💪' }, { key:'psr', name:'PASS RUSH', icon:'🏃' }, { key:'tak', name:'TACKLE',    icon:'🛑' }, { key:'spd', name:'SPEED',     icon:'⚡' }],
+      LB:  [{ key:'tak', name:'TACKLE',    icon:'🛑' }, { key:'spd', name:'SPEED',     icon:'⚡' }, { key:'awr', name:'AWARENESS', icon:'🧠' }, { key:'str', name:'STRENGTH',  icon:'💪' }],
+      CB:  [{ key:'spd', name:'SPEED',     icon:'⚡' }, { key:'cov', name:'COVERAGE',  icon:'🛡️' }, { key:'agi', name:'AGILITY',   icon:'🔄' }, { key:'awr', name:'AWARENESS', icon:'🧠' }],
+      S:   [{ key:'spd', name:'SPEED',     icon:'⚡' }, { key:'cov', name:'COVERAGE',  icon:'🛡️' }, { key:'tak', name:'TACKLE',    icon:'🛑' }, { key:'awr', name:'AWARENESS', icon:'🧠' }],
+    };
+    const slots: Slot[] = POS_SLOTS[career.position] ?? POS_SLOTS['RB']!;
+    return slots.map(({ key, name, icon }) => ({
+      key, name, icon,
+      current: a[key] ?? 70,
+      cost,
+    }));
+  }
+
+  // ── Phase 2 — GRIDIRON SHOP ───────────────────────────────────────────────
+  private rCareerShop(): void {
+    const ctx = this.ctx, s = this.state, career = s.activeCareer;
+    if (!career) { s.phase = 'career_home'; return; }
+
+    type Cat = CosmeticItem['category'];
+    const TAB_CATS: Cat[] = ['visor', 'gloves', 'celebration', 'decal'];
+    const TAB_LABELS = ['VISOR', 'GLOVES', 'CELEBRATION', 'DECAL'];
+    const cat: Cat = TAB_CATS[this._careerShopTabIdx] ?? 'visor';
+    const items = COSMETICS_CATALOG.filter(c => c.category === cat);
+    const unlocked = career.cosmeticsUnlocked ?? [];
+    const equipped  = career.equippedCosmetics ?? {};
+    const equippedId = equipped[cat] ?? COSMETIC_DEFAULTS[cat];
+
+    // Background
+    const bg = ctx.createLinearGradient(0, 0, 0, CH);
+    bg.addColorStop(0, '#060c18'); bg.addColorStop(1, '#0a1422');
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, CW, CH);
+
+    // Header
+    ctx.fillStyle = '#ffd700'; ctx.font = 'bold 26px "Arial Black"'; ctx.textAlign = 'center';
+    ctx.fillText('✦  GRIDIRON SHOP', CW / 2, 36);
+    ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.font = 'bold 13px Arial';
+    ctx.fillText(`✦ ${(career.coins ?? 0).toLocaleString()} COINS`, CW / 2, 58);
+
+    // Tab buttons
+    const tabW = 172, tabH = 34, tabGap = 8;
+    const tabTotalW = TAB_CATS.length * tabW + (TAB_CATS.length - 1) * tabGap;
+    const tabStartX = (CW - tabTotalW) / 2;
+    const tabY = 70;
+    TAB_LABELS.forEach((lbl, i) => {
+      const tx = tabStartX + i * (tabW + tabGap);
+      const active = i === this._careerShopTabIdx;
+      ctx.fillStyle = active ? '#d4af37' : 'rgba(255,255,255,0.07)';
+      ctx.beginPath(); ctx.roundRect(tx, tabY, tabW, tabH, 6); ctx.fill();
+      if (!active) { ctx.strokeStyle = 'rgba(255,255,255,0.12)'; ctx.lineWidth = 1; ctx.stroke(); }
+      ctx.fillStyle = active ? '#000' : 'rgba(255,255,255,0.5)';
+      ctx.font = active ? 'bold 11px "Arial Black"' : 'bold 10px Arial';
+      ctx.textAlign = 'center';
+      ctx.fillText(lbl, tx + tabW / 2, tabY + 22);
+    });
+
+    // Item grid — 5 across
+    const COLS = 5, cW = 166, cH = 150, gGap = 9;
+    const gridW = COLS * cW + (COLS - 1) * gGap;
+    const gX = (CW - gridW) / 2;
+    const gY = tabY + tabH + 14;
+
+    items.forEach((item, i) => {
+      const col = i % COLS, row = Math.floor(i / COLS);
+      const ix = gX + col * (cW + gGap);
+      const iy = gY + row * (cH + 10);
+
+      const isOwned   = item.cost === 0 || unlocked.includes(item.id);
+      const isEq      = item.id === equippedId;
+      const canAfford = (career.coins ?? 0) >= item.cost;
+      const hover     = this.mouse.x > ix && this.mouse.x < ix + cW &&
+                        this.mouse.y > iy && this.mouse.y < iy + cH;
+
+      // Card
+      ctx.fillStyle = isEq     ? 'rgba(212,175,55,0.20)' :
+                      (hover && (isOwned || canAfford)) ? 'rgba(255,255,255,0.09)' :
+                      'rgba(255,255,255,0.04)';
+      ctx.beginPath(); ctx.roundRect(ix, iy, cW, cH, 8); ctx.fill();
+      ctx.strokeStyle = isEq ? '#d4af37' : isOwned ? 'rgba(255,255,255,0.14)' : 'rgba(255,255,255,0.05)';
+      ctx.lineWidth = isEq ? 1.5 : 1; ctx.stroke();
+
+      // Color swatch OR emoji
+      if (item.color) {
+        ctx.fillStyle = item.color;
+        ctx.beginPath(); ctx.roundRect(ix + cW / 2 - 26, iy + 10, 52, 30, 5); ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.18)'; ctx.lineWidth = 1; ctx.stroke();
+      } else {
+        ctx.font = '26px Arial'; ctx.textAlign = 'center';
+        ctx.fillText(item.emoji ?? '', ix + cW / 2, iy + 38);
+      }
+
+      // Name
+      ctx.fillStyle = isOwned ? '#fff' : 'rgba(255,255,255,0.4)';
+      ctx.font = 'bold 10px "Arial Black"'; ctx.textAlign = 'center';
+      ctx.fillText(item.name, ix + cW / 2, iy + 54);
+
+      // Description (single line, clipped)
+      ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.font = '8px Arial';
+      const desc = item.description.length > 28 ? item.description.slice(0, 26) + '…' : item.description;
+      ctx.fillText(desc, ix + cW / 2, iy + 68);
+
+      // Rating bar (for visor/gloves — visual distinction)
+      if (item.category === 'visor' || item.category === 'gloves') {
+        const rarityW = Math.round((item.cost / 220) * (cW - 24));
+        ctx.fillStyle = 'rgba(255,255,255,0.08)'; ctx.fillRect(ix + 12, iy + 76, cW - 24, 4);
+        ctx.fillStyle = isOwned ? '#d4af37' : 'rgba(255,255,255,0.2)';
+        ctx.fillRect(ix + 12, iy + 76, rarityW, 4);
+      }
+
+      // Status badge
+      const badgeY = iy + cH - 18;
+      if (isEq) {
+        ctx.fillStyle = '#d4af37'; ctx.font = 'bold 10px "Arial Black"'; ctx.textAlign = 'center';
+        ctx.fillText('✓  EQUIPPED', ix + cW / 2, badgeY);
+      } else if (isOwned) {
+        ctx.fillStyle = '#44cc88'; ctx.font = 'bold 9px Arial';
+        ctx.fillText('OWNED  •  TAP TO EQUIP', ix + cW / 2, badgeY);
+      } else {
+        ctx.fillStyle = canAfford ? '#44ff88' : '#ff5555'; ctx.font = 'bold 10px Arial';
+        ctx.fillText(canAfford ? `✦ ${item.cost}  –  BUY` : `✦ ${item.cost}  COINS`, ix + cW / 2, badgeY);
+      }
+    });
+
+    // Footer hint
+    ctx.fillStyle = 'rgba(255,255,255,0.2)'; ctx.font = '9px Arial'; ctx.textAlign = 'center';
+    ctx.fillText('Cosmetics are visual only — buy once, equip anytime', CW / 2, CH - 12);
+
+    this.drawBackButton('◄ BACK TO CAREER');
+  }
+
+  private checkCareerShopClick(mx: number, my: number): void {
+    const s = this.state, career = s.activeCareer;
+    if (!career) { s.phase = 'career_home'; return; }
+
+    // Back button
+    if (mx > 30 && mx < 190 && my > CH - 70 && my < CH - 22) {
+      s.phase = 'career_home'; return;
+    }
+
+    type Cat = CosmeticItem['category'];
+    const TAB_CATS: Cat[] = ['visor', 'gloves', 'celebration', 'decal'];
+
+    // Tab click
+    const tabW = 172, tabH = 34, tabGap = 8;
+    const tabTotalW = TAB_CATS.length * tabW + (TAB_CATS.length - 1) * tabGap;
+    const tabStartX = (CW - tabTotalW) / 2;
+    const tabY = 70;
+    for (let i = 0; i < TAB_CATS.length; i++) {
+      const tx = tabStartX + i * (tabW + tabGap);
+      if (mx > tx && mx < tx + tabW && my > tabY && my < tabY + tabH) {
+        this._careerShopTabIdx = i; return;
+      }
+    }
+
+    // Item grid click
+    const cat: Cat = TAB_CATS[this._careerShopTabIdx] ?? 'visor';
+    const items = COSMETICS_CATALOG.filter(c => c.category === cat);
+    const COLS = 5, cW = 166, cH = 150, gGap = 9;
+    const gridW = COLS * cW + (COLS - 1) * gGap;
+    const gX = (CW - gridW) / 2;
+    const gY = tabY + tabH + 14;
+
+    const unlocked = career.cosmeticsUnlocked ?? [];
+    const equipped  = career.equippedCosmetics ?? {};
+
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i]!;
+      const col = i % COLS, row = Math.floor(i / COLS);
+      const ix = gX + col * (cW + gGap);
+      const iy = gY + row * (cH + 10);
+      if (mx > ix && mx < ix + cW && my > iy && my < iy + cH) {
+        const isOwned = item.cost === 0 || unlocked.includes(item.id);
+        if (isOwned) {
+          career.equippedCosmetics = { ...equipped, [cat]: item.id };
+        } else if ((career.coins ?? 0) >= item.cost) {
+          career.coins -= item.cost;
+          career.cosmeticsUnlocked = [...unlocked, item.id];
+          career.equippedCosmetics = { ...equipped, [cat]: item.id };
+        }
+        this._careerSlots = writeCareerSlot(this._careerActiveSlotIdx, career);
+        return;
+      }
+    }
   }
 
   private rCareerRelationships() {
@@ -25512,7 +25704,15 @@ private finishPlayoffGame(winner: NFLTeam) {
     }
     bX += 147;
 
-    // 4. RELATIONSHIPS
+    // 4. SHOP (Phase 2 — Cosmetic Shop)
+    if (mx > bX && mx < bX + 110 && my > btnY2 && my < btnY2 + 42) {
+      this._careerShopTabIdx = 0;
+      s.phase = "career_shop";
+      return;
+    }
+    bX += 122;
+
+    // 5. RELATIONSHIPS
     if (mx > bX && mx < bX + 150 && my > btnY2 && my < btnY2 + 42) {
       s.phase = "career_relationships";
       return;

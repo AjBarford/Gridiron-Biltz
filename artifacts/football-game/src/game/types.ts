@@ -354,7 +354,7 @@ export type GamePhase =
   // Player profile overlay
   | 'player_profile'
   // Career Mode phases
-  | 'career_hub' | 'career_slot_menu' | 'career_create' | 'career_home'| 'career_upgrade' | 'career_relationships'
+  | 'career_hub' | 'career_slot_menu' | 'career_create' | 'career_home'| 'career_upgrade' | 'career_shop' | 'career_relationships'
   // Customization Phase 4
   | 'customization_coach_editor'
   // Customization Phase 5 — Roster Saves & Roster Select

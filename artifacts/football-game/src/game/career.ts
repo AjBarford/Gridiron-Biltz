@@ -44,6 +44,53 @@ export const CAREER_ARCHETYPES: Record<string, string[]> = {
   P:    ['Directional Punter', 'Distance Punter'],
 };
 
+// ── Phase 2: Cosmetic Shop ────────────────────────────────────────────────────
+
+export interface CosmeticItem {
+  id:          string;
+  name:        string;
+  category:    'visor' | 'gloves' | 'celebration' | 'decal';
+  cost:        number;      // 0 = default / free
+  description: string;
+  color?:      string;      // hex swatch for preview
+  emoji?:      string;
+}
+
+export const COSMETICS_CATALOG: CosmeticItem[] = [
+  // ── Visor ────────────────────────────────────────────────────────────────
+  { id: 'visor_clear',   name: 'Clear',         category: 'visor',       cost: 0,   description: 'Standard clear visor',           color: '#ffffff22', emoji: '🪟' },
+  { id: 'visor_gold',    name: 'Gold Tint',     category: 'visor',       cost: 80,  description: 'Gold reflective visor',           color: '#ffd70088', emoji: '✨' },
+  { id: 'visor_blue',    name: 'Ice Blue',      category: 'visor',       cost: 80,  description: 'Cool blue shield visor',          color: '#44aaff77', emoji: '❄️' },
+  { id: 'visor_smoke',   name: 'Smoke',         category: 'visor',       cost: 100, description: 'Dark stealth visor',              color: '#22222299', emoji: '🌑' },
+  { id: 'visor_holo',    name: 'Holographic',   category: 'visor',       cost: 220, description: 'Rainbow iridescent finish',       color: '#cc44ff77', emoji: '🌈' },
+  // ── Gloves ───────────────────────────────────────────────────────────────
+  { id: 'gloves_team',   name: 'Team Colors',   category: 'gloves',      cost: 0,   description: "Your team's signature gloves",   color: '',          emoji: '🧤' },
+  { id: 'gloves_black',  name: 'All Black',     category: 'gloves',      cost: 60,  description: 'Stealth matte black gloves',      color: '#1a1a1a',   emoji: '🖤' },
+  { id: 'gloves_gold',   name: 'Gold Rush',     category: 'gloves',      cost: 100, description: 'Championship gold gloves',        color: '#ffd700',   emoji: '⚡' },
+  { id: 'gloves_chrome', name: 'Chrome',        category: 'gloves',      cost: 160, description: 'Mirror-finish chrome gloves',     color: '#b0c4de',   emoji: '💿' },
+  { id: 'gloves_fire',   name: 'Inferno',       category: 'gloves',      cost: 200, description: 'Flame-pattern elite gloves',      color: '#ff4400',   emoji: '🔥' },
+  // ── Celebrations ─────────────────────────────────────────────────────────
+  { id: 'cel_generic',   name: 'Standard',      category: 'celebration', cost: 0,   description: 'Default end zone gesture',        emoji: '🙌' },
+  { id: 'cel_spike',     name: 'Ball Spike',    category: 'celebration', cost: 80,  description: 'Spike it hard — crowd erupts',    emoji: '⬇️' },
+  { id: 'cel_rakai',     name: 'Rakai Dance',   category: 'celebration', cost: 120, description: "J. Dart's signature move",         emoji: '🕺' },
+  { id: 'cel_backflip',  name: 'Backflip Surf', category: 'celebration', cost: 120, description: "Skattebo's acrobatic flip",        emoji: '🤸' },
+  { id: 'cel_zombie',    name: 'Zombieland',    category: 'celebration', cost: 160, description: 'Full team zombie walk',            emoji: '🧟' },
+  // ── Helmet Decals ─────────────────────────────────────────────────────────
+  { id: 'decal_none',    name: 'None',          category: 'decal',       cost: 0,   description: 'Clean helmet, no decal',          emoji: '⚪' },
+  { id: 'decal_star',    name: '★ Gold Star',   category: 'decal',       cost: 70,  description: 'Classic gold star award decal',   color: '#ffd700', emoji: '⭐' },
+  { id: 'decal_diamond', name: '◈ Diamond',     category: 'decal',       cost: 110, description: 'Diamond elite achievement',        color: '#88eeff', emoji: '💎' },
+  { id: 'decal_flame',   name: '🔥 Flame',      category: 'decal',       cost: 130, description: 'Fire decal for playmakers',        color: '#ff6600', emoji: '🔥' },
+  { id: 'decal_crown',   name: '♛ Crown',       category: 'decal',       cost: 210, description: 'Crown for true legends only',      color: '#ffd700', emoji: '👑' },
+];
+
+/** Default equipped cosmetic ID per category (free / always-unlocked). */
+export const COSMETIC_DEFAULTS: Record<CosmeticItem['category'], string> = {
+  visor:       'visor_clear',
+  gloves:      'gloves_team',
+  celebration: 'cel_generic',
+  decal:       'decal_none',
+};
+
 // ── Grouped position lists (Phase 2 creation wizard) ─────────────────────────
 export const CAREER_POSITION_GROUPS: Record<'offense' | 'defense' | 'special', string[]> = {
   offense: ['QB', 'RB', 'WR', 'TE', 'OT', 'G', 'C'],
@@ -237,10 +284,17 @@ export interface CareerSaveSlot {
   xp: number;
   xpToNext: number;
   coins: number;          // ← Phase 1: Gridiron Coins (earned from games, spent on upgrades)
-  // ── Phase 2+ hooks (reserved for future expansion) ──
+  // ── Phase 2: Cosmetic Shop ───────────────────────────────────────────────
+  cosmeticsUnlocked?: string[];        // IDs of purchased cosmetic items
+  equippedCosmetics?: {                // one active item per category
+    visor?:       string;
+    gloves?:      string;
+    celebration?: string;
+    decal?:       string;
+  };
+  // ── Phase 3+ hooks (reserved for future expansion) ──
   // coinsPurchased?: number;   // real-money coin packs (Phase 4 — online store)
   // coinMultiplier?: number;   // premium subscription boost (Phase 4)
-  // cosmeticsUnlocked?: string[]; // helmet/jersey/glove cosmetic IDs (Phase 2)
   // trainingBoosts?: Record<string, number>; // temporary stat boosts from drills (Phase 3)
   // equipmentSlots?: { helmet?: string; gloves?: string; cleats?: string; } // gear with OVR mods (Phase 3)
   attributes: CareerAttributes;
@@ -772,6 +826,8 @@ export function createCareerSlot(
     xp: 0,
     xpToNext: 1000,
     coins: 0,
+    cosmeticsUnlocked: [],
+    equippedCosmetics: {},
     attributes,
     seasonStats: [],
     awards: [],
