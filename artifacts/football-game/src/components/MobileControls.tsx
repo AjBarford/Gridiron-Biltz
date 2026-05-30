@@ -61,7 +61,18 @@ export default function MobileControls({ engine, canvasRef, isTouchDevice }: Pro
       const p   = engine?.getPhase()          ?? 'landing';
       const sc  = engine?.getShowControls()   ?? true;
       const uoo = engine?.getUserOnOffense()  ?? false;
-      if (p   !== lastPhase) { lastPhase = p;   setPhase(p);       }
+      if (p !== lastPhase) {
+        lastPhase = p;
+        setPhase(p);
+        // Reset joystick to centre whenever a new play starts (play_call → pre_snap/live).
+        // This prevents a stuck thumb after play selection.
+        if (p === 'pre_snap' || p === 'live') {
+          setJoyPos({ x: 0, y: 0 });
+          joyTouchId.current = null;
+          for (const k of activeJoyKeys.current) engine?.injectKeyUp(k);
+          activeJoyKeys.current.clear();
+        }
+      }
       if (sc  !== lastShow)  { lastShow  = sc;  setShow(sc);       }
       if (uoo !== lastUOO)   { lastUOO   = uoo; setUserOnOff(uoo); }
       rafId = requestAnimationFrame(poll);

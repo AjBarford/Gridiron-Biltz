@@ -1,0 +1,332 @@
+PHASE: CPU OFFENSE SNAP SYSTEM + CAREER MODE FREEZE FIX + PLAYER LOCK OVERHAUL
+
+CRITICAL REQUIREMENT:
+Do NOT patch the existing CPU offensive pre-snap system. Replace it completely with a new CPU-controlled snap system that behaves similarly to modern football games such as Madden, NCAA Football, and other sports games.
+
+====================================================
+
+1. CPU OFFENSE SNAP SYSTEM REBUILD
+    ====================================================
+
+Problem:
+When the user selects a defensive play, the CPU offense enters a long idle state where players stand around and nothing happens. It feels frozen and the user can only switch players while waiting for the snap.
+
+Required Fix:
+
+* Remove all unnecessary CPU pre-snap delays.
+* After the user selects a defensive play:
+    * Break huddle immediately.
+    * CPU offense lines up.
+    * CPU performs a realistic snap countdown.
+    * Ball snaps automatically.
+
+Target timing:
+
+* Hurry-up offense:
+    0 - 2.0 seconds
+* Normal offense:
+    0 - 4.0 seconds
+* Goal line offense:
+    5 - 3.0 seconds
+* No situation should exceed 5 seconds.
+
+CPU should never remain indefinitely at the line of scrimmage.
+
+Create a CPU Snap State Machine:
+
+PRE_SNAP_BREAK_HUDDLE
+→ PRE_SNAP_ALIGN
+→ PRE_SNAP_READ_DEFENSE
+→ SNAP_BALL
+→ PLAY_RUNNING
+
+Every state must have a timeout safeguard.
+
+If a state exceeds its timer:
+
+Force transition to SNAP_BALL.
+
+This guarantees no freeze-offs.
+
+====================================================
+2. CPU OFFENSIVE AI IMPROVEMENTS
+
+CPU quarterback should:
+
+* Read defensive shell.
+* Identify blitzes.
+* Adjust cadence speed.
+* Occasionally hard count.
+* Occasionally audible.
+* Recognize clock situations.
+* Recognize 2-minute drill situations.
+* Recognize end-of-half situations.
+* Recognize goal-line situations.
+
+CPU decision making:
+
+If defense blitzes:
+
+* Faster snap chance increases.
+
+If clock running down:
+
+* Faster snap chance increases.
+
+If trailing late:
+
+* Faster snap chance increases.
+
+If leading comfortably:
+
+* More normal pace.
+
+====================================================
+3. CAREER MODE KICKOFF FREEZE BUG
+
+Current Bug:
+
+After kickoff in Career Mode:
+
+* No players appear.
+* Only football remains.
+* Game becomes stuck.
+
+Fix:
+
+After every kickoff:
+
+Verify:
+
+* Offense spawned.
+* Defense spawned.
+* Ball carrier assigned.
+* Possession assigned.
+* Camera target assigned.
+* Career player assigned.
+
+Create validation checks:
+
+if offensePlayers.length == 0
+emergencyRespawn()
+
+if defensePlayers.length == 0
+emergencyRespawn()
+
+if ballCarrier == null
+assignBallCarrier()
+
+if possessionTeam == null
+restorePossession()
+
+Never allow kickoff sequence to finish until all required entities exist.
+
+====================================================
+4. PLAYER LOCK SYSTEM COMPLETE REBUILD
+
+Current Problems:
+
+* User controls wrong player.
+* User controls random positions.
+* Defense does not properly simulate.
+* Offense does not properly simulate.
+* Career immersion breaks.
+
+Required System:
+
+Quarterback:
+
+* Control QB only.
+
+Running Back:
+
+* Control RB only.
+
+Wide Receiver:
+
+* Control selected WR only.
+
+Tight End:
+
+* Control TE only.
+
+Offensive Line:
+
+* Control assigned OL only.
+
+Defensive Line:
+
+* Control assigned DL only.
+
+Linebacker:
+
+* Control assigned LB only.
+
+Cornerback:
+
+* Control assigned CB only.
+
+Safety:
+
+* Control assigned Safety only.
+
+Kicker:
+
+* Control kicker only.
+
+Punter:
+
+* Control punter only.
+
+====================================================
+5. CAREER MODE AUTO-SIM ENGINE
+
+When user is NOT participating in current play:
+
+Automatically simulate.
+
+Examples:
+
+QB Career:
+
+* Sim defense.
+* Enter field only for offensive drives.
+
+WR Career:
+
+* Sim defense.
+* Sim running plays where WR not targeted if desired.
+* Enter when active.
+
+CB Career:
+
+* Sim offense.
+* Enter only on defense.
+
+Kicker Career:
+
+* Sim until kick situations.
+
+Punter Career:
+
+* Sim until punt situations.
+
+No blank screens.
+No frozen screens.
+No waiting loops.
+
+Always transition:
+
+SIMULATION
+→ PLAY START
+→ USER CONTROL
+→ PLAY END
+→ SIMULATION
+
+====================================================
+6. FIRST AND GOAL LOGIC FIX
+
+Current Bug:
+
+Game sometimes displays:
+“1st & Goal”
+
+When offense is nowhere near goal line.
+
+Fix:
+
+Only display:
+
+1st & Goal
+2nd & Goal
+3rd & Goal
+4th & Goal
+
+When:
+
+distanceToEndZone <= firstDownDistance
+
+Examples:
+
+Opponent 8-yard line:
+Correct:
+1st & Goal
+
+Opponent 50-yard line:
+Correct:
+1st & 10
+
+Opponent 35-yard line:
+Correct:
+1st & 10
+
+Never display Goal-To-Go unless a first down would result in a touchdown.
+
+====================================================
+7. UNIVERSAL FREEZE PROTECTION
+
+Add watchdog system:
+
+Every game state tracks time.
+
+Examples:
+
+PRE_SNAP
+PLAY_RUNNING
+POST_PLAY
+KICKOFF
+PUNT
+FIELD_GOAL
+SIMULATION
+CAREER_MODE
+
+If any state exceeds its maximum allowed duration:
+
+Automatically recover.
+
+Example:
+
+if stateTimer > maxStateDuration
+{
+logError();
+recoverState();
+}
+
+This prevents every known freeze-off.
+
+====================================================
+8. IMPORTANT RESTRICTION
+
+The new snap system ONLY applies when CPU controls the offense.
+
+User-controlled offense must keep its existing pre-snap system.
+
+User offense:
+
+* Unchanged.
+
+CPU offense:
+
+* Uses new automatic snap system.
+
+Do not alter user offensive controls.
+
+====================================================
+9. TESTING REQUIREMENTS
+
+Before completion run automated tests:
+
+* CPU offense snaps correctly.
+* No pre-snap freeze.
+* Goal line logic correct.
+* Kickoff transitions correct.
+* Career mode transitions correct.
+* Player lock positions correct.
+* Sim engine enters and exits correctly.
+* No empty field situations.
+* No ball-only situations.
+* No infinite loops.
+* No soft locks.
+* No hard locks.
+
+Code must compile cleanly and integrate with existing systems without creating new bugs.
