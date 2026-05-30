@@ -4916,9 +4916,11 @@ private finishPlayoffGame(winner: NFLTeam) {
     const s = this.state;
     const los = s.lineOfScrimmage;
 
-    // False Start — offensive player crosses LOS before snap
+    // False Start — offensive player illegally crosses LOS into defensive territory before snap.
+    // Offense attacks RIGHT, so the LOS is to their left. A false start means a player
+    // moved forward (rightward) past the LOS. Only non-linemen can trigger this.
     const offenseCrossed = this.players.some(p =>
-      p.isOffense && Math.abs(p.x - los) > 2 && !['OL', 'C', 'LG', 'RG', 'LT', 'RT'].includes(p.role),
+      p.isOffense && p.x > los + 2 && !['OL', 'C', 'LG', 'RG', 'LT', 'RT'].includes(p.role),
     );
     if (offenseCrossed && s.falseStartTimer <= 0) {
       s.falseStartTimer = 1.0;
@@ -4977,7 +4979,9 @@ private finishPlayoffGame(winner: NFLTeam) {
     s.playClock = 25;
     s.delayOfGameFlag = false;
     s.offsideWarningTimer = 0;
-    s.falseStartTimer = 0;
+    // NOTE: do NOT reset falseStartTimer here — it was set to 1.0 by the
+    // penalty trigger and must count down naturally to prevent an infinite
+    // false-start loop on the very next frame.
     s.hotRoutes.clear();
     s.preSnapAdjustments.clear();
   }
