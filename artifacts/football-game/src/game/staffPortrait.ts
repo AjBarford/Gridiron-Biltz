@@ -3,12 +3,55 @@
  * Tecmo Bowl / NES Madden style: hard pixel edges, limited palette, no AA.
  * Pure render function — takes an appearance object + canvas position/size,
  * draws a 32×40 pixel-grid portrait scaled to fit.
+ *
+ * faceIdx 8+ = image-based presets (pixel-art photo portraits).
+ * The images are preloaded at module init; the render falls back to a
+ * styled placeholder while the asset is still loading.
  */
 
 import {
   type StaffAppearance,
   staffAppearanceWithDefaults,
 } from "./staffProfile";
+
+// ─── Image-based face presets (faceIdx ≥ 8) ────────────────────────────────
+const _faceImgs: Record<number, HTMLImageElement> = {};
+
+function _loadFaceImg(idx: number, src: string): void {
+  if (_faceImgs[idx]) return;
+  const img = new Image();
+  img.src = src;
+  _faceImgs[idx] = img;
+}
+
+// Face 8 — "Bald Goatee Coach" pixel-art portrait
+_loadFaceImg(8, '/portraits/bald-goatee.jpeg');
+
+/** Draw an image-based portrait, pixel-perfect, no smoothing. */
+function _drawImgPortrait(
+  ctx: CanvasRenderingContext2D,
+  x: number, y: number, w: number, h: number,
+  faceIdx: number,
+  opts: { showFrame?: boolean },
+): boolean {
+  const img = _faceImgs[faceIdx];
+  if (!img?.complete || img.naturalWidth === 0) return false;   // still loading
+  const prev = ctx.imageSmoothingEnabled;
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(img, x, y, w, h);
+  ctx.imageSmoothingEnabled = prev;
+  if (opts.showFrame !== false) {
+    ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(Math.round(x) + 0.5, Math.round(y) + 0.5, Math.round(w) - 1, Math.round(h) - 1);
+  }
+  return true;
+}
+
+/** Expose so GameEngine can check if a faceIdx has an image-based preset. */
+export function isFaceImgPreset(faceIdx: number): boolean {
+  return faceIdx >= 8;
+}
 
 // ─── Palettes (hex) ─────────────────────────────────────────────────────
 const SKIN: readonly string[] = [
@@ -45,6 +88,26 @@ export function drawStaffPortrait(
   opts: { showFrame?: boolean } = {},
 ): void {
   const a = staffAppearanceWithDefaults(appearance);
+
+  // faceIdx 8+ → image-based preset; skip procedural rendering entirely.
+  if (a.faceIdx >= 8) {
+    if (_drawImgPortrait(ctx, x, y, w, h, a.faceIdx, opts)) return;
+    // Image still loading — draw a styled placeholder
+    ctx.fillStyle = '#1a2538';
+    ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = 'rgba(255,255,255,0.12)';
+    ctx.font = `bold ${Math.round(w * 0.22)}px "Courier New",monospace`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('···', x + w / 2, y + h / 2);
+    ctx.textBaseline = 'alphabetic';
+    if (opts.showFrame !== false) {
+      ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(Math.round(x) + 0.5, Math.round(y) + 0.5, Math.round(w) - 1, Math.round(h) - 1);
+    }
+    return;
+  }
   const GW = 32, GH = 40;
   const px = w / GW, py = h / GH;
   const prevSmooth = ctx.imageSmoothingEnabled;
