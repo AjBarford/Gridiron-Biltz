@@ -6,7 +6,7 @@ export const TEAMS: NFLTeam[] = [
   { name: 'Buffalo Gaurdians', tier:'Pro',      city: 'Buffalo',       abbr: 'BUF', primary: '#00338D', secondary: '#C60C30', textColor: '#ffffff',
     roster: {
       QB: [{ num:17, name:'J. Allen',   style:'Cannon Arm' }],
-      RB: [{ num: 4, name:'J. Cook' }],
+      RB: [{ num: 4, name:'James Cook' }],
       WR: [{ num:14, name:'K. Coleman' }, { num:11, name:'C. Samuel' }],
     } },
   { name: 'Miami D',   tier:'Pro',      city: 'Miami',         abbr: 'MIA', primary: '#008E97', secondary: '#FC4C02', textColor: '#ffffff',
@@ -15,23 +15,27 @@ export const TEAMS: NFLTeam[] = [
     roster: { QB:[{num:10,name:'D. Maye'}], RB:[{num:38,name:'R. Stevenson'}] } },
   { name: 'New York J',   tier:'Pro',   city: 'New York',      abbr: 'NYJ', primary: '#125740', secondary: '#ffffff', textColor: '#ffffff',
     roster: {
-      QB:[{num:7,name:'G. Smith',style:'Scrambler'}],
+      QB:[{num:7,name:'Gino Smith',style:'Scrambler'}],
       RB:[{num:32,name:'B. Hall'}],
-      WR:[{num:17,name:'G. Wilson'}],
+      WR:[{num:17,name:'Garret Wilson'}],
       LB:[{num:56,name:'D. Davis'}],
-      S: [{num:8, name:'J. Holland',style:'Tank'}],
+      S: [{num:29, name:'Minkah Fitzpatrick',style:'Tank'}],
     } },
   // AFC North
   { name: 'Baltimore R',  tier:'Pro',   city: 'Baltimore',     abbr: 'BAL', primary: '#241773', secondary: '#9E7C0C', textColor: '#ffffff',
-    roster: { QB:[{num:8,name:'L. Jackson',style:'Scrambler'}], RB:[{num:22,name:'T. Hickerson',style:'Tank'},{num:22,name:'D. Henry',style:'Tank'}] } },
+    roster: {
+      QB:[{num:8,name:'L. Jackson',style:'Scrambler'}], RB:[{num:22,name:'T. Hickerson',style:'Tank'},{num:22,name:'D. Henry',style:'Tank'}],
+      WR:[{num:11,name:'Zay Flowers'}],
+  } },
   { name: 'Cincinnati B',  tier:'Pro',  city: 'Cincinnati',    abbr: 'CIN', primary: '#FB4F14', secondary: '#000000', textColor: '#ffffff',
     roster: {
-      QB:[{num:9,name:'J. Burrow',style:'Cannon Arm'}],
+      QB:[{num:9,name:'Joe Burrow',style:'Cannon Arm'}],
+      RB:[{num:26,name:'Chase Brown'}],
       WR:[{num:1,name:'J. Chase'},{num:85,name:'T. Higgins'}],
-      DL:[{num:97,name:'D. Lawrence',style:'Tank'}],
+      DL:[{num:97,name:'Dexter Lawrence',style:'Tank'}],
     } },
   { name: 'Cleveland B',  tier:'Pro',   city: 'Cleveland',     abbr: 'CLE', primary: '#311D00', secondary: '#FF3C00', textColor: '#ffffff',
-    roster: { QB:[{num:17,name:'D. Watson'}], DL:[{num:95,name:'M. Garrett',style:'Tank'}] } },
+    roster: { QB:[{num:2, name:'Shedeur Sanders'},{num:17,name:'D. Watson'}], DL:[{num:95,name:'M. Garrett',style:'Tank'}] } },
   { name: 'Pittsburgh S', tier:'Pro',   city: 'Pittsburgh',    abbr: 'PIT', primary: '#FFB612', secondary: '#101820', textColor: '#000000',
     roster: {
       QB:[{num:8,name:'Aaron Rivers',age:42}],

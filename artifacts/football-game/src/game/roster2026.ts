@@ -310,7 +310,7 @@ export const ROSTER_DB_2026: Record<string, TeamRoster2026> = {
       // ==================== WIDE RECEIVERS ====================
       {
         num: 2,
-        name: "Devin Moore",
+        name: 'Devin Moore',
         pos: "WR",
         ovr: 86,
         arch: "Possession",

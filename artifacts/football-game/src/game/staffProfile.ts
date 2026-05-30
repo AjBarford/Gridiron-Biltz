@@ -54,7 +54,12 @@ export type ControlLevel =
 
 export type BodyType = 'lean' | 'average' | 'stocky' | 'large';
 export type ClothingStyle = 'sideline_suit' | 'hoodie' | 'polo' | 'formal' | 'tracksuit';
-export type FacialHair = 'none' | 'goatee' | 'beard' | 'mustache' | 'stubble';
+export type FacialHair =
+  | 'none' | 'stubble' | 'light_stubble'
+  | 'mustache' | 'pencil_stache'
+  | 'goatee' | 'anchor_beard' | 'fu_manchu'
+  | 'beard' | 'boxed_beard' | 'veteran_beard'
+  | 'chinstrap';
 
 // ─── v3B Advanced Appearance ────────────────────────────────────────────
 export type HairColor    = 'black' | 'brown' | 'blonde' | 'red' | 'auburn' | 'gray' | 'white' | 'bald';
@@ -208,8 +213,11 @@ export const CLOTHING_LABEL: Record<ClothingStyle, string> = {
 };
 
 export const FACIAL_HAIR_LABEL: Record<FacialHair, string> = {
-  none: 'Clean Shaven', goatee: 'Goatee', beard: 'Full Beard',
-  mustache: 'Mustache', stubble: 'Stubble',
+  none: 'Clean Shaven', stubble: 'Stubble', light_stubble: 'Light Stubble',
+  mustache: 'Mustache', pencil_stache: 'Pencil Mustache',
+  goatee: 'Goatee', anchor_beard: 'Anchor Beard', fu_manchu: 'Fu Manchu',
+  beard: 'Full Beard', boxed_beard: 'Boxed Beard', veteran_beard: 'Veteran Beard',
+  chinstrap: 'Chin Strap',
 };
 
 // ─── v3B Advanced Appearance labels ─────────────────────────────────────
@@ -407,7 +415,11 @@ export const CLOTHING_STYLES: ClothingStyle[] = [
   'sideline_suit', 'hoodie', 'polo', 'formal', 'tracksuit',
 ];
 export const FACIAL_HAIRS: FacialHair[] = [
-  'none', 'goatee', 'beard', 'mustache', 'stubble',
+  'none', 'stubble', 'light_stubble',
+  'mustache', 'pencil_stache',
+  'goatee', 'anchor_beard', 'fu_manchu',
+  'beard', 'boxed_beard', 'veteran_beard',
+  'chinstrap',
 ];
 
 /** Wrap-around cycler — used by all wizard "◀ X ▶" rows. */

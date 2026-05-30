@@ -145,16 +145,44 @@ export function drawStaffPortrait(
     fill(15, 31, 2, 1, '#1a1a1a'); fill(14, 33, 5, 1, '#1a1a1a');
   }
 
-  // ─── Head (oval-ish blocky) ───────────────────────────────────────────
-  // Top arc
-  fill(10, 7, 12, 1, skin);
-  fill(9, 8, 14, 1, skin);
-  fill(8, 9, 16, 19, skin);
-  // Slight shadows on temples
-  fill(8, 22, 1, 4, darken(skin));
-  fill(23, 22, 1, 4, darken(skin));
-  // Chin
-  fill(11, 28, 10, 1, skin);
+  // ─── Head shape varies by faceIdx ────────────────────────────────────
+  // 0=Default, 1=Sharp, 2=Strong Jaw, 3=Round, 4=Veteran, 5=Athletic, 6=Fierce, 7=Classic
+  switch (a.faceIdx) {
+    case 1: // Sharp — narrower, angular chin
+      fill(11,7,10,1,skin); fill(10,8,12,1,skin);
+      fill(9,9,14,16,skin); fill(10,25,12,2,skin); fill(12,27,8,1,skin);
+      fill(9,22,1,4,darken(skin)); fill(22,22,1,4,darken(skin)); break;
+    case 2: // Strong Jaw — wide prominent jaw
+      fill(10,7,12,1,skin); fill(9,8,14,1,skin);
+      fill(8,9,16,14,skin); fill(7,20,18,8,skin); fill(8,28,16,1,skin);
+      fill(8,22,1,4,darken(skin)); fill(23,22,1,4,darken(skin)); break;
+    case 3: // Round — wider, rounder face
+      fill(9,7,14,1,skin); fill(8,8,16,1,skin);
+      fill(7,9,18,19,skin); fill(8,28,16,1,skin);
+      fill(7,22,1,4,darken(skin)); fill(24,22,1,4,darken(skin)); break;
+    case 4: // Veteran — standard + age/character lines
+      fill(10,7,12,1,skin); fill(9,8,14,1,skin);
+      fill(8,9,16,19,skin); fill(11,28,10,1,skin);
+      fill(8,22,1,4,darken(skin)); fill(23,22,1,4,darken(skin));
+      fill(9,18,2,1,darken(skin,0.84)); fill(21,18,2,1,darken(skin,0.84));
+      fill(9,21,1,2,darken(skin,0.86)); fill(22,21,1,2,darken(skin,0.86));
+      fill(14,22,4,1,darken(skin,0.88)); break;
+    case 5: // Athletic — lean, defined cheekbones
+      fill(11,7,10,1,skin); fill(10,8,12,1,skin);
+      fill(9,9,14,18,skin); fill(10,27,12,1,skin);
+      fill(9,22,1,4,darken(skin)); fill(22,22,1,4,darken(skin));
+      fill(9,16,1,4,darken(skin,0.82)); fill(22,16,1,4,darken(skin,0.82)); break;
+    case 6: // Fierce — deep brow ridge, angular temples
+      fill(10,7,12,1,skin); fill(9,8,14,1,skin);
+      fill(8,9,16,19,skin); fill(11,28,10,1,skin);
+      fill(8,22,1,4,darken(skin)); fill(23,22,1,4,darken(skin));
+      fill(8,10,3,2,darken(skin,0.80)); fill(21,10,3,2,darken(skin,0.80)); break;
+    default: // 0=Default, 7=Classic — balanced standard face
+      fill(10,7,12,1,skin); fill(9,8,14,1,skin);
+      fill(8,9,16,19,skin);
+      fill(8,22,1,4,darken(skin)); fill(23,22,1,4,darken(skin));
+      fill(11,28,10,1,skin); break;
+  }
 
   // ─── Hair ─────────────────────────────────────────────────────────────
   const hairColor = HAIR[a.hairColor] ?? '#1a1612';
@@ -204,7 +232,7 @@ export function drawStaffPortrait(
 type Fill = (cx: number, cy: number, cw: number, ch: number, color: string) => void;
 
 function drawHair(idx: number, fill: Fill, color: string): void {
-  const i = ((idx % 19) + 19) % 19;
+  const i = ((idx % 26) + 26) % 26;
   switch (i) {
     case 0: // Short crew
       fill(9, 6, 14, 3, color); fill(8, 8, 1, 3, color); fill(23, 8, 1, 3, color);
@@ -304,12 +332,74 @@ function drawHair(idx: number, fill: Fill, color: string): void {
       fill(17, 9, 6, 1, color);                           // right taper
       break;
     case 18: // Side Dread — dreads swept to one side / undercut
-      fill(9, 6, 14, 3, color);                           // crown
-      fill(8, 8, 2, 13, color);                           // far-left dread sweep
-      fill(10, 8, 2, 12, color);                          // left-center sweep
-      fill(12, 9, 2, 11, color);                          // center sweep
-      fill(14, 9, 2, 9, color);                           // trailing sweep
-      fill(23, 8, 2, 5, color);                           // short right side
+      fill(9, 6, 14, 3, color);
+      fill(8, 8, 2, 13, color);
+      fill(10, 8, 2, 12, color);
+      fill(12, 9, 2, 11, color);
+      fill(14, 9, 2, 9, color);
+      fill(23, 8, 2, 5, color);
+      break;
+
+    // ── New styles 19-25 ────────────────────────────────────────────────
+    case 19: // Mullet — short top, long flowing back/sides
+      fill(9, 7, 14, 2, color);                           // short top
+      fill(8, 8, 1, 14, color);                           // far-left long fall
+      fill(23, 8, 1, 14, color);                          // far-right long fall
+      fill(9, 9, 2, 9, color);                            // left inner flow
+      fill(21, 9, 2, 9, color);                           // right inner flow
+      break;
+    case 20: // Modern Crop — structured textured top, clean sides
+      fill(9, 6, 14, 3, color);                           // top block
+      fill(10, 5, 12, 1, color);                          // peak
+      fill(8, 8, 2, 2, color);                            // left temple stub
+      fill(22, 8, 2, 2, color);                           // right temple stub
+      fill(11, 6, 2, 1, darken(color, 0.72));             // texture stripe 1
+      fill(15, 5, 2, 1, darken(color, 0.72));             // texture stripe 2
+      fill(19, 6, 2, 1, darken(color, 0.72));             // texture stripe 3
+      break;
+    case 21: // Undercut — long swept top, shaved sides
+      fill(9, 5, 14, 2, color);                           // long swept top
+      fill(10, 4, 12, 1, color);                          // top peak
+      fill(12, 7, 12, 2, color);                          // swept-back flow
+      fill(9, 8, 14, 1, color);                           // crown connection
+      fill(8, 9, 2, 2, color);                            // minimal left side
+      fill(22, 9, 2, 2, color);                           // minimal right side
+      break;
+    case 22: // Two-Block — thick flat top block, shaved sides (K-pop style)
+      fill(10, 5, 12, 4, color);                          // top block mass
+      fill(9, 7, 14, 2, color);                           // block base extension
+      fill(9, 8, 14, 1, color);                           // crown attachment
+      break;
+    case 23: // Man Bun — pulled-up bun with side wrap
+      fill(13, 3, 6, 4, color);                           // bun circle
+      fill(14, 2, 4, 1, color);                           // bun peak
+      fill(11, 5, 10, 2, color);                          // bun base spread
+      fill(9, 7, 14, 2, color);                           // crown connection
+      fill(8, 8, 3, 5, color);                            // left wrap
+      fill(21, 8, 3, 5, color);                           // right wrap
+      fill(15, 6, 2, 2, darken(color, 0.68));             // hair tie
+      break;
+    case 24: // Curly Afro — tighter defined curls (different from loose Afro)
+      fill(8, 5, 16, 2, color);                           // top curl row
+      fill(7, 7, 18, 4, color);                           // curl mass
+      fill(7, 8, 2, 5, color);                            // left poof
+      fill(23, 8, 2, 5, color);                           // right poof
+      fill(9, 6, 2, 1, darken(color, 0.68));              // curl texture dots
+      fill(13, 5, 2, 1, darken(color, 0.68));
+      fill(17, 5, 2, 1, darken(color, 0.68));
+      fill(21, 6, 2, 1, darken(color, 0.68));
+      fill(10, 8, 2, 2, darken(color, 0.72));
+      fill(15, 7, 2, 2, darken(color, 0.72));
+      fill(20, 8, 2, 2, darken(color, 0.72));
+      break;
+    case 25: // Caesar Cut — very tight crop, classic Caesar horizontal rows
+      fill(10, 7, 12, 2, color);                          // crown cap
+      fill(9, 8, 14, 1, color);                           // wide base
+      fill(9, 9, 4, 1, color);                            // left taper
+      fill(19, 9, 4, 1, color);                           // right taper
+      fill(10, 7, 3, 1, darken(color, 0.68));             // texture row 1
+      fill(15, 7, 3, 1, darken(color, 0.68));             // texture row 2
+      fill(19, 7, 2, 1, darken(color, 0.68));             // texture row 3
       break;
   }
 }
@@ -334,21 +424,45 @@ function drawBrows(style: string, fill: Fill, color: string): void {
 function drawFacial(style: string, fill: Fill, color: string): void {
   switch (style) {
     case 'mustache':
-      fill(13, 24, 6, 1, color); break;
+      fill(13,24,6,1,color); break;
+    case 'pencil_stache':
+      fill(14,24,4,1,color); break;  // thin pencil line just above lip
     case 'goatee':
-      fill(14, 26, 4, 2, color); break;
+      fill(14,26,4,2,color); break;
+    case 'anchor_beard':  // mustache + soul-patch + chin horizontal
+      fill(13,24,6,1,color);         // mustache
+      fill(15,26,2,2,color);         // soul patch / vertical chin strip
+      fill(14,28,4,1,color);         // chin horizontal bar
+      fill(12,27,2,1,color);         // left cheek connection
+      fill(18,27,2,1,color); break;  // right cheek connection
+    case 'fu_manchu':
+      fill(13,24,6,1,color);         // mustache
+      fill(13,25,2,4,color);         // left drooping strand
+      fill(18,25,2,4,color); break;  // right drooping strand
+    case 'light_stubble': {
+      const ls = darken(color, 0.65);
+      fill(11,25,1,1,ls); fill(14,26,1,1,ls); fill(17,25,1,1,ls);
+      fill(20,25,1,1,ls); fill(12,27,1,1,ls); fill(16,27,1,1,ls);
+      fill(19,27,1,1,ls); break;
+    }
     case 'stubble':
-      // sparse dots
-      fill(11, 26, 1, 1, color); fill(13, 27, 1, 1, color);
-      fill(15, 26, 1, 1, color); fill(17, 27, 1, 1, color); fill(19, 26, 1, 1, color);
+      fill(11,26,1,1,color); fill(13,27,1,1,color);
+      fill(15,26,1,1,color); fill(17,27,1,1,color); fill(19,26,1,1,color);
       break;
     case 'beard':
-      fill(10, 24, 12, 1, color);
-      fill(10, 25, 12, 4, color);
-      fill(11, 29, 10, 1, color);
-      // re-paint mouth on top
-      fill(13, 25, 6, 1, '#5a2418');
-      break;
+      fill(10,24,12,1,color); fill(10,25,12,4,color); fill(11,29,10,1,color);
+      fill(13,25,6,1,'#5a2418'); break;  // repaint mouth on top
+    case 'boxed_beard':  // clean hard edges, full coverage
+      fill(9,23,14,6,color); fill(8,25,1,3,color); fill(23,25,1,3,color);
+      fill(9,29,14,1,color);
+      fill(13,25,6,1,'#5a2418'); break;
+    case 'veteran_beard':  // long full unkempt beard
+      fill(8,23,16,8,color); fill(9,31,14,2,color); fill(11,33,10,1,color);
+      fill(13,25,6,1,'#5a2418');
+      fill(9,28,2,3,darken(color,0.68)); fill(21,28,2,3,darken(color,0.68));
+      fill(14,31,4,1,darken(color,0.72)); break;
+    case 'chinstrap':  // thin band along jawline only
+      fill(8,22,1,6,color); fill(23,22,1,6,color); fill(9,28,14,1,color); break;
     case 'none':
     default: break;
   }

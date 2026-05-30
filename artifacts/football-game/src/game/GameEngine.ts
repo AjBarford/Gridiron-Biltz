@@ -18806,7 +18806,7 @@ private finishPlayoffGame(winner: NFLTeam) {
 
       // Appearance cycler rows (8 rows × 28px, starting y=204)
       const CY0 = 204, CY_GAP = 28, CLABX = 276, CBOXX = 280, CBOXW = 190, CBOXH = 24;
-      const HSN = ['Crew','Spikes','Side Part','Slick','Long','Buzz','Receding','Afro','Mohawk','Cornrows','Bold','Long Dreads','Dread Bun','Mid Dreads','Flat Top','Braided Rows','Braided Bun','Short Fade','Side Dread'];
+      const HSN = ['Crew','Spikes','Side Part','Slick','Long','Buzz','Receding','Afro','Mohawk','Cornrows','Bold','Long Dreads','Dread Bun','Mid Dreads','Flat Top','Braided Rows','Braided Bun','Short Fade','Side Dread','Mullet','Modern Crop','Undercut','Two-Block','Man Bun','Curly Afro','Caesar Cut'];
       const cyclerRows: [string, string][] = [
         ['Skin Tone',   `Tone ${ap.skinTone + 1}`],
         ['Hair Style',  HSN[ap.hairIdx] ?? `Style ${ap.hairIdx + 1}`],
@@ -18953,7 +18953,7 @@ private finishPlayoffGame(winner: NFLTeam) {
           const a = this._cceAppear;
           switch (i) {
             case 0: a.skinTone = (a.skinTone + dir + 8) % 8; break;
-            case 1: a.hairIdx = (a.hairIdx + dir + 19) % 19; break;
+            case 1: a.hairIdx = (a.hairIdx + dir + 26) % 26; break;
             case 2: a.hairColor = staffCycle(STAFF_HAIR_COLORS, (a.hairColor ?? 'brown') as StaffHairColor, dir as 1 | -1); break;
             case 3: a.facialHair = staffCycle(FACIAL_HAIRS, a.facialHair, dir as 1 | -1); break;
             case 4: a.accessory = staffCycle(ACCESSORIES, (a.accessory ?? 'none') as StaffAccessory, dir as 1 | -1); break;
@@ -19124,7 +19124,7 @@ private finishPlayoffGame(winner: NFLTeam) {
 
     // ── CENTER PANEL: visual selectors ────────────────────────────────────
     const FACE_PRESETS = ['Default','Sharp','Strong Jaw','Round','Veteran','Athletic','Fierce','Classic','Bald Goatee'];
-    const HSN = ['Crew','Spikes','Side Part','Slick','Long','Buzz','Receding','Afro','Mohawk','Cornrows','Bold','Long Dreads','Dread Bun','Mid Dreads','Flat Top','Braided Rows','Braided Bun','Short Fade','Side Dread'];
+    const HSN = ['Crew','Spikes','Side Part','Slick','Long','Buzz','Receding','Afro','Mohawk','Cornrows','Bold','Long Dreads','Dread Bun','Mid Dreads','Flat Top','Braided Rows','Braided Bun','Short Fade','Side Dread','Mullet','Modern Crop','Undercut','Two-Block','Man Bun','Curly Afro','Caesar Cut'];
     void HSN_SB;
 
     // Section header
@@ -19191,7 +19191,7 @@ private finishPlayoffGame(winner: NFLTeam) {
         // Carousel: 5 slots centered on current hairIdx
         const TW = 60, TH = 76, TSTRIDE = 70, IX0 = CNX + 40;
         for (let slot = 0; slot < 5; slot++) {
-          const hi = ((ap.hairIdx + slot - 2) % 19 + 19) % 19;
+          const hi = ((ap.hairIdx + slot - 2) % 26 + 26) % 26;
           const tx = IX0 + slot * TSTRIDE, ty = CNY0;
           const sel = slot === 2;
           drawStaffPortrait(ctx, tx, ty, TW, TH, { ...ap, hairIdx: hi });
@@ -19232,11 +19232,12 @@ private finishPlayoffGame(winner: NFLTeam) {
         break;
       }
       case 'facialHair': {
-        const FACIAL_LIST: FacialHair[] = ['none', 'goatee', 'beard', 'mustache', 'stubble'];
-        const FACIAL_LABELS = ['None', 'Goatee', 'Beard', 'Mustache', 'Stubble'];
-        const TW = 68, TH = 84, TSTRIDE = 81, FX0 = CNX + 10;
+        const FACIAL_LIST: FacialHair[] = ['none','stubble','light_stubble','mustache','pencil_stache','goatee','anchor_beard','fu_manchu','beard','boxed_beard','veteran_beard','chinstrap'];
+        const FACIAL_LABELS = ['Clean','Stubble','Lt Stubble','Mustache','Pencil','Goatee','Anchor','Fu Manchu','Full Beard','Boxed','Veteran','Chinstrap'];
+        const TW = 60, TH = 74, TSTRIDE = 68, FX0 = CNX + 9, ROW_H = 94;
         FACIAL_LIST.forEach((fh, i) => {
-          const tx = FX0 + i * TSTRIDE, ty = CNY0;
+          const col = i % 6, row = Math.floor(i / 6);
+          const tx = FX0 + col * TSTRIDE, ty = CNY0 + row * ROW_H;
           const sel = ap.facialHair === fh;
           drawStaffPortrait(ctx, tx, ty, TW, TH, { ...ap, facialHair: fh });
           drawThumbBorder(tx, ty, TW, TH, sel);
@@ -19346,7 +19347,7 @@ private finishPlayoffGame(winner: NFLTeam) {
     ctx.fillText(fullName.toUpperCase().slice(0, 16), RPV_X + RPV_W / 2, CARD_Y + 16);
     ctx.fillStyle = '#FFE500'; ctx.font = '9px Arial';
     ctx.fillText(`${this._cmpData.position}  \u00b7  #${this._cmpData.jerseyNum}  \u00b7  ${this._cmpData.hand === 'R' ? 'Right' : 'Left'} Hand`, RPV_X + RPV_W / 2, CARD_Y + 31);
-    const HSN_r = ['Crew','Spikes','Side Part','Slick','Long','Buzz','Receding','Afro','Mohawk','Cornrows','Bold','Long Dreads','Dread Bun','Mid Dreads','Flat Top','Braided Rows','Braided Bun','Short Fade','Side Dread'];
+    const HSN_r = ['Crew','Spikes','Side Part','Slick','Long','Buzz','Receding','Afro','Mohawk','Cornrows','Bold','Long Dreads','Dread Bun','Mid Dreads','Flat Top','Braided Rows','Braided Bun','Short Fade','Side Dread','Mullet','Modern Crop','Undercut','Two-Block','Man Bun','Curly Afro','Caesar Cut'];
     ctx.fillStyle = 'rgba(255,255,255,0.30)'; ctx.font = '8px Arial';
     ctx.fillText(`${HSN_r[ap.hairIdx] ?? 'Crew'}  \u00b7  Tone ${ap.skinTone + 1}`, RPV_X + RPV_W / 2, CARD_Y + 46);
 
@@ -19412,7 +19413,7 @@ private finishPlayoffGame(winner: NFLTeam) {
     if (mx >= TAB_X && mx <= TAB_X + TAB_W && my >= RND_Y && my <= RND_Y + 26) {
       ap.faceIdx      = Math.floor(Math.random() * 9);
       ap.skinTone     = Math.floor(Math.random() * 8);
-      ap.hairIdx      = Math.floor(Math.random() * 19);
+      ap.hairIdx      = Math.floor(Math.random() * 26);
       ap.hairColor    = STAFF_HAIR_COLORS[Math.floor(Math.random() * STAFF_HAIR_COLORS.length)]!;
       ap.facialHair   = FACIAL_HAIRS[Math.floor(Math.random() * FACIAL_HAIRS.length)]!;
       ap.eyeColor     = STAFF_EYE_COLORS[Math.floor(Math.random() * STAFF_EYE_COLORS.length)]!;
@@ -19479,18 +19480,18 @@ private finishPlayoffGame(winner: NFLTeam) {
           // Prev/next arrows
           if (my >= CNY0 && my <= CNY0 + TH) {
             if (mx <= CNX + 38) {
-              ap.hairIdx = (ap.hairIdx - 1 + 19) % 19;
+              ap.hairIdx = (ap.hairIdx - 1 + 26) % 26;
               this._cmpData = { ...this._cmpData, appearance: { ...ap } }; return;
             }
             if (mx >= CNX + CNW - 28) {
-              ap.hairIdx = (ap.hairIdx + 1) % 19;
+              ap.hairIdx = (ap.hairIdx + 1) % 26;
               this._cmpData = { ...this._cmpData, appearance: { ...ap } }; return;
             }
             // Carousel thumbnail clicks
             for (let slot = 0; slot < 5; slot++) {
               const tx = IX0 + slot * TSTRIDE;
               if (mx >= tx && mx <= tx + TW) {
-                ap.hairIdx = ((ap.hairIdx + slot - 2) % 19 + 19) % 19;
+                ap.hairIdx = ((ap.hairIdx + slot - 2) % 26 + 26) % 26;
                 this._cmpData = { ...this._cmpData, appearance: { ...ap } }; return;
               }
             }
@@ -19510,11 +19511,12 @@ private finishPlayoffGame(winner: NFLTeam) {
           break;
         }
         case 'facialHair': {
-          const FACIAL_LIST: FacialHair[] = ['none', 'goatee', 'beard', 'mustache', 'stubble'];
-          const TW = 68, TH = 84, TSTRIDE = 81, FX0 = CNX + 10;
+          const FACIAL_LIST: FacialHair[] = ['none','stubble','light_stubble','mustache','pencil_stache','goatee','anchor_beard','fu_manchu','beard','boxed_beard','veteran_beard','chinstrap'];
+          const TW = 60, TH = 74, TSTRIDE = 68, FX0 = CNX + 9, ROW_H = 94;
           for (let i = 0; i < FACIAL_LIST.length; i++) {
-            const tx = FX0 + i * TSTRIDE;
-            if (mx >= tx && mx <= tx + TW && my >= CNY0 && my <= CNY0 + TH) {
+            const col = i % 6, row = Math.floor(i / 6);
+            const tx = FX0 + col * TSTRIDE, ty = CNY0 + row * ROW_H;
+            if (mx >= tx && mx <= tx + TW && my >= ty && my <= ty + TH) {
               ap.facialHair = FACIAL_LIST[i]!;
               this._cmpData = { ...this._cmpData, appearance: { ...ap } }; return;
             }
@@ -22016,7 +22018,7 @@ private finishPlayoffGame(winner: NFLTeam) {
     ctx.fillStyle = 'rgba(255,255,255,0.10)'; ctx.fillRect(TAB_X, DIV_Y, TAB_W, 1);
     ctx.fillStyle = 'rgba(255,229,0,0.40)'; ctx.font = 'bold 8px Arial'; ctx.textAlign = 'center';
     ctx.fillText('YOUR PLAYER', TAB_X + TAB_W / 2, DIV_Y + 12);
-    const HSN_sb2 = ['Crew','Spikes','Side Part','Slick','Long','Buzz','Receding','Afro','Mohawk','Cornrows','Bold','Long Dreads','Dread Bun','Mid Dreads','Flat Top','Braided Rows','Braided Bun','Short Fade','Side Dread'];
+    const HSN_sb2 = ['Crew','Spikes','Side Part','Slick','Long','Buzz','Receding','Afro','Mohawk','Cornrows','Bold','Long Dreads','Dread Bun','Mid Dreads','Flat Top','Braided Rows','Braided Bun','Short Fade','Side Dread','Mullet','Modern Crop','Undercut','Two-Block','Man Bun','Curly Afro','Caesar Cut'];
     const infoRows2 = [
       { label: 'NAME', value: (s.careerCreateName || '\u2014').slice(0, 14) },
       { label: 'POS',  value: s.careerCreatePos  || '\u2014' },
@@ -22035,7 +22037,7 @@ private finishPlayoffGame(winner: NFLTeam) {
 
     // CENTER PANEL
     const FACE_PRESETS2 = ['Default','Sharp','Strong Jaw','Round','Veteran','Athletic','Fierce','Classic','Bald Goatee'];
-    const HSN2 = ['Crew','Spikes','Side Part','Slick','Long','Buzz','Receding','Afro','Mohawk','Cornrows','Bold','Long Dreads','Dread Bun','Mid Dreads','Flat Top','Braided Rows','Braided Bun','Short Fade','Side Dread'];
+    const HSN2 = ['Crew','Spikes','Side Part','Slick','Long','Buzz','Receding','Afro','Mohawk','Cornrows','Bold','Long Dreads','Dread Bun','Mid Dreads','Flat Top','Braided Rows','Braided Bun','Short Fade','Side Dread','Mullet','Modern Crop','Undercut','Two-Block','Man Bun','Curly Afro','Caesar Cut'];
     const catLabels2: Record<string, string> = {
       face:'FACE PRESET', hair:'HAIR STYLE', facialHair:'FACIAL HAIR',
       skinTone:'SKIN TONE', eyeColor:'EYE COLOR', accessory:'ACCESSORY',
@@ -22083,7 +22085,7 @@ private finishPlayoffGame(winner: NFLTeam) {
       case 'hair': {
         const TW = 60, TH = 76, TSTRIDE = 70, IX0 = CNX + 40;
         for (let slot = 0; slot < 5; slot++) {
-          const hi = ((ap.hairIdx + slot - 2) % 19 + 19) % 19;
+          const hi = ((ap.hairIdx + slot - 2) % 26 + 26) % 26;
           const tx = IX0 + slot * TSTRIDE, ty = CNY0;
           drawStaffPortrait(ctx, tx, ty, TW, TH, { ...ap, hairIdx: hi });
           _dtb(tx, ty, TW, TH, slot === 2); _tlb(HSN2[hi] ?? '', tx, ty, TW, TH, slot === 2);
@@ -22115,11 +22117,12 @@ private finishPlayoffGame(winner: NFLTeam) {
         break;
       }
       case 'facialHair': {
-        const FACIAL_LIST2: FacialHair[] = ['none', 'goatee', 'beard', 'mustache', 'stubble'];
-        const FACIAL_LABELS2 = ['None', 'Goatee', 'Beard', 'Mustache', 'Stubble'];
-        const TW = 68, TH = 84, TSTRIDE = 81, FX0 = CNX + 10;
+        const FACIAL_LIST2: FacialHair[] = ['none','stubble','light_stubble','mustache','pencil_stache','goatee','anchor_beard','fu_manchu','beard','boxed_beard','veteran_beard','chinstrap'];
+        const FACIAL_LABELS2 = ['Clean','Stubble','Lt Stubble','Mustache','Pencil','Goatee','Anchor','Fu Manchu','Full Beard','Boxed','Veteran','Chinstrap'];
+        const TW = 60, TH = 74, TSTRIDE = 68, FX0 = CNX + 9, ROW_H = 94;
         FACIAL_LIST2.forEach((fh, i) => {
-          const tx = FX0 + i * TSTRIDE, ty = CNY0;
+          const col = i % 6, row = Math.floor(i / 6);
+          const tx = FX0 + col * TSTRIDE, ty = CNY0 + row * ROW_H;
           drawStaffPortrait(ctx, tx, ty, TW, TH, { ...ap, facialHair: fh });
           _dtb(tx, ty, TW, TH, ap.facialHair === fh); _tlb(FACIAL_LABELS2[i] ?? '', tx, ty, TW, TH, ap.facialHair === fh);
         });
@@ -22197,7 +22200,7 @@ private finishPlayoffGame(winner: NFLTeam) {
     ctx.fillStyle = '#FFE500'; ctx.font = '9px Arial';
     ctx.fillText(`${s.careerCreatePos}  \u00b7  ${s.careerCreateArch}`, RPV_X + RPV_W / 2, CARD_Y2 + 31);
     ctx.fillStyle = 'rgba(255,255,255,0.30)'; ctx.font = '8px Arial';
-    const HSN_r2 = ['Crew','Spikes','Side Part','Slick','Long','Buzz','Receding','Afro','Mohawk','Cornrows','Bold','Long Dreads','Dread Bun','Mid Dreads','Flat Top','Braided Rows','Braided Bun','Short Fade','Side Dread'];
+    const HSN_r2 = ['Crew','Spikes','Side Part','Slick','Long','Buzz','Receding','Afro','Mohawk','Cornrows','Bold','Long Dreads','Dread Bun','Mid Dreads','Flat Top','Braided Rows','Braided Bun','Short Fade','Side Dread','Mullet','Modern Crop','Undercut','Two-Block','Man Bun','Curly Afro','Caesar Cut'];
     ctx.fillText(`${HSN_r2[ap.hairIdx] ?? 'Crew'}  \u00b7  Tone ${ap.skinTone + 1}`, RPV_X + RPV_W / 2, CARD_Y2 + 46);
 
     const HELM_Y2 = CARD_Y2 + 68;
@@ -22271,7 +22274,7 @@ private finishPlayoffGame(winner: NFLTeam) {
     if (mx >= TAB_X && mx <= TAB_X + TAB_W && my >= RND_Y && my <= RND_Y + 26) {
       ap.faceIdx      = Math.floor(Math.random() * 9);
       ap.skinTone     = Math.floor(Math.random() * 8);
-      ap.hairIdx      = Math.floor(Math.random() * 19);
+      ap.hairIdx      = Math.floor(Math.random() * 26);
       ap.hairColor    = STAFF_HAIR_COLORS[Math.floor(Math.random() * STAFF_HAIR_COLORS.length)]!;
       ap.facialHair   = FACIAL_HAIRS[Math.floor(Math.random() * FACIAL_HAIRS.length)]!;
       ap.eyeColor     = STAFF_EYE_COLORS[Math.floor(Math.random() * STAFF_EYE_COLORS.length)]!;
@@ -22300,11 +22303,11 @@ private finishPlayoffGame(winner: NFLTeam) {
         case 'hair': {
           const TW = 60, TH = 76, TSTRIDE = 70, IX0 = CNX + 40;
           if (my >= CNY0 && my <= CNY0 + TH) {
-            if (mx <= CNX + 38) { ap.hairIdx = (ap.hairIdx - 1 + 19) % 19; this._cmpData = { ...this._cmpData, appearance: { ...ap } }; return; }
-            if (mx >= CNX + CNW - 28) { ap.hairIdx = (ap.hairIdx + 1) % 19; this._cmpData = { ...this._cmpData, appearance: { ...ap } }; return; }
+            if (mx <= CNX + 38) { ap.hairIdx = (ap.hairIdx - 1 + 26) % 26; this._cmpData = { ...this._cmpData, appearance: { ...ap } }; return; }
+            if (mx >= CNX + CNW - 28) { ap.hairIdx = (ap.hairIdx + 1) % 26; this._cmpData = { ...this._cmpData, appearance: { ...ap } }; return; }
             for (let slot = 0; slot < 5; slot++) {
               const tx = IX0 + slot * TSTRIDE;
-              if (mx >= tx && mx <= tx + TW) { ap.hairIdx = ((ap.hairIdx + slot - 2) % 19 + 19) % 19; this._cmpData = { ...this._cmpData, appearance: { ...ap } }; return; }
+              if (mx >= tx && mx <= tx + TW) { ap.hairIdx = ((ap.hairIdx + slot - 2) % 26 + 26) % 26; this._cmpData = { ...this._cmpData, appearance: { ...ap } }; return; }
             }
           }
           if (ap.hairIdx !== 10) {
@@ -22317,11 +22320,12 @@ private finishPlayoffGame(winner: NFLTeam) {
           break;
         }
         case 'facialHair': {
-          const FACIAL_LIST3: FacialHair[] = ['none', 'goatee', 'beard', 'mustache', 'stubble'];
-          const TW = 68, TH = 84, TSTRIDE = 81, FX0 = CNX + 10;
+          const FACIAL_LIST3: FacialHair[] = ['none','stubble','light_stubble','mustache','pencil_stache','goatee','anchor_beard','fu_manchu','beard','boxed_beard','veteran_beard','chinstrap'];
+          const TW = 60, TH = 74, TSTRIDE = 68, FX0 = CNX + 9, ROW_H = 94;
           for (let i = 0; i < FACIAL_LIST3.length; i++) {
-            const tx = FX0 + i * TSTRIDE;
-            if (mx >= tx && mx <= tx + TW && my >= CNY0 && my <= CNY0 + TH) { ap.facialHair = FACIAL_LIST3[i]!; this._cmpData = { ...this._cmpData, appearance: { ...ap } }; return; }
+            const col = i % 6, row = Math.floor(i / 6);
+            const tx = FX0 + col * TSTRIDE, ty = CNY0 + row * ROW_H;
+            if (mx >= tx && mx <= tx + TW && my >= ty && my <= ty + TH) { ap.facialHair = FACIAL_LIST3[i]!; this._cmpData = { ...this._cmpData, appearance: { ...ap } }; return; }
           }
           break;
         }
@@ -27026,7 +27030,7 @@ private finishPlayoffGame(winner: NFLTeam) {
         //  12 Tattoos    | (no right neighbor)
         const a = d.appearance;
         if (i===0)       a.bodyType    = staffCycle(STAFF_BODY_TYPES, a.bodyType, dir);
-        else if (i===1)  a.hairIdx     = (a.hairIdx + dir + 19) % 19;
+        else if (i===1)  a.hairIdx     = (a.hairIdx + dir + 26) % 26;
         else if (i===2)  a.heightIn    = Math.max(60, Math.min(84, a.heightIn + dir));
         else if (i===3)  a.hairColor   = staffCycle(STAFF_HAIR_COLORS, (a.hairColor    ?? 'brown') as StaffHairColor, dir);
         else if (i===4)  a.weightLb    = Math.max(140, Math.min(340, a.weightLb + dir*5));
