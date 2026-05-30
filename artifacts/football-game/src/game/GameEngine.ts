@@ -620,6 +620,8 @@ export class GameEngine {
    *  is in here AND the pool still has an alternative. Stops the
    *  "Counter / Counter / Counter" feel users complained about. */
   private _cpuRecentPlays: string[] = [];
+  /** How many consecutive CPU-offense run plays have failed to gain ≥ 3 yards. */
+  private _cpuRunFailStreak = 0;
   /** Last CPU pass target id — small score penalty in doOffensePassAI
    *  so the QB doesn't keep hammering the same WR when an equally-good
    *  read exists elsewhere. */
@@ -4532,6 +4534,16 @@ private finishPlayoffGame(winner: NFLTeam) {
         //     too far to FG, too close to punt usefully.
         const inFGRange = s.fieldPosition >= fgRange;
         const tooDeepToPunt = s.fieldPosition >= 55;
+
+        // Hard override: deep in own territory (≤ own 40) with 4+ yards to go
+        // — always punt regardless of coach aggression or random roll.
+        // Covers situations like 4th & 11 on own 11 where going for it is never
+        // the right call.
+        if (s.fieldPosition <= 40 && s.distance >= 4) {
+          this.doCPUPunt();
+          return;
+        }
+
         const goRoll = Math.random();
         if (goRoll > goChance) {
           if (inFGRange) {
@@ -6322,6 +6334,19 @@ private finishPlayoffGame(winner: NFLTeam) {
     if (s.consecutiveRunGains >= 3) {
       s.cpuAdjustWarning = true;
       s.cpuAdjustTimer = 4.0;
+    }
+
+    // CPU run-fail streak: track when CPU offense runs are not working.
+    // Resets when a pass is called or a run gains decent yardage.
+    const cpuOnOffense = s.possession !== s.controlledTeam;
+    if (cpuOnOffense) {
+      if (isRun && gainYds < 3) {
+        this._cpuRunFailStreak++;
+      } else {
+        this._cpuRunFailStreak = 0;
+      }
+    } else {
+      this._cpuRunFailStreak = 0; // user's team — not relevant
     }
 
     // Sideline reaction
@@ -13382,6 +13407,17 @@ private finishPlayoffGame(winner: NFLTeam) {
       const pool = PLAYS.filter((p) => powerRuns.includes(p.id));
       return chooseUnique(pool.length ? pool : runs);
     }
+
+    // Adaptive run/pass: if the CPU's last 2+ runs failed to gain ≥ 3 yards,
+    // the offensive coordinator adjusts — go almost exclusively to the pass
+    // until a play works and resets the streak. Mirrors real in-game coaching.
+    if (this._cpuRunFailStreak >= 2) {
+      const passPool = desperate || needsScore
+        ? [...deepPasses, ...deepPasses, ...shortPasses, ...passes]
+        : [...shortPasses, ...shortPasses, ...deepPasses, ...passes];
+      return chooseUnique(passPool.length ? passPool : passes);
+    }
+
     // Q4 desperation: Hail Mary on 4th & long deep / late
     if (
       desperate &&
