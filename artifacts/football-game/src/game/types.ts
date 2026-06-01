@@ -375,10 +375,14 @@ export interface PlayerStatLine {
   role: PlayerRole;
   name: string;
   num: number;
+  abbr?: string;                     // team abbreviation for color lookup in stat cards
   passAtt: number; passComp: number; passYds: number; passTD: number; passInt: number;
   rushAtt: number; rushYds: number; rushTD: number;
   rec: number; recYds: number; recTD: number;
   tackles: number; sacks: number; ints: number;
+  // ── Extended stats (optional — populated where tracked) ─────────────────
+  passLng?: number;  rushLng?: number; recLng?: number; recTgt?: number;
+  tfl?: number;      pbu?: number;     ff?: number;    fr?: number;  intYds?: number;
 }
 
 export type Difficulty = 'Rookie' | 'Pro' | 'All-Star' | 'Champion' | 'Hall of Fame';

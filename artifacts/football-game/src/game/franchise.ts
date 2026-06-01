@@ -65,6 +65,9 @@ export interface SeasonStat {
   rec: number; recYds: number; recTD: number;
   sacks: number; ints: number; tackles: number;
   fgMade: number; fgAtt: number;
+  // ── Extended (optional, populated where tracked) ──────────────────────
+  passAtt?: number; passCmp?: number; rushAtt?: number; recTgt?: number;
+  tfl?: number; pbu?: number; ff?: number;
 }
 
 export function emptyStat(): SeasonStat {
