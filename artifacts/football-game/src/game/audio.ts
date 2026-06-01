@@ -176,7 +176,11 @@ class AudioManagerClass {
     if (now - (this.cooldowns.get(key) ?? 0) < cd) return;
     this.cooldowns.set(key, now);
     const src = AUDIO_FILES[key];
-    if (!src) return; // No file mapped — silent stub, nothing crashes
+    if (!src) {
+      // No file mapped — use procedural synthesis fallback
+      WebSynth.play(key, (opts.volume ?? this._sfxVol) * this._masterVol);
+      return;
+    }
     try {
       const a = new Audio(src);
       a.volume = Math.min(1, (opts.volume ?? this._sfxVol) * this._masterVol);
@@ -202,7 +206,13 @@ class AudioManagerClass {
     if (!this._enabled) return;
     if (this.loops.has(key)) return; // already running
     const src = AUDIO_FILES[key];
-    if (!src) return;
+    if (!src) {
+      // Procedural crowd ambient loop fallback
+      if (key === 'crowd_ambient_stadium' && !WebSynth.isCrowdRunning()) {
+        WebSynth.startCrowd((volume ?? this._crowdVol) * this._masterVol);
+      }
+      return;
+    }
     try {
       const a = new Audio(src);
       a.loop   = true;
@@ -213,6 +223,7 @@ class AudioManagerClass {
   }
 
   stopLoop(key: AudioKey) {
+    if (key === 'crowd_ambient_stadium') WebSynth.stopCrowd();
     const a = this.loops.get(key);
     if (!a) return;
     a.pause();
@@ -253,3 +264,160 @@ class AudioManagerClass {
 
 /** Global singleton — import this anywhere in the engine. */
 export const AudioManager = new AudioManagerClass();
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  WebAudioSynth — procedural sound synthesis fallback
+//  Generates crowd noise, whistles, thuds, etc. via Web Audio API so the
+//  game has audio even before real .mp3 files are provided.
+// ═══════════════════════════════════════════════════════════════════════════
+class WebAudioSynthClass {
+  private ctx: AudioContext | null = null;
+  private crowdSrc:  AudioBufferSourceNode | null = null;
+  private crowdGain: GainNode | null = null;
+
+  private getCtx(): AudioContext | null {
+    if (this.ctx?.state === 'closed') this.ctx = null;
+    if (this.ctx) return this.ctx;
+    try {
+      const Ctx = (window as any).AudioContext || (window as any).webkitAudioContext;
+      if (!Ctx) return null;
+      this.ctx = new Ctx() as AudioContext;
+    } catch { return null; }
+    return this.ctx;
+  }
+
+  play(key: AudioKey, masterVol: number) {
+    const c = this.getCtx();
+    if (!c) return;
+    if (c.state === 'suspended') c.resume().catch(() => {});
+    switch (key) {
+      case 'referee_whistle':       this._whistle(c, 0.55, masterVol * 0.30); break;
+      case 'incomplete_whistle':    this._whistle(c, 0.30, masterVol * 0.22); break;
+      case 'fumble_whistle':        this._whistle(c, 0.45, masterVol * 0.28); break;
+      case 'final_whistle':         this._whistle(c, 1.10, masterVol * 0.32); break;
+      case 'hit_thud_heavy':        this._thud(c, masterVol * 0.45); break;
+      case 'crowd_touchdown_roar':  this._crowdBurst(c, masterVol * 0.38, 1.8); break;
+      case 'sack_crowd_roar':       this._crowdBurst(c, masterVol * 0.30, 1.2); break;
+      case 'first_down_crowd_cheer':this._crowdBurst(c, masterVol * 0.25, 1.0); break;
+      case 'interception_crowd_gasp':this._crowdBurst(c, masterVol * 0.28, 0.9); break;
+      case 'fumble_crowd_gasp':     this._crowdBurst(c, masterVol * 0.22, 0.8); break;
+      case 'crowd_snap_murmur':     this._murmur(c, masterVol * 0.14); break;
+      case 'handoff_sound':         this._handoff(c, masterVol * 0.20); break;
+      default: break;
+    }
+  }
+
+  startCrowd(vol: number) {
+    const c = this.getCtx();
+    if (!c || this.crowdSrc) return;
+    if (c.state === 'suspended') c.resume().catch(() => {});
+    this.crowdGain = c.createGain();
+    this.crowdGain.gain.value = vol * 0.10;
+    this.crowdGain.connect(c.destination);
+    const srate = c.sampleRate;
+    const len = srate * 3;
+    const buf = c.createBuffer(1, len, srate);
+    const d = buf.getChannelData(0);
+    let v = 0;
+    for (let i = 0; i < len; i++) {
+      v = (v + 0.015 * (Math.random() * 2 - 1)) / 1.015;
+      d[i] = v * 4.5;
+    }
+    const src = c.createBufferSource();
+    src.buffer = buf;
+    src.loop = true;
+    const lpf = c.createBiquadFilter();
+    lpf.type = 'lowpass';
+    lpf.frequency.value = 700;
+    src.connect(lpf).connect(this.crowdGain);
+    src.start();
+    this.crowdSrc = src;
+  }
+
+  stopCrowd() {
+    try { this.crowdSrc?.stop(); } catch {}
+    this.crowdSrc = null;
+    this.crowdGain?.disconnect();
+    this.crowdGain = null;
+  }
+
+  isCrowdRunning() { return !!this.crowdSrc; }
+
+  private _whistle(c: AudioContext, dur: number, vol: number) {
+    const g = c.createGain();
+    g.gain.setValueAtTime(0, c.currentTime);
+    g.gain.linearRampToValueAtTime(vol, c.currentTime + 0.015);
+    g.gain.setValueAtTime(vol, c.currentTime + dur * 0.6);
+    g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + dur);
+    g.connect(c.destination);
+    for (const hz of [2750, 3100, 3500]) {
+      const o = c.createOscillator();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(hz, c.currentTime);
+      o.frequency.linearRampToValueAtTime(hz * 1.03, c.currentTime + dur * 0.4);
+      o.frequency.linearRampToValueAtTime(hz * 0.99, c.currentTime + dur);
+      o.connect(g); o.start(); o.stop(c.currentTime + dur);
+    }
+  }
+
+  private _thud(c: AudioContext, vol: number) {
+    const g = c.createGain();
+    g.gain.setValueAtTime(vol, c.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + 0.20);
+    g.connect(c.destination);
+    const o = c.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(85, c.currentTime);
+    o.frequency.exponentialRampToValueAtTime(28, c.currentTime + 0.18);
+    o.connect(g); o.start(); o.stop(c.currentTime + 0.20);
+    // noise crunch
+    const nbuf = c.createBuffer(1, ~~(c.sampleRate * 0.06), c.sampleRate);
+    const nd = nbuf.getChannelData(0);
+    for (let i = 0; i < nd.length; i++) nd[i] = (Math.random() * 2 - 1) * (1 - i / nd.length);
+    const ns = c.createBufferSource(); ns.buffer = nbuf;
+    const ng = c.createGain(); ng.gain.value = vol * 0.35;
+    ns.connect(ng).connect(c.destination); ns.start();
+  }
+
+  private _crowdBurst(c: AudioContext, vol: number, dur: number) {
+    const buf = c.createBuffer(1, ~~(c.sampleRate * dur), c.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) {
+      const t = i / c.sampleRate;
+      const env = t < 0.08 ? t / 0.08 : Math.exp(-(t - 0.08) * 1.4);
+      d[i] = (Math.random() * 2 - 1) * env;
+    }
+    const src = c.createBufferSource(); src.buffer = buf;
+    const bpf = c.createBiquadFilter();
+    bpf.type = 'bandpass'; bpf.frequency.value = 650; bpf.Q.value = 0.6;
+    const g = c.createGain(); g.gain.value = vol;
+    src.connect(bpf).connect(g).connect(c.destination); src.start();
+  }
+
+  private _murmur(c: AudioContext, vol: number) {
+    const dur = 0.45;
+    const buf = c.createBuffer(1, ~~(c.sampleRate * dur), c.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) {
+      const t = i / c.sampleRate;
+      d[i] = (Math.random() * 2 - 1) * Math.sin((t / dur) * Math.PI);
+    }
+    const src = c.createBufferSource(); src.buffer = buf;
+    const lpf = c.createBiquadFilter();
+    lpf.type = 'lowpass'; lpf.frequency.value = 500;
+    const g = c.createGain(); g.gain.value = vol;
+    src.connect(lpf).connect(g).connect(c.destination); src.start();
+  }
+
+  private _handoff(c: AudioContext, vol: number) {
+    const g = c.createGain();
+    g.gain.setValueAtTime(vol, c.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + 0.14);
+    g.connect(c.destination);
+    const o = c.createOscillator();
+    o.type = 'triangle'; o.frequency.value = 190;
+    o.connect(g); o.start(); o.stop(c.currentTime + 0.14);
+  }
+}
+
+export const WebSynth = new WebAudioSynthClass();

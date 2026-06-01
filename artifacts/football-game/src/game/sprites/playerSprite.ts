@@ -364,16 +364,53 @@ function buildFrame(
   }
   // (back: no skin, just helmet)
 
-  // Facemask (small pixel cage on the front)
+  // Facemask — 2-bar cage with chin tip (more realistic silhouette)
   cx.fillStyle = pal.facemask;
   if (facing === 'right') {
-    cx.fillRect(CX + hHW - 1, helmTop + 4, 1, 2);  // bar
-    cx.fillRect(CX + hHW,     helmTop + 5, 1, 1);  // chin tip
+    // Vertical rail
+    cx.fillRect(CX + hHW,     helmTop + 3, 1, 4);
+    // Upper bar (across brow)
+    cx.fillRect(CX + hHW - 2, helmTop + 3, 2, 1);
+    // Lower bar (across mouth)
+    cx.fillRect(CX + hHW - 2, helmTop + 5, 2, 1);
+    // Chin extension
+    cx.fillRect(CX + hHW + 1, helmTop + 5, 1, 1);
   } else if (facing === 'left') {
-    cx.fillRect(CX - hHW,     helmTop + 4, 1, 2);
-    cx.fillRect(CX - hHW - 1, helmTop + 5, 1, 1);
+    // Vertical rail
+    cx.fillRect(CX - hHW - 1, helmTop + 3, 1, 4);
+    // Upper bar
+    cx.fillRect(CX - hHW + 1, helmTop + 3, 2, 1);
+    // Lower bar
+    cx.fillRect(CX - hHW + 1, helmTop + 5, 2, 1);
+    // Chin extension
+    cx.fillRect(CX - hHW - 2, helmTop + 5, 1, 1);
   } else if (facing === 'front') {
-    cx.fillRect(CX - 2, helmTop + 6, 4, 1);
+    // Two horizontal bars across the face
+    cx.fillRect(CX - 3, helmTop + 3, 6, 1);
+    cx.fillRect(CX - 3, helmTop + 5, 6, 1);
+    // Vertical nose bridge
+    cx.fillRect(CX,     helmTop + 3, 1, 3);
+  }
+
+  // Visor tint — subtle glare strip below upper facemask bar
+  if (facing === 'right' || facing === 'left') {
+    cx.fillStyle = "rgba(120,200,255,0.22)";
+    if (facing === 'right') {
+      cx.fillRect(CX + hHW - 3, helmTop + 4, 3, 1);
+    } else {
+      cx.fillRect(CX - hHW,     helmTop + 4, 3, 1);
+    }
+  }
+
+  // Eye black — small dark pixels on skin area
+  cx.fillStyle = "rgba(0,0,0,0.65)";
+  if (facing === 'right') {
+    cx.fillRect(CX + hHW - 3, helmTop + 4, 1, 1);
+  } else if (facing === 'left') {
+    cx.fillRect(CX - hHW + 2, helmTop + 4, 1, 1);
+  } else if (facing === 'front') {
+    cx.fillRect(CX - 1, helmTop + 4, 1, 1);
+    cx.fillRect(CX + 1, helmTop + 4, 1, 1);
   }
 
   // ── Body / shoulder pads ──────────────────────────────────────────────
@@ -383,11 +420,17 @@ function buildFrame(
   cx.fillStyle = pal.jersey;
   cx.fillRect(CX - sHW, 8 + dropDown, sHW * 2, 2);
   // Pad highlight (lighter rim across shoulders)
-  cx.fillStyle = shade(pal.jersey, +28);
+  cx.fillStyle = shade(pal.jersey, +36);
   cx.fillRect(CX - sHW, 8 + dropDown, sHW * 2, 1);
+  // Pad inner edge shadow — gives volume
+  cx.fillStyle = shade(pal.jersey, -32);
+  cx.fillRect(CX - sHW + 1, 9 + dropDown, sHW * 2 - 2, 1);
   // Torso main
   cx.fillStyle = pal.jersey;
   cx.fillRect(CX - tHW, 10 + dropDown, tHW * 2, 5);
+  // Jersey mid-body shading (darker toward bottom for depth)
+  cx.fillStyle = shade(pal.jersey, -20);
+  cx.fillRect(CX - tHW, 13 + dropDown, tHW * 2, 2);
   // Sleeve stripe band
   cx.fillStyle = pal.jerseyAccent;
   cx.fillRect(CX - sHW, 10 + dropDown, 2, 1);

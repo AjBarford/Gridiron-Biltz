@@ -638,6 +638,8 @@ export class GameEngine {
   private _mpFadeL = 1; private _mpFadeLTimer = 0;
   private _mpFadeR = 1; private _mpFadeRTimer = 0;
   private audioCtx: AudioContext | null = null;
+  /** Ball motion trail — last 10 world positions while in flight */
+  private ballTrail: Array<{x: number; y: number; z: number}> = [];
 
   private boundKD!: (e: KeyboardEvent) => void;
   private boundKU!: (e: KeyboardEvent) => void;
@@ -5791,11 +5793,14 @@ private finishPlayoffGame(winner: NFLTeam) {
     QB.isCarrier = false;
     this.ball.carrier = null;
     this.ball.inFlight = true;
-    this.ball.x = QB.x;
-    this.ball.y = QB.y;
-    // Launch from ground (z=0) so flight time t maps exactly to (dx,dy) target.
-    // z0=0 eliminates the systematic undershoot caused by starting at shoulder height.
-    this.ball.z = 0;
+    // Start ball from QB's throwing arm, slightly ahead and up from center
+    const armOffX = QB.facingRight ? 10 : -10;
+    this.ball.x = QB.x + armOffX;
+    this.ball.y = QB.y - 4;
+    this.ball.z = 8; // release from shoulder height
+    this.ballTrail = []; // clear trail so old positions don't bleed
+    // Spawn a brief release flash
+    this.spawnParts(this.ball.x, this.ball.y, 5, "#f0c060", "star");
     const t = dist_ / baseSpd;
     this.ball.vx = (dx + jx) / t;
     this.ball.vy = (dy + jy) / t;
@@ -6838,7 +6843,16 @@ private finishPlayoffGame(winner: NFLTeam) {
   }
 
   private doBallPhysics(dt: number) {
-    if (!this.ball.inFlight) return;
+    if (!this.ball.inFlight) {
+      if (this.ballTrail.length > 0) this.ballTrail = [];
+      return;
+    }
+    // Record trail point every ~3 frames (throttle via position delta)
+    const last = this.ballTrail[this.ballTrail.length - 1];
+    if (!last || Math.abs(this.ball.x - last.x) > 6 || Math.abs(this.ball.y - last.y) > 6) {
+      this.ballTrail.push({ x: this.ball.x, y: this.ball.y, z: this.ball.z });
+      if (this.ballTrail.length > 10) this.ballTrail.shift();
+    }
     this.ball.x += this.ball.vx * dt;
     // Wind drift — subtle lateral push on passes. Grows on long throws.
     this.ball.vx += this.state.windX * 0.004 * dt;
@@ -7384,19 +7398,26 @@ private finishPlayoffGame(winner: NFLTeam) {
       let targetId = ol.blockTarget;
 
       // Run play second-level climb: OL re-targets nearest LB after 2s
+      // Distance-gated: only re-assign if LB is within 140px — prevents OL
+      // sprinting 300px downfield chasing a retreating linebacker.
       if (isRunPlay && climbToSecondLevel && blockTime < blockWindow + 0.5) {
         const lbs = this.players.filter((p) => p.role === "LB" && !p.isTackled);
         if (lbs.length > 0) {
           const nearest = lbs.reduce((a, b) =>
             d2(ol.x, ol.y, a.x, a.y) < d2(ol.x, ol.y, b.x, b.y) ? a : b,
           );
-          targetId = nearest.id;
+          if (d2(ol.x, ol.y, nearest.x, nearest.y) < 140) {
+            targetId = nearest.id;
+          }
         }
       }
 
       const def = this.players.find((p) => p.id === targetId);
       if (!def) {
-        // No target: stop forward drift so blockers don't sprint to the end zone
+        // No target: kill drift velocity first, then apply hover/anchor logic.
+        // This prevents OL from coasting to the endzone when assignment is lost.
+        ol.vx *= 0.78;
+        ol.vy *= 0.78;
         if (isRunPlay && carrier) {
           // Hover near the carrier's lane, 30-50px ahead, matching gap side
           const gapSide = ol.y < FH / 2 ? -1 : 1;
@@ -7508,6 +7529,30 @@ private finishPlayoffGame(winner: NFLTeam) {
         ol.engaged = false;
       } else {
         ol.engaged = false;
+      }
+    }
+
+    // ── OL POSITION CLAMP — prevents drift to endzone ─────────────────────
+    // OL must never run more than 70px past the LOS on pass plays or 120px on
+    // run plays. If they do, kill forward velocity and clamp position.
+    const _losXClamp = PF_X0 + this.state.snapFieldPosition * YARD;
+    const _olMaxX    = isRunPlay ? _losXClamp + 120 : _losXClamp + 70;
+    for (const _ol of this.players.filter(p => olRoles.has(p.role) && !p.isTackled)) {
+      if (_ol.x > _olMaxX) {
+        _ol.x = _olMaxX;
+        if (_ol.vx > 0) _ol.vx = 0;
+      }
+    }
+
+    // ── DL POSITION CLAMP — stops free sprint past engagement zone ─────────
+    // DL may push up to 200px past the LOS on their own. Beyond that, only
+    // pursue if the active ball carrier has already passed that boundary.
+    const _dlMaxX   = _losXClamp + 200;
+    const _carrierX = carrier ? carrier.x : -9999;
+    for (const _dl of this.players.filter(p => p.role === 'DL' && !p.isOffense && !p.isTackled)) {
+      if (_dl.x > _dlMaxX && _carrierX <= _dlMaxX) {
+        _dl.x = _dlMaxX;
+        if (_dl.vx > 0) _dl.vx *= 0.12;
       }
     }
 
@@ -8783,6 +8828,21 @@ private finishPlayoffGame(winner: NFLTeam) {
     if (this.state.phase === 'simulate_until_on_field') return;
     const bx = this.ball.x,
       by = this.ball.y - this.ball.z * 0.38;
+
+    // ── MOTION TRAIL ────────────────────────────────────────────────────────
+    if (this.ball.inFlight && this.ballTrail.length > 1) {
+      for (let ti = 0; ti < this.ballTrail.length - 1; ti++) {
+        const tp = this.ballTrail[ti]!;
+        const alpha = (ti / this.ballTrail.length) * 0.45;
+        const radius = 2.5 + (ti / this.ballTrail.length) * 3.5;
+        ctx.fillStyle = `rgba(220,140,40,${alpha})`;
+        ctx.beginPath();
+        ctx.ellipse(tp.x, tp.y - tp.z * 0.38, radius, radius * 0.6, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Ground shadow
     if (this.ball.z > 2) {
       const sr = Math.max(2.5, 8 - this.ball.z * 0.04);
       ctx.fillStyle = `rgba(0,0,0,${Math.max(0.05, 0.3 - this.ball.z * 0.0025)})`;
@@ -8790,23 +8850,40 @@ private finishPlayoffGame(winner: NFLTeam) {
       ctx.ellipse(bx, this.ball.y, sr, sr * 0.38, 0, 0, Math.PI * 2);
       ctx.fill();
     }
+
     ctx.save();
     ctx.translate(bx, by);
     ctx.rotate(this.ball.spin * 0.13);
+
+    // Ball body with shading
     ctx.fillStyle = "#8B4513";
     ctx.beginPath();
     ctx.ellipse(0, 0, 9, 5.5, 0, 0, Math.PI * 2);
     ctx.fill();
+    // Highlight on top-left
+    ctx.fillStyle = "rgba(255,200,100,0.28)";
+    ctx.beginPath();
+    ctx.ellipse(-2, -1.5, 4.5, 2.5, -0.4, 0, Math.PI * 2);
+    ctx.fill();
+    // Dark seam shadow
+    ctx.fillStyle = "rgba(0,0,0,0.22)";
+    ctx.beginPath();
+    ctx.ellipse(1.5, 1.5, 5, 2.5, 0.3, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Laces
     ctx.strokeStyle = "#fff";
     ctx.lineWidth = 1.2;
     ctx.beginPath();
-    ctx.moveTo(-3, -1.5);
-    ctx.lineTo(3, -1.5);
-    ctx.moveTo(-2.5, 0);
-    ctx.lineTo(2.5, 0);
-    ctx.moveTo(-3, 1.5);
-    ctx.lineTo(3, 1.5);
+    ctx.moveTo(-3, -1.5); ctx.lineTo(3, -1.5);
+    ctx.moveTo(-2.5, 0);  ctx.lineTo(2.5, 0);
+    ctx.moveTo(-3, 1.5);  ctx.lineTo(3, 1.5);
     ctx.stroke();
+    // Lace cross stitches
+    ctx.lineWidth = 0.6;
+    for (let lx = -2; lx <= 2; lx += 1.5) {
+      ctx.beginPath(); ctx.moveTo(lx, -1.5); ctx.lineTo(lx, 1.5); ctx.stroke();
+    }
     ctx.restore();
   }
 
@@ -16792,46 +16869,179 @@ private finishPlayoffGame(winner: NFLTeam) {
   private rFranchisePlayoffs() {
     const ctx = this.ctx;
     const fr = this.state.franchise!;
-    ctx.fillStyle = "#0a1628";
+    const cx = CW / 2;
+
+    // Background
+    const bg = ctx.createLinearGradient(0, 0, 0, CH);
+    bg.addColorStop(0, "#050c1a");
+    bg.addColorStop(1, "#071220");
+    ctx.fillStyle = bg;
     ctx.fillRect(0, 0, CW, CH);
+
+    // Spotlight glow from top
+    ctx.save();
+    const grd = ctx.createRadialGradient(cx, 0, 0, cx, 0, 380);
+    grd.addColorStop(0, "rgba(212,175,55,0.12)");
+    grd.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = grd;
+    ctx.fillRect(0, 0, CW, CH);
+    ctx.restore();
+
+    // Title
     ctx.fillStyle = "#d4af37";
-    ctx.font = "bold 18px sans-serif";
+    ctx.font = 'bold 20px "Arial",sans-serif';
     ctx.textAlign = "center";
-    ctx.fillText("PLAYOFF BRACKET", CW / 2, 28);
+    ctx.fillText("PLAYOFF BRACKET", cx, 30);
+    ctx.strokeStyle = "rgba(212,175,55,0.4)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(cx - 140, 36); ctx.lineTo(cx + 140, 36);
+    ctx.stroke();
+
     const rounds: { label: string; round: 'WC'|'DIV'|'CONF'|'SB' }[] = [
-      { label: 'Wild Card',  round: 'WC' },
-      { label: 'Divisional', round: 'DIV' },
-      { label: 'Conf Champ', round: 'CONF' },
-      { label: 'The Big Game', round: 'SB' },
+      { label: 'Wild Card',   round: 'WC'   },
+      { label: 'Divisional',  round: 'DIV'  },
+      { label: 'Conf Champ',  round: 'CONF' },
+      { label: 'Championship',round: 'SB'   },
     ];
-    const colW = (CW - 40) / 4;
+    const PAD = 18, COL_GAP = 12;
+    const colW = (CW - PAD * 2 - COL_GAP * (rounds.length - 1)) / rounds.length;
+    const CARD_W = colW - 8, CARD_H = 42;
+    const TOP_Y = 52;
+    const AVAIL_H = CH - TOP_Y - 40;
+
+    // Compute per-column game lists
+    const cols = rounds.map(r => fr.playoffs.filter(m => m.round === r.round));
+    const maxGames = Math.max(...cols.map(c => c.length), 1);
+
     for (let c = 0; c < rounds.length; c++) {
-      const x = 20 + c * colW;
+      const colX = PAD + c * (colW + COL_GAP);
+      const games = cols[c]!;
+      const numSlots = maxGames / Math.pow(2, c); // 6,3,2,1 or similar
+      const slotH = AVAIL_H / Math.max(numSlots, 1);
+
+      // Column header
       ctx.fillStyle = "#d4af37";
-      ctx.font = "bold 12px sans-serif";
+      ctx.font = 'bold 10px "Arial",sans-serif';
       ctx.textAlign = "center";
-      ctx.fillText(rounds[c]!.label, x + colW / 2, 56);
-      const games = fr.playoffs.filter(m => m.round === rounds[c]!.round);
-      ctx.font = "11px monospace";
-      ctx.textAlign = "left";
-      for (let i = 0; i < games.length; i++) {
-        const m = games[i]!;
-        const home = TEAMS[m.homeIdx]!, away = TEAMS[m.awayIdx]!;
-        const y = 80 + i * 60;
-        ctx.fillStyle = "#16243a";
-        ctx.fillRect(x + 6, y, colW - 18, 50);
+      ctx.fillText(rounds[c]!.label.toUpperCase(), colX + colW / 2, TOP_Y + 10);
+
+      games.forEach((m, i) => {
+        const home = TEAMS[m.homeIdx]!;
+        const away = TEAMS[m.awayIdx]!;
+        const slotIndex = i;
+        const slotCenterY = TOP_Y + 18 + slotH * (slotIndex + 0.5);
+        const cardY = slotCenterY - CARD_H / 2;
+        const cardX = colX + 4;
         const userIn = m.homeIdx === fr.userTeamIdx || m.awayIdx === fr.userTeamIdx;
-        ctx.fillStyle = userIn ? "#ffd700" : "#fff";
-        const aLine = `${away.abbr}${m.played ? '  ' + m.awayScore : ''}`;
-        const hLine = `${home.abbr}${m.played ? '  ' + m.homeScore : ''}`;
-        ctx.fillText(aLine, x + 14, y + 20);
-        ctx.fillText(hLine, x + 14, y + 40);
+        const played = m.played;
+
+        // Determine winner by score (scores may be null before played)
+        const homeWon = played && (m.homeScore ?? 0) > (m.awayScore ?? 0);
+        const awayWon = played && (m.awayScore ?? 0) > (m.homeScore ?? 0);
+
+        // Card bg
+        ctx.fillStyle = userIn
+          ? "rgba(212,175,55,0.14)"
+          : played
+            ? "rgba(34,197,94,0.10)"
+            : "rgba(255,255,255,0.06)";
+        ctx.strokeStyle = userIn
+          ? "rgba(212,175,55,0.65)"
+          : played
+            ? "rgba(34,197,94,0.45)"
+            : "rgba(255,255,255,0.18)";
+        ctx.lineWidth = userIn ? 1.5 : 1;
+        ctx.beginPath();
+        ctx.roundRect(cardX, cardY, CARD_W, CARD_H, 4);
+        ctx.fill(); ctx.stroke();
+
+        // Team color bar left edge
+        ctx.fillStyle = away.primary ?? "#555";
+        ctx.fillRect(cardX, cardY, 3, CARD_H / 2);
+        ctx.fillStyle = home.primary ?? "#555";
+        ctx.fillRect(cardX, cardY + CARD_H / 2, 3, CARD_H / 2);
+
+        // Away row
+        const awayColor = awayWon ? "#4ade80" : played ? "rgba(255,255,255,0.45)" : "#e2e8f0";
+        ctx.fillStyle = awayColor;
+        ctx.font = `${awayWon ? 'bold ' : ''}10px "Arial",sans-serif`;
+        ctx.textAlign = "left";
+        ctx.fillText(away.abbr.substring(0, 4), cardX + 8, cardY + 14);
+        if (played) {
+          ctx.textAlign = "right";
+          ctx.fillText(String(m.awayScore), cardX + CARD_W - 4, cardY + 14);
+        }
+
+        // Divider
+        ctx.strokeStyle = "rgba(255,255,255,0.12)";
+        ctx.lineWidth = 0.5;
+        ctx.beginPath();
+        ctx.moveTo(cardX + 4, cardY + CARD_H / 2);
+        ctx.lineTo(cardX + CARD_W - 4, cardY + CARD_H / 2);
+        ctx.stroke();
+
+        // Home row
+        const homeColor = homeWon ? "#4ade80" : played ? "rgba(255,255,255,0.45)" : "#e2e8f0";
+        ctx.fillStyle = homeColor;
+        ctx.font = `${homeWon ? 'bold ' : ''}10px "Arial",sans-serif`;
+        ctx.textAlign = "left";
+        ctx.fillText(home.abbr.substring(0, 4), cardX + 8, cardY + CARD_H - 6);
+        if (played) {
+          ctx.textAlign = "right";
+          ctx.fillText(String(m.homeScore), cardX + CARD_W - 4, cardY + CARD_H - 6);
+        }
+
+        // Winner tick
+        if (played) {
+          ctx.fillStyle = "#4ade80";
+          ctx.font = '8px "Arial",sans-serif';
+          ctx.textAlign = "center";
+          ctx.fillText("✓", cardX + CARD_W - 10, cardY + (homeWon ? CARD_H - 6 : 14));
+        }
+
+        // Bracket connector to next column
+        if (c < rounds.length - 1) {
+          const nextNumSlots = AVAIL_H / Math.max(maxGames / Math.pow(2, c + 1), 1);
+          const pairIdx = Math.floor(i / 2);
+          const nextSlotCenterY = TOP_Y + 18 + nextNumSlots * (pairIdx + 0.5);
+          const connX1 = cardX + CARD_W;
+          const connX2 = PAD + (c + 1) * (colW + COL_GAP) + 4;
+          const midX   = connX1 + COL_GAP / 2;
+          ctx.strokeStyle = "rgba(255,255,255,0.14)";
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(connX1, slotCenterY);
+          ctx.lineTo(midX, slotCenterY);
+          ctx.lineTo(midX, nextSlotCenterY);
+          ctx.lineTo(connX2, nextSlotCenterY);
+          ctx.stroke();
+        }
+      });
+
+      // Show TBD placeholder cards for rounds with no games yet
+      if (games.length === 0 && c > 0) {
+        const slotCenterY = TOP_Y + 18 + AVAIL_H * 0.5;
+        const cardY = slotCenterY - CARD_H / 2;
+        const cardX = colX + 4;
+        ctx.fillStyle = "rgba(255,255,255,0.04)";
+        ctx.strokeStyle = "rgba(255,255,255,0.12)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.roundRect(cardX, cardY, CARD_W, CARD_H, 4);
+        ctx.fill(); ctx.stroke();
+        ctx.fillStyle = "rgba(255,255,255,0.30)";
+        ctx.font = '10px "Arial",sans-serif';
+        ctx.textAlign = "center";
+        ctx.fillText("TBD", cardX + CARD_W / 2, slotCenterY + 4);
       }
     }
-    ctx.fillStyle = "rgba(255,255,255,0.6)";
-    ctx.font = "12px sans-serif";
+
+    // Back hint
+    ctx.fillStyle = "rgba(255,255,255,0.45)";
+    ctx.font = '11px "Arial",sans-serif';
     ctx.textAlign = "center";
-    ctx.fillText("Click anywhere to return", CW / 2, CH - 12);
+    ctx.fillText("Click anywhere to return", cx, CH - 10);
   }
 
   // ── CHAMPION RENDER ────────────────────────────────────────────────────
