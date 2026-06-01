@@ -783,6 +783,10 @@ export class GameEngine {
   private hadEngagedBlock = false;
   /** Pass rush move type per defender id — assigned fresh each play at setupPlay() */
   private rushMoves = new Map<number, 'bull' | 'swim' | 'rip' | 'spin'>();
+  /** Per-defender A* waypoint cache — keyed by player id, refreshed every 6 AI frames. */
+  private _defPaths = new Map<number, {x:number;y:number}[]>();
+  private _defPathAge = new Map<number, number>();
+  private _aStarFrameN = 0;
   // SMFE Trench System — paired defender ids that swap rush lanes mid-play
   // (loops outside while partner crosses inside). Populated for blitz calls.
   private _stuntPairs: Array<[number, number]> = [];
@@ -6789,6 +6793,33 @@ private finishPlayoffGame(winner: NFLTeam) {
     // perceived speed.
     const boostMult = p.boostTimer > 0 ? 1.22 : 1.0;
     const effectiveMax = (isSprinting ? p.maxSpeed * sprintBoost : p.maxSpeed) * boostMult;
+    // Active block shed: user DL/LB presses Space near an OL — physics-driven shed attempt.
+    // Runs before hit-stick check; if no OL is close, falls through to hit-stick below.
+    if (!p.isOffense && (p.role === 'DL' || p.role === 'LB') &&
+        (this.keysJP.has(' ') || this.keysJP.has('Space')) && p.hitStickTimer <= 0) {
+      const nearOL = this.players
+        .filter(o => o.isOffense && !o.isCarrier &&
+                     (o.role==='C'||o.role==='LG'||o.role==='RG'||o.role==='LT'||o.role==='RT') &&
+                     d2(p.x, p.y, o.x, o.y) < 40)
+        .sort((a, b) => d2(p.x, p.y, a.x, a.y) - d2(p.x, p.y, b.x, b.y))[0];
+      if (nearOL) {
+        const psrR = p.ratings?.psr ?? 70;
+        const shedPow = (psrR / 100) * (p.weight / nearOL.weight) * (0.75 + Math.random() * 0.40);
+        if (shedPow > 0.74) {
+          // Shed wins — blast through the blocker
+          nearOL.vx *= -0.55; nearOL.vy *= 0.35;
+          p.vx += (p.facingRight ? 1 : -1) * 80;
+          nearOL.blockerState = 'losing';
+          p.rushState = 'disengage';
+          this.spawnParts(p.x, p.y, 5, '#ff6633', 'hit');
+        } else {
+          // Partial shed — defender and blocker push back
+          p.vx *= -0.30; nearOL.vx *= 0.45;
+          p.rushState = 'stalemate';
+        }
+        p.hitStickTimer = 0.35; // reuse timer as shed cooldown
+      }
+    }
     // Hit-Stick attempt: defender controlled, presses Space when carrier within 38px
     if (!p.isOffense && (this.keysJP.has(' ') || this.keysJP.has('Space')) && p.hitStickTimer <= 0) {
       const carrier = this.players.find(c => c.isCarrier && !c.isTackled);
@@ -6962,6 +6993,7 @@ private finishPlayoffGame(winner: NFLTeam) {
   private doAI(dt: number, ballInAir: boolean) {
     // Playbook Lab: defense stands back so user can freely test routes and plays
     if (this.state.practiceLabMode) return;
+    this._aStarFrameN++;
     const ds = DIFF[this.state.difficulty];
     const carrier = this.players.find((p) => p.isCarrier && !p.isTackled);
     const defFormation = this.state.selectedDefPlay?.id ?? "man_coverage";
@@ -7230,6 +7262,18 @@ private finishPlayoffGame(winner: NFLTeam) {
           // Gap discipline: tighten the gap offset when defense has adapted (8→18px)
           const gapBase = this.state.cpuAdjustWarning ? 18 : 28;
           const yOff = (isRunPlay && !carrierClearedLOS) ? (p.id % 2 === 0 ? -gapBase : gapBase) : 0;
+          // Path-aware pursuit: A* navigates around pulling guards and OL blockers.
+          // Only activates once carrier clears LOS (otherwise gap discipline governs).
+          if (isRunPlay && carrierClearedLOS && !p.isUserControlled) {
+            const age = this._aStarFrameN - (this._defPathAge.get(p.id) ?? -999);
+            if (age >= 6) {
+              const pts = this._aStarWaypoints(p.x, p.y, carrier.x, carrier.y, this._buildAStarObstacles());
+              this._defPaths.set(p.id, pts);
+              this._defPathAge.set(p.id, this._aStarFrameN);
+            }
+            const wp = (this._defPaths.get(p.id) ?? []).find(w => d2(w.x, w.y, p.x, p.y) > 14);
+            if (wp) { this.moveToward(p, wp.x, wp.y + yOff, pursuitSpd, dt); continue; }
+          }
           this.moveToward(p, ip.x, ip.y + yOff, pursuitSpd, dt);
         } else {
           // No carrier yet (QB in pocket or pass play pre-route): hook/curl drop
@@ -7959,6 +8003,64 @@ private finishPlayoffGame(winner: NFLTeam) {
     }
   }
 
+  /** Builds a lightweight OL-obstacle grid for A* pathfinding.
+   *  Each OL player marks its cell + ±1 neighbour columns as blocked (1). */
+  private _buildAStarObstacles(): number[][] {
+    const CELL = 20;
+    const cols = Math.ceil(FW / CELL), rows = Math.ceil(FH / CELL);
+    const grid = Array.from({length: rows}, () => new Array<number>(cols).fill(0));
+    for (const p of this.players) {
+      if (!p.isOffense || p.isCarrier) continue;
+      if (p.role !== 'C' && p.role !== 'LG' && p.role !== 'RG' &&
+          p.role !== 'LT' && p.role !== 'RT') continue;
+      const gx = Math.floor(p.x / CELL), gy = Math.floor(p.y / CELL);
+      for (let dx = -1; dx <= 1; dx++) {
+        const nx = gx + dx;
+        if (nx >= 0 && nx < cols && gy >= 0 && gy < rows) grid[gy][nx] = 1;
+      }
+    }
+    return grid;
+  }
+
+  /** Lightweight A* on the 60×24 field grid — returns world-coord waypoints or [] on failure.
+   *  Open-list capped at 500 to prevent stalls; falls back to direct intercept if exceeded. */
+  private _aStarWaypoints(
+    sx: number, sy: number, gx: number, gy: number, grid: number[][]
+  ): {x:number;y:number}[] {
+    const CELL = 20;
+    const cols = grid[0]?.length ?? 1, rows = grid.length;
+    const c0 = clamp(Math.floor(sx/CELL), 0, cols-1);
+    const r0 = clamp(Math.floor(sy/CELL), 0, rows-1);
+    const cG = clamp(Math.floor(gx/CELL), 0, cols-1);
+    const rG = clamp(Math.floor(gy/CELL), 0, rows-1);
+    if (c0===cG && r0===rG) return [];
+    type N = {c:number;r:number;g:number;f:number;par:N|null};
+    const open: N[] = [{c:c0, r:r0, g:0, f:Math.abs(c0-cG)+Math.abs(r0-rG), par:null}];
+    const closed = new Set<number>();
+    while (open.length > 0 && open.length < 500) {
+      let bi = 0;
+      for (let i = 1; i < open.length; i++) if (open[i].f < open[bi].f) bi = i;
+      const cur = open.splice(bi, 1)[0];
+      const key = cur.r * cols + cur.c;
+      if (closed.has(key)) continue;
+      closed.add(key);
+      if (cur.c===cG && cur.r===rG) {
+        const pts: {x:number;y:number}[] = [];
+        let n: N|null = cur;
+        while (n) { pts.unshift({x: n.c*CELL+CELL/2, y: n.r*CELL+CELL/2}); n = n.par; }
+        return pts;
+      }
+      const dirs: [number,number][] = [[0,1],[1,0],[0,-1],[-1,0],[1,1],[1,-1],[-1,1],[-1,-1]];
+      for (const [dc, dr] of dirs) {
+        const nc = cur.c+dc, nr = cur.r+dr;
+        if (nc<0||nc>=cols||nr<0||nr>=rows||grid[nr][nc]) continue;
+        const ng = cur.g + (dc && dr ? 1.41 : 1);
+        open.push({c:nc, r:nr, g:ng, f:ng+Math.abs(nc-cG)+Math.abs(nr-rG), par:cur});
+      }
+    }
+    return [];
+  }
+
   private checkTackle() {
     const carrier = this.players.find((p) => p.isCarrier && !p.isTackled);
     if (!carrier) return;
@@ -8030,6 +8132,37 @@ private finishPlayoffGame(winner: NFLTeam) {
           this.state.lastTackleHudTimer = 2.4;
           def.hitStickTimer = 0;
           break;
+        }
+        // ── Break Tackle: agi + str give elusive carriers a chance to slip free ──
+        // Scales with rating gap vs. tackle force. Dominant tackles (≥0.60) are
+        // near-zero. Hit-stick always completes — no break on a well-timed stick.
+        // (RatedPlayer uses `str` as ball-security proxy; agi drives the juke burst.)
+        const strR = carrier.ratings?.str ?? 70;
+        const agiR = carrier.ratings?.agi ?? 70;
+        if (!isHitStick) {
+          const breakProb = clamp(
+            (agiR - 58) / 200 + (strR - 60) / 280 - (tackle - 0.38) * 0.55,
+            0, 0.27
+          );
+          if (Math.random() < breakProb) {
+            carrier.vx += (carrier.facingRight ? 1 : -1) * 82;
+            def.vx *= -0.35;
+            def.vy *= 0.40;
+            this.spawnParts(carrier.x, carrier.y, 5, '#00ff88', 'star');
+            continue; // defender failed to bring down — try next tackler in loop
+          }
+          // ── Hard-hit contact fumble: crushing high-velocity blow can dislodge ball ─
+          // Very low probability — scales with impact force × inverse ball-security proxy.
+          const relImpact = defSpd / Math.max(carrier.maxSpeed, 1);
+          if (relImpact > 0.68) {
+            const fumbleProb = relImpact * (1 - strR / 130) * 0.09;
+            if (Math.random() < fumbleProb) {
+              this._resolveFumble({ carrier, recoverer: def, location: {x: carrier.x, y: carrier.y} });
+              this.state.lastTackleType = 'hitstick';
+              this.state.lastTackleHudTimer = 2.4;
+              break;
+            }
+          }
         }
         carrier.isTackled = true;
         carrier.vx = 0;
