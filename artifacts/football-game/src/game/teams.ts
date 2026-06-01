@@ -103,20 +103,20 @@ export const TEAMS: NFLTeam[] = [
   { name: 'Carolina P',   tier:'Pro',   city: 'Carolina',      abbr: 'CAP', primary: '#0085CA', secondary: '#101820', textColor: '#ffffff',
     roster: { QB:[{num:9,name:'B. Young'}], RB:[{num:20,name:'C. Hubbard'}] } },
   { name: 'New Orleans S', tier:'Pro',  city: 'New Orleans',   abbr: 'NOS', primary: '#9F8958', secondary: '#101820', textColor: '#000000',
-    roster: { QB:[{num:6,name:'T. Shough'},{num:9,name:'D. Carr'}], RB:[{num:1,name:'T. Etienne'},{num:41,name:'A. Kamara'}], WR:[{num:13,name:'C. Olave'}] } },
+    roster: { QB:[{num:6,name:'T. Shough'}], RB:[{num:1,name:'T. Etienne'},{num:41,name:'A. Kamara'}], WR:[{num:13,name:'C. Olave'}] } },
   { name: 'Tampa Bay B',  tier:'Pro',   city: 'Tampa Bay',     abbr: 'TAM', primary: '#D50A0A', secondary: '#34302B', textColor: '#ffffff',
     roster: { QB:[{num:14,name:'B. Mayfield'}], RB:[{num:7,name:'B. White'}], WR:[{num:4,name:'C. Godwin'}] } },
   // NFC West
   { name: 'Arizona C',  tier:'Pro',     city: 'Arizona',       abbr: 'ARC', primary: '#97233F', secondary: '#FFB612', textColor: '#ffffff',
     roster: {
       QB:[{num:1,name:'C. Beck',style:'Scrambler'}],
-      RB:[{num:0,name:'J. Love',style:'Scrambler'}],
+      RB:[{num:4,name:'J. Love',style:'Scrambler'}],
       WR:[{num:11,name:'M. Harrison Jr.'},{num:14, name:'Michael Wilson'}],
     } },
   { name: 'Los Angeles R', tier:'Pro',  city: 'Los Angeles',   abbr: 'LAR', primary: '#003594', secondary: '#FFA300', textColor: '#ffffff',
     roster: {
       QB:[{num:9,name:'M. Stafford',style:'Cannon Arm'}],
-      RB:[{num:5,name:'K. Williams'}],
+      RB:[{num:23,name:'K. Williams'}],
       WR:[{num:17,name:'D. Adams',style:'Tank'},{num:12,name:'P. Nacua'}],
       CB:[{num:22,name:'T. McDuffie',style:'Tank'}],
     } },
@@ -128,8 +128,8 @@ export const TEAMS: NFLTeam[] = [
     } },
   { name: 'Seattle Emeralds',  tier:'Pro',    city: 'Seattle',       abbr: 'SEA', primary: '#002244', secondary: '#69BE28', textColor: '#ffffff',
     roster: {
-      QB:[{num:14,name:'S. Darnold',style:'Cannon Arm'}],
-      RB:[{num:7,name:'K. Walker III'}],
-      WR:[{num:11,name:'Jaxson Smith-Nijba'},{num:4,name:'D. Metcalf',style:'Tank'}],
+      QB:[{num:14,name:'Sam Flash',style:'Cannon Arm'}],
+      RB:[{num:7,name:'Zach Chariot'}],
+      WR:[{num:11,name:'Jax Enson'},{num:10,name:'Coop Clutch',style:'Tank'}],
     } },
 ];

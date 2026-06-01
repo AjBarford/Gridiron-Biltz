@@ -67,6 +67,8 @@ export interface RatedPlayer {
   num: number;
   name: string;
   pos: Position;
+  hight?: number;
+  weight?: number;
   ovr: number;
   arch: Archetype;
   age?: number;
@@ -259,24 +261,13 @@ export const ROSTER_DB_2026: Record<string, TeamRoster2026> = {
     players: [
       // ==================== QUARTERBACKS ====================
       {
-        num: 17, name: 'Nathan Brooks', pos: 'QB',ovr: 97, arch: 'Gunslinger', age: 30, experience_years: 8, inj: 88, sta: 90, clutch_factor: 95, spd: 88, agi: 82, str: 92, awr: 92, thp: 98, tha: 89, tend: ['aggressive_deep', "rpo_run", "escape_pressure"]},
+        num: 17, name: 'Nathan Brooks', pos: 'QB',ovr: 97, arch: 'Gunslinger', draftPick:7, draftRound: 1, draftYear: 2018, draftTeam: 'BUF', age: 30, experience_years: 8, inj: 88, sta: 90, clutch_factor: 95, spd: 88, agi: 82, str: 92, awr: 92, thp: 98, tha: 89, tend: ['aggressive_deep', "rpo_run", "escape_pressure"]},
       {num: 11, name: 'Ryan Whitaker', pos: 'QB', ovr: 72, arch: 'Field General', age: 28, experience_years: 6, inj: 82, sta: 78, clutch_factor: 74, spd: 65, awr: 78, thp: 84, tha: 80, tend: ['safe_decisions', 'check_down'] },
       {num: 6, name: 'Tyler Brennan', pos: 'QB', ovr: 68, arch: 'Mobile Passer', age: 24, experience_years: 1, inj: 85, sta: 88, clutch_factor: 70, spd: 84, thp: 86, tha: 74},
       // ==================== RUNNING BACKS ====================
-      { num: 4, name: "Marcus Coleman", pos: 'RB', ovr: 88, arch: "Elusive",
-        age: 26,
-        experience_years: 4,
-        inj: 86,
-        sta: 89,
-        clutch_factor: 84,
-        spd: 92,
-        acc: 90,
-        agi: 91,
-        str: 78,
-        cat: 78,
+      { num: 4, name: "Marcus Coleman", pos: 'RB', ovr: 88, arch: "Elusive", age: 26, draftPick:63, draftRound: 2, draftYear: 2022, draftTeam: 'BUF', experience_years: 4, inj: 86, sta: 89, clutch_factor: 84, spd: 92, acc: 90, agi: 91, str: 78, cat: 78,
         awr: 82, tend: ["cutback", "home_run_hitter"] },
-      { num: 26,
-        name: "Darius Powell",
+      { num: 26, name: "Darius Powell",
         pos: "RB",
         ovr: 76,
         arch: "Power",
@@ -289,10 +280,7 @@ export const ROSTER_DB_2026: Record<string, TeamRoster2026> = {
         str: 82,
         tend: ["break_tackles", "pass_block"]
       },
-      {
-        num: 33,
-        name: "Jordan Ellis",
-        pos: "RB",
+      { num: 33, name: "Jordan Ellis", pos: "RB",
         ovr: 74,
         arch: "Receiving",
         age: 23,
@@ -726,10 +714,10 @@ export const ROSTER_DB_2026: Record<string, TeamRoster2026> = {
     abbr: 'BAL', team: 'Baltimore R',
     coaching: { hc: 'Jesse Minter', off: 'Run Heavy', def: 'Blitz Heavy', fourthDownAggression: 80, tempo: 'Average', notes: 'Aggressive blitzing + Lamar-led RPO/zone read offense' },
     players: [
-      { num: 8, name:'L. Jackson',     pos:'QB',  ovr:96, age: 31, experience_years: 9, arch:'Scrambler',      spd:96, acc:96, agi:96, str:84, awr:90, thp:92, tha:88, sta:94, inj:84, tend:['scramble_often','escape_pressure','rpo_run','off_platform'] },
+      { num: 8, name:'L. Jackson',     pos:'QB',  ovr:96, age: 31, experience_years: 9, arch:'Scrambler', draftPick:32, draftRound: 1, draftYear: 2018, draftTeam: 'BAL',      spd:96, acc:96, agi:96, str:84, awr:90, thp:92, tha:88, sta:94, inj:84, tend:['scramble_often','escape_pressure','rpo_run','off_platform'] },
       { num: 5, name:'T. Huntley',     pos:'QB',  ovr:72, age: 26, experience_years: 4, arch:'Mobile Passer',  spd:88, awr:74, thp:78, tha:78, tend:['scramble_often'] },
       { num:33, name:'T. Hill',   pos:'RB',  ovr:76, age: 22, experience_years: 1, arch:'Power',          spd:80, acc:80, agi:80, str:84, cat:74, awr:80, sta:86, inj:84, tend:['break_tackles','patient_runner'] },
-      { num:22, name:'D. Henry',       pos:'RB',  ovr:90, age: 29, experience_years: 7, arch:'Power',          spd:88, acc:84, str:96, cat:70, awr:84, sta:88, inj:88, tend:['break_tackles','home_run_hitter'] },
+      { num:22, name:'D. Henry',       pos:'RB',  ovr:90, age: 29, experience_years: 7, arch:'Power',draftPick:45, draftRound: 2, draftYear: 2016, draftTeam: 'TEN',          spd:88, acc:84, str:96, cat:70, awr:84, sta:88, inj:88, tend:['break_tackles','home_run_hitter'] },
       { num:35, name:'K. Mitchell',    pos:'RB',  ovr:74, age: 23, experience_years: 1, arch:'Elusive',        spd:90, agi:88, str:74, tend:['cutback'] },
       { num: 4, name:'Z. Flowers',     pos:'WR',  ovr:86, age: 27, experience_years: 5, arch:'Route Technician', spd:90, agi:92, cat:84, rte:86, awr:82, tend:['yac_threat','crisp_routes'] },
       { num:12, name:'R. Bateman',     pos:'WR',  ovr:78, age: 25, experience_years: 3, arch:'Route Technician', spd:84, cat:84, rte:84, awr:80, tend:['crisp_routes'] },
@@ -760,14 +748,14 @@ export const ROSTER_DB_2026: Record<string, TeamRoster2026> = {
     abbr: 'CIN', team: 'Cincinnati B',
     coaching: { hc: 'Zac Taylor', off: 'Air Raid', def: 'Zone Coverage', fourthDownAggression: 72, tempo: 'Fast', notes: 'Spread-empty looks, Burrow quick game + shot plays' },
     players: [
-      { num: 9, name:'J. Burrow',      pos:'QB',  ovr:96, age: 32, experience_years: 10, arch:'Field General',  spd:74, awr:96, thp:88, tha:99, sta:84, inj:74, tend:['quick_release','pocket_passer','aggressive_deep'] },
-      { num:16, name:'J. Flaco',    pos:'QB',  ovr:76, age: 26, experience_years: 4, arch:'Field General',  spd:70, awr:80, thp:82, tha:84, tend:['safe_decisions','check_down'] },
-      { num:28, name:'C. Brown',       pos:'RB',  ovr:84, age: 23, experience_years: 1, arch:'Elusive',        spd:90, acc:90, agi:90, str:80, cat:80, awr:80, sta:84, inj:80, tend:['cutback','home_run_hitter'] },
+      { num: 9, name:'J. Burrow',      pos:'QB',  ovr:96, age: 32, experience_years: 5, arch:'Field General',draftPick:1, draftRound: 1, draftYear: 2020, draftTeam: 'CIN',  spd:74, awr:96, thp:88, tha:99, sta:84, inj:74, tend:['quick_release','pocket_passer','aggressive_deep'] },
+      { num:16, name:'J. Flaco',    pos:'QB',  ovr:76, age: 41, experience_years: 12, arch:'Field General',draftPick:1, draftRound: 18, draftYear: 2008, draftTeam: 'BAL',  spd:70, awr:80, thp:82, tha:84, tend:['safe_decisions','check_down'] },
+      { num:30, name:'C. Brown',       pos:'RB',  ovr:84, age: 23, experience_years: 3, arch:'Elusive',draftPick:163, draftRound: 5, draftYear: 2023, draftTeam: 'CIN',        spd:90, acc:90, agi:90, str:80, cat:80, awr:80, sta:84, inj:80, tend:['cutback','home_run_hitter'] },
       { num:30, name:'C. Moss',        pos:'RB',  ovr:78, age: 26, experience_years: 4, arch:'Power',          spd:84, str:86, awr:80, tend:['break_tackles'] },
-      { num: 1, name:'J. Chase',       pos:'WR',  ovr:96, age: 29, experience_years: 7, arch:'Deep Threat',    spd:96, acc:94, agi:94, cat:90, rte:90, awr:88, tend:['deep_threat','yac_threat','contested_catch'] },
-      { num:85, name:'T. Higgins',     pos:'WR',  ovr:88, age: 26, experience_years: 4, arch:'Possession',     spd:86, str:82, cat:90, rte:84, awr:84, tend:['contested_catch','red_zone_target'] },
-      { num:83, name:'A. Iosivas',     pos:'WR',  ovr:74, age: 25, experience_years: 3, arch:'Possession',     spd:88, cat:80, rte:74 },
-      { num:80, name:'M. Gesicki',     pos:'TE',  ovr:78, age: 27, experience_years: 5, arch:'Receiving',      spd:80, cat:86, rte:80, awr:78, tend:['red_zone_target'] },
+      { num: 1, name:'J. Chase',       pos:'WR',  ovr:96, age: 29, experience_years: 4, arch:'Deep Threat',draftPick:5, draftRound: 1, draftYear: 2021, draftTeam: 'CIN',    spd:96, acc:94, agi:94, cat:90, rte:90, awr:88, tend:['deep_threat','yac_threat','contested_catch'] },
+      { num:5, name:'T. Higgins',     pos:'WR',  ovr:88, age: 26, experience_years: 4, arch:'Possession',draftPick:33, draftRound: 2, draftYear: 2020, draftTeam: 'CIN',     spd:86, str:82, cat:90, rte:84, awr:84, tend:['contested_catch','red_zone_target'] },
+      { num:80, name:'A. Iosivas',     pos:'WR',  ovr:74, age: 25, experience_years: 3, arch:'Possession',draftPick:206, draftRound: 6, draftYear: 2023, draftTeam: 'CIN',     spd:88, cat:80, rte:74 },
+      { num:82, name:'M. Gesicki',     pos:'TE',  ovr:78, age: 27, experience_years: 5, arch:'Receiving',      spd:80, cat:86, rte:80, awr:78, tend:['red_zone_target'] },
       { num:73, name:'O. Brown',       pos:'LT',  ovr:84, age: 27, experience_years: 5, arch:'Pass Protector', str:90, awr:84, tend:['anchor'] },
       { num:60, name:'C. Volson',      pos:'LG',  ovr:74, age: 25, experience_years: 3, arch:'Run Blocker',    str:84, awr:74 },
       { num:67, name:'T. Karras',      pos:'C',   ovr:80, age: 29, experience_years: 7, arch:'Pass Protector', str:80, awr:88 },
@@ -791,11 +779,11 @@ export const ROSTER_DB_2026: Record<string, TeamRoster2026> = {
     abbr: 'CLE', team: 'Cleveland B',
     coaching: { hc: 'Kevin Stefanski', off: 'West Coast', def: 'Hybrid', fourthDownAggression: 74, tempo: 'Average', notes: 'Heavy 12-personnel run game when healthy' },
     players: [
-      { num:4, name:'D. Watson',      pos:'QB',  ovr:78, age: 27, experience_years: 5, arch:'Mobile Passer',  spd:84, agi:84, str:84, awr:80, thp:90, tha:82, sta:84, inj:74, tend:['scramble_often','aggressive_deep'] },
-      { num: 12, name:'S. Sanders',      pos:'QB',  ovr:82, age: 26, experience_years: 4, arch:'Gunslinger',     spd:78, awr:88, thp:88, tha:86, tend:['aggressive_deep','pocket_passer'] },
+      { num:4, name:'D. Watson',      pos:'QB',  ovr:78, age: 27, experience_years: 8, arch:'Mobile Passer',  spd:84, agi:84, str:84, awr:80, thp:90, tha:82, sta:84, inj:74, tend:['scramble_often','aggressive_deep'] },
+      { num: 12, name:'S. Sanders',      pos:'QB',  ovr:82, age: 26, experience_years: 1, arch:'Gunslinger',     spd:78, awr:88, thp:88, tha:86, tend:['aggressive_deep','pocket_passer'] },
       { num:27, name:'J. Ford',        pos:'RB',  ovr:80, age: 25, experience_years: 3, arch:'Power',          spd:84, str:88, awr:78, sta:84, tend:['break_tackles','patient_runner'] },
       { num:3, name:'J. Wright',      pos:'RB',  ovr:84, age: 24, experience_years: 2, arch:'Receiving',      spd:88, cat:84, agi:84, tend:['pass_catcher'] },
-      { num:80, name:'J. Jeudy',       pos:'WR',  ovr:84, age: 24, experience_years: 2, arch:'Route Technician', spd:90, agi:92, cat:84, rte:92, awr:84, tend:['crisp_routes','yac_threat'] },
+      { num:80, name:'J. Jeudy',       pos:'WR',  ovr:84, age: 24, experience_years: 5, arch:'Route Technician', spd:90, agi:92, cat:84, rte:92, awr:84, tend:['crisp_routes','yac_threat'] },
       { num:11, name:'C. Tillman',     pos:'WR',  ovr:74, age: 24, experience_years: 2, arch:'Possession',     spd:84, cat:84, rte:74 },
       { num:19, name:'E. Moore',       pos:'WR',  ovr:72, age: 24, experience_years: 2, arch:'Possession',     spd:82, cat:80, rte:74 },
       { num:81, name:'H. Njoku',       pos:'TE',  ovr:88, age: 30, experience_years: 8, arch:'Receiving',      spd:84, str:80, cat:88, rte:84, awr:84, tend:['yac_threat','red_zone_target'] },
@@ -1588,13 +1576,13 @@ export const ROSTER_DB_2026: Record<string, TeamRoster2026> = {
     abbr: 'SEA', team: 'Seattle S',
     coaching: { hc: 'Mike Macdonald', off: 'Vertical Attack', def: 'Hybrid', fourthDownAggression: 74, tempo: 'Average', notes: 'Macdonald disguised pressures; Darnold deep-shot offense' },
     players: [
-      { num:14, name:'S. Darnold',     pos:'QB',  ovr:84, age: 29, experience_years: 7, arch:'Gunslinger',     spd:78, agi:80, str:90, awr:82, thp:96, tha:84, sta:88, inj:84, tend:['aggressive_deep','off_platform','escape_pressure'] },
+      { num:14, name:'Sam Flash',     pos:'QB',  ovr:84, age: 29, experience_years: 7, arch:'Gunslinger',     spd:78, agi:80, str:90, awr:82, thp:96, tha:84, sta:88, inj:84, tend:['aggressive_deep','off_platform','escape_pressure'] },
       { num: 7, name:'D. Lock',        pos:'QB',  ovr:72, age: 28, experience_years: 6, arch:'Mobile Passer',  spd:80, awr:76, thp:84, tha:78 },
       { num: 7, name:'K. Walker III',  pos:'RB',  ovr:84, age: 26, experience_years: 4, arch:'Power',          spd:88, str:88, cat:78, awr:80, sta:86, tend:['break_tackles','patient_runner'] },
       { num:22, name:'Z. Charbonnet',  pos:'RB',  ovr:78, age: 24, experience_years: 2, arch:'Receiving',      spd:84, cat:84, agi:88, tend:['pass_catcher'] },
-      { num:16, name:'T. Lockett',     pos:'WR',  ovr:84, age: 27, experience_years: 5, arch:'Route Technician', spd:88, cat:88, rte:90, awr:90, tend:['crisp_routes','deep_threat'] },
-      { num: 4, name:'D. Metcalf',     pos:'WR',  ovr:90, age: 27, experience_years: 5, arch:'Possession',     spd:90, str:96, cat:88, rte:80, awr:84, tend:['contested_catch','red_zone_target','deep_threat'] },
-      { num:11, name:'Jaxson Smith-Njigba',pos:'WR',  ovr:96, age: 25, experience_years: 3, arch:'Route Technician', spd:93, agi:96, cat:92, rte:92, awr:85, tend:['yac_threat','crisp_routes'] },
+      { num:16, name:'T-Bone Horten',     pos:'WR',  ovr:76, age: 27, experience_years: 5, arch:'Route Technician', spd:80, cat:81, rte:81, awr:80, tend:['crisp_routes','deep_threat'] },
+      { num: 10, name:'Coop Clutch',     pos:'WR',  ovr:86, age: 27, experience_years: 5, arch:'Possession',     spd:86, str:86, cat:88, rte:80, awr:84, tend:['contested_catch','red_zone_target','deep_threat'] },
+      { num:11, name:'Jax Enson',pos:'WR',  ovr:97, age: 25, experience_years: 3, arch:'Route Technician', spd:97, agi:97, cat:94, rte:94, awr:92, tend:['yac_threat','crisp_routes'] },
       { num:88, name:'A. Fant',        pos:'TE',  ovr:78, age: 25, experience_years: 3, arch:'Receiving',      spd:84, cat:84, rte:78, awr:80 },
       { num:77, name:'C. Cross',       pos:'LT',  ovr:84, age: 27, experience_years: 5, arch:'Pass Protector', str:84, agi:84, awr:84 },
       { num:60, name:'L. Bradford',    pos:'LG',  ovr:74, age: 27, experience_years: 5, arch:'Run Blocker',    str:84, awr:74 },
@@ -1607,9 +1595,10 @@ export const ROSTER_DB_2026: Record<string, TeamRoster2026> = {
       { num:52, name:'D. Hall',        pos:'RE',  ovr:78, age: 26, experience_years: 4, arch:'Pass Rusher',    spd:88, psr:84, tend:['edge_speed'] },
       { num:54, name:'B. Wagner',      pos:'MLB', ovr:88, age: 28, experience_years: 6, arch:'Run Stopper',    spd:84, tak:96, cov:80, awr:96, tend:['big_hitter'] },
       { num:42, name:'T. Knight',      pos:'OLB', ovr:78, age: 25, experience_years: 3, arch:'Hybrid',         spd:84, tak:84, cov:78 },
-      { num:21, name:'D. Witherspoon', pos:'CB',  ovr:87, age: 25, experience_years: 3, arch:'Hybrid',         spd:89, cov:88, awr:83, tend:['press_man'] },
+      { num:21, name:'Dev Spoon', pos:'CB',  ovr:87, age: 25, experience_years: 3, arch:'Hybrid',         spd:89, cov:88, awr:83, tend:['press_man'] },
       { num:23, name:'R. Bryant',      pos:'CB',  ovr:78, age: 27, experience_years: 5, arch:'Hybrid',         spd:88, cov:80 },
-      { num: 3, name:'J. Love',        pos:'FS',  ovr:80, age: 28, experience_years: 6, arch:'Ball Hawk',      spd:86, cov:84, awr:80 },
+      { num: 3, name:'Jules Love',        pos:'FS',  ovr:80, age: 28, experience_years: 6, arch:'Ball Hawk',      spd:86, cov:84, awr:80 },
+      { num: 6, name:'Nick Emman',       pos:'SS',  ovr:89, age: 24, experience_years: 2, arch:'Run Stopper',    spd:87, tak:89, cov:88 },
       { num: 6, name:'C. Nwosu',       pos:'SS',  ovr:74, age: 24, experience_years: 2, arch:'Run Stopper',    spd:80, tak:84, cov:74 },
       { num: 5, name:'J. Myers',       pos:'K',   ovr:84, age: 26, experience_years: 4, arch:'Accuracy',       str:84, awr:88 },
       { num: 9, name:'M. Dickson',     pos:'P',   ovr:96, age: 30, experience_years: 8, arch:'Power Leg',      str:96, awr:90 },
