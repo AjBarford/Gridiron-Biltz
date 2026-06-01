@@ -9321,7 +9321,7 @@ private finishPlayoffGame(winner: NFLTeam) {
     const awayTO    = sumFor('away', l => (l.ints ?? 0));
     const homeTO    = sumFor('home', l => (l.ints ?? 0));
 
-    const stripW = 280, stripH = 17, stripX = CW / 2 - stripW / 2, stripY = 108;
+    const stripW = 280, stripH = 17, stripX = CW / 2 - stripW / 2, stripY = 52;
     ctx.save();
     ctx.globalAlpha = 0.82;
     ctx.fillStyle = 'rgba(8,12,22,0.88)';
