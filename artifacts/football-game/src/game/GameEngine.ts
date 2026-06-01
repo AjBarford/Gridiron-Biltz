@@ -6837,6 +6837,37 @@ private finishPlayoffGame(winner: NFLTeam) {
       p.x = clamp(p.x, 8, FW - 8);
       p.y = clamp(p.y, 26, FH - 26);
     }
+    // ── Line of Scrimmage enforcement ─────────────────────────────────────────
+    // Prevents OL from drifting downfield past LOS on pass plays, and prevents
+    // DL/LB from over-pursuing deep into the offensive backfield before the
+    // carrier even reaches the line (offense attacks RIGHT → OL stays x≤losX,
+    // DL rushes left but capped at losX−48 until carrier crosses).
+    {
+      const s = this.state;
+      if (s.phase === 'live' || s.phase === 'pass_mode' || s.phase === 'ball_in_air') {
+        const isRunPlay = s.selectedPlay?.isRun ?? false;
+        const losX = PF_X0 + s.snapFieldPosition * YARD;
+        const carrier = this.players.find(pl => pl.isCarrier && !pl.isTackled);
+        // Carrier is "at or past" LOS when within 18px — allows natural cross-over
+        const carrierNearOrPastLOS = carrier ? carrier.x >= losX - 18 : true;
+        for (const p of this.players) {
+          if (p.isTackled) continue;
+          if (p.isOffense && (p.role === 'C' || p.role === 'LG' || p.role === 'RG' ||
+              p.role === 'LT' || p.role === 'RT')) {
+            // OL: can't go past LOS into defensive territory.
+            // Run play allows +20px for pulling guards leading around end.
+            const maxForward = losX + (isRunPlay ? 20 : 8);
+            if (p.x > maxForward) { p.x = maxForward; p.vx = Math.min(0, p.vx); }
+          } else if (!p.isOffense && (p.role === 'DL' || p.role === 'LB') &&
+                     !carrierNearOrPastLOS) {
+            // DL/LB: soft cap 48px into backfield until carrier reaches LOS.
+            // Once carrier crosses, full pursuit — no cap applied.
+            if (p.x < losX - 48) { p.x = losX - 48; p.vx = Math.max(0, p.vx); }
+          }
+        }
+      }
+    }
+
     // Tick down the last-tackle HUD chip
     if (this.state.lastTackleHudTimer > 0) {
       this.state.lastTackleHudTimer = Math.max(0, this.state.lastTackleHudTimer - dt);

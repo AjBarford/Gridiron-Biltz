@@ -11,7 +11,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { TEAMS } from './teams';
-import { ROSTER_DB_2026, type RatedPlayer, type Position, type Archetype, type CoachingStaff } from './roster2026';
+import { ROSTER_DB_2026, getStarter, type RatedPlayer, type Position, type Archetype, type CoachingStaff } from './roster2026';
 
 // ── Last season's Big Game champion (alt-universe 2025 result) ────────────
 // Used by Franchise Hub "Defending champ" card before any history is built.
@@ -800,6 +800,50 @@ export function simGame(homeIdx: number, awayIdx: number, fr?: FranchiseState | 
   // RNG: big spread for upsets (±13)
   const homeScore = Math.max(0, Math.round(baseHome + (Math.random() - 0.5) * 26));
   const awayScore = Math.max(0, Math.round(baseAway + (Math.random() - 0.5) * 26));
+
+  // ── Sim Injury Rolls ──────────────────────────────────────────────────────
+  // Each game, starters at contact positions have a small chance of injury.
+  // Risk = position base rate × (1 – durability modifier from inj rating).
+  // Three severity tiers:  minor = 1 wk · moderate = 2–5 wks · serious = 6–12 wks.
+  if (fr) {
+    if (!fr.injuries) fr.injuries = [];
+    // Per-position base injury chance per game (NFL-ish career rates scaled down)
+    const POS_RISK: Partial<Record<Position, number>> = {
+      QB: 0.016, RB: 0.048, WR: 0.026, TE: 0.022,
+      LT: 0.019, LG: 0.017, C: 0.016, RG: 0.017, RT: 0.019,
+      LE: 0.031, DT: 0.028, RE: 0.031,
+      MLB: 0.036, OLB: 0.033,
+      CB: 0.027, FS: 0.029, SS: 0.031,
+    };
+    const checkTeam = (abbr: string) => {
+      const injuredKeys = new Set((fr.injuries ?? []).map(i => i.playerKey));
+      for (const pos of Object.keys(POS_RISK) as Position[]) {
+        const starter = getStarter(abbr, pos, injuredKeys);
+        if (!starter) continue;
+        const baseRisk = POS_RISK[pos] ?? 0.020;
+        // Higher inj rating = more durable; 99 = 40% risk reduction, 50 = +25% risk
+        const injR = starter.inj ?? 70;
+        const durabilityMult = Math.max(0.55, 1.30 - injR / 90);
+        if (Math.random() >= baseRisk * durabilityMult) continue;
+        const playerKey = `${abbr}|${starter.num}|${starter.pos}`;
+        if (injuredKeys.has(playerKey)) continue;
+        const roll = Math.random();
+        const severity: 'minor' | 'major' = roll < 0.62 ? 'minor' : 'major';
+        const weeksOut = roll < 0.62
+          ? 1
+          : roll < 0.90
+            ? 2 + Math.floor(Math.random() * 4)   // 2–5 weeks (moderate)
+            : 6 + Math.floor(Math.random() * 7);  // 6–12 weeks (serious)
+        fr.injuries!.push({ playerKey, weeksOut, severity });
+        injuredKeys.add(playerKey);
+      }
+    };
+    const homeAbbr = TEAMS[homeIdx]?.abbr;
+    const awayAbbr = TEAMS[awayIdx]?.abbr;
+    if (homeAbbr) checkTeam(homeAbbr);
+    if (awayAbbr) checkTeam(awayAbbr);
+  }
+
   // Avoid ties most of the time — bump the higher-rated team by a FG
   if (homeScore === awayScore && Math.random() < 0.85) {
     return diff >= 0
@@ -816,6 +860,12 @@ export function simWeek(
   week: number,
   skipUserTeamIdx: number | null,
 ): Matchup[] {
+  // ── Injury recovery: tick down weeks-out for all injured players each week ──
+  if (fr.injuries && fr.injuries.length > 0) {
+    fr.injuries = fr.injuries
+      .map(i => ({ ...i, weeksOut: i.weeksOut - 1 }))
+      .filter(i => i.weeksOut > 0);
+  }
   const played: Matchup[] = [];
   for (const m of fr.schedule) {
     if (m.week !== week || m.played) continue;
