@@ -233,46 +233,66 @@ type Fill = (cx: number, cy: number, cw: number, ch: number, color: string) => v
 
 function drawHair(idx: number, fill: Fill, color: string): void {
   const i = ((idx % 26) + 26) % 26;
+  const dk = (c: string, f = 0.72) => darken(c, f);
   switch (i) {
-    case 0: // Short crew
-      fill(9, 6, 14, 3, color); fill(8, 8, 1, 3, color); fill(23, 8, 1, 3, color);
+    case 0: // Short Crew — full coverage cap, sideburn stubs
+      fill(9, 6, 14, 3, color);
+      fill(8, 7, 1, 4, color); fill(23, 7, 1, 4, color);   // sideburns
+      fill(9, 9, 2, 1, color); fill(21, 9, 2, 1, color);   // temple fade
       break;
-    case 1: // Messy spikes
+    case 1: // Messy Spikes — crown + 5 forward spikes
       fill(9, 6, 14, 2, color);
-      fill(10, 4, 2, 2, color); fill(14, 5, 2, 1, color); fill(18, 4, 2, 2, color); fill(21, 5, 1, 1, color);
+      fill(10, 3, 2, 3, color); fill(13, 4, 2, 2, color); fill(16, 3, 2, 3, color);
+      fill(19, 4, 2, 2, color); fill(22, 5, 1, 2, color);
       fill(8, 8, 1, 4, color); fill(23, 8, 1, 4, color);
+      fill(10, 6, 1, 1, dk(color)); fill(14, 5, 1, 1, dk(color)); fill(18, 5, 1, 1, dk(color));
       break;
-    case 2: // Side part
-      fill(9, 6, 14, 3, color); fill(9, 9, 8, 1, color); fill(8, 8, 1, 4, color);
+    case 2: // Side Part — swept hard to one side
+      fill(9, 6, 14, 3, color);
+      fill(8, 7, 2, 4, color);                              // left side drape
+      fill(9, 9, 10, 1, color);                             // part line under
+      fill(9, 6, 1, 1, dk(color));                          // part highlight
       break;
-    case 3: // Slick back
-      fill(9, 7, 14, 3, color); fill(8, 8, 1, 3, color); fill(23, 8, 1, 3, color);
-      fill(11, 6, 10, 1, color);
+    case 3: // Slick Back — combed back, shine line
+      fill(9, 6, 14, 3, color); fill(8, 7, 2, 3, color); fill(22, 7, 2, 3, color);
+      fill(11, 5, 10, 1, color);                            // swept-back peak
+      fill(11, 6, 3, 1, dk(color, 1.25));                   // shine highlight
       break;
-    case 4: // Long flowing
+    case 4: // Long Flowing — wide shoulder-length sides
       fill(9, 6, 14, 4, color);
-      fill(7, 9, 2, 12, color); fill(23, 9, 2, 12, color);
+      fill(7, 9, 3, 13, color); fill(22, 9, 3, 13, color); // thick side falls
+      fill(8, 18, 2, 4, color); fill(22, 18, 2, 4, color); // wave curl at ends
+      fill(8, 9, 1, 8, dk(color)); fill(24, 9, 1, 8, dk(color)); // edge depth
       break;
-    case 5: // Buzz cut
+    case 5: // Buzz Cut — tight uniform stubble
       fill(10, 7, 12, 2, color); fill(9, 8, 14, 1, color);
+      fill(8, 8, 1, 2, color); fill(23, 8, 1, 2, color);   // temple stubs
+      fill(10, 7, 3, 1, dk(color)); fill(19, 7, 3, 1, dk(color)); // texture
       break;
-    case 6: // Receding (sides only)
-      fill(8, 9, 3, 4, color); fill(21, 9, 3, 4, color);
+    case 6: // Receding — temples only + wispy front hairline
+      fill(8, 8, 3, 5, color); fill(21, 8, 3, 5, color);   // temple patches
+      fill(10, 8, 3, 1, color); fill(19, 8, 3, 1, color);  // thin front wisps
+      fill(12, 7, 2, 1, dk(color, 0.5));                    // sparse center dot
       break;
-    case 7: // Afro / curly tall
-      fill(8, 4, 16, 4, color); fill(7, 6, 18, 4, color);
-      fill(7, 9, 2, 4, color); fill(23, 9, 2, 4, color);
+    case 7: // Afro — rounded dome above head
+      fill(9, 4, 14, 4, color); fill(8, 5, 16, 5, color);
+      fill(7, 7, 2, 5, color); fill(23, 7, 2, 5, color);   // wide sides
+      fill(9, 4, 1, 2, dk(color)); fill(22, 4, 1, 2, dk(color));  // edge depth
+      fill(14, 3, 4, 1, color);                             // crown tip
       break;
-    case 8: // Mohawk
-      fill(14, 4, 4, 5, color); fill(15, 3, 2, 1, color);
-      fill(8, 8, 2, 3, color); fill(22, 8, 2, 3, color);
+    case 8: // Mohawk — center strip + fade sides
+      fill(14, 3, 4, 6, color); fill(15, 2, 2, 1, color);  // mohawk blade
+      fill(8, 8, 2, 3, color); fill(22, 8, 2, 3, color);   // minimal sides
+      fill(15, 3, 1, 4, dk(color));                         // center depth line
       break;
-    case 9: // Cornrows / tight
-      for (let r = 0; r < 6; r += 2) fill(9 + r, 7, 1, 3, color);
-      for (let r = 0; r < 6; r += 2) fill(17 + r, 7, 1, 3, color);
-      fill(9, 6, 14, 1, color);
+    case 9: // Cornrows — full tight rows across the entire crown
+      fill(9, 6, 14, 1, color);                             // front hairline
+      // Six evenly-spaced rows: left + center + right
+      for (let r = 0; r < 14; r += 2) fill(9 + r, 7, 1, 3, color);
+      fill(8, 7, 1, 4, color); fill(23, 7, 1, 4, color);   // side frames
+      fill(9, 9, 2, 1, dk(color)); fill(20, 9, 2, 1, dk(color));  // row shading
       break;
-    case 10: // Bold / Shaved Head — bare scalp, no hair colour drawn
+    case 10: // Bald / Shaved Head — bare scalp, no hair drawn
       break;
 
     // ── New styles 11-18 (dreadlocks / braids / fades) ──────────────────

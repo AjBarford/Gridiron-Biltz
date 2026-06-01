@@ -1,0 +1,24 @@
+Plan: O-Line / D-Line Boundary Fix
+Root Causes Identified
+Block window expiry drift — After blockWindow expires (1.5s pass / 2.5s run), blockEffective = false. Any OL with no valid blockTarget hits ol.engaged = false with no braking or anchor, so they keep whatever velocity they built up and glide endlessly downfield.
+Second-level climb unbounded — After 2.0s on run plays, OL re-target the nearest LB even if that LB is 300px downfield. The moveToward call accelerates them all the way there.
+No hard X-position clamp — Nothing prevents OL or DL from crossing an arbitrary downfield boundary. A fast DL can also sprint past the LOS freely once they disengage.
+Changes (all inside doBlockers() — no other function touched)
+Change 1 — OL X-clamp constant (2 lines)
+Define losX and a max OL travel band: OL_MAX_PASS_X = losX + 55, OL_MAX_RUN_X = losX + 100. After any movement call for an OL, clamp ol.x to this band. On pass plays OL can't push more than ~55px past their snap position; on run plays ~100px. They can still engage and follow targets within that zone.
+
+Change 2 — Velocity brake when no target (3 lines)
+In the if (!def) branch, instead of only checking for hover conditions, always apply ol.vx *= 0.82; ol.vy *= 0.82 at the end of that branch. This kills ghost velocity when OL loses assignment.
+
+Change 3 — Cap the second-level LB re-target distance (1 line)
+In the climb-to-second-level block, only re-assign targetId if the nearest LB is within 140px of the OL. If the LB is further away, targetId stays null → triggers the no-target hover/brake instead of a long sprint.
+
+Change 4 — DL forward clamp (3 lines)
+After doAI() runs DL movement (called from doBlockers's sibling), in doBlockers add a post-pass that clamps any DL to losX + 180 on the X axis unless a carrier exists and is past that point. This stops a disengaged DL from sprinting to the endzone; if the ball carrier breaks through the DL still pursues normally.
+
+What stays the same
+All rushState FSM values and trench engagement physics untouched
+All formation-specific DL AI paths untouched
+All team assignment variables, collision resolution, and _passRushAdvantage untouched
+WR/TE/RB downfield blocking convoy untouched
+Only doBlockers() is modified, ~12 lines added/changed total

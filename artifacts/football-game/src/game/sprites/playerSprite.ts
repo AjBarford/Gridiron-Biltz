@@ -351,16 +351,29 @@ function buildFrame(
   cx.fillStyle = pal.helmetStripe;
   cx.fillRect(CX - 1, helmTop + 0, 2, 5);
 
-  // Skin: face peeking out of front of helmet
+  // Skin: face profile visible through helmet opening
   cx.fillStyle = pal.skin;
   if (facing === 'right') {
-    cx.fillRect(CX + hHW - 3, helmTop + 4, 2, 2);
-    cx.fillRect(CX + hHW - 2, helmTop + 5, 2, 1);
+    // Forehead strip
+    cx.fillRect(CX + hHW - 4, helmTop + 2, 3, 1);
+    // Cheek / mid-face (largest area)
+    cx.fillRect(CX + hHW - 5, helmTop + 3, 4, 3);
+    // Jaw / chin taper
+    cx.fillRect(CX + hHW - 4, helmTop + 6, 3, 1);
+    // Cheekbone shadow (give depth to profile)
+    cx.fillStyle = shade(pal.skin, -22);
+    cx.fillRect(CX + hHW - 5, helmTop + 3, 1, 3);
+    cx.fillStyle = pal.skin; // reset
   } else if (facing === 'left') {
-    cx.fillRect(CX - hHW + 1, helmTop + 4, 2, 2);
-    cx.fillRect(CX - hHW,     helmTop + 5, 2, 1);
+    // Mirror of right
+    cx.fillRect(CX - hHW + 1, helmTop + 2, 3, 1);
+    cx.fillRect(CX - hHW + 1, helmTop + 3, 4, 3);
+    cx.fillRect(CX - hHW + 1, helmTop + 6, 3, 1);
+    cx.fillStyle = shade(pal.skin, -22);
+    cx.fillRect(CX - hHW + 4, helmTop + 3, 1, 3);
+    cx.fillStyle = pal.skin;
   } else if (facing === 'front') {
-    cx.fillRect(CX - 2, helmTop + 4, 4, 2);
+    cx.fillRect(CX - 2, helmTop + 3, 4, 3);
   }
   // (back: no skin, just helmet)
 

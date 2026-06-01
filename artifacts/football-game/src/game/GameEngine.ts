@@ -873,6 +873,7 @@ export class GameEngine {
             "huddle",
             "replay",
             "game_over",
+            "halftime_show",   // ← skip pause during halftime concert
             "kick_meter",
             "franchise_hub",
             "franchise_standings",
@@ -1359,6 +1360,7 @@ export class GameEngine {
       this.checkFranchiseModalClick(x, y);
       return;
     }
+    if (ph === "halftime_show") { this.checkHalftimeShowClick(x, y); return; }
     if (ph === "result" || ph === "turnover") {
       this.state.phaseTimer = 99;
     }
@@ -2705,6 +2707,21 @@ export class GameEngine {
           }
         }
         break;
+      // ── HALFTIME SHOW — auto-advances to kickoff after 15 s ───────────────
+      // ESC / Space / Enter → immediate skip. All setup (timeouts, kicking team)
+      // is already done at Q2-end; we only need to fire 'kickoff' here.
+      case "halftime_show": {
+        this.menuAnimT += dt;
+        this.state.phaseTimer += dt;
+        if (this.state.phaseTimer > 15 ||
+            this.keysJP.has("Escape") ||
+            this.keysJP.has(" ")      ||
+            this.keysJP.has("Enter")) {
+          this.state.phase = "kickoff";
+          this.state.phaseTimer = 0;
+        }
+        break;
+      }
       case "practice_setup":
         this.menuAnimT += dt;
         if (this.keysJP.has("Escape")) this.state.phase = "main_menu";
@@ -6529,16 +6546,19 @@ private finishPlayoffGame(winner: NFLTeam) {
       if (s.quarter === 3) {
         // Career AI: halftime = major fatigue recovery
         if (s.careerGameActive) s.careerFatigue = Math.max(0, s.careerFatigue - 35);
-        // Halftime: reset timeouts for both teams
+        // Halftime: reset timeouts, flip kicking team (second-half kickoff)
         s.homeTimeouts = 3;
         s.awayTimeouts = 3;
         s.kickingTeam = s.kickingTeam === "home" ? "away" : "home";
-        s.possession = s.kickingTeam === "home" ? "away" : "home";
-        s.down = 1;
-        s.distance = 10;
-        s.phase = "kickoff";
-        s.phaseTimer = 0;
+        s.possession  = s.kickingTeam === "home" ? "away" : "home";
+        s.down = 1; s.distance = 10;
         this.players = [];
+        // ── Halftime Show — concert plays before 2H kickoff ───────────────
+        // See rHalftimeShow() / checkHalftimeShowClick() below.
+        // After 15 s (or any click/keypress) → 'kickoff' resumes.
+        s.phase = "halftime_show";
+        s.phaseTimer = 0;
+        AudioManager.play("crowd_halftime");
         return;
       }
     }
@@ -7416,8 +7436,8 @@ private finishPlayoffGame(winner: NFLTeam) {
       if (!def) {
         // No target: kill drift velocity first, then apply hover/anchor logic.
         // This prevents OL from coasting to the endzone when assignment is lost.
-        ol.vx *= 0.78;
-        ol.vy *= 0.78;
+        ol.vx *= 0.82;
+        ol.vy *= 0.82;
         if (isRunPlay && carrier) {
           // Hover near the carrier's lane, 30-50px ahead, matching gap side
           const gapSide = ol.y < FH / 2 ? -1 : 1;
@@ -7533,26 +7553,20 @@ private finishPlayoffGame(winner: NFLTeam) {
     }
 
     // ── OL POSITION CLAMP — prevents drift to endzone ─────────────────────
-    // OL must never run more than 70px past the LOS on pass plays or 120px on
-    // run plays. If they do, kill forward velocity and clamp position.
+    // Per spec: pass ≤ losX+55, run ≤ losX+100. Kill fwd velocity at limit.
     const _losXClamp = PF_X0 + this.state.snapFieldPosition * YARD;
-    const _olMaxX    = isRunPlay ? _losXClamp + 120 : _losXClamp + 70;
+    const _olMaxX    = isRunPlay ? _losXClamp + 100 : _losXClamp + 55;
     for (const _ol of this.players.filter(p => olRoles.has(p.role) && !p.isTackled)) {
-      if (_ol.x > _olMaxX) {
-        _ol.x = _olMaxX;
-        if (_ol.vx > 0) _ol.vx = 0;
-      }
+      if (_ol.x > _olMaxX) { _ol.x = _olMaxX; if (_ol.vx > 0) _ol.vx = 0; }
     }
 
     // ── DL POSITION CLAMP — stops free sprint past engagement zone ─────────
-    // DL may push up to 200px past the LOS on their own. Beyond that, only
-    // pursue if the active ball carrier has already passed that boundary.
-    const _dlMaxX   = _losXClamp + 200;
+    // DL hard cap at losX+180 unless the ball carrier has already broken past.
+    const _dlMaxX   = _losXClamp + 180;
     const _carrierX = carrier ? carrier.x : -9999;
     for (const _dl of this.players.filter(p => p.role === 'DL' && !p.isOffense && !p.isTackled)) {
       if (_dl.x > _dlMaxX && _carrierX <= _dlMaxX) {
-        _dl.x = _dlMaxX;
-        if (_dl.vx > 0) _dl.vx *= 0.12;
+        _dl.x = _dlMaxX; if (_dl.vx > 0) _dl.vx *= 0.12;
       }
     }
 
@@ -8364,6 +8378,7 @@ private finishPlayoffGame(winner: NFLTeam) {
     if (ph === "replay") this.rReplayOverlay();
     else if (ph === "turnover") this.rTurnover();
     else if (ph === "game_over") this.rGameOver();
+    else if (ph === "halftime_show") this.rHalftimeShow();
     else if (ph === "franchise_hub") this.rFranchiseHub();
     else if (ph === "franchise_standings") this.rFranchiseStandings();
     else if (ph === "franchise_schedule") this.rFranchiseSchedule();
@@ -10047,6 +10062,195 @@ private finishPlayoffGame(winner: NFLTeam) {
       if (topRec)    { standRow('●', 'REC', topRec.name,    `${topRec.recYds}YDS  ${topRec.rec}REC  ${topRec.recTD}TD`, ry); ry += 14; }
       if (topDef)    { standRow('■', 'DEF', topDef.name,    `${topDef.tackles}TK  ${topDef.sacks}SK  ${topDef.ints}INT`, ry); }
     }
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  //  HALFTIME SHOW  (Q2 → Q3 transition, Big-Game concert)
+  //  ─────────────────────────────────────────────────────────────────────────
+  //  Entry:  s.quarter transitions to 3 in doEndplay() (see quarter === 3 block)
+  //  Exit:   15-second auto-advance OR any click/key → 'kickoff'
+  //  Edit:   rHalftimeShow() for visuals · update() case "halftime_show" for timer
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  private rHalftimeShow() {
+    const ctx = this.ctx;
+    const s   = this.state;
+    const t   = s.phaseTimer;          // seconds elapsed
+    const cx  = CW / 2, cy = CH / 2;
+    const beat = Math.sin(t * 2.4 * Math.PI); // rhythmic pulse ~120 bpm
+
+    // ── Background ────────────────────────────────────────────────────────
+    const bg = ctx.createLinearGradient(0, 0, 0, CH);
+    bg.addColorStop(0, "#03060f");
+    bg.addColorStop(1, "#050c1a");
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, CW, CH);
+
+    // ── Distant crowd silhouette (bleacher bumps) ─────────────────────────
+    ctx.fillStyle = "rgba(15,25,50,0.85)";
+    ctx.beginPath();
+    ctx.moveTo(0, CH * 0.42);
+    for (let xi = 0; xi <= CW; xi += 18) {
+      const bump = 9 + Math.sin(xi * 0.18 + t * 0.3) * 4;
+      ctx.lineTo(xi, CH * 0.42 - bump);
+    }
+    ctx.lineTo(CW, CH * 0.42); ctx.lineTo(0, CH * 0.42); ctx.fill();
+
+    // ── Stage platform ────────────────────────────────────────────────────
+    const STG_Y = CH * 0.62, STG_H = 18, STG_W = CW * 0.58;
+    const stgX  = cx - STG_W / 2;
+    ctx.fillStyle = "#1a1a2a";
+    ctx.fillRect(stgX, STG_Y, STG_W, STG_H);
+    ctx.fillStyle = "#2a2a40";
+    ctx.fillRect(stgX, STG_Y, STG_W, 3);     // stage front edge gloss
+    // LED strip
+    for (let li = 0; li < 16; li++) {
+      const hue = (li * 24 + t * 80) % 360;
+      ctx.fillStyle = `hsla(${hue},100%,65%,0.75)`;
+      ctx.fillRect(stgX + 8 + li * (STG_W - 16) / 15, STG_Y + 2, 6, 2);
+    }
+
+    // ── Stage backdrop truss (scaffolding) ────────────────────────────────
+    const TRS_Y = CH * 0.28, TRS_H = STG_Y - TRS_Y;
+    ctx.strokeStyle = "#1c2436"; ctx.lineWidth = 3;
+    // Vertical posts
+    for (const px_ of [stgX + 24, stgX + STG_W - 24]) {
+      ctx.beginPath(); ctx.moveTo(px_, TRS_Y); ctx.lineTo(px_, STG_Y); ctx.stroke();
+    }
+    // Horizontal cross beam
+    ctx.beginPath(); ctx.moveTo(stgX + 24, TRS_Y + 10); ctx.lineTo(stgX + STG_W - 24, TRS_Y + 10); ctx.stroke();
+    // Diagonal bracing
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = "#141d2e";
+    for (let bi = 0; bi < 6; bi++) {
+      const bx1 = stgX + 24 + bi * (STG_W - 48) / 6;
+      const bx2 = bx1 + (STG_W - 48) / 6;
+      ctx.beginPath(); ctx.moveTo(bx1, TRS_Y + 10); ctx.lineTo(bx2, STG_Y); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(bx2, TRS_Y + 10); ctx.lineTo(bx1, STG_Y); ctx.stroke();
+    }
+
+    // ── Moving spotlights (4 beams from truss, sweeping) ──────────────────
+    const beamDefs = [
+      { ox: stgX + 24,           hue: 280, speed: 0.6,  amp: 90 },
+      { ox: stgX + STG_W - 24,   hue: 190, speed: -0.7, amp: 80 },
+      { ox: cx - 40,             hue: 45,  speed: 0.9,  amp: 60 },
+      { ox: cx + 40,             hue: 340, speed: -1.1, amp: 70 },
+    ];
+    for (const bd of beamDefs) {
+      const bx = cx + Math.sin(t * bd.speed) * bd.amp;
+      const alpha = 0.04 + 0.03 * beat;
+      const grd = ctx.createLinearGradient(bd.ox, TRS_Y + 10, bx, STG_Y - 2);
+      grd.addColorStop(0, `hsla(${bd.hue},100%,75%,${alpha * 0.3})`);
+      grd.addColorStop(1, `hsla(${bd.hue},100%,75%,${alpha})`);
+      ctx.fillStyle = grd;
+      ctx.beginPath();
+      ctx.moveTo(bd.ox - 4, TRS_Y + 10);
+      ctx.lineTo(bd.ox + 4, TRS_Y + 10);
+      ctx.lineTo(bx + 16, STG_Y);
+      ctx.lineTo(bx - 16, STG_Y);
+      ctx.closePath(); ctx.fill();
+      // Pool of light on stage floor
+      const poolAlpha = 0.14 + 0.08 * beat;
+      ctx.fillStyle = `hsla(${bd.hue},90%,75%,${poolAlpha})`;
+      ctx.beginPath(); ctx.ellipse(bx, STG_Y + 2, 20, 5, 0, 0, Math.PI * 2); ctx.fill();
+    }
+
+    // ── Performer silhouette (center stage) ───────────────────────────────
+    const PX = cx, PY = STG_Y - 2;
+    // Mic stand
+    ctx.strokeStyle = "#888"; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(PX + 10, PY - 38); ctx.lineTo(PX + 10, PY); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(PX + 8, PY - 38); ctx.lineTo(PX + 14, PY - 38); ctx.stroke();
+    // Body (black silhouette with arm-raise animation)
+    const armAngle = -0.6 + Math.sin(t * 2.3) * 0.4;
+    ctx.fillStyle = "#0a0a0a";
+    // Head
+    ctx.beginPath(); ctx.arc(PX - 12, PY - 46, 6, 0, Math.PI * 2); ctx.fill();
+    // Torso
+    ctx.fillRect(PX - 16, PY - 40, 8, 18);
+    // Arm up (holding mic)
+    ctx.save(); ctx.translate(PX - 12, PY - 36);
+    ctx.rotate(armAngle - 1.0);
+    ctx.fillRect(-2, -16, 4, 16);
+    ctx.restore();
+    // Other arm (with beat sway)
+    ctx.save(); ctx.translate(PX - 12, PY - 36);
+    ctx.rotate(armAngle + 0.5);
+    ctx.fillRect(-2, 0, 4, 14);
+    ctx.restore();
+    // Legs
+    ctx.fillRect(PX - 17, PY - 22, 4, 22);
+    ctx.fillRect(PX - 12, PY - 22, 4, 22);
+
+    // ── Floating music notes ───────────────────────────────────────────────
+    const noteChars = ['♪', '♫', '♩', '♬'];
+    for (let ni = 0; ni < 8; ni++) {
+      const phase = (t * 0.6 + ni * 0.8) % 1;
+      const nx = cx - 80 + ni * 25 + Math.sin(t * 1.2 + ni) * 12;
+      const ny = STG_Y - 20 - phase * 110;
+      const alpha = phase < 0.7 ? phase / 0.7 * 0.75 : (1 - phase) / 0.3 * 0.75;
+      const noteHue = (ni * 45 + t * 30) % 360;
+      ctx.fillStyle = `hsla(${noteHue},90%,75%,${alpha})`;
+      ctx.font = `${10 + ni % 3}px sans-serif`;
+      ctx.textAlign = "center";
+      ctx.fillText(noteChars[ni % 4]!, nx, ny);
+    }
+
+    // ── Score card ────────────────────────────────────────────────────────
+    const HOME = s.homeTeam, AWAY = s.awayTeam;
+    ctx.fillStyle = "rgba(0,0,0,0.75)";
+    ctx.beginPath(); ctx.roundRect(cx - 150, 10, 300, 44, 6); ctx.fill();
+    ctx.strokeStyle = "rgba(255,255,255,0.14)";
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.roundRect(cx - 150, 10, 300, 44, 6); ctx.stroke();
+
+    // Away
+    ctx.fillStyle = AWAY.primary; ctx.fillRect(cx - 148, 12, 4, 40);
+    ctx.fillStyle = "#e2e8f0";
+    ctx.font = 'bold 12px "Arial",sans-serif';
+    ctx.textAlign = "left";
+    ctx.fillText(AWAY.abbr, cx - 138, 28);
+    ctx.textAlign = "right";
+    ctx.fillText(String(s.awayScore), cx - 10, 28);
+
+    // Home
+    ctx.fillStyle = HOME.primary; ctx.fillRect(cx - 148, 32, 4, 22);
+    ctx.fillStyle = "#e2e8f0";
+    ctx.textAlign = "left";
+    ctx.fillText(HOME.abbr, cx - 138, 48);
+    ctx.textAlign = "right";
+    ctx.fillText(String(s.homeScore), cx - 10, 48);
+
+    // HALFTIME label
+    ctx.fillStyle = "rgba(255,220,80,0.9)";
+    ctx.font = 'bold 8px "Arial",sans-serif';
+    ctx.textAlign = "center";
+    ctx.fillText("HALFTIME", cx + 80, 36);
+
+    // ── Big Game title header ──────────────────────────────────────────────
+    ctx.fillStyle = "#d4af37";
+    ctx.font = 'bold 22px "Arial",sans-serif';
+    ctx.textAlign = "center";
+    ctx.fillText("THE BIG GAME", cx, CH * 0.18);
+    ctx.fillStyle = "rgba(212,175,55,0.55)";
+    ctx.font = 'italic 12px "Arial",sans-serif';
+    ctx.fillText("HALFTIME SHOW", cx, CH * 0.18 + 18);
+
+    // ── Progress bar and skip hint ─────────────────────────────────────────
+    const pct = Math.min(t / 15, 1);
+    ctx.fillStyle = "rgba(255,255,255,0.10)";
+    ctx.fillRect(cx - 120, CH - 22, 240, 4);
+    ctx.fillStyle = "#d4af37";
+    ctx.fillRect(cx - 120, CH - 22, 240 * pct, 4);
+    ctx.fillStyle = "rgba(255,255,255,0.40)";
+    ctx.font = '10px "Arial",sans-serif';
+    ctx.fillText("Tap or press any key to skip →", cx, CH - 8);
+  }
+
+  /** Any click during the halftime show skips to kickoff immediately. */
+  private checkHalftimeShowClick(_mx: number, _my: number) {
+    this.state.phase = "kickoff";
+    this.state.phaseTimer = 0;
   }
 
   private rPause() {
