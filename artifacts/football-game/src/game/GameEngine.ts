@@ -2107,6 +2107,15 @@ export class GameEngine {
     return BASE_FRICTION;
   }
 
+  // Weather-based top-speed penalty applied at player spawn.
+  // Snow = -12% (heavy legs, reduced traction), Rain = -7% (wet turf).
+  private _getWeatherSpeedMult(): number {
+    const w = this.state.settings.weather;
+    if (w === 'Snow') return 0.88;
+    if (w === 'Rain') return 0.93;
+    return 1.0;
+  }
+
   // ─── FORMATION SETUP ─────────────────────────────────
   private setupPlay() {
     this.players = [];
@@ -2266,7 +2275,7 @@ export class GameEngine {
         role,
         isOffense: isOff,
         weight: WGT[role] ?? 2,
-        maxSpeed: (BASE_SPD[role] ?? 200) * speedMult * heatBoost * spdBoost,
+        maxSpeed: (BASE_SPD[role] ?? 200) * speedMult * heatBoost * spdBoost * this._getWeatherSpeedMult(),
         isCarrier: false,
         isTackled: false,
         tackleTimer: 0,
@@ -5431,9 +5440,8 @@ private finishPlayoffGame(winner: NFLTeam) {
       // defender that's actually a threat (ahead of the carrier within
       // ~180 px and roughly on his level). If none, hold the current
       // y and BEELINE for the end zone — daylight is daylight, take it.
-      // If threats exist, juke (smaller amplitude than before) toward
-      // the side with fewer pursuers. Result feels like real RAC: open
-      // catches turn upfield and book it, contested ones cut.
+      // RB on run plays: gap-scan 3 y-corridors ahead, pick the lane
+      // with fewest defenders (realistic cut decisions vs scripted paths).
       const threats = this.players.filter(d =>
         !d.isOffense && !d.isTackled &&
         d.x > carrier.x - 30 && d.x < carrier.x + 180 &&
@@ -5447,6 +5455,27 @@ private finishPlayoffGame(winner: NFLTeam) {
           carrier.maxSpeed * 0.95,
           dt,
         );
+      } else if (carrier.role === 'RB' && (s.selectedPlay?.isRun ?? false)) {
+        // ── RB Gap-Finding: scan 3 y-corridors and cut to the open lane ──
+        const agility = carrier.ratings?.agi ?? 72;
+        const laneOffset = 42; // pixels between lanes
+        const lanes = [carrier.y - laneOffset, carrier.y, carrier.y + laneOffset];
+        const laneDensity = lanes.map(ly =>
+          this.players.filter(d =>
+            !d.isOffense && !d.isTackled &&
+            d.x > carrier.x - 10 && d.x < carrier.x + 110 &&
+            Math.abs(d.y - ly) < 30
+          ).length
+        );
+        const minDensity = Math.min(...laneDensity);
+        // Prefer center lane on tie (realistic tendency to hit the hole, not bounce wide)
+        const bestIdx = laneDensity[1] === minDensity ? 1
+          : laneDensity[0] <= laneDensity[2] ? 0 : 2;
+        const openLaneY = clamp(lanes[bestIdx]!, 72, FH - 72);
+        // Cut sharpness scales with agility: elite RB cuts crisply, average drifts
+        const cutSharpness = 0.5 + (agility - 60) / 120; // 0.33 – 0.83
+        const targetY = carrier.y + (openLaneY - carrier.y) * clamp(cutSharpness, 0.3, 0.85);
+        this.moveToward(carrier, PF_X1 + 60, clamp(targetY, 72, FH - 72), carrier.maxSpeed * 0.92, dt);
       } else {
         const above = threats.filter(d => d.y < carrier.y).length;
         const below = threats.length - above;
@@ -7159,13 +7188,17 @@ private finishPlayoffGame(winner: NFLTeam) {
         if (carrier) {
           // Once carrier clears LOS, LBs switch from gap discipline to full pursuit
           const carrierClearedLOS = carrier.x - losX > 18;
-          const pursuitSpd = carrierClearedLOS ? spd * 1.0 : spd * 0.88;
+          // Defense adaptation: when CPU has seen 3+ consecutive run gains, LBs
+          // fill gaps more aggressively and get an 8% pursuit speed bonus.
+          const adaptBoost = this.state.cpuAdjustWarning ? 1.08 : 1.0;
+          const pursuitSpd = (carrierClearedLOS ? spd * 1.0 : spd * 0.88) * adaptBoost;
           // Run plays: LBs are run-stoppers and should be effective, but use slightly
           // reduced prediction so they run realistic pursuit angles, not magic lines.
           const lbPursuit = (isRunPlay && carrierClearedLOS) ? ds.pursuit * 0.65 : ds.pursuit;
           const ip = this.intercept(p, carrier, pursuitSpd, lbPursuit);
-          // Gap discipline (inside/outside gap) only before carrier clears LOS on runs
-          const yOff = (isRunPlay && !carrierClearedLOS) ? (p.id % 2 === 0 ? -28 : 28) : 0;
+          // Gap discipline: tighten the gap offset when defense has adapted (8→18px)
+          const gapBase = this.state.cpuAdjustWarning ? 18 : 28;
+          const yOff = (isRunPlay && !carrierClearedLOS) ? (p.id % 2 === 0 ? -gapBase : gapBase) : 0;
           this.moveToward(p, ip.x, ip.y + yOff, pursuitSpd, dt);
         } else {
           // No carrier yet (QB in pocket or pass play pre-route): hook/curl drop
@@ -7617,10 +7650,16 @@ private finishPlayoffGame(winner: NFLTeam) {
         const overlap = COLLIDE_R - dist;
         const nx = dxc / dist;
         const ny = dyc / dist;
+        // Leverage bonus: defender pressing forward and low (vy < 0 = attacking)
+        // gets a 15% mass bonus — lower pad level = better drive leverage.
+        const dlLeverage = dl.vy < -30 ? 1.15 : 1.0;
+        // OL strength rating counters leverage; high-str OLmen hold their ground.
+        const olStrRating = dl.ratings?.str ?? 72;
+        const olStrBonus = olStrRating >= 80 ? 1.10 : 1.0;
         // Mass ratio — heavier body pushes lighter further. Defender power-boost
         // counts as extra mass so a shedding DL still moves the OL back.
-        const olMass = (ol.weight ?? 1.0) * 1.0;
-        const dlMass = (dl.weight ?? 1.0) * (dl.boostTimer > 0 ? 1.4 : 1.0);
+        const olMass = (ol.weight ?? 1.0) * olStrBonus;
+        const dlMass = (dl.weight ?? 1.0) * (dl.boostTimer > 0 ? 1.4 : 1.0) * dlLeverage;
         const total = olMass + dlMass;
         const dlPush = (olMass / total) * overlap;
         const olPush = (dlMass / total) * overlap;
@@ -9230,6 +9269,59 @@ private finishPlayoffGame(winner: NFLTeam) {
       ctx.fillText("⚠  DEFENSE ADJUSTING — RUN STOP CALLED", CW / 2, 99);
       ctx.restore();
     }
+
+    // ── Live compact stats strip — always-visible during gameplay ──
+    // Shows total yards and turnovers for each team in a thin pill above the field.
+    this._rLiveStatsStrip();
+  }
+
+  private _rLiveStatsStrip() {
+    const ctx = this.ctx, s = this.state;
+    const ph = s.phase;
+    const gamePhases: GamePhase[] = ['live','pass_mode','ball_in_air','pre_snap','huddle','play_call','result'];
+    if (!gamePhases.includes(ph)) return;
+
+    // Sum stats for each side
+    const lines = Object.values(s.gameStats);
+    const sumFor = (side: 'home' | 'away', pick: (l: PlayerStatLine) => number): number =>
+      lines.filter(l => l.team === side).reduce((acc, l) => acc + pick(l), 0);
+    const awayYards = sumFor('away', l => (l.rushYds ?? 0) + (l.recYds ?? 0) + (l.passYds ?? 0));
+    const homeYards = sumFor('home', l => (l.rushYds ?? 0) + (l.recYds ?? 0) + (l.passYds ?? 0));
+    const awayTO    = sumFor('away', l => (l.ints ?? 0));
+    const homeTO    = sumFor('home', l => (l.ints ?? 0));
+
+    const stripW = 280, stripH = 17, stripX = CW / 2 - stripW / 2, stripY = 108;
+    ctx.save();
+    ctx.globalAlpha = 0.82;
+    ctx.fillStyle = 'rgba(8,12,22,0.88)';
+    ctx.beginPath();
+    (ctx as CanvasRenderingContext2D & { roundRect: Function }).roundRect(stripX, stripY, stripW, stripH, 4);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Away side (left)
+    ctx.fillStyle = s.awayTeam.primary;
+    ctx.beginPath();
+    (ctx as CanvasRenderingContext2D & { roundRect: Function }).roundRect(stripX + 1, stripY + 1, stripW / 2 - 1, stripH - 2, [3, 0, 0, 3]);
+    ctx.fill();
+    ctx.fillStyle = s.awayTeam.textColor;
+    ctx.font = 'bold 9px "Courier New",monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText(`${s.awayTeam.abbr}  ${awayYards}YDS${awayTO > 0 ? `  ·${awayTO}TO` : ''}`, stripX + 5, stripY + 11);
+
+    // Home side (right)
+    ctx.fillStyle = s.homeTeam.primary;
+    ctx.beginPath();
+    (ctx as CanvasRenderingContext2D & { roundRect: Function }).roundRect(stripX + stripW / 2, stripY + 1, stripW / 2 - 1, stripH - 2, [0, 3, 3, 0]);
+    ctx.fill();
+    ctx.fillStyle = s.homeTeam.textColor;
+    ctx.font = 'bold 9px "Courier New",monospace';
+    ctx.textAlign = 'right';
+    ctx.fillText(`${homeYards}YDS${homeTO > 0 ? `  ·${homeTO}TO` : ''}  ${s.homeTeam.abbr}`, stripX + stripW - 5, stripY + 11);
+
+    ctx.restore();
   }
 
   private rMiniMap() {
@@ -15445,42 +15537,137 @@ private finishPlayoffGame(winner: NFLTeam) {
     if (s.sidelineReaction === "none" || s.sidelineTimer <= 0) return;
     const ctx = this.ctx;
     const a = Math.min(1, s.sidelineTimer);
-    ctx.globalAlpha = a * 0.85;
+    ctx.save();
+    ctx.globalAlpha = a * 0.9;
+
     if (s.sidelineReaction === "celebrate") {
-      // Animated celebration along sideline
       const posTeam = s.possession === "home" ? s.homeTeam : s.awayTeam;
-      ctx.fillStyle = posTeam.primary;
-      const n = 8,
-        t = this.sidelineAnimT;
+      const t = this.sidelineAnimT;
+      const n = 7;
+
+      // Celebration strip background
+      ctx.fillStyle = 'rgba(0,0,0,0.45)';
+      ctx.fillRect(0, CH - 52, CW, 52);
+
+      // Draw animated stick-figure coaches/players celebrating
       for (let i = 0; i < n; i++) {
-        const bx = 60 + (i * (CW - 120)) / (n - 1);
-        const by = CH - 28 + Math.sin(t * 6 + i * 0.9) * 12;
+        const bx = 48 + (i * (CW - 96)) / (n - 1);
+        // Coaches bounce with phase offset
+        const bounce = Math.abs(Math.sin(t * 5.5 + i * 0.85)) * 10;
+        const by = CH - 16 - bounce;
+        const armAngle = Math.sin(t * 4.2 + i * 1.1) * 0.9 + 0.6; // arms raised (0.6–1.5 rad)
+
+        // Body color alternates between team primary and white (coach vs player)
+        const isCoach = i % 3 === 0;
+        const bodyColor = isCoach ? '#ffffff' : posTeam.primary;
+        const headColor = '#f5c8a0';
+
+        // Torso
+        ctx.fillStyle = bodyColor;
+        ctx.fillRect(bx - 5, by - 14, 10, 12);
+        // Head
+        ctx.fillStyle = headColor;
         ctx.beginPath();
-        ctx.arc(bx, by, 7, 0, Math.PI * 2);
+        ctx.arc(bx, by - 19, 5, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = "#fff";
-        ctx.font = "11px sans-serif";
-        ctx.textAlign = "center";
-        ctx.fillText(
-          ["🙌", "🎉", "⬆", "🔥", "⭐", "💪", "🏈", "🥳"][i],
-          bx,
-          by + 4,
-        );
-        ctx.fillStyle = posTeam.primary;
+        // Arms raised in celebration
+        ctx.strokeStyle = bodyColor;
+        ctx.lineWidth = 2.5;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(bx - 5, by - 10);
+        ctx.lineTo(bx - 5 - 8 * Math.cos(armAngle), by - 10 - 8 * Math.sin(armAngle));
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(bx + 5, by - 10);
+        ctx.lineTo(bx + 5 + 8 * Math.cos(armAngle), by - 10 - 8 * Math.sin(armAngle));
+        ctx.stroke();
+        // Legs (small)
+        ctx.beginPath();
+        ctx.moveTo(bx - 2, by - 2);
+        ctx.lineTo(bx - 4, by + 4);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(bx + 2, by - 2);
+        ctx.lineTo(bx + 4, by + 4);
+        ctx.stroke();
+        // Coach hat
+        if (isCoach) {
+          ctx.fillStyle = posTeam.primary;
+          ctx.fillRect(bx - 6, by - 25, 12, 4);
+          ctx.fillRect(bx - 4, by - 29, 8, 5);
+        }
       }
+
+      // Burst confetti sparks
+      for (let j = 0; j < 12; j++) {
+        const cx = 30 + ((j * 73) % (CW - 60));
+        const cy = CH - 50 + Math.sin(t * 3.8 + j * 2.3) * 14;
+        ctx.fillStyle = [posTeam.primary, posTeam.secondary, '#FFE500', '#ffffff'][j % 4]!;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
       ctx.fillStyle = "#FFE500";
-      ctx.font = 'bold 12px "Courier New",monospace';
+      ctx.font = 'bold 13px "Courier New",monospace';
       ctx.textAlign = "center";
-      ctx.fillText("SIDELINE ERUPTS!", CW / 2, CH - 45);
+      ctx.fillText("▲ SIDELINE ERUPTS!", CW / 2, CH - 56);
+
     } else if (s.sidelineReaction === "groan") {
-      ctx.fillStyle = "rgba(60,0,0,0.6)";
-      ctx.fillRect(0, CH - 36, CW, 36);
+      const defTeam = s.possession === "home" ? s.awayTeam : s.homeTeam;
+      const t = this.sidelineAnimT;
+      const n = 5;
+
+      ctx.fillStyle = 'rgba(40,0,0,0.65)';
+      ctx.fillRect(0, CH - 46, CW, 46);
+
+      // Slumped stick-figure coaches
+      for (let i = 0; i < n; i++) {
+        const bx = 70 + (i * (CW - 140)) / (n - 1);
+        const by = CH - 14;
+        const slump = Math.sin(t * 1.8 + i * 0.6) * 2; // subtle sway
+
+        ctx.fillStyle = '#f5c8a0';
+        ctx.beginPath();
+        ctx.arc(bx, by - 20 + slump, 5, 0, Math.PI * 2);
+        ctx.fill();
+        // Head drooped forward
+        ctx.strokeStyle = defTeam.primary;
+        ctx.lineWidth = 2.5;
+        ctx.lineCap = 'round';
+        // Slumped torso (tilted)
+        ctx.beginPath();
+        ctx.moveTo(bx, by - 15 + slump);
+        ctx.lineTo(bx + 2, by - 3);
+        ctx.stroke();
+        // Arms hanging down
+        ctx.beginPath();
+        ctx.moveTo(bx - 1, by - 12 + slump);
+        ctx.lineTo(bx - 7, by - 5);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(bx + 1, by - 12 + slump);
+        ctx.lineTo(bx + 8, by - 5);
+        ctx.stroke();
+        // Legs
+        ctx.beginPath();
+        ctx.moveTo(bx + 2, by - 3);
+        ctx.lineTo(bx, by + 4);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(bx + 2, by - 3);
+        ctx.lineTo(bx + 5, by + 4);
+        ctx.stroke();
+      }
+
       ctx.fillStyle = "#ff8888";
       ctx.font = 'bold 11px "Courier New",monospace';
       ctx.textAlign = "center";
-      ctx.fillText("😞 Sideline groans...", CW / 2, CH - 18);
+      ctx.fillText("😞 Sideline groans...", CW / 2, CH - 50);
     }
-    ctx.globalAlpha = 1;
+
+    ctx.restore();
   }
 
   // ─── SIMULATE UNTIL ON FIELD (career bench) ──────────
