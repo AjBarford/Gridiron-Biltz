@@ -1,0 +1,185 @@
+1. Redone NavMesh Pathfinding (Simpler, Faster Grid A* for Defenders)
+Previous version had some overhead. This is lighter, with dynamic obstacle awareness and smoothing for realistic pursuit (MLB/secondary chasing RB/WR).
+// Grid setup (call once at game start, CELL_SIZE = 15-20 pixels)
+const FIELD_WIDTH = 800, FIELD_HEIGHT = 500;
+const COLS = Math.floor(FIELD_WIDTH / 20);
+const ROWS = Math.floor(FIELD_HEIGHT / 20);
+let fieldGrid = Array(ROWS).fill().map(() => Array(COLS).fill(0)); // 0 = open
+
+// Update grid dynamically for blockers (call every 4-6 frames)
+function updateFieldGrid(players) {
+  fieldGrid = Array(ROWS).fill().map(() => Array(COLS).fill(0));
+  players.forEach(p => {
+    if (p.isBlocking || p.team === offense) {
+      const gx = Math.floor(p.x / 20);
+      const gy = Math.floor(p.y / 20);
+      if (gx >= 0 && gx < COLS && gy >= 0 && gy < ROWS) fieldGrid[gy][gx] = 1;
+    }
+  });
+}
+
+// A* (lightweight, called sparingly)
+function findPath(startX, startY, goalX, goalY) {
+  const start = {x: Math.floor(startX/20), y: Math.floor(startY/20), g:0, h:0, f:0, parent:null};
+  const goal = {x: Math.floor(goalX/20), y: Math.floor(goalY/20)};
+  const open = [start];
+  const closed = new Set();
+
+  while (open.length) {
+    open.sort((a,b) => a.f - b.f);
+    const cur = open.shift();
+    const key = `${cur.x},${cur.y}`;
+    if (closed.has(key)) continue;
+    closed.add(key);
+
+    if (cur.x === goal.x && cur.y === goal.y) {
+      // Reconstruct smooth path
+      let path = [];
+      let n = cur;
+      while (n) { path.unshift({x: n.x*20 + 10, y: n.y*20 + 10}); n = n.parent; }
+      return path;
+    }
+
+    const dirs = [[0,1],[1,0],[0,-1],[-1,0],[1,1],[1,-1],[-1,1],[-1,-1]]; // 8-dir for fluid movement
+    for (let [dx,dy] of dirs) {
+      const nx = cur.x + dx, ny = cur.y + dy;
+      if (nx<0 || nx>=COLS || ny<0 || ny>=ROWS || fieldGrid[ny][nx]===1) continue;
+      const ng = cur.g + (dx&&dy ? 1.4 : 1); // Diagonal cost
+      const nh = Math.abs(nx - goal.x) + Math.abs(ny - goal.y);
+      const neighbor = {x:nx, y:ny, g:ng, h:nh, f:ng+nh, parent:cur};
+      open.push(neighbor);
+    }
+  }
+  return []; // Fallback to direct velocity
+}
+
+// In defender update (behavior tree pursuit node)
+function pursueWithPath(defender, target) {
+  if (Math.random() < 0.2) updateFieldGrid(allPlayers); // Occasional refresh
+  const path = findPath(defender.x, defender.y, target.x, target.y);
+  if (path.length > 1) {
+    const next = path[1];
+    const dx = next.x - defender.x;
+    const dy = next.y - defender.y;
+    const dist = Math.hypot(dx, dy) || 1;
+    defender.vx = (dx / dist) * defender.speed * 0.85; // Attribute speed
+    defender.vy = (dy / dist) * defender.speed * 0.85;
+  } else {
+    // Direct fallback (physics pursuit)
+    defender.vx += (target.x - defender.x) * 0.04 * (defender.awareness / 100);
+    defender.vy += (target.y - defender.y) * 0.04 * (defender.awareness / 100);
+  }
+  // Damping for smoothness
+  defender.vx *= 0.92; defender.vy *= 0.92;
+}
+Call pursueWithPath(mlb, ballCarrier) in MLB run support or secondary pursuit. Defenders now intelligently avoid piles and take realistic angles.
+2. New Attributes (Expanded)
+Add these to your Player constructor (easy to tweak in roster data):
+this.breakTackle = rating.breakTackle || 65;
+this.spinMove = rating.spinMove || 70;
+this.jukeMove = rating.jukeMove || 72;
+this.fumbleRecovery = rating.fumbleRecovery || 60;
+this.blockShed = rating.blockShed || 55; // For DL/edge rushers
+this.tackleAnimationTrigger = 0; // Internal counter for visuals
+3. Refined Tackling Physics Impulse + Animations (Physics-First)
+Tackling is now pure physics + attributes. Animations are just visual overlays (play when impulse succeeds, but game never pauses for them).
+function attemptTackle(tackler, carrier) {
+  const impactAngle = Math.abs(Math.atan2(carrier.vy - tackler.vy, carrier.vx - tackler.vx));
+  const impactForce = (tackler.strength * tackler.mass * 0.9) * (1 - impactAngle / 3); // Angle penalty
+  const resist = carrier.breakTackle * (carrier.mass / 11) * (carrier.speed / 8);
+
+  // Apply physics impulse
+  if (impactForce > resist * 1.12) {
+    // Clean tackle
+    carrier.vx *= 0.25;
+    carrier.vy = 0;
+    carrier.tackleStun = 12; // Frames slowed
+    checkInjury(carrier, impactForce);
+
+    // Trigger animation (non-blocking)
+    tackler.tackleAnimationTrigger = 8; // Your draw() checks this and plays frame sequence
+    if (Math.random() < (100 - carrier.breakTackle) / 180) carrier.fumbled = true;
+  } else {
+    // Broken tackle - carrier keeps momentum + juke/spin
+    carrier.vx += (Math.random() - 0.5) * carrier.jukeMove * 0.25;
+    carrier.vx += carrier.spinMove * 0.18; // Forward burst
+    carrier.vy = Math.max(carrier.vy, 4);
+    tackler.vx *= -0.6; // Tackler stumbles back
+  }
+}
+
+// In main update loop (collision check)
+if (distance(tackler, carrier) < 18 && Math.hypot(tackler.vx - carrier.vx, tackler.vy - carrier.vy) > 3) {
+  attemptTackle(tackler, carrier);
+}
+Draw with animation feedback (in Player.draw()):
+if (this.tackleAnimationTrigger > 0) {
+  // Simple rect flash or sprite frame shift for tackle visual
+  ctx.fillStyle = 'red'; ctx.fillRect(this.x-12, this.y-25, 24, 12);
+  this.tackleAnimationTrigger--;
+}
+RBs/WRs/TEs break tackles naturally via high breakTackle + mass/weight. Physics drives everything.
+4. User-Controlled Edge Rusher Controls (Mobile + PC)
+Beat blocks with skill moves (inspired by Madden but physics-driven).
+// Input handler (works for keyboard + touch)
+let keys = {}, touches = {};
+
+// PC Keyboard
+document.addEventListener('keydown', e => {
+  keys[e.key] = true;
+  if (e.key === ' ' && userIsEdgeRusher) performBlockShed(userPlayer); // Space = swim/bull
+  if (e.key === 'Shift') performSpinMove(userPlayer); // Quick shed
+});
+
+// Mobile Touch (swipe gestures)
+canvas.addEventListener('touchmove', e => {
+  const swipeDx = e.touches[0].clientX - lastTouchX;
+  if (Math.abs(swipeDx) > 40 && userIsEdgeRusher) performBlockShed(userPlayer);
+});
+
+// Skill move functions
+function performBlockShed(rusher) {
+  // Find nearest blocker
+  const blocker = findNearestOpponent(rusher, 30);
+  if (!blocker) return;
+  
+  const shedPower = rusher.blockShed * (rusher.mass / blocker.mass) * (Math.random()*0.3 + 0.9);
+  if (shedPower > blocker.strength * 0.95) {
+    blocker.vx *= -0.5; // Pushed back
+    rusher.vx += 9 * (rusher.blockShed / 80); // Burst through
+  } else {
+    rusher.vx *= 0.6; // Partial win, still fighting
+  }
+}
+
+function performSpinMove(rusher) {
+  rusher.vx += rusher.spinMove * 0.22;
+  rusher.vy += (Math.random()-0.5) * 6;
+}
+Call these in your control update when user controls defender.
+5. Authentic Fumble Mechanics (2K / Real Life Style)
+Smooth, physics-based, no cheap errors.
+// On hit / tackle
+function checkFumble(carrier, impactForce) {
+  const fumbleChance = (impactForce / carrier.mass) * (1 - carrier.breakTackle / 130) * 0.7;
+  if (Math.random() < fumbleChance) {
+    carrier.fumbled = true;
+    const ball = {x: carrier.x + 8, y: carrier.y, vx: carrier.vx * 0.6 + (Math.random()-0.5)*7, vy: -4};
+    // Ball tumbles with physics (add gravity/roll in update)
+    activeBalls.push(ball);
+  }
+}
+
+// Recovery
+function attemptRecovery(player, ball) {
+  const recChance = player.fumbleRecovery / 110 + (distance(player, ball) < 20 ? 0.4 : 0);
+  if (Math.random() < recChance) {
+    player.hasBall = true;
+    // Visual pop + possession change
+  }
+}
+Integrate into attemptTackle and big hits. Recoveries favor awareness + proximity.
+Overall Tips:
+	•	Physics first (velocity/impulse) → attribute modifiers → visual animation triggers. Keeps it smooth and responsive.
+	•	Test tackling in isolation: high breakTackle RBs should slip through weak angles often.
+	•	No animation stalls — everything runs on velocity every frame.

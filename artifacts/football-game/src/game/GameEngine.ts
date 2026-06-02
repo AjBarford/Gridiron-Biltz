@@ -6338,13 +6338,16 @@ private finishPlayoffGame(winner: NFLTeam) {
     carrier.vx = 0;
     carrier.vy = 0;
     carrier.isCarrier = false;
-    // ── Defender recovers at contact point ──
+    // ── Fumble ball physics: ball tumbles forward with carrier momentum ──
+    // ~55% of forward velocity carries over + random lateral kick so the
+    // ball visually skids/rolls during the turnover phase before settling.
+    // doTurnover() applies ground friction each frame until vx/vy decay to ~0.
     this.ball.x = location.x;
     this.ball.y = location.y;
     this.ball.inFlight = false;
     this.ball.landed = false;
-    this.ball.vx = 0;
-    this.ball.vy = 0;
+    this.ball.vx = carrier.vx * 0.55 + (Math.random() - 0.5) * 44;
+    this.ball.vy = carrier.vy * 0.35 + (Math.random() - 0.5) * 28;
     this.ball.carrier = recoverer;
     // ── FX + commentary (was mislabeled as 'interception' before SMFE) ──
     this.spawnParts(location.x, location.y, 18, "#ff4444", "hit");
@@ -6782,6 +6785,17 @@ private finishPlayoffGame(winner: NFLTeam) {
   }
   private doTurnover(dt: number) {
     this.state.phaseTimer += dt;
+    // ── Fumble ball slide: apply ground friction while ball has momentum ──
+    // The ball was given a velocity vector in _resolveFumble so it visually
+    // tumbles forward. Friction coefficient: ~0.88^(60dt) per frame → stops
+    // in ~0.5s at 60 fps. Clamped to field boundaries.
+    if (Math.abs(this.ball.vx) > 2 || Math.abs(this.ball.vy) > 2) {
+      this.ball.x = clamp(this.ball.x + this.ball.vx * dt, PF_X0, PF_X1);
+      this.ball.y = clamp(this.ball.y + this.ball.vy * dt, 32, FH - 32);
+      const friction = Math.pow(0.88, 60 * dt);
+      this.ball.vx *= friction;
+      this.ball.vy *= friction;
+    }
     // Reduced from 2.8s → 1.8s — still long enough to read the turnover banner.
     if (this.state.phaseTimer > 1.8) {
       this.state.phase = "play_call";
@@ -7269,7 +7283,20 @@ private finishPlayoffGame(winner: NFLTeam) {
         const ip = this.intercept(p, tgt, spd, ds.pursuit);
         let targetX = ip.x, targetY = ip.y;
         if (isRunPlay && !runDelay) {
-          // Run defense: gap angle approach
+          // Run defense: A* around pulling guards once carrier clears LOS,
+          // otherwise maintain gap-angle contain until the ball gets into space.
+          const losX = PF_X0 + this.state.snapFieldPosition * YARD;
+          const carrierClearedLOS = carrier ? carrier.x - losX > 18 : false;
+          if (carrier && carrierClearedLOS && !p.isUserControlled) {
+            const age = this._aStarFrameN - (this._defPathAge.get(p.id) ?? -999);
+            if (age >= 6) {
+              const pts = this._aStarWaypoints(p.x, p.y, carrier.x, carrier.y, this._buildAStarObstacles());
+              this._defPaths.set(p.id, pts);
+              this._defPathAge.set(p.id, this._aStarFrameN);
+            }
+            const wp = (this._defPaths.get(p.id) ?? []).find(w => d2(w.x, w.y, p.x, p.y) > 14);
+            if (wp) { this.moveToward(p, wp.x, wp.y, spd, dt); continue; }
+          }
           targetY += p.id % 2 === 0 ? -35 : 35;
         } else if (!isRunPlay) {
           // ── Pass Rush Move trajectories ──
@@ -8190,11 +8217,26 @@ private finishPlayoffGame(winner: NFLTeam) {
              p.blockTarget === def.id && d2(def.x, def.y, p.x, p.y) < 52
       );
       if (isHeldByBlocker) continue;
-      const defSpd = Math.sqrt(def.vx ** 2 + def.vy ** 2);
+      // ── Physics-first tackle: closing speed + impact angle ──────────────────
+      // Project defender relative-velocity onto the approach vector to carrier.
+      // Head-on hits carry full force; trailing / glancing defenders barely register.
+      const dxC = carrier.x - def.x;
+      const dyC = carrier.y - def.y;
+      const distC = Math.sqrt(dxC * dxC + dyC * dyC) + 0.1;
+      const nxC = dxC / distC, nyC = dyC / distC;
+      const closingSpeed = (def.vx - carrier.vx) * nxC + (def.vy - carrier.vy) * nyC;
+      const defSpd = Math.sqrt(def.vx ** 2 + def.vy ** 2); // kept for camera shake + fumble refs
+      const tacR  = def.ratings?.tak ?? 70;
       const wRatio = def.weight / carrier.weight;
-      const tackle = wRatio * (0.55 + (defSpd / (carrier.maxSpeed + 1)) * 0.45);
-      // Store hit severity for risk-based injury calculation this frame
-      this._lastHitSeverity = clamp(defSpd / Math.max(carrier.maxSpeed, 1), 0.2, 1.0);
+      // Impact force: mass × closing-speed (normalized) × tackle-rating multiplier.
+      // Penalty for glancing contacts (closingSpeed < 20px/s = off-angle approach).
+      const anglePenalty = closingSpeed < 20 ? (20 - closingSpeed) * 0.006 : 0;
+      const tackle = wRatio
+        * (0.42 + clamp(closingSpeed, 0, carrier.maxSpeed) / (carrier.maxSpeed + 1) * 0.58)
+        * (tacR / 73)
+        - anglePenalty;
+      // Hit severity: closing speed is more realistic than raw defender speed
+      this._lastHitSeverity = clamp(Math.max(closingSpeed, 0) / Math.max(carrier.maxSpeed, 1), 0.2, 1.0);
       // Tank momentum-based break: faster = higher break chance (up to 55% at full speed)
       if (carrier.style === "Tank") {
         const speedRatio = clamp(
@@ -8264,9 +8306,9 @@ private finishPlayoffGame(winner: NFLTeam) {
             this.spawnParts(carrier.x, carrier.y, 5, '#00ff88', 'star');
             continue; // defender failed to bring down — try next tackler in loop
           }
-          // ── Hard-hit contact fumble: crushing high-velocity blow can dislodge ball ─
-          // Very low probability — scales with impact force × inverse ball-security proxy.
-          const relImpact = defSpd / Math.max(carrier.maxSpeed, 1);
+          // ── Hard-hit contact fumble: closing speed drives the dislodge probability ──
+          // Head-on crushes are far more likely to jar the ball loose than glancing hits.
+          const relImpact = clamp(closingSpeed, 0, carrier.maxSpeed) / Math.max(carrier.maxSpeed, 1);
           if (relImpact > 0.68) {
             const fumbleProb = relImpact * (1 - strR / 130) * 0.09;
             if (Math.random() < fumbleProb) {
