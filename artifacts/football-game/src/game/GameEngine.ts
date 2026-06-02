@@ -1386,6 +1386,10 @@ export class GameEngine {
       this.state.phase = "pass_mode";
       this.state.passAimTimer = 0;
     }
+    // Defense: tap a defensive player to switch control to them
+    if ((ph === "live" || ph === "ball_in_air" || ph === "tackle_anim") && !userOnOffense) {
+      this.tryTapPlayer(x, y);
+    }
   }
 
   onMouseUp(x: number, y: number, btn: number) {
@@ -8082,10 +8086,18 @@ private finishPlayoffGame(winner: NFLTeam) {
     // Defensive momentum bonus: high momentum → defenders tackle more reliably (up to +6%)
     const dMom = defTeamSide === 'home' ? s.momentumHome : s.momentumAway;
     const tackleMomBonus = dMom > 50 ? (dMom - 50) / 50 * 0.06 : 0;
+    const _olBlockRoles = new Set(['C','LG','RG','LT','RT','TE','G','T']);
     for (const def of this.players.filter(
       (p) => !p.isOffense && !p.isTackled,
     )) {
       if (d2(def.x, def.y, carrier.x, carrier.y) > 26) continue;
+      // If this defender is actively engaged by an OL blocker (OL has blockTarget
+      // set to this defender and is physically close), they can't make the tackle.
+      const isHeldByBlocker = this.players.some(
+        p => _olBlockRoles.has(p.role) && p.isOffense && !p.isTackled &&
+             p.blockTarget === def.id && d2(def.x, def.y, p.x, p.y) < 52
+      );
+      if (isHeldByBlocker) continue;
       const defSpd = Math.sqrt(def.vx ** 2 + def.vy ** 2);
       const wRatio = def.weight / carrier.weight;
       const tackle = wRatio * (0.55 + (defSpd / (carrier.maxSpeed + 1)) * 0.45);
