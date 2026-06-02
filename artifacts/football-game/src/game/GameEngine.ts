@@ -787,6 +787,11 @@ export class GameEngine {
   private _defPaths = new Map<number, {x:number;y:number}[]>();
   private _defPathAge = new Map<number, number>();
   private _aStarFrameN = 0;
+  // ── Forge System ─────────────────────────────────────────────────────────
+  private _forgeSelectedSlot = 0;   // which attribute tab is selected (0-4)
+  private _forgeAnimTimer    = 0;   // hammer strike countdown (frames)
+  private _forgeEmbers: Array<{x:number;y:number;vy:number;vx:number;life:number;color:string}> = [];
+  private _forgeSparks: Array<{x:number;y:number;vx:number;vy:number;life:number;maxLife:number;color:string}> = [];
   // SMFE Trench System — paired defender ids that swap rush lanes mid-play
   // (loops outside while partner crosses inside). Populated for blitz calls.
   private _stuntPairs: Array<[number, number]> = [];
@@ -2744,11 +2749,15 @@ export class GameEngine {
       case "career_hub":
       case "career_slot_menu":
       case "career_home":
-      case "career_upgrade":
       case "career_shop":
       case "career_relationships":
         this.menuAnimT += dt;
         if (this.keysJP.has("Escape")) this.state.phase = "main_menu";
+        break;
+      case "career_upgrade":
+        this.menuAnimT += dt;
+        if (this.keysJP.has("Escape")) this.state.phase = "main_menu";
+        this._tickForge();
         break;
       case "career_pregame":
         this.menuAnimT += dt;
@@ -25052,23 +25061,37 @@ private finishPlayoffGame(winner: NFLTeam) {
     ctx.fillStyle = "rgba(255,255,255,0.45)"; ctx.font = "bold 10px Arial";
     ctx.fillText(`${career.season} Season  ·  ${_wkLabel}  ·  ${_dateStr}`, 108, 74);
 
-    // OVR badge (top-right)
-    const ovrClr = career.ovr >= 90 ? "#ffd700" : career.ovr >= 80 ? "#40e060" : "#88aaff";
+    // OVR badge + tier indicator (top-right)
+    const tier   = this._getCareerTier(career.ovr);
+    const ovrClr = tier.color;
     ctx.fillStyle = secondary;
     ctx.beginPath(); ctx.roundRect(CW - 96, 8, 80, 52, 8); ctx.fill();
+    ctx.strokeStyle = tier.aura + "99"; ctx.lineWidth = 2; ctx.stroke();
     ctx.fillStyle = primary; ctx.font = 'bold 30px "Arial Black"'; ctx.textAlign = "center";
     ctx.fillText(String(career.ovr), CW - 56, 46);
     ctx.fillStyle = "rgba(0,0,0,0.55)"; ctx.font = 'bold 8px "Arial Black"';
     ctx.fillText("OVERALL", CW - 56, 56);
 
-    // ← Phase 1: Coins badge (left of OVR)
+    // Tier label badge
+    ctx.fillStyle = tier.color + "22";
+    ctx.beginPath(); ctx.roundRect(CW - 198, 8, 94, 22, 5); ctx.fill();
+    ctx.strokeStyle = tier.color + "66"; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = tier.color; ctx.font = 'bold 9px "Arial Black"'; ctx.textAlign = "center";
+    ctx.fillText(tier.name.toUpperCase(), CW - 151, 22);
+
+    // GIC badge
     const coinClr = "#ffd700";
-    ctx.fillStyle = "rgba(0,0,0,0.45)";
-    ctx.beginPath(); ctx.roundRect(CW - 188, 8, 82, 52, 8); ctx.fill();
-    ctx.fillStyle = coinClr; ctx.font = 'bold 22px "Arial Black"'; ctx.textAlign = "center";
-    ctx.fillText(String(career.coins ?? 0), CW - 147, 46);
-    ctx.fillStyle = "rgba(255,215,0,0.7)"; ctx.font = 'bold 8px "Arial Black"';
-    ctx.fillText("✦ COINS", CW - 147, 56);
+    ctx.fillStyle = "rgba(0,0,0,0.40)";
+    ctx.beginPath(); ctx.roundRect(CW - 198, 34, 94, 26, 5); ctx.fill();
+    ctx.fillStyle = coinClr; ctx.font = 'bold 13px "Arial Black"'; ctx.textAlign = "center";
+    ctx.fillText(`✦ ${(career.coins ?? 0).toLocaleString()} GIC`, CW - 151, 51);
+
+    // GreIC badge (smaller strip below)
+    const greicAmt = career.greic ?? 0;
+    ctx.fillStyle = "rgba(40,200,100,0.09)";
+    ctx.beginPath(); ctx.roundRect(CW - 198, 64, 94, 16, 4); ctx.fill();
+    ctx.fillStyle = "#44ff88"; ctx.font = 'bold 8px Arial'; ctx.textAlign = "center";
+    ctx.fillText(`◈ ${greicAmt.toLocaleString()} GreIC`, CW - 151, 75);
 
     // ── XP / Progression card ────────────────────────────────────────────────
     const c1X = 14, c1Y = 74, c1W = 280, c1H = 106;
@@ -25085,9 +25108,8 @@ private finishPlayoffGame(winner: NFLTeam) {
     ctx.fillStyle = "rgba(255,255,255,0.10)"; ctx.fillRect(c1X + 12, c1Y + 68, barW, 10);
     ctx.fillStyle = ovrClr;
     ctx.fillRect(c1X + 12, c1Y + 68, Math.round(barW * career.xp / Math.max(1, career.xpToNext)), 10);
-    // ← Phase 1: Coins line under XP bar
     ctx.fillStyle = "#ffd700"; ctx.font = "bold 10px Arial";
-    ctx.fillText(`✦ ${(career.coins ?? 0).toLocaleString()} Coins`, c1X + 12, c1Y + 88);
+    ctx.fillText(`✦ ${(career.coins ?? 0).toLocaleString()} GIC  ◈ ${(career.greic ?? 0)} GreIC`, c1X + 12, c1Y + 88);
     ctx.fillStyle = "rgba(255,255,255,0.36)"; ctx.font = "10px Arial";
     ctx.fillText(`Level: ${career.level}`, c1X + 12, c1Y + 102);
 
@@ -25177,7 +25199,7 @@ private finishPlayoffGame(winner: NFLTeam) {
     }
 
     ctx.fillStyle = "rgba(255,215,0,0.22)"; ctx.font = "10px Arial"; ctx.textAlign = "center";
-    ctx.fillText(`✦ ${(career.coins ?? 0).toLocaleString()} Coins  ·  ${(career.cosmeticsUnlocked?.length ?? 0)} cosmetics unlocked`, cx, CH - 8);
+    ctx.fillText(`✦ ${(career.coins ?? 0).toLocaleString()} GIC  ·  ◈ ${(career.greic ?? 0)} GreIC  ·  ${(career.cosmeticsUnlocked?.length ?? 0)} cosmetics`, cx, CH - 8);
   }
 
   // ── CLICK: Career Hub ─────────────────────────────────────────────────────
@@ -25368,25 +25390,51 @@ private finishPlayoffGame(winner: NFLTeam) {
       s.phase = "career_home"; return;
     }
 
-    // Phase 1 — Upgrade card clicks
     const upgrades = this._getCareerUpgradeSlots();
-    const cardW = 200, cardH = 140, gap = 16;
-    const totalW = upgrades.length * cardW + (upgrades.length - 1) * gap;
-    let startX = (CW - totalW) / 2;
-    const cardY = 160;
+    const sel = Math.min(this._forgeSelectedSlot, upgrades.length - 1);
+    const u   = upgrades[sel]!;
+    const gic  = career.coins  ?? 0;
+    const greic = career.greic ?? 0;
 
+    // Left panel — attribute tab selection
+    const LPX = 8, LPW = 234, tabH = 79, tabGap = 3, tabY0 = 76;
     for (let i = 0; i < upgrades.length; i++) {
-      const u = upgrades[i]!;
-      const x = startX + i * (cardW + gap);
-      if (mx > x && mx < x + cardW && my > cardY && my < cardY + cardH) {
-        if ((career.coins ?? 0) >= u.cost && (u.current < 99)) {
-          career.coins -= u.cost;
-          (career.attributes as any)[u.key] = (career.attributes as any)[u.key] + 1;
-          career.ovr = computeCareerOvr(career.attributes);
-          this._careerSlots = writeCareerSlot(this._careerActiveSlotIdx, career);
-        }
-        return;
+      const ty = tabY0 + i * (tabH + tabGap);
+      if (mx >= LPX && mx <= LPX + LPW && my >= ty && my <= ty + tabH) {
+        this._forgeSelectedSlot = i; return;
       }
+    }
+
+    // Right panel buttons
+    const RPX = 650, RPW = 302, RPY = 76;
+    const btnX = RPX + 16, btnW = RPW - 32;
+    const gicBtnY  = RPY + 162;
+    const greicBtnY = gicBtnY + 60;
+
+    // GIC Upgrade (+1)
+    if (mx >= btnX && mx <= btnX + btnW && my >= gicBtnY && my <= gicBtnY + 52) {
+      if (gic >= u.cost && u.current < 99) {
+        career.coins -= u.cost;
+        (career.attributes as any)[u.key] = Math.min(99, (career.attributes as any)[u.key] + 1);
+        career.ovr = computeCareerOvr(career.attributes);
+        this._updateForgeTemper(career);
+        this._triggerForgeStrike(445, 283);
+        this._careerSlots = writeCareerSlot(this._careerActiveSlotIdx, career);
+      }
+      return;
+    }
+
+    // GreIC Boost (+5)
+    if (mx >= btnX && mx <= btnX + btnW && my >= greicBtnY && my <= greicBtnY + 52) {
+      if (greic >= 50 && u.current < 99) {
+        career.greic = Math.max(0, (career.greic ?? 0) - 50);
+        (career.attributes as any)[u.key] = Math.min(99, (career.attributes as any)[u.key] + 5);
+        career.ovr = computeCareerOvr(career.attributes);
+        this._updateForgeTemper(career);
+        this._triggerForgeStrike(445, 283);
+        this._careerSlots = writeCareerSlot(this._careerActiveSlotIdx, career);
+      }
+      return;
     }
   }
 
@@ -25609,6 +25657,24 @@ private finishPlayoffGame(winner: NFLTeam) {
     return Math.max(0, coins);
   }
 
+  /** Compute Green Iron Coins earned from a career game. */
+  private _computeGreICEarned(xpEarned: number): number {
+    const s = this.state;
+    if (!s.activeCareer) return 0;
+    const win = s.controlledTeam === 'home'
+      ? s.homeScore > s.awayScore : s.awayScore > s.homeScore;
+    let g = 1; // base 1 per game
+    if (win) g += 5;
+    const done = s.careerGameObjectives.filter(o => o.complete).length;
+    if (done === 3) g += 3;
+    else if (done >= 1) g += 1;
+    const grade = this._computeCareerGrade();
+    if (grade === 'A') g += 3;
+    else if (grade === 'B') g += 1;
+    if (xpEarned >= 200) g += 2; // big-game bonus
+    return g;
+  }
+
   /** Phase 1 — Compute a simple performance grade (A-F) for the career player. */
   private _computeCareerGrade(): string {
     const s = this.state;
@@ -25745,9 +25811,12 @@ private finishPlayoffGame(winner: NFLTeam) {
     const prevTrust   = career.coachTrust     ?? 50;
     const starRating  = career.starRating      ?? 3;
 
+    const greicEarned = this._computeGreICEarned(xpEarned);
+
     // Apply to live career slot
-    career.xp += xpEarned;
+    career.xp    += xpEarned;
     career.coins += coinsEarned;
+    career.greic  = (career.greic ?? 0) + greicEarned;
     while (career.xp >= career.xpToNext) {
       career.xp      -= career.xpToNext;
       career.xpToNext = Math.round(career.xpToNext * 1.25);
@@ -26244,56 +26313,240 @@ private finishPlayoffGame(winner: NFLTeam) {
   }
 
   // ── Phase 1 — GRIDIRON COINS UPGRADE SCREEN ───────────────────────────────────────
+  // ── THE FORGE — Anvil Upgrade Screen ─────────────────────────────────────
   private rCareerUpgrade() {
     const ctx = this.ctx, s = this.state, career = s.activeCareer!;
     if (!career) { s.phase = "career_home"; return; }
-    ctx.fillStyle = "#050a14"; ctx.fillRect(0, 0, CW, CH);
-
-    ctx.fillStyle = "#d4af37"; ctx.font = 'bold 28px "Arial Black"'; ctx.textAlign = "center";
-    ctx.fillText("PLAYER UPGRADES", CW/2, 60);
-
-    // Coins header
-    ctx.fillStyle = "#ffd700"; ctx.font = 'bold 18px "Arial Black"'; ctx.textAlign = "center";
-    ctx.fillText(`✦ ${(career.coins ?? 0).toLocaleString()} COINS`, CW/2, 96);
-
-    ctx.fillStyle = "#ffffff"; ctx.font = "14px Arial"; ctx.textAlign = "center";
-    ctx.fillText(`Current OVR: ${career.ovr}`, CW/2, 124);
-
-    // Upgrade slots
     const upgrades = this._getCareerUpgradeSlots();
-    const cardW = 200, cardH = 140, gap = 16;
-    const totalW = upgrades.length * cardW + (upgrades.length - 1) * gap;
-    let startX = (CW - totalW) / 2;
-    const cardY = 160;
+    const tier  = this._getCareerTier(career.ovr);
+    const sel   = Math.min(this._forgeSelectedSlot, upgrades.length - 1);
+    const u     = upgrades[sel]!;
+    const gic   = career.coins  ?? 0;
+    const greic = career.greic  ?? 0;
+    const canBuyGIC   = gic  >= u.cost && u.current < 99;
+    const canBoostGIC = greic >= 50    && u.current < 99;
+    const mx = this.mouse.x, my = this.mouse.y;
+    const t  = this.menuAnimT;
 
+    // ── Background ──────────────────────────────────────────────────────
+    const bgG = ctx.createLinearGradient(0, 0, 0, CH);
+    bgG.addColorStop(0, "#0a0705"); bgG.addColorStop(0.75, "#0a0705"); bgG.addColorStop(1, "#190900");
+    ctx.fillStyle = bgG; ctx.fillRect(0, 0, CW, CH);
+
+    // ── Header bar ──────────────────────────────────────────────────────
+    const hG = ctx.createLinearGradient(0, 0, 0, 70);
+    hG.addColorStop(0, "#1e0d02"); hG.addColorStop(1, "#0a0705");
+    ctx.fillStyle = hG; ctx.fillRect(0, 0, CW, 70);
+    ctx.strokeStyle = "rgba(255,150,50,0.18)"; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(0, 70); ctx.lineTo(CW, 70); ctx.stroke();
+
+    ctx.fillStyle = "#c87020"; ctx.font = 'bold 24px "Arial Black"'; ctx.textAlign = "left";
+    ctx.fillText("⚒  THE FORGE", 18, 44);
+
+    // Tier badge
+    ctx.fillStyle = tier.color + "22";
+    ctx.beginPath(); ctx.roundRect(CW/2 - 80, 14, 160, 42, 8); ctx.fill();
+    ctx.strokeStyle = tier.color + "88"; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.fillStyle = tier.color; ctx.font = 'bold 17px "Arial Black"'; ctx.textAlign = "center";
+    ctx.fillText(tier.name.toUpperCase(), CW/2, 42);
+
+    // OVR badge
+    ctx.fillStyle = tier.color + "33";
+    ctx.beginPath(); ctx.roundRect(CW - 88, 10, 78, 50, 8); ctx.fill();
+    ctx.strokeStyle = tier.color + "77"; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = tier.color; ctx.font = 'bold 27px "Arial Black"'; ctx.textAlign = "center";
+    ctx.fillText(String(career.ovr), CW - 49, 45);
+    ctx.fillStyle = "rgba(255,255,255,0.4)"; ctx.font = 'bold 8px Arial';
+    ctx.fillText("OVR", CW - 49, 54);
+
+    // GIC badge
+    ctx.fillStyle = "rgba(255,215,0,0.13)";
+    ctx.beginPath(); ctx.roundRect(CW - 280, 14, 90, 38, 6); ctx.fill();
+    ctx.fillStyle = "#ffd700"; ctx.font = 'bold 16px "Arial Black"'; ctx.textAlign = "center";
+    ctx.fillText(gic.toLocaleString(), CW - 235, 39);
+    ctx.fillStyle = "rgba(255,215,0,0.55)"; ctx.font = 'bold 7px Arial';
+    ctx.fillText("✦ GIC", CW - 235, 49);
+    // GreIC badge
+    ctx.fillStyle = "rgba(68,255,136,0.10)";
+    ctx.beginPath(); ctx.roundRect(CW - 186, 14, 90, 38, 6); ctx.fill();
+    ctx.fillStyle = "#44ff88"; ctx.font = 'bold 16px "Arial Black"'; ctx.textAlign = "center";
+    ctx.fillText(greic.toLocaleString(), CW - 141, 39);
+    ctx.fillStyle = "rgba(68,255,136,0.6)"; ctx.font = 'bold 7px Arial';
+    ctx.fillText("◈ GREIC", CW - 141, 49);
+
+    // ── Left Panel — Attribute Tabs (x:8–240) ─────────────────────────
+    const LPX = 8, LPW = 234, tabH = 79, tabGap = 3, tabY0 = 76;
     for (let i = 0; i < upgrades.length; i++) {
-      const u = upgrades[i]!;
-      const x = startX + i * (cardW + gap);
-      const hover = this.mouse.x > x && this.mouse.x < x + cardW && this.mouse.y > cardY && this.mouse.y < cardY + cardH;
-      const canBuy = (career.coins ?? 0) >= u.cost;
+      const uu  = upgrades[i]!;
+      const ty  = tabY0 + i * (tabH + tabGap);
+      const isSel  = i === sel;
+      const hov    = mx >= LPX && mx <= LPX + LPW && my >= ty && my <= ty + tabH;
+      if (isSel) {
+        const sg = ctx.createLinearGradient(LPX, ty, LPX + LPW, ty);
+        sg.addColorStop(0, tier.color + "30"); sg.addColorStop(1, tier.color + "0c");
+        ctx.fillStyle = sg;
+      } else {
+        ctx.fillStyle = hov ? "rgba(255,150,50,0.07)" : "rgba(255,255,255,0.03)";
+      }
+      ctx.beginPath(); ctx.roundRect(LPX, ty, LPW, tabH, 6); ctx.fill();
+      ctx.strokeStyle = isSel ? tier.color + "aa" : "rgba(255,150,50,0.11)";
+      ctx.lineWidth = isSel ? 1.5 : 0.5; ctx.stroke();
 
-      // Card bg
-      ctx.fillStyle = hover && canBuy ? 'rgba(255,215,0,0.12)' : 'rgba(255,255,255,0.05)';
-      ctx.beginPath(); ctx.roundRect(x, cardY, cardW, cardH, 10); ctx.fill();
-      ctx.strokeStyle = canBuy ? 'rgba(255,215,0,0.4)' : 'rgba(255,255,255,0.08)';
-      ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = isSel ? tier.color : (hov ? "#cc9955" : "#776644");
+      ctx.font = 'bold 11px "Arial Black"'; ctx.textAlign = "left";
+      ctx.fillText(`${uu.icon}  ${uu.name}`, LPX + 12, ty + 22);
 
-      // Icon + name
-      ctx.fillStyle = canBuy ? '#ffd700' : '#888'; ctx.font = 'bold 13px "Arial Black"'; ctx.textAlign = "center";
-      ctx.fillText(u.icon + ' ' + u.name, x + cardW/2, cardY + 28);
+      const bw = LPW - 24;
+      ctx.fillStyle = "rgba(255,255,255,0.06)"; ctx.fillRect(LPX + 12, ty + 31, bw, 7);
+      ctx.fillStyle = isSel ? tier.aura : "#553322";
+      ctx.fillRect(LPX + 12, ty + 31, Math.round(bw * uu.current / 99), 7);
 
-      // Current value
-      ctx.fillStyle = '#fff'; ctx.font = 'bold 28px "Arial Black"';
-      ctx.fillText(String(u.current), x + cardW/2, cardY + 66);
+      ctx.fillStyle = isSel ? "#fff" : "#998877";
+      ctx.font = 'bold 22px "Arial Black"'; ctx.textAlign = "right";
+      ctx.fillText(String(uu.current), LPX + LPW - 10, ty + 67);
+      ctx.fillStyle = "rgba(255,255,255,0.28)"; ctx.font = 'bold 9px Arial';
+      ctx.fillText("/99", LPX + LPW - 10, ty + 76);
+    }
 
-      // Cost pill
-      const costColor = canBuy ? '#44ff88' : '#ff4444';
-      ctx.fillStyle = costColor; ctx.font = 'bold 11px Arial';
-      ctx.fillText(`✦ ${u.cost}`, x + cardW/2, cardY + 90);
+    // ── Center — Anvil Area (x:248–644) ──────────────────────────────
+    const ANX = 248, ANY = 76, ANW = 394, ANH = 414;
+    ctx.fillStyle = "#07060a";
+    ctx.beginPath(); ctx.roundRect(ANX, ANY, ANW, ANH, 10); ctx.fill();
+    ctx.strokeStyle = "rgba(255,150,50,0.10)"; ctx.lineWidth = 1; ctx.stroke();
 
-      // Upgrade button label
-      ctx.fillStyle = canBuy ? '#ffffff' : '#666'; ctx.font = 'bold 10px Arial';
-      ctx.fillText(canBuy ? 'CLICK TO UPGRADE' : 'NOT ENOUGH COINS', x + cardW/2, cardY + 116);
+    // Forge heat glow
+    const fGlow = ctx.createRadialGradient(ANX + ANW/2, ANY + ANH, 0, ANX + ANW/2, ANY + ANH, ANH * 0.72);
+    fGlow.addColorStop(0, "rgba(200,90,15,0.30)");
+    fGlow.addColorStop(0.45, "rgba(140,55,8,0.12)");
+    fGlow.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = fGlow; ctx.beginPath(); ctx.roundRect(ANX, ANY, ANW, ANH, 10); ctx.fill();
+
+    // Tier aura pulse ring
+    const pulse = 0.84 + 0.16 * Math.sin(t * 2.1);
+    const auraG = ctx.createRadialGradient(ANX + ANW/2, ANY + ANH/2, 38, ANX + ANW/2, ANY + ANH/2, 136);
+    auraG.addColorStop(0, "rgba(0,0,0,0)");
+    auraG.addColorStop(0.62, tier.aura + "00");
+    auraG.addColorStop(0.88, tier.aura + Math.floor(pulse * 38).toString(16).padStart(2, "0"));
+    auraG.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = auraG; ctx.fillRect(ANX, ANY, ANW, ANH);
+
+    // Embers
+    for (const e of this._forgeEmbers) {
+      const a = Math.max(0, e.life / 60);
+      ctx.fillStyle = e.color + Math.floor(a * 200).toString(16).padStart(2, "0");
+      ctx.beginPath(); ctx.arc(e.x, e.y, 1.4, 0, Math.PI * 2); ctx.fill();
+    }
+    // Sparks
+    for (const sp of this._forgeSparks) {
+      const a = Math.max(0, sp.life / sp.maxLife);
+      ctx.strokeStyle = sp.color + Math.floor(a * 240).toString(16).padStart(2, "0");
+      ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(sp.x, sp.y);
+      ctx.lineTo(sp.x - sp.vx * 3, sp.y - sp.vy * 3); ctx.stroke();
+    }
+
+    // Big OVR ghost + solid
+    const ovrY = ANY + ANH * 0.53;
+    ctx.fillStyle = tier.color + "14"; ctx.font = 'bold 118px "Arial Black"'; ctx.textAlign = "center";
+    ctx.fillText(String(career.ovr), ANX + ANW/2, ovrY);
+    ctx.fillStyle = tier.color + "7a"; ctx.font = 'bold 90px "Arial Black"';
+    ctx.fillText(String(career.ovr), ANX + ANW/2, ovrY);
+
+    ctx.fillStyle = tier.color; ctx.font = 'bold 12px "Arial Black"'; ctx.textAlign = "center";
+    ctx.fillText(`${tier.name.toUpperCase()}  ·  ${career.position}`, ANX + ANW/2, ovrY + 22);
+    ctx.fillStyle = "rgba(255,255,255,0.30)"; ctx.font = "9px Arial";
+    ctx.fillText(career.playerName, ANX + ANW/2, ovrY + 38);
+
+    // Hammer-strike flash
+    if (this._forgeAnimTimer > 0) {
+      const pct = this._forgeAnimTimer / 22;
+      ctx.fillStyle = `rgba(255,195,70,${pct * 0.38})`;
+      ctx.beginPath(); ctx.roundRect(ANX, ANY, ANW, ANH, 10); ctx.fill();
+      ctx.fillStyle = `rgba(255,230,100,${pct})`;
+      ctx.font = `bold ${Math.round(22 + pct * 16)}px "Arial Black"`; ctx.textAlign = "center";
+      ctx.fillText("⚒  FORGED!", ANX + ANW/2, ANY + ANH/2 - 36);
+    }
+
+    // ── Right Panel — Upgrade Controls (x:650–952) ─────────────────────
+    const RPX = 650, RPW = 302, RPY = 76;
+    ctx.fillStyle = "#09080d";
+    ctx.beginPath(); ctx.roundRect(RPX, RPY, RPW, 414, 10); ctx.fill();
+    ctx.strokeStyle = "rgba(255,150,50,0.08)"; ctx.lineWidth = 1; ctx.stroke();
+
+    ctx.fillStyle = tier.color; ctx.font = 'bold 15px "Arial Black"'; ctx.textAlign = "center";
+    ctx.fillText(`${u.icon}  ${u.name}`, RPX + RPW/2, RPY + 30);
+
+    ctx.fillStyle = "#fff"; ctx.font = 'bold 50px "Arial Black"';
+    ctx.fillText(String(u.current), RPX + RPW/2, RPY + 98);
+    ctx.fillStyle = "rgba(255,255,255,0.22)"; ctx.font = "bold 12px Arial";
+    ctx.fillText("CURRENT", RPX + RPW/2, RPY + 116);
+
+    const rpBarX = RPX + 18, rpBarW = RPW - 36;
+    ctx.fillStyle = "rgba(255,255,255,0.06)"; ctx.fillRect(rpBarX, RPY + 124, rpBarW, 12);
+    const rpG = ctx.createLinearGradient(rpBarX, 0, rpBarX + rpBarW, 0);
+    rpG.addColorStop(0, tier.color + "aa"); rpG.addColorStop(1, tier.aura);
+    ctx.fillStyle = rpG;
+    ctx.fillRect(rpBarX, RPY + 124, Math.round(rpBarW * u.current / 99), 12);
+
+    if (u.current < 99) {
+      ctx.fillStyle = "rgba(255,255,255,0.16)"; ctx.font = "9px Arial"; ctx.textAlign = "center";
+      ctx.fillText(`→ ${u.current + 1} after upgrade`, RPX + RPW/2, RPY + 152);
+    }
+
+    const btnX = RPX + 16, btnW = RPW - 32;
+
+    // GIC Upgrade button
+    const gicBtnY = RPY + 162;
+    const hGIC = mx >= btnX && mx <= btnX + btnW && my >= gicBtnY && my <= gicBtnY + 52;
+    ctx.fillStyle = canBuyGIC ? (hGIC ? "#1d5c2a" : "#132013") : "rgba(36,28,18,0.6)";
+    ctx.beginPath(); ctx.roundRect(btnX, gicBtnY, btnW, 52, 8); ctx.fill();
+    ctx.strokeStyle = canBuyGIC ? "#44cc66" : "rgba(70,55,35,0.4)";
+    ctx.lineWidth = canBuyGIC ? 1.5 : 0.5; ctx.stroke();
+    ctx.fillStyle = canBuyGIC ? "#44ff88" : "#445544";
+    ctx.font = 'bold 12px "Arial Black"'; ctx.textAlign = "center";
+    ctx.fillText("UPGRADE  +1", btnX + btnW/2, gicBtnY + 22);
+    ctx.fillStyle = canBuyGIC ? "#ffd700" : "#666";
+    ctx.font = "bold 10px Arial";
+    ctx.fillText(`✦ ${u.cost.toLocaleString()} GIC`, btnX + btnW/2, gicBtnY + 38);
+    if (!canBuyGIC && u.current < 99) {
+      ctx.fillStyle = "#cc4444"; ctx.font = "8px Arial";
+      ctx.fillText(`Need ${(u.cost - gic).toLocaleString()} more GIC`, btnX + btnW/2, gicBtnY + 50);
+    }
+
+    // GreIC Boost button (+5)
+    const greicBtnY = gicBtnY + 60;
+    const hGreIC = mx >= btnX && mx <= btnX + btnW && my >= greicBtnY && my <= greicBtnY + 52;
+    ctx.fillStyle = canBoostGIC ? (hGreIC ? "#16293a" : "#0d1820") : "rgba(18,26,28,0.6)";
+    ctx.beginPath(); ctx.roundRect(btnX, greicBtnY, btnW, 52, 8); ctx.fill();
+    ctx.strokeStyle = canBoostGIC ? "#33bb77" : "rgba(34,55,50,0.4)";
+    ctx.lineWidth = canBoostGIC ? 1.5 : 0.5; ctx.stroke();
+    ctx.fillStyle = canBoostGIC ? "#44ff88" : "#334444";
+    ctx.font = 'bold 12px "Arial Black"'; ctx.textAlign = "center";
+    ctx.fillText("BOOST  +5", btnX + btnW/2, greicBtnY + 22);
+    ctx.fillStyle = canBoostGIC ? "#44ff88" : "#446655";
+    ctx.font = "bold 10px Arial";
+    ctx.fillText("◈ 50 GreIC  (instant)", btnX + btnW/2, greicBtnY + 38);
+    if (!canBoostGIC && u.current < 99) {
+      const need = Math.max(0, 50 - greic);
+      if (need > 0) {
+        ctx.fillStyle = "#558866"; ctx.font = "8px Arial";
+        ctx.fillText(`Need ${need} more GreIC`, btnX + btnW/2, greicBtnY + 50);
+      }
+    }
+
+    // Temper meter
+    const temper = career.temper ?? 0;
+    const tmpY = greicBtnY + 66;
+    ctx.fillStyle = "#d4af37"; ctx.font = 'bold 9px "Arial Black"'; ctx.textAlign = "left";
+    ctx.fillText("TEMPER STRESS", RPX + 18, tmpY);
+    ctx.fillStyle = "rgba(255,255,255,0.40)"; ctx.font = "8px Arial"; ctx.textAlign = "right";
+    ctx.fillText(`${Math.round(temper)}%`, RPX + RPW - 18, tmpY);
+    ctx.fillStyle = "rgba(255,255,255,0.06)"; ctx.fillRect(RPX + 18, tmpY + 6, RPW - 36, 8);
+    const tmpC = temper >= 70 ? "#ff4444" : temper >= 40 ? "#ffaa22" : "#44cc66";
+    ctx.fillStyle = tmpC; ctx.fillRect(RPX + 18, tmpY + 6, Math.round((RPW - 36) * temper / 100), 8);
+    if (temper >= 70) {
+      ctx.fillStyle = "rgba(255,100,60,0.72)"; ctx.font = "8px Arial"; ctx.textAlign = "center";
+      ctx.fillText("⚠ Balance stats to cool temper", RPX + RPW/2, tmpY + 23);
     }
 
     this.drawBackButton("◄ BACK TO CAREER");
@@ -26509,6 +26762,73 @@ private finishPlayoffGame(winner: NFLTeam) {
         return;
       }
     }
+  }
+
+  // ── Forge System Helpers ──────────────────────────────────────────────────
+
+  /** Returns tier info for a given OVR rating. */
+  private _getCareerTier(ovr: number): { name: string; color: string; aura: string; rank: number } {
+    if (ovr >= 95) return { name: 'Legend',  color: '#ff8800', aura: '#ff5500', rank: 4 };
+    if (ovr >= 85) return { name: 'Veteran', color: '#ffd700', aura: '#ffaa00', rank: 3 };
+    if (ovr >= 75) return { name: 'Starter', color: '#44aaff', aura: '#2266cc', rank: 2 };
+    return              { name: 'Rookie',   color: '#99aabb', aura: '#556677', rank: 1 };
+  }
+
+  /** Per-frame update for forge embers + sparks + hammer countdown. */
+  private _tickForge(): void {
+    if (this._forgeAnimTimer > 0) this._forgeAnimTimer--;
+
+    // Spawn embers
+    if (Math.random() < 0.26) {
+      const ANX = 248, ANY = 76, ANW = 394, ANH = 414;
+      const cols = ['#ff6600', '#ff8820', '#ffaa30', '#ff3300', '#ffcc44'];
+      this._forgeEmbers.push({
+        x: ANX + ANW * 0.5 + (Math.random() - 0.5) * ANW * 0.55,
+        y: ANY + ANH - 22,
+        vy: -(0.45 + Math.random() * 1.2),
+        vx: (Math.random() - 0.5) * 0.65,
+        life: 38 + Math.random() * 32,
+        color: cols[Math.floor(Math.random() * cols.length)]!,
+      });
+    }
+    for (const e of this._forgeEmbers) { e.x += e.vx; e.y += e.vy; e.vy -= 0.012; e.life--; }
+    this._forgeEmbers = this._forgeEmbers.filter(e => e.life > 0);
+
+    // Update sparks
+    for (const sp of this._forgeSparks) { sp.x += sp.vx; sp.y += sp.vy; sp.vy += 0.28; sp.vx *= 0.96; sp.life--; }
+    this._forgeSparks = this._forgeSparks.filter(sp => sp.life > 0);
+  }
+
+  /** Trigger hammer-strike animation at canvas position (cx, cy). */
+  private _triggerForgeStrike(cx: number, cy: number): void {
+    this._forgeAnimTimer = 22;
+    const cols = ['#ffd700', '#ff8820', '#ffcc44', '#ffffff', '#ff5500', '#ffee80'];
+    for (let i = 0; i < 26; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const spd   = 2.2 + Math.random() * 5;
+      this._forgeSparks.push({
+        x: cx, y: cy,
+        vx: Math.cos(angle) * spd,
+        vy: Math.sin(angle) * spd - 1.5,
+        life: 16 + Math.random() * 14,
+        maxLife: 30,
+        color: cols[Math.floor(Math.random() * cols.length)]!,
+      });
+    }
+  }
+
+  /** Recalculate temper stress based on how lopsided the upgrades are. */
+  private _updateForgeTemper(career: NonNullable<typeof this.state['activeCareer']>): void {
+    const attrs = career.attributes;
+    const base  = baseAttrForPos(career.position);
+    const keys  = Object.keys(base) as (keyof import('./career').CareerAttributes)[];
+    const spent = keys.map(k => Math.max(0, (attrs[k] ?? 70) - (base[k] ?? 70)));
+    const total = spent.reduce((a, b) => a + b, 0);
+    if (total <= 0) { career.temper = 0; return; }
+    const mean = total / spent.length;
+    const variance = spent.reduce((s, v) => s + (v - mean) ** 2, 0) / spent.length;
+    const stdDev = Math.sqrt(variance);
+    career.temper = Math.min(100, Math.round(stdDev * 5));
   }
 
   private rCareerRelationships() {
@@ -26919,7 +27239,8 @@ private finishPlayoffGame(winner: NFLTeam) {
     // ── Player identity pill ─────────────────────────────────────────────────
     ctx.fillStyle = isResting ? 'rgba(180,60,0,0.88)' : 'rgba(0,0,0,0.82)';
     ctx.beginPath(); ctx.roundRect(8, PILL_Y, 210, PILL_H, 6); ctx.fill();
-    ctx.strokeStyle = isResting ? '#ff8844' : roleColor + '99'; ctx.lineWidth = 1; ctx.stroke();
+    const _hudTier = this._getCareerTier(career.ovr);
+    ctx.strokeStyle = isResting ? '#ff8844' : _hudTier.aura + '99'; ctx.lineWidth = 1; ctx.stroke();
 
     if (isResting) {
       // RESTING badge

@@ -1,0 +1,116 @@
+Core Philosophy – The Forging System
+Your player starts as raw iron and becomes a forged gridiron legend. Upgrades feel physical: hammer strikes, sparks, and glowing metal in crisp 2D pixel art. Everything is earnable through play. Green Iron Coins only accelerate — never gate power. No hard caps in offline/single-player (inspired by MLB The Show). Strong anti-P2W design rewards time, skill, and smart balancing.
+Universal Attributes (available for every position):
+These core physical traits always matter and scale with gameplay impact:
+•  Speed (top speed, burst)
+•  Acceleration (quick starts, cuts)
+•  Stamina (late-game endurance, recovery)
+•  Agility (change of direction, jukes)
+•  Strength (power moves, blocking, breaking tackles)
+•  Toughness (injury resistance, fighting through hits)
+•  Awareness (reading plays, decision speed)
+These appear in every Forge screen with consistent costs but get position-themed bonuses.
+1. Dual Currency & Fair Monetization (Profit Without Greed)
+•  Grand Iron Coins (GIC): Earned only via gameplay. 100 XP = 1 GIC base (multipliers for big plays, wins, milestones). Primary currency for all core upgrades.
+•  Green Iron Coins (GreIC): Earned slowly in-game (dailies, hard challenges, streaks). Optional fair purchases for convenience.
+Monetization Pricing Examples (Fair & Transparent – Mobile/PC optimized store):
+•  Small Pack: 500 GreIC – $2.99 (≈4-6 hours grind equivalent)
+•  Medium Pack: 1,500 GreIC – $7.99
+•  Large Pack: 4,000 GreIC – $19.99 (best value)
+•  Season Pass (optional): $9.99 for bonus GreIC + exclusive cosmetic tracks (no stat boosts)
+Revenue focuses on cosmetics, acceleration, and fun extras. No loot boxes. Daily login gives free GreIC. Events let free players catch up. This builds loyal fans instead of NBA 2K-style frustration.
+2. Visual Style Evolution
+Real-time pixel changes make progression exciting:
+•  Rookie (Overall 60-74): Skinny frame, basic jersey, stiff animations.
+•  Starter (75-84): Muscles build, helmet shine, smoother strides.
+•  Veteran (85-94): Bulkier build, metallic pad edges, confident jukes with dust trails.
+•  Legend (95+): Heroic proportions, iron-glow aura, flashy trails (e.g., flaming ball for QBs, shadow steps for RBs).
+Each upgrade triggers a short hammer-strike animation with satisfying “clang” sound. Temper imbalance shows temporary red cracks. Works beautifully on mobile (low-res crisp) and PC (higher detail).
+3. Position-Specific Full Attributes
+10-12 relevant stats per position (no filler). Universal attributes always included and affect gameplay directly (e.g., low Stamina = tired animations and missed blocks).
+Quarterback
+•  Power Arm (Throw Power, Deep Accuracy)
+•  Precision (Short/Mid Accuracy, Throw Under Pressure)
+•  Field General (Decision Making, Play Action, Awareness)
+•  Mobility (Speed, Acceleration, Elusiveness)
+•  Durability (Stamina, Toughness)
+•  Leadership (Clutch, Team Boost)
+Running Back
+•  Vision (Break Tackle, Juke, Spin Move)
+•  Power (Strength, Trucking, Stiff Arm)
+•  Speed & Burst (Speed, Acceleration, Top Speed)
+•  Receiving (Catching, Route Running)
+•  Elusiveness (Agility, YAC Vision)
+•  Durability (Stamina, Toughness)
+Wide Receiver
+•  Route Mastery (Route Running, Release)
+•  Speed & Separation (Speed, Acceleration, Agility)
+•  Contested Ball (Jump, Hands, Spectacular Catch)
+•  Yards After Catch (Elusiveness, Break Tackle)
+•  Awareness (Play Recognition)
+•  Blocking (Strength, Impact)
+•  Stamina & Toughness
+Tight End
+•  Hybrid Receiving (Catching, Route Running, Hands)
+•  Blocking Prowess (Strength, Run Block, Pass Block)
+•  Athleticism (Speed, Acceleration, Jump)
+•  Red Zone (Clutch, Contested)
+•  Awareness & Technique (Agility, Recovery)
+•  Durability (Stamina, Toughness)
+Offensive Lineman (Tackle/Guard/Center)
+•  Pass Protection (Pass Block, Footwork, Awareness)
+•  Run Blocking (Drive Block, Strength, Pancake)
+•  Anchor (Impact Block, Agility for pulls)
+•  Technique (Balance, Recovery Speed)
+•  Leadership (Team Boost)
+•  Durability (Stamina, Toughness)
+Defensive End / Edge
+•  Pass Rush (Power Move, Finesse Move, Speed)
+•  Run Defense (Strength, Block Shed)
+•  Pursuit (Acceleration, Agility)
+•  Hit Power (Tackling, Stiff Arm)
+•  Awareness (Play Recognition)
+•  Durability (Stamina, Toughness)
+Linebacker
+•  Coverage (Zone/Man, Intercept)
+•  Tackling & Hit Power (Strength, Pursuit)
+•  Play Recognition (Awareness)
+•  Speed & Range (Acceleration, Agility)
+•  Block Shed (Power)
+•  Durability (Stamina, Toughness)
+Cornerback / Safety
+•  Coverage Skills (Man/Zone, Press)
+•  Ball Hawk (Intercept, Awareness)
+•  Speed & Agility (Speed, Acceleration, Juke)
+•  Tackling (Hit Power, Pursuit)
+•  Route Recognition
+•  Durability (Stamina, Toughness)
+Archetypes (choose at creation, modifiable later):
+Each gives starting bonuses, cheaper costs in focus areas, and unique ability branches. Examples: QB Cannon (Power focus), WR Deep Threat (Speed focus), Lineman Road Grader (Run Blocking). Presets available (“Balanced Rookie”, “Speed Demon”).
+4. Upgrading Mechanics & Training Drills
+The Anvil Screen (simple & cross-device friendly):
+•  Central Preview: Your pixel player on the anvil (real-time updates).
+•  Left Sidebar (scrollable on mobile): Attribute categories as big buttons. Tap to expand bars + costs.
+•  Right Sidebar: Ability Tree (glowing chains) + Archetype info.
+•  Bottom Bar: Currencies (big GIC number, GreIC highlight), Quick Training button, Swag preview.
+•  Top Bar: Overall Rating + Temper meter (green = balanced).
+Easy navigation: Big touch targets, D-pad/keyboard support, pinch zoom on mobile. Tooltips on hover/tap explain exact in-game effects (e.g., “+5 Speed = noticeably faster breakaways”).
+Upgrade Rules:
+•  Spend GIC for steady progress (exponential costs, soft diminishing returns).
+•  GreIC reduces costs up to 50% or grants instant +5 boosts.
+•  Tempering: Over-focusing one area raises Stress (temporary penalties). Balance with complementary stats.
+Specific Training Drills (short, fun 2D mini-games – 30-90 seconds each):
+•  QB Precision Drill: Timing throws through moving targets (builds Accuracy).
+•  WR Route Running: Follow glowing route lines while dodging defenders (Route Mastery).
+•  RB Vision Drill: Navigate gaps in a pixel defense wall (Vision + Agility).
+•  Lineman Trench Battle: Push blocking sleds with timing taps (Strength + Blocking).
+•  Universal Endurance Run: Dodge obstacles in a long field sprint (Stamina + Speed).
+•  Defensive Pursuit: Chase pixel ball carriers (Pursuit + Awareness).
+Success gives GIC + small GreIC. Streaks multiply rewards. Drills feel rewarding and directly improve the related attributes.
+Gameplay Ability Evolution:
+Abilities (e.g., “Moss Mode” for WRs, “Laser Throw” for QBs) level naturally through match usage. GreIC speeds them up, but real-game success is required for full power.
+5. Progression Flow
+•  Early: Basic attributes + first abilities via matches and drills.
+•  Mid: Archetype specialization, Temper balancing.
+•  Late: Push beyond 99 into legendary territory with god-like visuals.
+This system is clean, detailed, and satisfying across devices. It deeply affects gameplay (every stat matters visibly) while staying fun and fair. Your players will feel the growth in every pixel.

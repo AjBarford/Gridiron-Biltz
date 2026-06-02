@@ -285,7 +285,9 @@ export interface CareerSaveSlot {
   season: number;
   xp: number;
   xpToNext: number;
-  coins: number;          // ← Phase 1: Gridiron Coins (earned from games, spent on upgrades)
+  coins: number;          // Grand Iron Coins (GIC) — primary currency, earned via gameplay
+  greic?: number;         // Green Iron Coins (GreIC) — secondary currency, earned via milestones
+  temper?: number;        // Forge temper stress 0-100; spikes when one stat is over-invested
   // ── Phase 2: Cosmetic Shop ───────────────────────────────────────────────
   cosmeticsUnlocked?: string[];        // IDs of purchased cosmetic items
   equippedCosmetics?: {                // one active item per category
@@ -831,6 +833,8 @@ export function createCareerSlot(
     xp: 0,
     xpToNext: 1000,
     coins: 0,
+    greic: 0,
+    temper: 0,
     cosmeticsUnlocked: [],
     equippedCosmetics: {},
     attributes,
