@@ -1,4 +1,5 @@
 import * as oidc from "openid-client";
+import bcrypt from "bcryptjs";
 import { Router, type IRouter, type Request, type Response } from "express";
 import {
   GetCurrentAuthUserResponse,
@@ -6,7 +7,8 @@ import {
   ExchangeMobileAuthorizationCodeResponse,
   LogoutMobileSessionResponse,
 } from "@workspace/api-zod";
-import { db, usersTable } from "@workspace/db";
+import { db, usersTable, localCredentialsTable } from "@workspace/db";
+import { eq } from "drizzle-orm";
 import {
   clearSession,
   getOidcConfig,
@@ -20,6 +22,7 @@ import {
 } from "../lib/auth";
 
 const OIDC_COOKIE_TTL = 10 * 60 * 1000;
+const BCRYPT_ROUNDS = 12;
 
 const router: IRouter = Router();
 
@@ -66,6 +69,7 @@ async function upsertUser(claims: Record<string, unknown>) {
     profileImageUrl: (claims.profile_image_url || claims.picture) as
       | string
       | null,
+    authType: "replit" as const,
   };
 
   const [user] = await db
@@ -90,6 +94,7 @@ router.get("/auth/user", (req: Request, res: Response) => {
   );
 });
 
+// ── Replit OIDC login (seamless — no forced re-auth if already signed in) ──
 router.get("/login", async (req: Request, res: Response) => {
   const config = await getOidcConfig();
   const callbackUrl = `${getOrigin(req)}/api/callback`;
@@ -101,12 +106,13 @@ router.get("/login", async (req: Request, res: Response) => {
   const codeVerifier = oidc.randomPKCECodeVerifier();
   const codeChallenge = await oidc.calculatePKCECodeChallenge(codeVerifier);
 
+  // Remove `prompt: 'login consent'` — if the user is already signed in to
+  // Replit, they won't be prompted again (seamless single-click sign-in).
   const redirectTo = oidc.buildAuthorizationUrl(config, {
     redirect_uri: callbackUrl,
     scope: "openid email profile offline_access",
     code_challenge: codeChallenge,
     code_challenge_method: "S256",
-    prompt: "login consent",
     state,
     nonce,
   });
@@ -200,6 +206,147 @@ router.get("/logout", async (req: Request, res: Response) => {
   });
 
   res.redirect(endSessionUrl.href);
+});
+
+// ── Local (username + password) logout ──────────────────────────────────
+router.post("/auth/logout-local", async (req: Request, res: Response) => {
+  const sid = getSessionId(req);
+  await clearSession(res, sid);
+  res.json({ success: true });
+});
+
+// ── Local registration ───────────────────────────────────────────────────
+// POST /api/auth/register  { username, password }
+router.post("/auth/register", async (req: Request, res: Response) => {
+  const { username, password } = req.body ?? {};
+  if (!username || !password) {
+    res.status(400).json({ error: "missing_fields" });
+    return;
+  }
+  if (typeof username !== "string" || username.length < 3 || username.length > 30) {
+    res.status(400).json({ error: "username_length", message: "Username must be 3–30 characters." });
+    return;
+  }
+  if (!/^[a-zA-Z0-9_]+$/.test(username)) {
+    res.status(400).json({ error: "username_chars", message: "Username may only contain letters, numbers, and underscores." });
+    return;
+  }
+  if (typeof password !== "string" || password.length < 6) {
+    res.status(400).json({ error: "password_too_short", message: "Password must be at least 6 characters." });
+    return;
+  }
+
+  try {
+    // Check username is available
+    const existing = await db
+      .select({ id: localCredentialsTable.id })
+      .from(localCredentialsTable)
+      .where(eq(localCredentialsTable.username, username))
+      .limit(1);
+
+    if (existing.length > 0) {
+      res.status(409).json({ error: "username_taken", message: "That username is already taken." });
+      return;
+    }
+
+    const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
+
+    // Create the user
+    const [user] = await db
+      .insert(usersTable)
+      .values({
+        firstName: username,
+        username,
+        authType: "local",
+      })
+      .returning();
+
+    // Store credentials
+    await db.insert(localCredentialsTable).values({
+      userId: user.id,
+      username,
+      passwordHash,
+    });
+
+    // Create session
+    const sessionData: SessionData = {
+      user: {
+        id: user.id,
+        email: user.email,
+        firstName: user.firstName,
+        lastName: user.lastName,
+        profileImageUrl: user.profileImageUrl,
+      },
+      access_token: "",
+    };
+
+    const sid = await createSession(sessionData);
+    setSessionCookie(res, sid);
+
+    res.json({ success: true, user: { id: user.id, username } });
+  } catch (err) {
+    req.log.error({ err }, "auth/register failed");
+    res.status(500).json({ error: "server_error" });
+  }
+});
+
+// ── Local login ─────────────────────────────────────────────────────────
+// POST /api/auth/login-local  { username, password }
+router.post("/auth/login-local", async (req: Request, res: Response) => {
+  const { username, password } = req.body ?? {};
+  if (!username || !password) {
+    res.status(400).json({ error: "missing_fields" });
+    return;
+  }
+
+  try {
+    const [cred] = await db
+      .select()
+      .from(localCredentialsTable)
+      .where(eq(localCredentialsTable.username, username))
+      .limit(1);
+
+    if (!cred) {
+      res.status(401).json({ error: "invalid_credentials", message: "Username or password is incorrect." });
+      return;
+    }
+
+    const match = await bcrypt.compare(password, cred.passwordHash);
+    if (!match) {
+      res.status(401).json({ error: "invalid_credentials", message: "Username or password is incorrect." });
+      return;
+    }
+
+    const [user] = await db
+      .select()
+      .from(usersTable)
+      .where(eq(usersTable.id, cred.userId))
+      .limit(1);
+
+    if (!user) {
+      res.status(500).json({ error: "server_error" });
+      return;
+    }
+
+    const sessionData: SessionData = {
+      user: {
+        id: user.id,
+        email: user.email,
+        firstName: user.firstName,
+        lastName: user.lastName,
+        profileImageUrl: user.profileImageUrl,
+      },
+      access_token: "",
+    };
+
+    const sid = await createSession(sessionData);
+    setSessionCookie(res, sid);
+
+    res.json({ success: true, user: { id: user.id, username } });
+  } catch (err) {
+    req.log.error({ err }, "auth/login-local failed");
+    res.status(500).json({ error: "server_error" });
+  }
 });
 
 router.post(

@@ -6918,9 +6918,16 @@ private finishPlayoffGame(winner: NFLTeam) {
             if (p.x > maxForward) { p.x = maxForward; p.vx = Math.min(0, p.vx); }
           } else if (!p.isOffense && (p.role === 'DL' || p.role === 'LB') &&
                      !carrierNearOrPastLOS) {
-            // DL/LB: soft cap 48px into backfield until carrier reaches LOS.
-            // Once carrier crosses, full pursuit — no cap applied.
-            if (p.x < losX - 48) { p.x = losX - 48; p.vx = Math.max(0, p.vx); }
+            // DL/LB: spring force pushes them back if they penetrate too deep into backfield.
+            // This avoids the abrupt "invisible wall" snap of a hard position clamp while
+            // still preventing defenders from free-roaming the backfield.
+            const backfieldLimit = losX - 48;
+            if (p.x < backfieldLimit) {
+              const over = backfieldLimit - p.x;
+              p.vx += over * 14; // spring force toward scrimmage
+              // Hard stop at 70px to prevent extreme tunneling on high-lag frames
+              if (p.x < losX - 70) { p.x = losX - 70; p.vx = Math.max(0, p.vx); }
+            }
           }
         }
       }
@@ -7048,11 +7055,24 @@ private finishPlayoffGame(winner: NFLTeam) {
           if (d.isOffense || d.isTackled || d.isUserControlled) continue;
           // NOTE: d2() in this file is Euclidean (misleading name) — use directly.
           const dist = d2(d.x, d.y, carrier.x, carrier.y);
-          if (dist < 1 || dist > 320) continue;
+          if (dist < 1 || dist > 400) continue;
+
+          // ── Braking zone: defender is already very close — reduce speed to prevent
+          // tunneling through the carrier and missing the tackle window ──
+          if (dist < 36) {
+            d.vx *= 0.82;
+            d.vy *= 0.82;
+            continue; // position close enough — let checkTackle() handle it
+          }
+
           const dxC = (carrier.x - d.x) / dist;
           const dyC = (carrier.y - d.y) / dist;
-          // Closer defenders chase harder; falloff is linear
-          const urgency = clamp(1 - dist / 320, 0.15, 1.0);
+
+          // Quadratic urgency falloff (smoother than linear — eliminates jitter at
+          // the engagement boundary; defenders at 400px still get a gentle nudge).
+          const t = clamp(1 - dist / 400, 0, 1);
+          const urgency = clamp(t * t + 0.12, 0.12, 1.0);
+
           // Run-play pursuit speed hierarchy — everyone chases, but at different intensities.
           // Prediction is handled separately in the man-coverage section below.
           // DL bursts first, LBs are the primary stoppers, DBs pursue from depth.
@@ -7062,6 +7082,16 @@ private finishPlayoffGame(winner: NFLTeam) {
           const accel = d.maxSpeed * ds.speed * 0.85 * urgency * _runPos;
           d.vx += dxC * accel * dt;
           d.vy += dyC * accel * dt;
+
+          // Speed cap: prevent defenders from exceeding 1.15× their maxSpeed during swarm
+          // (prevents "rocket" defenders who accelerate forever on long breakaways)
+          const curSpd = Math.sqrt(d.vx * d.vx + d.vy * d.vy);
+          const maxSwarmSpd = d.maxSpeed * ds.speed * 1.15;
+          if (curSpd > maxSwarmSpd) {
+            const scale = maxSwarmSpd / curSpd;
+            d.vx *= scale;
+            d.vy *= scale;
+          }
         }
       }
     }
@@ -7730,6 +7760,52 @@ private finishPlayoffGame(winner: NFLTeam) {
       }
     }
 
+    // ── GENERAL PLAYER MICRO-COLLISION (all defenders vs all offensive players) ──
+    // Prevents "air collisions" / player overlap for everyone on the field —
+    // CBs bumping WRs, safeties merging, DL crowding, etc. Uses a lighter
+    // push than the trench hard-body system, but covers every player pair.
+    // Threshold 10px — smaller than the OL↔DL 14px so it only fires on
+    // actual overlap, not normal close proximity.
+    {
+      const activePlayers = this.players.filter(p => !p.isTackled);
+      const MICRO_R = 10;
+      const MICRO_R2 = MICRO_R * MICRO_R;
+      for (let ai = 0; ai < activePlayers.length; ai++) {
+        const a = activePlayers[ai];
+        for (let bi = ai + 1; bi < activePlayers.length; bi++) {
+          const b = activePlayers[bi];
+          // Skip same-team pairs — handled by the trench system where needed
+          if (a.isOffense === b.isOffense) continue;
+          // OL↔DL already covered by the dedicated trench loop below
+          const aIsOL = ['C','LG','RG','LT','RT','G','T'].includes(a.role) && a.isOffense;
+          const bIsOL = ['C','LG','RG','LT','RT','G','T'].includes(b.role) && b.isOffense;
+          const aIsDL = (a.role === 'DL' || a.role === 'LB') && !a.isOffense;
+          const bIsDL = (b.role === 'DL' || b.role === 'LB') && !b.isOffense;
+          if ((aIsOL && bIsDL) || (bIsOL && aIsDL)) continue;
+
+          const dxm = b.x - a.x;
+          const dym = b.y - a.y;
+          const d2m = dxm * dxm + dym * dym;
+          if (d2m < 0.01 || d2m >= MICRO_R2) continue;
+          const distm = Math.sqrt(d2m);
+          const overlap = MICRO_R - distm;
+          const nxm = dxm / distm;
+          const nym = dym / distm;
+          // Equal push — neither player is "heavier" in the micro system
+          const push = overlap * 0.5;
+          a.x -= nxm * push;
+          a.y -= nym * push;
+          b.x += nxm * push;
+          b.y += nym * push;
+          // Light velocity damping along normal
+          const aVn = a.vx * nxm + a.vy * nym;
+          const bVn = b.vx * nxm + b.vy * nym;
+          if (aVn > 0) { a.vx -= aVn * nxm * 0.25; a.vy -= aVn * nym * 0.25; }
+          if (bVn < 0) { b.vx -= bVn * nxm * 0.25; b.vy -= bVn * nym * 0.25; }
+        }
+      }
+    }
+
     // ── HARD BODY COLLISION (OL ↔ DL/LB) ─────────────────────────────────
     // The engagement loop above only resists DL motion when blockTarget matches
     // and the block is "effective". If a defender slips assignment (or has no
@@ -8104,7 +8180,9 @@ private finishPlayoffGame(winner: NFLTeam) {
     for (const def of this.players.filter(
       (p) => !p.isOffense && !p.isTackled,
     )) {
-      if (d2(def.x, def.y, carrier.x, carrier.y) > 26) continue;
+      // Extended tackle radius (30px from 26px) prevents fast defenders from
+      // tunneling through the carrier between frames at high relative velocity.
+      if (d2(def.x, def.y, carrier.x, carrier.y) > 30) continue;
       // If this defender is actively engaged by an OL blocker (OL has blockTarget
       // set to this defender and is physically close), they can't make the tackle.
       const isHeldByBlocker = this.players.some(

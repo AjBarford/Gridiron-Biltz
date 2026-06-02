@@ -35,12 +35,13 @@ function shouldUseV2Engine(): boolean {
 }
 
 interface GameProps {
-  user?: { firstName?: string | null; lastName?: string | null } | null;
+  user?: { firstName?: string | null; lastName?: string | null; username?: string | null } | null;
   isGuest?: boolean;
+  isAuthenticated?: boolean;
   onSignOut?: () => void;
 }
 
-export default function Game({ user, isGuest = false, onSignOut }: GameProps) {
+export default function Game({ user, isGuest = false, isAuthenticated = false, onSignOut }: GameProps) {
   const canvasRef   = useRef<HTMLCanvasElement>(null);
   const engineRef   = useRef<GameEngine | null>(null);
   const inputRef    = useRef<HTMLInputElement>(null);
