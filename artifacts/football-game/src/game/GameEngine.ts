@@ -1439,6 +1439,20 @@ export class GameEngine {
     return this.state.phase;
   }
 
+  /**
+   * Called by the React auth layer to bypass the built-in landing screen.
+   * Sets the player name + guestMode and jumps straight to main_menu,
+   * skipping landing → favorite_team → tutorial entirely.
+   */
+  public skipToMainMenu(name: string, isGuest: boolean): void {
+    this.state.userName = name;
+    this.state.guestMode = isGuest;
+    if (this.state.phase === 'landing') {
+      this.state.phase = 'main_menu';
+      this.menuIntroT = 0;
+    }
+  }
+
   // ─── UNIVERSAL TEXT INPUT (hidden HTML <input> bridge) ────────────────────
 
   /** Returns currently focused text field info, or null if none focused. */

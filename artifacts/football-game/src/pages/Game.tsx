@@ -34,7 +34,13 @@ function shouldUseV2Engine(): boolean {
   return false;
 }
 
-export default function Game() {
+interface GameProps {
+  user?: { firstName?: string | null; lastName?: string | null } | null;
+  isGuest?: boolean;
+  onSignOut?: () => void;
+}
+
+export default function Game({ user, isGuest = false, onSignOut }: GameProps) {
   const canvasRef   = useRef<HTMLCanvasElement>(null);
   const engineRef   = useRef<GameEngine | null>(null);
   const inputRef    = useRef<HTMLInputElement>(null);
@@ -108,6 +114,12 @@ export default function Game() {
     engineRef.current = engine;
     setEngineReady(true);
 
+    // Inject auth state — bypass the game's built-in landing screen.
+    const displayName = isGuest
+      ? 'GUEST'
+      : (user?.firstName?.toUpperCase() ?? 'COACH');
+    engine.skipToMainMenu(displayName, isGuest);
+
     // Detect hardware keyboard on first real alphanumeric/typing keydown
     // (ignore modifier-only / volume keys from mobile peripherals).
     const onFirstKey = (e: KeyboardEvent) => {
@@ -126,6 +138,13 @@ export default function Game() {
       engine.update(dt);
       engine.render();
       syncTextField();
+
+      // When the engine navigates back to 'landing', the user clicked
+      // "← SIGN OUT" or "← BACK TO LOGIN" — bubble up to React.
+      if (engine.getPhase() === 'landing' && onSignOut) {
+        onSignOut();
+        return;
+      }
 
       // Poll for pending export / import request from the engine
       const pending = engine.getPendingExport();
