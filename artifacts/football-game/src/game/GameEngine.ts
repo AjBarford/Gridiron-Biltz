@@ -623,6 +623,10 @@ export class GameEngine {
   private _cpuRecentPlays: string[] = [];
   /** How many consecutive CPU-offense run plays have failed to gain ≥ 3 yards. */
   private _cpuRunFailStreak = 0;
+  /** How many consecutive CPU-offense plays the user's defense has completely stopped (< 2 yds). */
+  private _cpuOffenseStopStreak = 0;
+  /** Tracks whether CPU has been pass-heavy or run-heavy recently (1=pass, -1=run, 0=neutral). */
+  private _cpuSchemeBalance = 0;
   /** Tracks the user's last 6 offensive play IDs for CPU defensive adaptation. */
   private _userOffHistory: string[] = [];
   /** Consecutive user run plays (any yardage). Resets on a pass. */
@@ -1876,6 +1880,8 @@ export class GameEngine {
     // previous game when the user quits to menu and starts a new match.
     this._cpuRecentPlays = [];
     this._cpuLastTargetId = null;
+    this._cpuOffenseStopStreak = 0;
+    this._cpuSchemeBalance = 0;
     this._userOffHistory = [];
     this._userRunStreak  = 0;
     this._userPassStreak = 0;
@@ -5751,16 +5757,26 @@ private finishPlayoffGame(winner: NFLTeam) {
       .sort((a, b) => a.d - b.d)[0]?.r;
     let target = rawTarget;
     if (snapTo) {
-      // Estimate flight time at base pass speed, then lead receiver
+      // Estimate flight time at base pass speed, then lead receiver just enough
+      // to account for their movement. Lead factor is intentionally kept LOW
+      // (0.18 – 0.38) so the ball goes close to where the user aimed (the red
+      // circle). Previously 0.40–1.00 caused the ball to visibly fly past the
+      // reticle. Users who want to throw deeper leads should aim ahead manually.
       const dRaw = d2(QB.x, QB.y, snapTo.x, snapTo.y) || 1;
       const baseSpd0 = PASS_SPD * (0.85 + (rate(QB, "thp", 70) - 70) / 180);
       const tFlight = dRaw / baseSpd0;
-      // Lead factor: 0.55 at AWR 60 → 0.95 at AWR 99 (more accurate leading)
-      const leadFactor = clamp(0.45 + (awr - 60) / 80, 0.40, 1.0);
+      const leadFactor = clamp(0.12 + (awr - 60) / 180, 0.10, 0.38);
       target = {
         x: snapTo.x + snapTo.vx * tFlight * leadFactor,
         y: snapTo.y + snapTo.vy * tFlight * leadFactor,
       };
+    }
+    // ── Update the visible reticle to show ACTUAL ball destination ────────────
+    // After computing the led target, move passTarget to the real landing zone
+    // so the red circle tracks where the ball will arrive, not just the cursor.
+    // This ensures "ball goes to red circle" is literally true.
+    if (this.passTarget && snapTo) {
+      this.passTarget = { x: target.x, y: target.y };
     }
     const dx = target.x - QB.x,
       dy = target.y - QB.y,
@@ -6473,7 +6489,7 @@ private finishPlayoffGame(winner: NFLTeam) {
       s.cpuAdjustTimer = 4.0;
     }
 
-    // CPU run-fail streak: track when CPU offense runs are not working.
+    // CPU run-fail streak + global stop streak: track when CPU offense isn't working.
     // Resets when a pass is called or a run gains decent yardage.
     const cpuOnOffense = s.possession !== s.controlledTeam;
     if (cpuOnOffense) {
@@ -6482,6 +6498,17 @@ private finishPlayoffGame(winner: NFLTeam) {
       } else {
         this._cpuRunFailStreak = 0;
       }
+      // Global stop streak: any play < 2 yds counts as "user defense stops CPU"
+      if (gainYds < 2) {
+        this._cpuOffenseStopStreak++;
+        // Update scheme balance toward the opposite of what's been failing
+        this._cpuSchemeBalance += isRun ? -1 : 1;
+      } else {
+        this._cpuOffenseStopStreak = 0;
+        this._cpuSchemeBalance = 0;
+      }
+      // Clamp scheme balance
+      this._cpuSchemeBalance = Math.max(-3, Math.min(3, this._cpuSchemeBalance));
     } else {
       this._cpuRunFailStreak = 0; // user's team — not relevant
       // ── USER OFFENSIVE TENDENCY TRACKING ─────────────────────────────────────
@@ -7665,6 +7692,32 @@ private finishPlayoffGame(winner: NFLTeam) {
         if (thr) { RB.blockTarget = thr.id; assigned.add(thr.id); }
         else RB.blockTarget = null;
       }
+
+      // ── SAFETY VALVE: slide any idle interior OL onto the nearest free rusher ──
+      // After primary assignments, a rusher can still slip through if blockers
+      // were assigned to the wrong gap. Any OL/TE with no blockTarget (or whose
+      // assigned rusher is already past them) should pick up the closest free
+      // rusher threatening the QB pocket (<160px and closing).
+      if (QB) {
+        const freeRushers = rushers.filter(r =>
+          !assigned.has(r.id) &&
+          d2(r.x, r.y, QB.x, QB.y) < 160
+        );
+        for (const fr of freeRushers) {
+          // Find the idle blocker (no blockTarget) closest to this free rusher
+          const idleBlocker = this.players
+            .filter(p =>
+              p.isOffense && !p.isTackled && !p.isCarrier &&
+              (olRoles.has(p.role) || p.role === 'TE') &&
+              p.blockTarget == null
+            )
+            .sort((a, b) => d2(a.x, a.y, fr.x, fr.y) - d2(b.x, b.y, fr.x, fr.y))[0];
+          if (idleBlocker) {
+            idleBlocker.blockTarget = fr.id;
+            assigned.add(fr.id);
+          }
+        }
+      }
     }
 
     // ─── EXECUTE BLOCKING (apply physics toward targets) ─────────
@@ -8323,9 +8376,13 @@ private finishPlayoffGame(winner: NFLTeam) {
     for (const def of this.players.filter(
       (p) => !p.isOffense && !p.isTackled,
     )) {
-      // Extended tackle radius (30px from 26px) prevents fast defenders from
-      // tunneling through the carrier between frames at high relative velocity.
-      if (d2(def.x, def.y, carrier.x, carrier.y) > 30) continue;
+      // Tackle contact radius — position-specific.
+      // QB sacks require real contact (20px): defenders can't "ghost-arm" the
+      // QB from half a body-width away. Regular carriers keep 30px so fast
+      // defenders don't tunnel through between frames at high relative velocity.
+      const _isQBCarrier = carrier.role === 'QB';
+      const _tackleContactR = _isQBCarrier ? 20 : 30;
+      if (d2(def.x, def.y, carrier.x, carrier.y) > _tackleContactR) continue;
       // If this defender is actively engaged by an OL blocker (OL has blockTarget
       // set to this defender and is physically close), they can't make the tackle.
       // Close-range proximity: widen the OL engagement radius when DL is nearly on top of the QB
@@ -14433,24 +14490,30 @@ private finishPlayoffGame(winner: NFLTeam) {
     this.players = [];
   }
   
-  // Improved CPU Play Selection - Real NFL Coach Logic (Stronger Adaptation)
+  // ── CPU Play Selection — Chess-Style Adaptation ───────────────────────────
+  // The CPU coordinator adapts its scheme every possession like a real OC:
+  // • Down-and-distance: 3rd & long → always pass; goal-line & short → run
+  // • Game script: trailing big in 4Q → go deep; protecting lead → chew clock
+  // • Scheme balance: if user defense keeps stopping runs → switch to pass,
+  //   and vice-versa (_cpuSchemeBalance tracks recent failures −3 to +3)
+  // • Coaching style: Air Raid / Run Heavy / West Coast / etc. shapes base pool
+  // • _cpuRunFailStreak: 2+ failed runs in a row → forced pass counter-call
+  // • chooseUnique: never repeat the last 4 play IDs — kills play repetition
   private selectCPUPlay(): (typeof PLAYS)[0] {
     const s = this.state;
     const behind = s.possession === "home" ? s.homeScore - s.awayScore : s.awayScore - s.homeScore;
     const isLate = s.quarter >= 4 && s.timeRemaining < 240;
     const desperate = behind <= -10 && isLate;
     const protectingLead = behind >= 10 && isLate;
+    const twoMinuteDrill = isLate && behind < 0 && s.timeRemaining < 120;
     const shortYardage = s.distance <= 3;
     const goalLine = s.fieldPosition >= 85;
+    const midField  = s.fieldPosition >= 40 && s.fieldPosition < 85;
 
     const chooseUnique = (pool: typeof PLAYS) => {
-      // Avoid any of the last 4 plays (expanded from 3 for less repetition feel).
-      // If the filtered pool is too thin (< 2), reuse the full pool rather than
-      // forcing a pick from a single option — that would still feel repetitive.
       let fresh = pool.filter(p => !this._cpuRecentPlays.includes(p.id));
       if (fresh.length < 2) fresh = pool.filter(p => p.id !== this._cpuRecentPlays.at(-1));
       if (fresh.length < 1) fresh = pool;
-      // 40% chance of full shuffle for extra variety
       if (Math.random() < 0.40) fresh = fresh.sort(() => Math.random() - 0.5);
       const pick = fresh[Math.floor(Math.random() * fresh.length)] ?? pool[0]!;
       this._cpuRecentPlays.push(pick.id);
@@ -14461,20 +14524,29 @@ private finishPlayoffGame(winner: NFLTeam) {
     const passes = PLAYS.filter(p => !p.isRun);
     const runs = PLAYS.filter(p => p.isRun);
 
-    // STRONGER RUN FAILURE ADAPTATION — this is your main fix
-    if (this._cpuRunFailStreak >= 2) {
-      this._cpuRunFailStreak = 0; // reset after forcing pass
-      return chooseUnique(passes); // Force pass after 2 bad runs
+    // ── HARD SITUATIONAL OVERRIDES (highest priority) ───────────────────────
+    if (twoMinuteDrill)                 return chooseUnique(passes);          // must score fast
+    if (this._cpuRunFailStreak >= 2)  { this._cpuRunFailStreak = 0; return chooseUnique(passes); }
+    if (goalLine && shortYardage)       return chooseUnique(runs);            // power it in
+    if (desperate && s.down >= 3)       return chooseUnique(passes);          // need yards
+    if (protectingLead && s.down <= 2)  return chooseUnique(runs);            // kill clock
+
+    // ── CHESS COUNTER: scheme balance adapts when user's defense keeps stopping ──
+    // _cpuSchemeBalance < -1 means runs are failing → switch to pass-heavy
+    // _cpuSchemeBalance >  1 means passes are failing → switch to run-heavy
+    if (this._cpuSchemeBalance <= -2) return chooseUnique(passes);  // defense cheating against run
+    if (this._cpuSchemeBalance >= 2)  return chooseUnique(runs);    // defense cheating against pass
+
+    // ── STRONG DOWN-AND-DISTANCE ────────────────────────────────────────────
+    if (s.down === 3 || s.down === 4) {
+      if (s.distance >= 7)  return chooseUnique(passes);  // 3rd/4th & long → must pass
+      if (s.distance <= 2)  return chooseUnique(runs);    // 3rd & 1 → sneak / QB keeper
     }
+    if (s.down === 2 && s.distance >= 8) return chooseUnique(passes);  // 2nd & long → avoid 3rd & long
 
-    // Special situations
-    if (goalLine && shortYardage) return chooseUnique(runs);
-    if (desperate && s.down >= 3) return chooseUnique(passes);
-    if (protectingLead && s.down <= 2) return chooseUnique(runs);
-
-    // Coach Philosophy
+    // ── COACH PHILOSOPHY (shapes base pool) ─────────────────────────────────
     const offTeam = s.possession === "home" ? s.homeTeam : s.awayTeam;
-    let ocStyle: import('./roster2026').OffensiveStyle = 
+    let ocStyle: import('./roster2026').OffensiveStyle =
       ROSTER_DB_2026[offTeam.abbr]?.coaching?.off ?? "Balanced";
 
     const fr = s.franchise;
@@ -14486,19 +14558,31 @@ private finishPlayoffGame(winner: NFLTeam) {
       ocStyle = map[fr.staffProfile.philosophy.off] ?? ocStyle;
     }
 
-    let pool: typeof PLAYS = [];
     const rand = Math.random();
+    let pool: typeof PLAYS = [];
 
     switch (ocStyle) {
-      case "Air Raid": pool = [...passes, ...passes, ...passes, ...runs]; break;
-      case "Vertical Attack": pool = [...passes, ...passes, ...runs]; break;
-      case "Run Heavy": pool = rand < 0.7 ? [...runs, ...runs, ...runs] : [...runs, ...passes]; break;
-      case "West Coast": pool = [...passes, ...runs, ...runs]; break;
-      case "RPO-focused": pool = [...runs, ...passes]; break;
-      default: pool = rand < 0.55 ? runs : passes;
+      case "Air Raid":       pool = [...passes, ...passes, ...passes, ...runs]; break;
+      case "Vertical Attack":
+        // Mid-field: attack vertically; everywhere else: balanced
+        pool = midField ? [...passes, ...passes, ...passes, ...runs] : [...passes, ...passes, ...runs];
+        break;
+      case "Run Heavy":
+        pool = rand < 0.72 ? [...runs, ...runs, ...runs, ...passes] : [...runs, ...passes];
+        break;
+      case "West Coast":     pool = [...passes, ...passes, ...runs, ...runs]; break;
+      case "RPO-focused":    pool = rand < 0.5 ? [...runs, ...passes] : [...passes, ...runs]; break;
+      default:               pool = rand < 0.52 ? runs : passes;
     }
 
-    if (s.down >= 3 && s.distance >= 6) pool = passes;
+    // ── STOP-COUNTER: if user's defense has been shutting down one type, flip ─
+    // Even when the scheme is run-heavy, if runs keep failing, bias toward pass
+    if (this._cpuSchemeBalance < -1 && pool.some(p => p.isRun)) {
+      pool = pool.filter(p => !p.isRun).concat(passes); // blend more passes in
+    }
+    if (this._cpuSchemeBalance > 1 && pool.some(p => !p.isRun)) {
+      pool = pool.filter(p => p.isRun).concat(runs); // blend more runs in
+    }
 
     return chooseUnique(pool.length ? pool : PLAYS);
   }
@@ -25747,9 +25831,29 @@ private finishPlayoffGame(winner: NFLTeam) {
 
     // Normal on-field case — lock to the career player
     if (isOnField) {
-      const candidate = this.players.find(
-        p => p.isOffense === userOnOffense && p.role === role,
-      );
+      // For defensive career positions (DE→DL, LB, CB, S):
+      // The user's team is ON DEFENSE (p.isOffense === false).
+      // We look for a player matching the mapped game role on the defensive side.
+      // Fallback: if no role-exact match exists (unusual formation), lock to
+      // any defensive player near the line to keep the player in control.
+      const _defRoleSet = new Set(['DL','LB','CB','S']);
+      const _isDefPos   = _defRoleSet.has(role);
+      let candidate = _isDefPos
+        // Defensive career pos: explicitly find a non-offensive player with the role
+        ? this.players.find(p => !p.isOffense && !p.isTackled && p.role === role)
+        // Offensive career pos: find an offensive player with the role
+        : this.players.find(p =>  p.isOffense && !p.isTackled && p.role === role);
+
+      // Fallback: if exact role match fails (e.g. rare formation), grab any
+      // player on the correct side of the ball so the user is never stuck watching.
+      if (!candidate && _isDefPos) {
+        candidate = this.players.find(p => !p.isOffense && !p.isTackled &&
+          (p.role === 'DL' || p.role === 'LB'));
+      }
+      if (!candidate && !_isDefPos) {
+        candidate = this.players.find(p =>  p.isOffense && !p.isTackled);
+      }
+
       if (candidate) {
         candidate.isUserControlled = true;
         s.careerLockedPlayerId = candidate.id;

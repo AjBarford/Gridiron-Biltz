@@ -1033,7 +1033,7 @@ export const ROSTER_DB_2026: Record<string, TeamRoster2026> = {
     abbr: 'LVR', team: 'Las Vegas R',
     coaching: { hc: 'Klint Kubiak', off: 'Balanced', def: 'Zone Coverage', fourthDownAggression: 60, tempo: 'Average', notes: 'Mendoza-led balanced attack; Maxx Crosby anchors front' },
     players: [
-      { num: 15, name:'F. Mendoza',     pos:'QB',  ovr:84, age: 26, experience_years: 4, arch:'Field General',  spd:78, agi:80, str:84, awr:88, thp:84, tha:92, sta:88, inj:88, tend:['quick_release','safe_decisions','play_action','pocket_passer'] },
+      { num: 15, name:'F. Mendoza',     pos:'QB',  ovr:84, age: 22, experience_years: 1, arch:'Field General',  spd:78, agi:80, str:84, awr:88, thp:84, tha:92, sta:88, inj:88, draftPick:1, draftRound:1, draftYear:2026, draftTeam:'LVR', tend:['quick_release','safe_decisions','play_action','pocket_passer'] },
       { num: 8, name:'K. Cousins',     pos:'QB',  ovr:80, age: 28, experience_years: 6, arch:'Field General',  spd:64, awr:90, thp:84, tha:90, sta:84, inj:80, tend:['pocket_passer','play_action','safe_decisions'] },
       { num:2, name:'A. Jentey',      pos:'RB',  ovr:84, age: 24, experience_years: 2, arch:'Power',          spd:86, acc:86, str:90, cat:80, awr:84, sta:88, tend:['break_tackles','patient_runner'] },
       { num:25, name:'Z. Charbonnet',  pos:'RB',  ovr:76, age: 23, experience_years: 1, arch:'Power',          spd:84, str:86, awr:78, tend:['break_tackles'] },
