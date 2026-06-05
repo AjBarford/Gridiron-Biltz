@@ -228,6 +228,11 @@ export interface CareerAttributes {
   tak: number; psr: number; cov: number; // Defense
   blk: number;  // Blocking — TE, OL; also governs RB lead-block quality
   bsv: number;  // Ball security / fumble resistance — RB, WR
+  breakTackle: number;    // Resist tackle attempts on contact — RB, WR, TE (wired to break-tackle probability)
+  spinMove: number;       // Forward burst magnitude on successful spin — RB, WR
+  jukeMove: number;       // Lateral explosion on juke cuts — RB, WR
+  fumbleRecovery: number; // Loose-ball fumble resistance and scramble advantage — all skill positions
+  blockShed: number;      // Block-shed effectiveness for edge rushers — DE, LB
 }
 
 // ── Season stats snapshot ────────────────────────────────────────────────────
@@ -349,28 +354,29 @@ export function baseAttrForPos(pos: string): CareerAttributes {
     spd:72, str:68, awr:70, acc:70, agi:70, sta:80, inj:80,
     thp:65, tha:65, cat:68, rte:66, tak:66, psr:64, cov:64,
     blk:64, bsv:70,
+    breakTackle:65, spinMove:65, jukeMove:65, fumbleRecovery:60, blockShed:60,
   };
   // Uses career-mode position labels (QB/RB/WR/TE/DE/LB/CB/S) not full roster Position union.
   // Extended positions (OT/G/C/DT/EDGE/OLB/MLB/FS/SS/K/P) are also supported for completeness.
   switch (pos) {
-    case 'QB':   return { ...base, spd:66, awr:78, str:60, thp:74, tha:72, blk:55, bsv:74 };
-    case 'RB':   return { ...base, spd:80, acc:78, agi:78, str:74, cat:70, blk:72, bsv:78 };
-    case 'WR':   return { ...base, spd:82, acc:80, agi:76, cat:78, rte:72, blk:60, bsv:74 };
-    case 'TE':   return { ...base, spd:72, str:78, cat:72, rte:68, tak:68, blk:78, bsv:76 };
-    case 'DE':   return { ...base, spd:74, str:78, psr:74, tak:72, blk:70, bsv:70 };
-    case 'LB':   return { ...base, spd:74, str:74, tak:76, cov:66, psr:66, blk:66, bsv:70 };
-    case 'CB':   return { ...base, spd:82, agi:80, cov:76, tak:64, blk:58, bsv:70 };
-    case 'S':    return { ...base, spd:78, awr:78, cov:72, tak:72, blk:62, bsv:70 };
+    case 'QB':   return { ...base, spd:66, awr:78, str:60, thp:74, tha:72, blk:55, bsv:74, breakTackle:62, fumbleRecovery:65 };
+    case 'RB':   return { ...base, spd:80, acc:78, agi:78, str:74, cat:70, blk:72, bsv:78, breakTackle:78, spinMove:74, jukeMove:78, fumbleRecovery:68 };
+    case 'WR':   return { ...base, spd:82, acc:80, agi:76, cat:78, rte:72, blk:60, bsv:74, breakTackle:72, spinMove:70, jukeMove:76, fumbleRecovery:66 };
+    case 'TE':   return { ...base, spd:72, str:78, cat:72, rte:68, tak:68, blk:78, bsv:76, breakTackle:74, fumbleRecovery:65 };
+    case 'DE':   return { ...base, spd:74, str:78, psr:74, tak:72, blk:70, bsv:70, blockShed:78, fumbleRecovery:66 };
+    case 'LB':   return { ...base, spd:74, str:74, tak:76, cov:66, psr:66, blk:66, bsv:70, blockShed:70, fumbleRecovery:66 };
+    case 'CB':   return { ...base, spd:82, agi:80, cov:76, tak:64, blk:58, bsv:70, fumbleRecovery:66 };
+    case 'S':    return { ...base, spd:78, awr:78, cov:72, tak:72, blk:62, bsv:70, fumbleRecovery:66 };
     // Extended positions
     case 'OT':   return { ...base, spd:60, str:88, awr:72, acc:72, agi:68, sta:82, blk:88, bsv:72 };
     case 'G':    return { ...base, spd:60, str:90, awr:70, acc:74, agi:70, sta:82, blk:90, bsv:72 };
     case 'C':    return { ...base, spd:62, str:86, awr:80, acc:74, agi:70, sta:82, blk:88, bsv:72 };
-    case 'DT':   return { ...base, spd:66, str:88, psr:72, tak:76, agi:70, sta:80, blk:74, bsv:70 };
-    case 'EDGE': return { ...base, spd:76, str:80, psr:78, tak:72, agi:74, sta:80, blk:68, bsv:70 };
-    case 'OLB':  return { ...base, spd:74, str:74, tak:72, cov:68, psr:68, awr:70, blk:66, bsv:70 };
+    case 'DT':   return { ...base, spd:66, str:88, psr:72, tak:76, agi:70, sta:80, blk:74, bsv:70, blockShed:74 };
+    case 'EDGE': return { ...base, spd:76, str:80, psr:78, tak:72, agi:74, sta:80, blk:68, bsv:70, blockShed:76 };
+    case 'OLB':  return { ...base, spd:74, str:74, tak:72, cov:68, psr:68, awr:70, blk:66, bsv:70, blockShed:66 };
     case 'MLB':  return { ...base, spd:70, str:80, tak:80, cov:64, awr:76, blk:68, bsv:70 };
-    case 'FS':   return { ...base, spd:80, awr:80, cov:74, tak:68, agi:76, blk:58, bsv:70 };
-    case 'SS':   return { ...base, spd:76, str:72, cov:70, tak:76, awr:74, blk:62, bsv:70 };
+    case 'FS':   return { ...base, spd:80, awr:80, cov:74, tak:68, agi:76, blk:58, bsv:70, fumbleRecovery:66 };
+    case 'SS':   return { ...base, spd:76, str:72, cov:70, tak:76, awr:74, blk:62, bsv:70, fumbleRecovery:66 };
     case 'K':    return { ...base, spd:68, awr:74, acc:82, str:66, sta:90, blk:54, bsv:70 };
     case 'P':    return { ...base, spd:68, awr:72, acc:80, str:72, sta:90, blk:54, bsv:70 };
     default:     return base;

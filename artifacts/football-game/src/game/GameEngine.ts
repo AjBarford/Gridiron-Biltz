@@ -1372,7 +1372,7 @@ export class GameEngine {
       return;
     }
     if (ph === "halftime_show") { this.checkHalftimeShowClick(x, y); return; }
-    if (ph === "result" || ph === "turnover") {
+    if (ph === "result" || ph === "turnover" || ph === "fumble_scramble") {
       this.state.phaseTimer = 99;
     }
     // Timeout button during pre_snap (bottom-right of HUD bar)
@@ -2854,6 +2854,9 @@ export class GameEngine {
         break;
       case "turnover":
         this.doTurnover(dt);
+        break;
+      case "fumble_scramble":
+        this.doFumbleScramble(dt);
         break;
       case "kick_meter":
         this.doKickMeter(dt);
@@ -4947,13 +4950,20 @@ private finishPlayoffGame(winner: NFLTeam) {
     const scoreDiff = cpuScore - userScore;
     const twoMin    = (s.quarter === 2 || s.quarter === 4) && s.timeRemaining < 120;
     const trailing  = scoreDiff < 0 && (s.quarter >= 3);
+    // Desperate hurry-up: down 8+ in Q4 with under 3 minutes
+    const urgentTrail = scoreDiff <= -8 && s.quarter === 4 && s.timeRemaining < 180;
     const comfy     = scoreDiff >= 14 && (s.quarter >= 3);
     const goalLine  = s.fieldPosition >= 90;
+    // 4th down snaps slightly faster — the CPU reads urgency on must-convert downs
+    const fourthDown = s.down === 4;
     const seed      = (s.down * 7 + s.quarter * 3 + Math.floor(s.fieldPosition)) % 10;
-    if (twoMin || trailing)   return 0.3 + seed * 0.05;   // 0.30 – 0.75 s
-    if (comfy)                return 1.4 + seed * 0.06;   // 1.40 – 2.0  s
-    if (goalLine)             return 0.9 + seed * 0.05;   // 0.90 – 1.4  s
-    return                           0.8 + seed * 0.045;  // 0.80 – 1.25 s (normal)
+    if (urgentTrail)        return 0.2 + seed * 0.04;   // 0.20 – 0.56 s (desperate)
+    if (twoMin || trailing) return 0.3 + seed * 0.05;   // 0.30 – 0.75 s
+    if (comfy) return fourthDown ? 1.0 + seed * 0.04   // clock milk, less on 4th
+                                 : 1.4 + seed * 0.06;  // 1.40 – 2.0  s
+    if (goalLine)           return 0.9 + seed * 0.05;   // 0.90 – 1.4  s
+    if (fourthDown)         return 0.6 + seed * 0.04;   // 0.60 – 1.0  s (4th down urgency)
+    return                         0.8 + seed * 0.045;  // 0.80 – 1.25 s (normal)
   }
 
   /** Situation label used by rPreSnap() countdown HUD. */
@@ -4985,7 +4995,8 @@ private finishPlayoffGame(winner: NFLTeam) {
       ball_in_air: { max: 10, recover: () => { this._resolveIncompletePass('incomplete'); } },
       tackle_anim: { max:  4, recover: () => { s.phase = 'play_call'; s.phaseTimer = 0; } },
       result:      { max:  6, recover: () => { s.phase = 'play_call'; s.phaseTimer = 0; } },
-      turnover:    { max:  5, recover: () => { s.phase = 'play_call'; s.phaseTimer = 0; } },
+      turnover:        { max:  5, recover: () => { s.phase = 'play_call'; s.phaseTimer = 0; } },
+      fumble_scramble: { max:  3, recover: () => { s.phase = 'turnover';  s.phaseTimer = 0; } },
       touchdown:   { max: 10, recover: () => { s.phase = 'play_call'; s.phaseTimer = 0; } },
       kickoff:     { max:  6, recover: () => { this.endKickoff(); } },
       simulate_until_on_field: { max: 4, recover: () => {
@@ -6253,7 +6264,9 @@ private finishPlayoffGame(winner: NFLTeam) {
     s.turnoverText = "💥 FUMBLE — RECOVERED!";
     s.resultText = "Forced fumble!";
     this.switchPossession();
-    s.phase = "turnover";
+    // Brief visual scramble phase (0.7s) before the turnover result is shown.
+    // Ball physics (vx/vy) are already set above; players rush to the loose ball visually.
+    s.phase = "fumble_scramble";
     s.phaseTimer = 0;
   }
 
@@ -6699,6 +6712,61 @@ private finishPlayoffGame(winner: NFLTeam) {
     }
   }
 
+  /**
+   * fumble_scramble — 0.7s visual contest phase between _resolveFumble and turnover.
+   * The ball tumbles (physics identical to doTurnover) while nearby players sprint to
+   * recover it. Possession is already decided; this is pure presentation drama.
+   */
+  private doFumbleScramble(dt: number) {
+    const s = this.state;
+    s.phaseTimer += dt;
+    // Ball tumbles with friction (same physics as doTurnover)
+    if (Math.abs(this.ball.vx) > 2 || Math.abs(this.ball.vy) > 2) {
+      this.ball.x = clamp(this.ball.x + this.ball.vx * dt, PF_X0, PF_X1);
+      this.ball.y = clamp(this.ball.y + this.ball.vy * dt, 32, FH - 32);
+      const friction = Math.pow(0.88, 60 * dt);
+      this.ball.vx *= friction;
+      this.ball.vy *= friction;
+    }
+    // Players near the loose ball rush to recover it (visual only — possession fixed)
+    const SCRAMBLE_R = 140;
+    for (const p of this.players) {
+      if (p.isTackled) continue;
+      if (d2(p.x, p.y, this.ball.x, this.ball.y) < SCRAMBLE_R) {
+        this.moveToward(p, this.ball.x, this.ball.y, p.maxSpeed * 1.05, dt);
+      }
+    }
+    // After 0.7s transition to turnover (shows banner + awards possession)
+    if (s.phaseTimer >= 0.7) {
+      s.phase = "turnover";
+      s.phaseTimer = 0;
+    }
+  }
+
+  /**
+   * rFumbleScramble — overlay rendered during the 0.7s loose-ball scramble phase.
+   * Field + players + ball are already rendered by the base render pipeline above.
+   */
+  private rFumbleScramble(): void {
+    const ctx = this.ctx, s = this.state;
+    const pct = Math.min(s.phaseTimer / 0.7, 1);
+    // Pulsing red banner
+    const alpha = 0.88 + 0.12 * Math.sin(s.phaseTimer * 14);
+    ctx.save();
+    ctx.fillStyle = `rgba(200, 20, 20, ${alpha})`;
+    ctx.fillRect(0, 4, CW, 44);
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 22px "Arial Black"';
+    ctx.textAlign = 'center';
+    ctx.fillText('💥  FUMBLE — BALL IS LOOSE!', CW / 2, 31);
+    // Recovery progress bar
+    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    ctx.fillRect(CW / 2 - 80, 40, 160, 6);
+    ctx.fillStyle = '#ff6600';
+    ctx.fillRect(CW / 2 - 80, 40, 160 * pct, 6);
+    ctx.restore();
+  }
+
   // ─── PHYSICS ─────────────────────────────────────────
   private applyInput(p: ColoredPlayer, dt: number) {
     let ax = 0,
@@ -6983,7 +7051,11 @@ private finishPlayoffGame(winner: NFLTeam) {
 
   attemptRealisticTackle(tackler: ColoredPlayer, carrier: ColoredPlayer) {
     const tacklerStr = rate(tackler, "str", 70) || 70;
-    const carrierBreak = rate(carrier, "breakTackle", 65) || 65; // or agi/str
+    // breakTackle is a career attribute — read from activeCareer if this is the locked player
+    const s = this.state;
+    const _cAttrs = (s.careerGameActive && s.activeCareer && carrier.id === s.careerLockedPlayerId)
+      ? s.activeCareer.attributes : null;
+    const carrierBreak = _cAttrs?.breakTackle ?? carrier.ratings?.agi ?? 65;
 
     const massT = (tackler.weight ?? 220) / 18 || 2.2;
     const massC = (carrier.weight ?? 220) / 18 || 2.2;
@@ -6995,9 +7067,10 @@ private finishPlayoffGame(winner: NFLTeam) {
       // Successful tackle
       carrier.vx *= 0.20;
       carrier.vy *= 0.24;
-      carrier.tackleStun = 16;
-      if (carrier.rotation !== undefined) {
-        carrier.rotation = (carrier.rotation || 0) + (Math.random() - 0.5) * 0.45;
+      (carrier as unknown as Record<string,number>).tackleStun = 16;
+      const cr = carrier as unknown as Record<string, number>;
+      if (cr['rotation'] !== undefined) {
+        cr['rotation'] = (cr['rotation'] || 0) + (Math.random() - 0.5) * 0.45;
       }
     } else {
       // Break tackle
@@ -7342,12 +7415,25 @@ private finishPlayoffGame(winner: NFLTeam) {
           const [lx, ly] = this.landingZone();
           this.moveToward(p, lx, ly, spd, dt);
         } else if (isRunPlay && carrier) {
-          // CB run pursuit — chases at position-appropriate speed with LOW prediction.
-          // "Low prediction" means they aim at where the carrier IS, not where they'll be.
-          // This creates natural outside-angle pursuit — a fast RB can beat them to the edge,
-          // but a slow/east-west runner gets corralled.
-          const ip = this.intercept(p, carrier, spd * 0.65, ds.pursuit * 0.28);
-          this.moveToward(p, ip.x, ip.y, spd * 0.65, dt);
+          // CB run pursuit — A* around obstacles once carrier clears LOS; otherwise
+          // low-prediction intercept (aim at where the carrier IS, not a future point).
+          // Fast RBs beat them to the edge; slow/east-west runners get corralled.
+          const losXCB = PF_X0 + this.state.snapFieldPosition * YARD;
+          const cbClearedLOS = carrier.x - losXCB > 18;
+          if (cbClearedLOS && !p.isUserControlled) {
+            const age = this._aStarFrameN - (this._defPathAge.get(p.id) ?? -999);
+            if (age >= 6) {
+              const pts = this._aStarWaypoints(p.x, p.y, carrier.x, carrier.y, this._buildAStarObstacles());
+              this._defPaths.set(p.id, pts);
+              this._defPathAge.set(p.id, this._aStarFrameN);
+            }
+            const wp = (this._defPaths.get(p.id) ?? []).find(w => d2(w.x, w.y, p.x, p.y) > 14);
+            if (wp) { this.moveToward(p, wp.x, wp.y, spd * 0.65, dt); }
+            else { const ip = this.intercept(p, carrier, spd * 0.65, ds.pursuit * 0.28); this.moveToward(p, ip.x, ip.y, spd * 0.65, dt); }
+          } else {
+            const ip = this.intercept(p, carrier, spd * 0.65, ds.pursuit * 0.28);
+            this.moveToward(p, ip.x, ip.y, spd * 0.65, dt);
+          }
         } else if (cov) this.moveToward(p, cov.x + 14, cov.y, spd * 0.95, dt); // tighter pass coverage cushion
         else if (carrier)
           this.moveToward(p, carrier.x, carrier.y, spd * 0.75, dt);
@@ -7358,14 +7444,31 @@ private finishPlayoffGame(winner: NFLTeam) {
           const [lx, ly] = this.landingZone();
           this.moveToward(p, lx, ly, spd, dt);
         } else if (carrier) {
-          // Safety run pursuit — last line of defense; comes up from depth at controlled speed.
-          // Uses low prediction on run plays so they take natural downhill angles, not
-          // magic cutoff routes. High-spd Safeties (Hybrid/Ball Hawk) will close faster
-          // because their maxSpeed is already higher via spdBoost.
+          // Safety run pursuit — last line of defense; A* around obstacles on run plays once
+          // carrier clears LOS. Low prediction keeps natural downhill angles (no magic cutoffs).
           const sMult = isRunPlay ? 0.76 : 1.0;
           const sPursuit = isRunPlay ? ds.pursuit * 0.38 : ds.pursuit;
-          const ip = this.intercept(p, carrier, spd * sMult, sPursuit);
-          this.moveToward(p, ip.x, ip.y, spd * sMult, dt);
+          if (isRunPlay) {
+            const losXS = PF_X0 + this.state.snapFieldPosition * YARD;
+            const sClearedLOS = carrier.x - losXS > 18;
+            if (sClearedLOS && !p.isUserControlled) {
+              const age = this._aStarFrameN - (this._defPathAge.get(p.id) ?? -999);
+              if (age >= 6) {
+                const pts = this._aStarWaypoints(p.x, p.y, carrier.x, carrier.y, this._buildAStarObstacles());
+                this._defPaths.set(p.id, pts);
+                this._defPathAge.set(p.id, this._aStarFrameN);
+              }
+              const wp = (this._defPaths.get(p.id) ?? []).find(w => d2(w.x, w.y, p.x, p.y) > 14);
+              if (wp) { this.moveToward(p, wp.x, wp.y, spd * sMult, dt); }
+              else { const ip = this.intercept(p, carrier, spd * sMult, sPursuit); this.moveToward(p, ip.x, ip.y, spd * sMult, dt); }
+            } else {
+              const ip = this.intercept(p, carrier, spd * sMult, sPursuit);
+              this.moveToward(p, ip.x, ip.y, spd * sMult, dt);
+            }
+          } else {
+            const ip = this.intercept(p, carrier, spd * sMult, sPursuit);
+            this.moveToward(p, ip.x, ip.y, spd * sMult, dt);
+          }
         } else {
           // No ball in air, no carrier: over-the-top coverage + centerfield drift
           const deepThreat = this.players
@@ -8180,9 +8283,14 @@ private finishPlayoffGame(winner: NFLTeam) {
       if (d2(def.x, def.y, carrier.x, carrier.y) > 30) continue;
       // If this defender is actively engaged by an OL blocker (OL has blockTarget
       // set to this defender and is physically close), they can't make the tackle.
+      // Close-range proximity: widen the OL engagement radius when DL is nearly on top of the QB
+      // so there's no last-frame phase-through at the pocket edge (T006 fix).
+      const _qbNearby = this.players.find(q => q.isOffense && q.role === 'QB');
+      const _defNearQB = _qbNearby ? d2(def.x, def.y, _qbNearby.x, _qbNearby.y) < 22 : false;
+      const _blockEngageR = _defNearQB ? 68 : 52;
       const isHeldByBlocker = this.players.some(
         p => _olBlockRoles.has(p.role) && p.isOffense && !p.isTackled &&
-             p.blockTarget === def.id && d2(def.x, def.y, p.x, p.y) < 52
+             p.blockTarget === def.id && d2(def.x, def.y, p.x, p.y) < _blockEngageR
       );
       if (isHeldByBlocker) continue;
       // ── Physics-first tackle: closing speed + impact angle ──────────────────
@@ -8256,19 +8364,30 @@ private finishPlayoffGame(winner: NFLTeam) {
           def.hitStickTimer = 0;
           break;
         }
-        // ── Break Tackle: agi + str give elusive carriers a chance to slip free ──
-        // Scales with rating gap vs. tackle force. Dominant tackles (≥0.60) are
-        // near-zero. Hit-stick always completes — no break on a well-timed stick.
-        // (RatedPlayer uses `str` as ball-security proxy; agi drives the juke burst.)
+        // ── Break Tackle: agi + str + breakTackle give elusive carriers a chance to slip free ──
+        // Dominant tackles (≥0.60) are near-zero. Hit-stick always completes — no break on stick.
+        // Career player breakTackle/spinMove/jukeMove attributes scale probability and burst.
         const strR = carrier.ratings?.str ?? 70;
         const agiR = carrier.ratings?.agi ?? 70;
+        // Career attribute lookup: read from activeCareer if this is the locked player
+        const _carAttrs = (s.careerGameActive && s.activeCareer && carrier.id === s.careerLockedPlayerId)
+          ? s.activeCareer.attributes : null;
+        const breakTackleR = _carAttrs?.breakTackle ?? 65;
+        const spinMoveR    = _carAttrs?.spinMove    ?? 65;
+        const jukeMoveR    = _carAttrs?.jukeMove    ?? 65;
         if (!isHitStick) {
+          // breakTackle adds ~7% extra break chance at rating 90 vs. default 65
           const breakProb = clamp(
-            (agiR - 58) / 200 + (strR - 60) / 280 - (tackle - 0.38) * 0.55,
-            0, 0.27
+            (agiR - 58) / 200 + (strR - 60) / 280 + (breakTackleR - 65) / 350 - (tackle - 0.38) * 0.55,
+            0, 0.32
           );
           if (Math.random() < breakProb) {
-            carrier.vx += (carrier.facingRight ? 1 : -1) * 82;
+            // spinMove: extra forward burst; jukeMove: lateral cut on break
+            const fwd = carrier.facingRight ? 1 : -1;
+            const spinBoost = (spinMoveR - 65) / 100 * 32;
+            const jukeLat   = (jukeMoveR  - 65) / 100 * 48 * (Math.random() > 0.5 ? 1 : -1);
+            carrier.vx += fwd * (82 + spinBoost);
+            carrier.vy += jukeLat;
             def.vx *= -0.35;
             def.vy *= 0.40;
             this.spawnParts(carrier.x, carrier.y, 5, '#00ff88', 'star');
@@ -8278,7 +8397,9 @@ private finishPlayoffGame(winner: NFLTeam) {
           // Head-on crushes are far more likely to jar the ball loose than glancing hits.
           const relImpact = clamp(closingSpeed, 0, carrier.maxSpeed) / Math.max(carrier.maxSpeed, 1);
           if (relImpact > 0.68) {
-            const fumbleProb = relImpact * (1 - strR / 130) * 0.09;
+            // fumbleRecovery reduces fumble dislodge chance (max ~15% reduction at rating 95)
+            const fumbleRecoverMult = _carAttrs ? clamp(1 - (_carAttrs.fumbleRecovery - 60) / 350, 0.85, 1.0) : 1.0;
+            const fumbleProb = relImpact * (1 - strR / 130) * 0.09 * fumbleRecoverMult;
             if (Math.random() < fumbleProb) {
               this._resolveFumble({ carrier, recoverer: def, location: {x: carrier.x, y: carrier.y} });
               this.state.lastTackleType = 'hitstick';
@@ -8728,6 +8849,7 @@ private finishPlayoffGame(winner: NFLTeam) {
     else if (ph === "touchdown") this.rTouchdown();
     if (ph === "replay") this.rReplayOverlay();
     else if (ph === "turnover") this.rTurnover();
+    else if (ph === "fumble_scramble") this.rFumbleScramble();
     else if (ph === "game_over") this.rGameOver();
     else if (ph === "halftime_show") this.rHalftimeShow();
     else if (ph === "franchise_hub") this.rFranchiseHub();
@@ -16564,13 +16686,11 @@ private finishPlayoffGame(winner: NFLTeam) {
    *  save, advances the week, and returns the user to the franchise hub. */
   private finishFranchiseGame() {
     const s = this.state;
-    // --- CAREER MODE EXIT (Surgical Fix) ---
+    // --- CAREER MODE EXIT: run proper finalize to save stats + show results screen ---
     if (s.careerGameActive && s.activeCareer) {
-      s.phase = "career_hub";
-      s.careerGameActive = false;
+      this._finalizeCareerGame(); // saves slot, builds report, → career_results
       return; // Stops Franchise logic from running
     }
-    // --- END CAREER FIX ---
     // Franchise logic continues
     const fr = s.franchise;
     if (!fr) { this.initState(); return; }
@@ -26627,14 +26747,14 @@ private finishPlayoffGame(winner: NFLTeam) {
     // blk = Blocking, bsv = Ball Security (fumble resist).
     type Slot = { key: keyof CareerAttributes; name: string; icon: string };
     const POS_SLOTS: Record<string, Slot[]> = {
-      QB:  [{ key:'thp', name:'THROW PWR',   icon:'💪' }, { key:'tha', name:'ACCURACY',    icon:'🎯' }, { key:'awr', name:'AWARENESS',  icon:'🧠' }, { key:'acc', name:'RELEASE SPD', icon:'⏱️' }, { key:'spd', name:'SPEED',       icon:'⚡' }],
-      RB:  [{ key:'spd', name:'SPEED',        icon:'⚡' }, { key:'agi', name:'AGILITY',      icon:'🔄' }, { key:'bsv', name:'BALL SEC',    icon:'🏈' }, { key:'str', name:'STRENGTH',    icon:'💪' }, { key:'cat', name:'CATCHING',     icon:'🙌' }],
-      WR:  [{ key:'spd', name:'SPEED',        icon:'⚡' }, { key:'cat', name:'CATCHING',     icon:'🙌' }, { key:'rte', name:'ROUTE RUN',   icon:'🔄' }, { key:'agi', name:'AGILITY',      icon:'🎭' }, { key:'bsv', name:'BALL SEC',    icon:'🏈' }],
-      TE:  [{ key:'cat', name:'CATCHING',     icon:'🙌' }, { key:'blk', name:'BLOCKING',     icon:'🧱' }, { key:'str', name:'STRENGTH',    icon:'💪' }, { key:'rte', name:'ROUTE RUN',   icon:'🔄' }, { key:'spd', name:'SPEED',       icon:'⚡' }],
-      DE:  [{ key:'str', name:'STRENGTH',     icon:'💪' }, { key:'psr', name:'PASS RUSH',    icon:'🏃' }, { key:'tak', name:'TACKLE',      icon:'🛑' }, { key:'agi', name:'AGILITY',      icon:'🔄' }, { key:'spd', name:'SPEED',       icon:'⚡' }],
-      LB:  [{ key:'tak', name:'TACKLE',       icon:'🛑' }, { key:'spd', name:'SPEED',        icon:'⚡' }, { key:'awr', name:'AWARENESS',   icon:'🧠' }, { key:'str', name:'STRENGTH',    icon:'💪' }, { key:'cov', name:'COVERAGE',    icon:'🛡️' }],
-      CB:  [{ key:'spd', name:'SPEED',        icon:'⚡' }, { key:'cov', name:'COVERAGE',     icon:'🛡️' }, { key:'agi', name:'AGILITY',     icon:'🔄' }, { key:'awr', name:'AWARENESS',   icon:'🧠' }, { key:'tak', name:'TACKLE',      icon:'🛑' }],
-      S:   [{ key:'spd', name:'SPEED',        icon:'⚡' }, { key:'cov', name:'COVERAGE',     icon:'🛡️' }, { key:'tak', name:'TACKLE',      icon:'🛑' }, { key:'awr', name:'AWARENESS',   icon:'🧠' }, { key:'agi', name:'AGILITY',     icon:'🔄' }],
+      QB:  [{ key:'thp', name:'THROW PWR',     icon:'💪' }, { key:'tha', name:'ACCURACY',     icon:'🎯' }, { key:'awr', name:'AWARENESS',   icon:'🧠' }, { key:'acc', name:'RELEASE SPD',  icon:'⏱️' }, { key:'spd', name:'SPEED',         icon:'⚡' }],
+      RB:  [{ key:'spd', name:'SPEED',          icon:'⚡' }, { key:'agi', name:'AGILITY',       icon:'🔄' }, { key:'breakTackle', name:'BREAK TCKL', icon:'🦾' }, { key:'jukeMove', name:'JUKE MOVE', icon:'💃' }, { key:'bsv', name:'BALL SEC',      icon:'🏈' }],
+      WR:  [{ key:'spd', name:'SPEED',          icon:'⚡' }, { key:'cat', name:'CATCHING',      icon:'🙌' }, { key:'rte', name:'ROUTE RUN',   icon:'🔄' }, { key:'jukeMove', name:'JUKE MOVE', icon:'💃' }, { key:'breakTackle', name:'BREAK TCKL', icon:'🦾' }],
+      TE:  [{ key:'cat', name:'CATCHING',       icon:'🙌' }, { key:'blk', name:'BLOCKING',      icon:'🧱' }, { key:'breakTackle', name:'BREAK TCKL', icon:'🦾' }, { key:'rte', name:'ROUTE RUN',   icon:'🔄' }, { key:'spd', name:'SPEED',         icon:'⚡' }],
+      DE:  [{ key:'str', name:'STRENGTH',       icon:'💪' }, { key:'psr', name:'PASS RUSH',     icon:'🏃' }, { key:'blockShed', name:'BLK SHED',  icon:'🛡️' }, { key:'tak', name:'TACKLE',       icon:'🛑' }, { key:'spd', name:'SPEED',         icon:'⚡' }],
+      LB:  [{ key:'tak', name:'TACKLE',         icon:'🛑' }, { key:'spd', name:'SPEED',         icon:'⚡' }, { key:'awr', name:'AWARENESS',   icon:'🧠' }, { key:'blockShed', name:'BLK SHED',  icon:'🛡️' }, { key:'cov', name:'COVERAGE',      icon:'🔵' }],
+      CB:  [{ key:'spd', name:'SPEED',          icon:'⚡' }, { key:'cov', name:'COVERAGE',      icon:'🛡️' }, { key:'agi', name:'AGILITY',     icon:'🔄' }, { key:'awr', name:'AWARENESS',   icon:'🧠' }, { key:'tak', name:'TACKLE',        icon:'🛑' }],
+      S:   [{ key:'spd', name:'SPEED',          icon:'⚡' }, { key:'cov', name:'COVERAGE',      icon:'🛡️' }, { key:'tak', name:'TACKLE',      icon:'🛑' }, { key:'awr', name:'AWARENESS',   icon:'🧠' }, { key:'agi', name:'AGILITY',       icon:'🔄' }],
     };
     const slots: Slot[] = POS_SLOTS[career.position] ?? POS_SLOTS['RB']!;
     return slots.map(({ key, name, icon }) => ({
