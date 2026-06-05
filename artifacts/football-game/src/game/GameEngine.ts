@@ -623,8 +623,12 @@ export class GameEngine {
   private _cpuRecentPlays: string[] = [];
   /** How many consecutive CPU-offense run plays have failed to gain ≥ 3 yards. */
   private _cpuRunFailStreak = 0;
-  private userRepeatedPlayCount = 0;     // ← ADD THIS
-  private lastUserPlayId: string | null = null;  // ← ADD THIS
+  /** Tracks the user's last 6 offensive play IDs for CPU defensive adaptation. */
+  private _userOffHistory: string[] = [];
+  /** Consecutive user run plays (any yardage). Resets on a pass. */
+  private _userRunStreak = 0;
+  /** Consecutive user pass plays. Resets on a run. */
+  private _userPassStreak = 0;
   /** Last CPU pass target id — small score penalty in doOffensePassAI
    *  so the QB doesn't keep hammering the same WR when an equally-good
    *  read exists elsewhere. */
@@ -1872,6 +1876,9 @@ export class GameEngine {
     // previous game when the user quits to menu and starts a new match.
     this._cpuRecentPlays = [];
     this._cpuLastTargetId = null;
+    this._userOffHistory = [];
+    this._userRunStreak  = 0;
+    this._userPassStreak = 0;
 
     this.state = {
       phase: "landing",
@@ -5692,6 +5699,16 @@ private finishPlayoffGame(winner: NFLTeam) {
       AudioManager.play("hit_thud_heavy");
       this.showCommentary(getCommentary("sack"), "sack");
     }
+    // ── QB PAST LOS: auto-exit pass mode → QB becomes a scrambler ──────────────
+    // A forward pass thrown from beyond the line of scrimmage is illegal in real
+    // football. If the QB scrambles more than 10px past the LOS while in pass_mode,
+    // we drop back to the live phase so the QB is now a ball-carrier, not a passer.
+    if (!QB.isTackled && QB.x > s.lineOfScrimmage + 10) {
+      s.phase = "live";
+      s.catchWindowText = "🏃 QB SCRAMBLES — CAN'T THROW!";
+      s.catchWindowTimer = 1.2;
+      return;
+    }
     this.camera.targetZoom = 1.0;
   }
 
@@ -5699,6 +5716,13 @@ private finishPlayoffGame(winner: NFLTeam) {
     const QB = this.players.find((p) => p.role === "QB" && p.isCarrier);
     if (!QB || QB.isTackled) return;
     const s = this.state;
+    // ── SAFETY GATE: block throws from past the LOS (e.g. touchscreen race-condition) ──
+    if (QB.x > s.lineOfScrimmage + 8) {
+      s.phase = "live";
+      s.catchWindowText = "⚠️ PAST THE LINE — CAN'T THROW!";
+      s.catchWindowTimer = 1.2;
+      return;
+    }
     const rawTarget = this.passTarget ?? this.s2w(this.mouse.x, this.mouse.y);
     // ── SMART RECEIVER TARGETING ───────────────────────────────────────
     // The user aims with the mouse, but raw pixel-perfect aim feels broken
@@ -5861,10 +5885,12 @@ private finishPlayoffGame(winner: NFLTeam) {
 
       // Catch radius scales with receiver's cat (hands) rating.
       // Elite hands (cat 99) absorb slightly off-target throws; poor hands only
-      // reel in what hits them. Range: 30 px (cat 40) … 44 px (cat 70) … 56 px (cat 99).
+      // reel in what hits them. Range: 34 px (cat 40) … 48 px (cat 70) … 62 px (cat 99).
+      // Increased from 30/56 → 34/62 so passes that snap-target the receiver but land
+      // slightly short don't drop when the receiver is clearly in position.
       const _catchRadius = bestRec
-        ? clamp(30 + (rate(bestRec, 'cat', 70) - 40) * 0.52, 28, 58)
-        : 44;
+        ? clamp(34 + (rate(bestRec, 'cat', 70) - 40) * 0.58, 32, 64)
+        : 48;
       if (bestRec && bestDist < _catchRadius) {
         const cat = rate(bestRec, "cat", 70);
         const rte = rate(bestRec, "rte", 70);
@@ -6458,6 +6484,25 @@ private finishPlayoffGame(winner: NFLTeam) {
       }
     } else {
       this._cpuRunFailStreak = 0; // user's team — not relevant
+      // ── USER OFFENSIVE TENDENCY TRACKING ─────────────────────────────────────
+      // Record each play the user calls. If they repeat the same play ≥2 times in
+      // the last 4 calls, the CPU defense gets a +8% speed boost (cpuAdjustWarning)
+      // and the banner warns them the defense is "onto" their scheme.
+      const userPlayId = s.selectedPlay?.id ?? 'unknown';
+      this._userOffHistory.push(userPlayId);
+      if (this._userOffHistory.length > 6) this._userOffHistory.shift();
+
+      if (isRun) { this._userRunStreak++; this._userPassStreak = 0; }
+      else        { this._userPassStreak++; this._userRunStreak = 0; }
+
+      // Count how many times in the last 4 calls this exact play appeared
+      const recentWindow = this._userOffHistory.slice(-4);
+      const samePlayCount = recentWindow.filter(id => id === userPlayId).length;
+      if (samePlayCount >= 2 && !s.cpuAdjustWarning) {
+        s.cpuAdjustWarning = true;
+        s.cpuAdjustTimer = 5.0;
+        this.showCommentary(`🧠 CPU DEFENSE ADJUSTS — they've scouted ${s.selectedPlay?.name ?? 'the play'}!`);
+      }
     }
 
     // Sideline reaction
@@ -14399,12 +14444,17 @@ private finishPlayoffGame(winner: NFLTeam) {
     const goalLine = s.fieldPosition >= 85;
 
     const chooseUnique = (pool: typeof PLAYS) => {
+      // Avoid any of the last 4 plays (expanded from 3 for less repetition feel).
+      // If the filtered pool is too thin (< 2), reuse the full pool rather than
+      // forcing a pick from a single option — that would still feel repetitive.
       let fresh = pool.filter(p => !this._cpuRecentPlays.includes(p.id));
-      if (fresh.length < 3) fresh = pool;
-      if (Math.random() < 0.35) fresh = fresh.sort(() => Math.random() - 0.5);
+      if (fresh.length < 2) fresh = pool.filter(p => p.id !== this._cpuRecentPlays.at(-1));
+      if (fresh.length < 1) fresh = pool;
+      // 40% chance of full shuffle for extra variety
+      if (Math.random() < 0.40) fresh = fresh.sort(() => Math.random() - 0.5);
       const pick = fresh[Math.floor(Math.random() * fresh.length)] ?? pool[0]!;
       this._cpuRecentPlays.push(pick.id);
-      if (this._cpuRecentPlays.length > 5) this._cpuRecentPlays.shift();
+      if (this._cpuRecentPlays.length > 4) this._cpuRecentPlays.shift();
       return pick;
     };
 
@@ -25895,9 +25945,14 @@ private finishPlayoffGame(winner: NFLTeam) {
     const wr = stats.find(gs => gs.role === 'WR');
     const te = stats.find(gs => gs.role === 'TE');
     const lb = stats.find(gs => gs.role === 'LB');
-    const dl = stats.find(gs => gs.role === 'DL');
+    const dl = stats.find(gs => gs.role === 'DL');  // DE career pos uses role 'DL' in game stats
     const cb = stats.find(gs => gs.role === 'CB');
     const sf = stats.find(gs => gs.role === 'S');
+
+    // When the career player simulated most snaps (careerSnapCount === 0), real game
+    // stats for their position will often be 0 or absent. Surface a helpful fallback
+    // so the results screen never appears completely empty.
+    const _simulated = s.careerSnapCount === 0;
 
     switch (pos) {
       case 'QB':
@@ -25918,16 +25973,27 @@ private finishPlayoffGame(winner: NFLTeam) {
           if (r) out.push(['Receiving', `${r.rec} rec · ${r.recYds} yds · ${r.recTD} TD`]);
         }
         break;
-      case 'DE': case 'LB':
-        { const r = pos === 'LB' ? lb : dl;
-          if (r) out.push(['Defense', `${r.tackles} tkl · ${r.sacks} sacks`]);
+      case 'DE': case 'LB': {
+        const r = pos === 'LB' ? lb : dl;
+        if (r && (r.tackles > 0 || r.sacks > 0)) {
+          out.push(['Defense', `${r.tackles} tkl · ${r.sacks} sacks`]);
+        } else if (_simulated) {
+          // Player auto-simulated — no real snap data; estimate from team result
+          const teamTackles = stats.reduce((a, g) => a + (g.tackles ?? 0), 0);
+          const est = Math.max(1, Math.round(teamTackles * (career.ovr / 99) * 0.2));
+          out.push(['Defense (sim)', `~${est} est. tackles`]);
         }
         break;
-      case 'CB': case 'S':
-        { const r = pos === 'CB' ? cb : sf;
-          if (r) out.push(['Defense', `${r.tackles} tkl · ${r.ints} INT`]);
+      }
+      case 'CB': case 'S': {
+        const r = pos === 'CB' ? cb : sf;
+        if (r && (r.tackles > 0 || r.ints > 0)) {
+          out.push(['Defense', `${r.tackles} tkl · ${r.ints} INT`]);
+        } else if (_simulated) {
+          out.push(['Defense (sim)', 'Auto-simulated']);
         }
         break;
+      }
     }
 
     out.push([s.homeTeam.name, String(s.homeScore)]);
