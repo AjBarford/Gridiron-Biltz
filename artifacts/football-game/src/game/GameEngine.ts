@@ -623,6 +623,8 @@ export class GameEngine {
   private _cpuRecentPlays: string[] = [];
   /** How many consecutive CPU-offense run plays have failed to gain ≥ 3 yards. */
   private _cpuRunFailStreak = 0;
+  private userRepeatedPlayCount = 0;     // ← ADD THIS
+  private lastUserPlayId: string | null = null;  // ← ADD THIS
   /** Last CPU pass target id — small score penalty in doOffensePassAI
    *  so the QB doesn't keep hammering the same WR when an equally-good
    *  read exists elsewhere. */
@@ -1829,6 +1831,8 @@ export class GameEngine {
     return false;
   }
 
+
+  
   // ─── SLIDER HELPER ───────────────────────────────────
   private applySliderValue(key: string, mx: number) {
     const cx = CW / 2,
@@ -5526,211 +5530,102 @@ private finishPlayoffGame(winner: NFLTeam) {
     const s = this.state;
     const QB = this.players.find((p) => p.role === "QB" && p.isCarrier);
     if (!QB || QB.isTackled) return;
-    // Eligible receivers: WRs + TE + RB
+
     const eligible = this.players.filter(
-      (p) => p.isOffense && !p.isTackled &&
-        (p.role === "WR" || p.role === "TE" || p.role === "RB"),
+      (p) => p.isOffense && !p.isTackled && (p.role === "WR" || p.role === "TE" || p.role === "RB")
     );
     if (!eligible.length) return;
-    // ─── Situational depth bias ───
-    const arch = QB.ratings?.arch;
-    const coachOff = QB.coachOff;
-    const offIsHome = s.possession === "home";
-    const ourScore = offIsHome ? s.homeScore : s.awayScore;
-    const oppScore = offIsHome ? s.awayScore : s.homeScore;
-    const scoreDiff = ourScore - oppScore;
-    const lateGame = s.quarter >= 4;
-    const desperate = lateGame && scoreDiff <= -7;
-    const closingOut = lateGame && scoreDiff >= 8;
-    // ── PRE-SNAP READ: blitz detection + safety depth ──────────────────────────
-    const defId = s.selectedDefPlay?.id;
-    const isBlitzPlay = defId === 'nickel_blitz' || defId === 'zone_blitz' || defId === 'engage_8';
-    const safeties = this.players.filter((p) => !p.isOffense && p.role === 'S' && !p.isTackled);
-    const safetiesDeep = safeties.length > 0 && safeties.every((sa) => Math.abs(sa.x - QB.x) > 145);
-    // Score each receiver: depthFit + openness, weighted by situation
-    const yardsToGo = s.distance;
-    let preferredDepth: "short" | "mid" | "deep" = "mid";
-    if (desperate || s.distance >= 12) preferredDepth = "deep";
-    else if (closingOut || yardsToGo <= 4 || s.down === 1) preferredDepth = "short";
-    if (coachOff === "Vertical Attack" || arch === "Gunslinger" || hasTend(QB, "aggressive_deep")) {
-      if (preferredDepth === "mid") preferredDepth = "deep";
-    } else if (coachOff === "West Coast" || coachOff === "Air Raid" || arch === "Field General" ||
-               hasTend(QB, "quick_release") || hasTend(QB, "check_down")) {
-      if (preferredDepth === "deep") preferredDepth = "mid";
-    }
-    // PRE-SNAP OVERRIDES: blitz hot-routes to shortest available; safeties deep → go over top
-    if (isBlitzPlay) preferredDepth = "short";
-    else if (safetiesDeep && preferredDepth === "mid") preferredDepth = "deep";
-    const depthIdeal = preferredDepth === "short" ? 80 : preferredDepth === "mid" ? 180 : 320;
-    // Receiver score: prefer closer-to-ideal depth + most separation from nearest defender
+
     const defs = this.players.filter((p) => !p.isOffense && !p.isTackled);
     const awr = rate(QB, "awr", 70);
-    const scored = eligible.map((wr) => {
-      const dx = wr.x - QB.x;
-      const dy = wr.y - QB.y;
-      const dist = Math.sqrt(dx * dx + dy * dy) || 1;
-      // separation: distance to nearest defender
+    const arch = QB.ratings?.arch || "Balanced";
+    const pressured = defs.some((d) => d2(d.x, d.y, QB.x, QB.y) < 32);
+
+    // ─── Score Receivers ─────────────────────────────────────
+    let best = { wr: eligible[0]!, score: -9999, sep: 0, dist: 999 };
+
+    for (const wr of eligible) {
       let sep = 999;
       for (const d of defs) {
-        const sd = d2(d.x, d.y, wr.x, wr.y);
-        if (sd < sep) sep = sd;
+        sep = Math.min(sep, d2(d.x, d.y, wr.x, wr.y));
       }
-      const depthFit = -Math.abs(dist - depthIdeal); // closer to ideal = higher
-      // High-awareness QBs weight openness more; gunslingers force it into windows
-      const sepWeight = arch === "Gunslinger" ? 0.6 : 1.2 + (awr - 70) / 100;
-      // Anti-spot-repetition: small penalty for hitting the same target
-      // we just threw to. Not enough to override a genuinely better read,
-      // but breaks ties so the AI spreads the ball around instead of
-      // hammering the same WR play after play.
-      const repeatPenalty = (this._cpuLastTargetId === wr.id) ? 22 : 0;
-      const score = depthFit + sep * sepWeight - repeatPenalty;
-      return { wr, dist, sep, score };
-    });
-    scored.sort((a, b) => b.score - a.score);
-    // ── WIDE-OPEN OVERRIDE ──────────────────────────────────────────────
-    // If any receiver has genuine daylight (sep > 55 px ≈ 5.5 yd cushion),
-    // throw to the MOST open one regardless of depth preference. A real QB
-    // doesn't force a covered route when a guy is uncovered downfield —
-    // and the user explicitly called out "if a receiver is open, throw to
-    // them". Sorted by raw sep so the most-open receiver always wins.
-    const wideOpen = scored.filter(o => o.sep > 55);
-    let bestPick: (typeof scored)[0];
-    if (wideOpen.length > 0) {
-      // Deep-open beats short-open: a WR with 60px sep at 300px depth scores higher
-      // than an RB with 70px sep at 60px depth. Depth bonus caps at 350px so a
-      // SLIGHTLY-open deep WR can't beat a MUCH-more-open short checkdown.
-      bestPick = wideOpen.reduce((a, b) => {
-        const aVal = a.sep + Math.min(a.dist, 350) * 0.18;
-        const bVal = b.sep + Math.min(b.dist, 350) * 0.18;
-        return aVal >= bVal ? a : b;
-      });
-    } else if (arch === 'Elite Adaptive' && scored.length > 1 && Math.random() < 0.30) {
-      // Mahomes-style chaos read — only when nobody is truly open
-      bestPick = scored[1]!;
-    } else {
-      bestPick = scored[0]!;
+
+      const depthBonus = Math.max(0, 280 - Math.abs(wr.x - QB.x)); // Reward forward progress
+      const repeatPenalty = (this._cpuLastTargetId === wr.id) ? 28 : 0;
+      const score = (sep * 1.45) + (depthBonus * 0.55) - repeatPenalty;
+
+      if (score > best.score) {
+        best = { wr, score, sep, dist: Math.hypot(wr.x - QB.x, wr.y - QB.y) };
+      }
     }
-    const target = bestPick.wr;
+
+    const target = best.wr;
     this._cpuLastTargetId = target.id;
 
-    // ── SMFE Phase B — NO-ONE-OPEN SCRAMBLE DECISION ──
-    // Compute the actual (un-squared) separation of the chosen receiver from his nearest defender.
-    // If even the BEST option is blanketed AND the QB is mobile (and we're not desperate-late),
-    // abort the throw and force a scramble instead of forcing it into traffic.
-    let bestActualSep = 999;
-    for (const d of defs) {
-      const dd = Math.hypot(d.x - target.x, d.y - target.y);
-      if (dd < bestActualSep) bestActualSep = dd;
-    }
+    // ─── Smart Scramble Decision ─────────────────────────────
     const qbSpd = rate(QB, "spd", 70);
-    const qbMobile = qbSpd >= 78 ||
-      arch === "Scrambler" || arch === "Mobile Passer" || arch === "Elite Adaptive";
-    // Don't abort if pressured AND immobile (just chuck it), or if desperate (late+down 7+)
-    const pressuredHere = defs.some((d) => d2(d.x, d.y, QB.x, QB.y) < 30);
-    if (bestActualSep < 22 && qbMobile && !desperate && !pressuredHere) {
+    const isMobile = qbSpd >= 78 || arch === "Scrambler" || arch === "Mobile Passer";
+
+    // Only scramble if:
+    // - Heavily pressured
+    // - Best receiver is tightly covered
+    // - QB is actually mobile
+    if (pressured && best.sep < 26 && isMobile && Math.random() < 0.7) {
       this._qbForceScramble = true;
-      this._qbScrambleEndAt = s.phaseTimer + 1.2;
+      this._qbScrambleEndAt = s.phaseTimer + 1.4;
+      this.showCommentary("QB scrambles out of the pocket!");
       return;
     }
 
-    // ── SMFE Phase B — LEAD THE RECEIVER ──
-    // Aim where the receiver WILL be when the ball arrives, not where he is right now.
-    // Without leading, every throw lands behind a moving WR — looks like the QB
-    // throws to the same spot every time.
-    const thpForLead = rate(QB, "thp", 70);
-    const cannonForLead = QB.style === "Cannon Arm" ? 0.10 : 0;
-    // Pre-compute throw speed estimate so we can predict ball flight time
-    const cpuSpdMultEst = bestPick.dist > 230 ? 1.28 : bestPick.score < -60 ? 0.68 : 1.0;
-    const throwSpdEst = PASS_SPD * (0.85 + (thpForLead - 70) / 180 + cannonForLead) * cpuSpdMultEst;
-    // ── Iterative lead: two passes converge to where the receiver ACTUALLY lands ──
-    // Single-pass with leadFactor 0.55 systematically under-leads — ball arrives
-    // behind a moving WR by ~25-30px on medium routes. Two iterations get within 3-5px.
-    // Pass 1: estimate flight time from current QB→receiver distance
-    const leadT1 = bestPick.dist / throwSpdEst;
-    const aim1X = target.x + target.vx * leadT1;
-    const aim1Y = target.y + target.vy * leadT1;
-    // Pass 2: recompute flight time to the updated aim point (it's further away)
-    const dist2 = Math.hypot(aim1X - QB.x, aim1Y - QB.y) || bestPick.dist;
-    const leadT2 = dist2 / throwSpdEst;
-    // High-AWR QBs converge to the precise lead; low-AWR QBs still under-lead slightly.
-    // leadFactor now controls timing error, NOT whether the throw lands 30px behind.
-    const leadFactor = clamp(0.75 + (awr - 70) / 120, 0.60, 1.0);
-    const aimX = target.x + target.vx * leadT2 * leadFactor;
-    const aimY = target.y + target.vy * leadT2 * leadFactor;
-    const dx = aimX - QB.x;
-    const dy = aimY - QB.y;
-    const dist_ = Math.sqrt(dx * dx + dy * dy) || bestPick.dist;
-    // ── CPU auto-selects throw type based on situation ──
-    s.throwType = dist_ > 230 || preferredDepth === 'deep' ? 'bullet'
-               : bestPick.score < -60 ? 'lob'   // low score = contested/off-depth → lob
-               : 'touch';
-    const cpuArcMult = s.throwType === 'bullet' ? 0.44 : s.throwType === 'lob' ? 2.3 : 1.0;
-    const cpuSpdMult = s.throwType === 'bullet' ? 1.28 : s.throwType === 'lob' ? 0.68 : 1.0;
-    // ─── Throw power: scales with thp ───
-    const thp = rate(QB, "thp", 70);
-    const cannonBoost = QB.style === "Cannon Arm" ? 0.10 : 0;
-    const throwSpd = PASS_SPD * (0.85 + (thp - 70) / 180 + cannonBoost) * cpuSpdMult;
-    // ─── Accuracy: depth-scaled jitter, modified by pressure & awareness ───
-    const tha = rate(QB, "tha", 70);
-    const sliderInacc = (100 - s.sliders.qbAccuracy) * 0.6;
-    let depthMult = 0.20;
-    if (dist_ > 220) depthMult = 0.65;
-    else if (dist_ > 100) depthMult = 0.40;
-    let inaccuracy = (100 - tha) * depthMult + sliderInacc;
-    // Pressure penalty: if defender within 30px, all QBs miss more (floor 1.10×
-    // so elite-AWR QBs still take a real hit instead of getting a buff).
-    const pressured = defs.some((d) => d2(d.x, d.y, QB.x, QB.y) < 30);
-    if (pressured) inaccuracy *= Math.max(1.10, 1.15 + (80 - awr) / 100);
-    // Field General / safe_decisions tightens up under pressure
-    if (arch === "Field General" || hasTend(QB, "safe_decisions")) inaccuracy *= 0.85;
-    inaccuracy = Math.max(2, inaccuracy);
-    const jx = rnd(-inaccuracy, inaccuracy);
-    const jy = rnd(-inaccuracy, inaccuracy);
-    // ARM TALENT QB (Gunslinger → Josh Allen): off-platform throw when pressured
-    // Adds a lateral spin-out component — spectacular but slightly wilder
-    const offPlatformVx = (arch === 'Gunslinger' && pressured)
-      ? rnd(-inaccuracy * 0.65, inaccuracy * 0.65) * (QB.facingRight ? -0.5 : 0.5)
-      : 0;
+    // ─── Execute Throw ───────────────────────────────────────
+    const dx = target.x - QB.x;
+    const dy = target.y - QB.y;
+    const dist = Math.hypot(dx, dy) || 60;
+
+    // Lead the receiver (improved)
+    const leadTime = dist / (PASS_SPD * 0.92);
+    const aimX = target.x + target.vx * leadTime * 0.88;
+    const aimY = target.y + target.vy * leadTime * 0.88;
+
+    const finalDx = aimX - QB.x;
+    const finalDy = aimY - QB.y;
+    const finalDist = Math.hypot(finalDx, finalDy);
+
+    // Throw type based on distance + tendencies
+    let throwType = dist > 230 || hasTend(QB, "aggressive_deep") ? "bullet" :
+                    dist < 100 || hasTend(QB, "check_down") ? "lob" : "touch";
+
     QB.isCarrier = false;
-    QB.isUserControlled = false;
     this.ball.carrier = null;
     this.ball.inFlight = true;
-    this.ball.x = QB.x;
+    this.ball.x = QB.x + 6;
     this.ball.y = QB.y;
-    this.ball.z = 12;
-    const t = dist_ / throwSpd;
-    this.ball.vx = (dx + jx) / t + offPlatformVx;
-    this.ball.vy = (dy + jy) / t;
-    // Distance-proportional arc (mirrors user throwBall): short CPU passes stay flat,
-    // deep bombs arc naturally higher so they look like actual football trajectories.
-    const cpuDistArcScale = dist_ < 120
-      ? 0.55
-      : dist_ > 260
-        ? Math.min(1.50, 1.0 + (dist_ - 260) / 560)
-        : 1.0;
-    this.ball.vz = (GRAVITY * t) / 2 * cpuArcMult * cpuDistArcScale;
-    this.ball.spin = s.throwType === 'bullet' ? 22 : s.throwType === 'lob' ? 10 : 18;
-    this.ball.spinDir = dx > 0 ? 1 : -1;
-    // Track QB tendency for mid-game defensive adaptations
-    if (dist_ > 200) s.qbTendency[s.possession].deepThrows++;
-    else if (target.role === 'RB') s.qbTendency[s.possession].checkdowns++;
-    // ── SMFE Phase B — lock pass envelope at fire time ──
-    s.activePassState = {
-      intendedReceiverId: target.id,
-      qbId: QB.id,
-      targetX: aimX,
-      targetY: aimY,
-      releaseTime: s.phaseTimer,
-      cause: 'pending',
-    };
+    this.ball.z = 13;
+
+    const throwSpd = PASS_SPD * (0.86 + (rate(QB, "thp", 70) - 70) / 170);
+    const t = finalDist / throwSpd;
+
+    this.ball.vx = finalDx / t;
+    this.ball.vy = finalDy / t;
+    this.ball.vz = (GRAVITY * t) / 2.1;
+
     s.phase = "ball_in_air";
     s.phaseTimer = 0;
-    if (dist_ > 280) {
-      this.camera.targetZoom = 0.8;
-      this.showCommentary(getCommentary("big_pass"));
-    }
+
+    if (dist > 220) this.showCommentary("Deep ball!");
+    else if (best.sep > 55) this.showCommentary("Open receiver!");
   }
 
+  private wrDBBattle(wr: any, db: any) {
+    const wrJuke = (wr.jukeMove || 70) * (wr.speed / 200);
+    const dbAwr = (db.awareness || 70) * 1.1;
+    if (Math.random() * wrJuke > dbAwr * 0.9) {
+      wr.vx += 9; // Separation win
+    } else {
+      db.vx = (wr.x - db.x) * 0.08; // Tight coverage
+    }
+  }
+  
   // ─── PASS MODE ───────────────────────────────────────
   private doPassMode(dt: number) {
     const s = this.state;
@@ -7037,6 +6932,79 @@ private finishPlayoffGame(winner: NFLTeam) {
     this.ball.shadow = this.ball.z;
   }
 
+  // ─── REFINED PHYSICS & TACKLING (Fixed for ColoredPlayer) ─────────────────────────────
+  resolveCollisions() {
+    const COLLISION_RADIUS = 17.5;
+    for (let i = 0; i < this.players.length; i++) {
+      for (let j = i + 1; j < this.players.length; j++) {
+        const a = this.players[i];
+        const b = this.players[j];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const dist = Math.hypot(dx, dy);
+
+        if (dist < COLLISION_RADIUS * 2 && dist > 0.1) {
+          const overlap = (COLLISION_RADIUS * 2 - dist) / 2;
+          const nx = dx / dist;
+          const ny = dy / dist;
+
+          // Strong separation - fixes stacking
+          a.x -= nx * overlap * 1.3;
+          a.y -= ny * overlap * 1.3;
+          b.x += nx * overlap * 1.3;
+          b.y += ny * overlap * 1.3;
+
+          const dot = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+          if (dot > 0) continue;
+
+          const impulse = -dot * 0.72;
+
+          // Safe mass fallback using weight or default
+          const massA = (a.weight ?? 220) / 18 || 2.2;
+          const massB = (b.weight ?? 220) / 18 || 2.2;
+
+          a.vx += impulse * nx * (massB / massA);
+          a.vy += impulse * ny * (massB / massA);
+          b.vx -= impulse * nx * (massA / massB);
+          b.vy -= impulse * ny * (massA / massB);
+
+          // Touch = Tackle (safe team check)
+          if ((a.isOffense !== b.isOffense) && Math.abs(dot) > 3.5) {
+            const speedA = a.maxSpeed || 180;
+            const speedB = b.maxSpeed || 180;
+            const tackler = speedA > speedB ? a : b;
+            const carrier = tackler === a ? b : a;
+            this.attemptRealisticTackle(tackler, carrier);
+          }
+        }
+      }
+    }
+  }
+
+  attemptRealisticTackle(tackler: ColoredPlayer, carrier: ColoredPlayer) {
+    const tacklerStr = rate(tackler, "str", 70) || 70;
+    const carrierBreak = rate(carrier, "breakTackle", 65) || 65; // or agi/str
+
+    const massT = (tackler.weight ?? 220) / 18 || 2.2;
+    const massC = (carrier.weight ?? 220) / 18 || 2.2;
+
+    const force = tacklerStr * massT * ((rate(tackler, "awr", 70) || 70) / 85);
+    const resist = carrierBreak * massC * 0.9;
+
+    if (force > resist * 1.2 || Math.hypot(tackler.x - carrier.x, tackler.y - carrier.y) < 24) {
+      // Successful tackle
+      carrier.vx *= 0.20;
+      carrier.vy *= 0.24;
+      carrier.tackleStun = 16;
+      if (carrier.rotation !== undefined) {
+        carrier.rotation = (carrier.rotation || 0) + (Math.random() - 0.5) * 0.45;
+      }
+    } else {
+      // Break tackle
+      carrier.vx += carrierBreak * 0.32;
+    }
+  }
+  
   // ─── AI ──────────────────────────────────────────────
   private doAI(dt: number, ballInAir: boolean) {
     // Playbook Lab: defense stands back so user can freely test routes and plays
@@ -14297,135 +14265,72 @@ private finishPlayoffGame(winner: NFLTeam) {
     s.phaseTimer = 0;
     this.players = [];
   }
-
-  // Smart CPU play selection — uses Down, Distance, Quarter, and OC style
+  
+  // Improved CPU Play Selection - Real NFL Coach Logic (Stronger Adaptation)
   private selectCPUPlay(): (typeof PLAYS)[0] {
     const s = this.state;
-    // Anti-repetition picker: prefer something we haven't called in the
-    // last 3 plays, but fall back to the raw pool if the filter would
-    // leave nothing playable. Records the chosen play before returning.
-    const chooseUnique = (pool: typeof PLAYS): (typeof PLAYS)[0] => {
-      const fresh = pool.filter(p => !this._cpuRecentPlays.includes(p.id));
-      const eff = fresh.length >= Math.min(2, pool.length) ? fresh : pool;
-      const pick = eff[Math.floor(Math.random() * eff.length)] ?? pool[0]!;
+    const behind = s.possession === "home" ? s.homeScore - s.awayScore : s.awayScore - s.homeScore;
+    const isLate = s.quarter >= 4 && s.timeRemaining < 240;
+    const desperate = behind <= -10 && isLate;
+    const protectingLead = behind >= 10 && isLate;
+    const shortYardage = s.distance <= 3;
+    const goalLine = s.fieldPosition >= 85;
+
+    const chooseUnique = (pool: typeof PLAYS) => {
+      let fresh = pool.filter(p => !this._cpuRecentPlays.includes(p.id));
+      if (fresh.length < 3) fresh = pool;
+      if (Math.random() < 0.35) fresh = fresh.sort(() => Math.random() - 0.5);
+      const pick = fresh[Math.floor(Math.random() * fresh.length)] ?? pool[0]!;
       this._cpuRecentPlays.push(pick.id);
-      if (this._cpuRecentPlays.length > 3) this._cpuRecentPlays.shift();
+      if (this._cpuRecentPlays.length > 5) this._cpuRecentPlays.shift();
       return pick;
     };
-    const behind =
-      s.possession === "home"
-        ? s.homeScore - s.awayScore
-        : s.awayScore - s.homeScore;
-    const isFourthQ = s.quarter >= 4;
-    const isLateGame = isFourthQ && s.timeRemaining < 120;
-    const desperate = behind <= -7 && isLateGame;
-    const needsScore = behind < 0 && isLateGame;
-    const protectingLead = behind > 0 && isFourthQ; // run clock
-    const goalLine = s.fieldPosition >= 85;
-    const shortYardage = s.distance <= 2;
-    const passes = PLAYS.filter((p) => !p.isRun);
-    const runs = PLAYS.filter((p) => p.isRun);
 
-    // OC style for the team in possession (drives pass/run mix + depth)
+    const passes = PLAYS.filter(p => !p.isRun);
+    const runs = PLAYS.filter(p => p.isRun);
+
+    // STRONGER RUN FAILURE ADAPTATION — this is your main fix
+    if (this._cpuRunFailStreak >= 2) {
+      this._cpuRunFailStreak = 0; // reset after forcing pass
+      return chooseUnique(passes); // Force pass after 2 bad runs
+    }
+
+    // Special situations
+    if (goalLine && shortYardage) return chooseUnique(runs);
+    if (desperate && s.down >= 3) return chooseUnique(passes);
+    if (protectingLead && s.down <= 2) return chooseUnique(runs);
+
+    // Coach Philosophy
     const offTeam = s.possession === "home" ? s.homeTeam : s.awayTeam;
-    const oCoach = ROSTER_DB_2026[offTeam.abbr]?.coaching;
-    let ocStyle = oCoach?.off ?? "Balanced";
-    // Staff Identity override: when the offensive team is the user's franchise
-    // team, the user's custom philosophy supersedes the ROSTER_DB_2026 default.
-    // Maps the StaffProfile philosophy enum onto the existing OffensiveStyle
-    // union so the rest of the play-call logic doesn't need to change.
+    let ocStyle: import('./roster2026').OffensiveStyle = 
+      ROSTER_DB_2026[offTeam.abbr]?.coaching?.off ?? "Balanced";
+
     const fr = s.franchise;
     if (fr?.staffProfile && offTeam.abbr === TEAMS[fr.userTeamIdx]?.abbr) {
-      const philoMap: Record<string, typeof ocStyle> = {
-        air_raid: "Air Raid",
-        west_coast: "West Coast",
-        pro_style: "Balanced",
-        run_heavy: "Run Heavy",
-        spread_option: "RPO-focused",
-        innovative: "Vertical Attack",
+      const map: Record<string, import('./roster2026').OffensiveStyle> = {
+        air_raid: "Air Raid", west_coast: "West Coast", run_heavy: "Run Heavy",
+        spread_option: "RPO-focused", innovative: "Vertical Attack",
       };
-      ocStyle = philoMap[fr.staffProfile.philosophy.off] ?? ocStyle;
-    }
-    const deepPasses = passes.filter((p) => p.category === "deep_pass");
-    const shortPasses = passes.filter((p) => p.category === "short_pass");
-    const insideRuns = runs.filter((p) => p.category === "run_inside");
-    const outsideRuns = runs.filter((p) => p.category === "run_outside");
-
-    if (goalLine && shortYardage) {
-      const powerRuns = ["hb_dive", "counter", "option", "power"];
-      const pool = PLAYS.filter((p) => powerRuns.includes(p.id));
-      return chooseUnique(pool.length ? pool : runs);
+      ocStyle = map[fr.staffProfile.philosophy.off] ?? ocStyle;
     }
 
-    // Adaptive run/pass: if the CPU's last 2+ runs failed to gain ≥ 3 yards,
-    // the offensive coordinator adjusts — go almost exclusively to the pass
-    // until a play works and resets the streak. Mirrors real in-game coaching.
-    if (this._cpuRunFailStreak >= 2) {
-      const passPool = desperate || needsScore
-        ? [...deepPasses, ...deepPasses, ...shortPasses, ...passes]
-        : [...shortPasses, ...shortPasses, ...deepPasses, ...passes];
-      return chooseUnique(passPool.length ? passPool : passes);
-    }
-
-    // Q4 desperation: Hail Mary on 4th & long deep / late
-    if (
-      desperate &&
-      s.down === 4 &&
-      (s.distance >= 12 || s.fieldPosition > 60)
-    ) {
-      return PLAYS.find((p) => p.id === "hail_mary") ?? passes[0];
-    }
-    // Q4 protecting lead: clock-killing runs (Run Heavy coaches lean even harder)
-    if (protectingLead && s.down <= 2) {
-      const clockRuns = PLAYS.filter((p) =>
-        ["hb_dive", "stretch", "counter", "power", "inside_zone"].includes(p.id),
-      );
-      return chooseUnique(clockRuns.length ? clockRuns : runs);
-    }
-    // 3rd/4th & long → pass (style still biases short vs deep)
-    if (s.down >= 3 && s.distance >= 7) {
-      const longPool =
-        ocStyle === "Vertical Attack" && deepPasses.length
-          ? [...deepPasses, ...deepPasses, ...passes]
-          : ocStyle === "West Coast" && shortPasses.length
-            ? [...shortPasses, ...shortPasses, ...passes]
-            : passes;
-      return chooseUnique(longPool);
-    }
-    // Need score with time pressure → pass-heavy
-    if (needsScore) {
-      return chooseUnique([...passes, ...passes, ...runs]);
-    }
-    // ── Balanced early-down call, weighted by OC style ──
-    // Build a pool by repeating buckets per style. Higher repeat = higher pick odds.
     let pool: typeof PLAYS = [];
-    switch (ocStyle) {
-      case "Air Raid":
-        pool = [...shortPasses, ...shortPasses, ...shortPasses, ...deepPasses, ...deepPasses, ...passes, ...runs];
-        break;
-      case "Vertical Attack":
-        pool = [...deepPasses, ...deepPasses, ...deepPasses, ...shortPasses, ...passes, ...runs, ...runs];
-        break;
-      case "West Coast":
-        pool = [...shortPasses, ...shortPasses, ...shortPasses, ...runs, ...runs, ...passes];
-        break;
-      case "Run Heavy":
-        pool = [...insideRuns, ...insideRuns, ...insideRuns, ...outsideRuns, ...outsideRuns, ...runs, ...passes];
-        break;
-      case "RPO-focused": {
-        const rpo = PLAYS.filter((p) => p.id === "rpo");
-        pool = [...rpo, ...rpo, ...shortPasses, ...runs, ...runs, ...passes];
-        break;
-      }
-      case "Balanced":
-      default:
-        pool = [...runs, ...runs, ...passes, ...passes];
-        break;
-    }
-    if (!pool.length) pool = [...runs, ...passes];
-    return chooseUnique(pool);
-  }
+    const rand = Math.random();
 
+    switch (ocStyle) {
+      case "Air Raid": pool = [...passes, ...passes, ...passes, ...runs]; break;
+      case "Vertical Attack": pool = [...passes, ...passes, ...runs]; break;
+      case "Run Heavy": pool = rand < 0.7 ? [...runs, ...runs, ...runs] : [...runs, ...passes]; break;
+      case "West Coast": pool = [...passes, ...runs, ...runs]; break;
+      case "RPO-focused": pool = [...runs, ...passes]; break;
+      default: pool = rand < 0.55 ? runs : passes;
+    }
+
+    if (s.down >= 3 && s.distance >= 6) pool = passes;
+
+    return chooseUnique(pool.length ? pool : PLAYS);
+  }
+  
   // Switch user-controlled defender (Tab key) — picks defender CLOSEST TO BALL
   private switchDefender() {
     const s = this.state;
