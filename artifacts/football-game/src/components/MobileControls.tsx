@@ -47,6 +47,8 @@ interface Props {
 }
 
 export default function MobileControls({ engine, canvasRef, isTouchDevice }: Props) {
+  // ── ALL hooks must be declared before any early return ───────────────────
+
   // ── Phase + visibility + possession polling via RAF ──────────────────────
   const [phase, setPhase]               = useState<GamePhase>('landing');
   const [showControls, setShow]         = useState(true);
@@ -80,37 +82,6 @@ export default function MobileControls({ engine, canvasRef, isTouchDevice }: Pro
     rafId = requestAnimationFrame(poll);
     return () => cancelAnimationFrame(rafId);
   }, [engine]);
-
-  // On touch devices, never go fully invisible — show a small restore button
-  // so the player can't get stuck without controls.
-  if (!showControls) {
-    if (!isTouchDevice) return null;
-    return (
-      <div style={{ position: 'fixed', inset: 0, pointerEvents: 'none', zIndex: 200 }}>
-        <div
-          onTouchStart={(e) => { e.preventDefault(); e.stopPropagation(); engine?.toggleShowControls(); }}
-          style={{
-            position: 'absolute', bottom: 28, right: 20,
-            width: 52, height: 52, borderRadius: '50%',
-            background: 'rgba(30,30,30,0.75)',
-            border: '2px solid rgba(255,255,255,0.35)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            fontSize: 22, pointerEvents: 'auto', touchAction: 'none',
-            userSelect: 'none', WebkitUserSelect: 'none',
-          }}
-        >🕹</div>
-      </div>
-    );
-  }
-
-  const isGameplay  = GAMEPLAY_PHASES.includes(phase);
-  const isKickMeter = phase === 'kick_meter';
-
-  // Show SNAP only when it's OUR pre-snap (user's team has possession).
-  // When CPU is on offense during pre_snap, hide SNAP and show a big SWITCH instead.
-  const isPreSnapMode    = phase === 'pre_snap' && userOnOffense;
-  const isDefensePreSnap = phase === 'pre_snap' && !userOnOffense;
-  const isDefenseLive    = !userOnOffense && (phase === 'live' || phase === 'ball_in_air' || phase === 'tackle_anim');
 
   // ── Joystick state ────────────────────────────────────────────────────────
   const joystickRef   = useRef<HTMLDivElement>(null);
@@ -272,8 +243,6 @@ export default function MobileControls({ engine, canvasRef, isTouchDevice }: Pro
   }, [engine]);
 
   // ── SWITCH ───────────────────────────────────────────────────────────────
-  // injectJustPressed('Tab') only adds to keysJP but never fires the keyboard
-  // event handler that calls switchDefender(). Use injectSwitchDefender() instead.
   const onSwitch = useCallback((e: React.TouchEvent) => {
     e.preventDefault(); e.stopPropagation();
     engine?.injectSwitchDefender();
@@ -293,13 +262,41 @@ export default function MobileControls({ engine, canvasRef, isTouchDevice }: Pro
     engine?.injectKeyUp('Shift');
   }, [engine, releaseAllJoyKeys]);
 
+  // ── Derived state (computed after all hooks) ──────────────────────────────
+  const isGameplay  = GAMEPLAY_PHASES.includes(phase);
+  const isKickMeter = phase === 'kick_meter';
+  const isPreSnapMode    = phase === 'pre_snap' && userOnOffense;
+  const isDefensePreSnap = phase === 'pre_snap' && !userOnOffense;
+  const isDefenseLive    = !userOnOffense && (phase === 'live' || phase === 'ball_in_air' || phase === 'tackle_anim');
+
+  // ── Early returns (safe — all hooks are above) ───────────────────────────
+  // On touch devices, never go fully invisible — show a small restore button.
+  if (!showControls) {
+    if (!isTouchDevice) return null;
+    return (
+      <div style={{ position: 'fixed', inset: 0, pointerEvents: 'none', zIndex: 200 }}>
+        <div
+          onTouchStart={(e) => { e.preventDefault(); e.stopPropagation(); engine?.toggleShowControls(); }}
+          style={{
+            position: 'absolute', bottom: 28, right: 20,
+            width: 52, height: 52, borderRadius: '50%',
+            background: 'rgba(30,30,30,0.75)',
+            border: '2px solid rgba(255,255,255,0.35)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            fontSize: 22, pointerEvents: 'auto', touchAction: 'none',
+            userSelect: 'none', WebkitUserSelect: 'none',
+          }}
+        >🕹</div>
+      </div>
+    );
+  }
+
   // ── Styles ────────────────────────────────────────────────────────────────
   // On desktop: pointer-events:none (overlay visible but doesn't block mouse).
   // On touch devices: interactive elements have pointer-events:auto.
   const btnBase: React.CSSProperties = {
     display: 'flex', alignItems: 'center', justifyContent: 'center',
     borderRadius: '50%',
-    // Only intercept touch on touch devices; desktop uses keyboard
     pointerEvents: isTouchDevice ? 'auto' : 'none',
     touchAction: 'none',
     userSelect: 'none', WebkitUserSelect: 'none',
@@ -308,7 +305,6 @@ export default function MobileControls({ engine, canvasRef, isTouchDevice }: Pro
     color: '#fff', textAlign: 'center', lineHeight: 1.2,
     boxShadow: '0 2px 12px rgba(0,0,0,0.55)',
     transition: 'transform 0.08s, box-shadow 0.08s',
-    // Slightly more opaque on desktop so the controls are clearly visible
     opacity: isTouchDevice ? 1 : 0.7,
   };
 
@@ -316,7 +312,6 @@ export default function MobileControls({ engine, canvasRef, isTouchDevice }: Pro
     <div
       style={{
         position: 'fixed', inset: 0,
-        // Container never blocks events — individual children opt-in
         pointerEvents: 'none',
         zIndex: 200,
         userSelect: 'none', WebkitUserSelect: 'none',
@@ -336,7 +331,6 @@ export default function MobileControls({ engine, canvasRef, isTouchDevice }: Pro
             borderRadius: '50%',
             background: 'rgba(255,255,255,0.10)',
             border: '2px solid rgba(255,255,255,0.28)',
-            // Touch devices: catch events; desktop: visible but passthrough
             pointerEvents: isTouchDevice ? 'auto' : 'none',
             touchAction: 'none',
             display: 'flex', alignItems: 'center', justifyContent: 'center',

@@ -2192,6 +2192,8 @@ export class GameEngine {
     s.falseStartTimer = 0;
     s.hotRoutes.clear();
     s.preSnapAdjustments.clear();
+    // Clear any leftover referee transient signals from the previous play
+    for (const r of this.refs) { r.transientSignal = null; r.signalT = 0; }
     const sx = PF_X0 + s.fieldPosition * YARD,
       cy = FH / 2;
     const play = s.selectedPlay!;
@@ -2677,6 +2679,9 @@ export class GameEngine {
   //  MAIN UPDATE
   // ═══════════════════════════════════════════════════════
   update(dt: number) {
+    // Cap dt to prevent massive frame bursts from backgrounded tabs from
+    // accumulating 90+ seconds of time and confusing the phase state machine.
+    dt = Math.min(dt, 0.1);
     this.pollGamepad();
     if (this.commentaryTimer > 0) {
       this.commentaryTimer -= dt;
@@ -7135,18 +7140,28 @@ private finishPlayoffGame(winner: NFLTeam) {
     const force = tacklerStr * massT * ((rate(tackler, "awr", 70) || 70) / 85);
     const resist = carrierBreak * massC * 0.9;
 
-    if (force > resist * 1.2 || Math.hypot(tackler.x - carrier.x, tackler.y - carrier.y) < 24) {
-      // Successful tackle
-      carrier.vx *= 0.20;
-      carrier.vy *= 0.24;
-      (carrier as unknown as Record<string,number>).tackleStun = 16;
+    // Physics-only: no distance short-circuit — contact must be won on force.
+    // Removing the old `|| distance < 24` fallback that let any defender
+    // auto-stick on touch regardless of strength vs. break-tackle balance.
+    if (force > resist * 1.2) {
+      // Successful tackle — reduce momentum but let checkTackle() handle the
+      // official tackle transition (avoids double-stopping the carrier).
+      carrier.vx *= 0.55;
+      carrier.vy *= 0.58;
+      (carrier as unknown as Record<string,number>).tackleStun = 10;
       const cr = carrier as unknown as Record<string, number>;
       if (cr['rotation'] !== undefined) {
         cr['rotation'] = (cr['rotation'] || 0) + (Math.random() - 0.5) * 0.45;
       }
     } else {
-      // Break tackle
-      carrier.vx += carrierBreak * 0.32;
+      // Break tackle — directional burst in the carrier's current movement direction
+      const spd = Math.sqrt(carrier.vx ** 2 + carrier.vy ** 2) || 1;
+      const burstScale = carrierBreak * 0.28;
+      carrier.vx += (carrier.vx / spd) * burstScale;
+      carrier.vy += (carrier.vy / spd) * burstScale * 0.5;
+      // Shed tackler backward
+      tackler.vx *= -0.25;
+      tackler.vy *= -0.25;
     }
   }
   
@@ -8142,8 +8157,9 @@ private finishPlayoffGame(winner: NFLTeam) {
       (p) => p.isOffense && !p.isTackled && (p.role === "WR" || p.role === "TE"),
     );
     const centerX = CW / 2;
-    // Blitz: 4+ non-linemen defenders crowded near center field
-    const isBlitz = nearDefs.filter((d) => Math.abs(d.x - centerX) < 70).length >= 4;
+    // Blitz: 5+ non-linemen defenders crowded near center field (tighter 50px radius
+    // prevents zone blitzes from being misclassified as a full-send blitz)
+    const isBlitz = nearDefs.filter((d) => Math.abs(d.x - centerX) < 50).length >= 5;
     // Man: most receivers have a dedicated shadow within 48px
     const manCount = offReceivers.filter(
       (wr) => nearDefs.some((d) => d2(d.x, d.y, wr.x, wr.y) < 48),
@@ -8254,9 +8270,11 @@ private finishPlayoffGame(winner: NFLTeam) {
           continue;
         }
 
-        // ── BLITZ HOT ROUTE: snap to final waypoint for quick release ─────────
-        if (coverageType === "blitz" && p.routeIndex < p.routePoints.length - 1) {
-          p.routeIndex = p.routePoints.length - 1;
+        // ── BLITZ ADJUSTMENT: WR breaks to next cut point for a quick release ──
+        // Only advance one waypoint rather than teleporting to the final point,
+        // so the route still looks natural instead of jumping to the end.
+        if (coverageType === "blitz" && p.routeIndex === 0 && p.routePoints.length > 2) {
+          p.routeIndex = 1;
         }
 
         // ── COVERAGE-AWARE SEPARATION ENGINE ──────────────────────────────────
@@ -16327,10 +16345,17 @@ private finishPlayoffGame(winner: NFLTeam) {
     const ph = this.state.phase;
     const inGameplay =
       ph === 'pre_snap' || ph === 'live' || ph === 'pass_mode' ||
-      ph === 'ball_in_air' || ph === 'tackle_anim' || ph === 'result';
+      ph === 'ball_in_air' || ph === 'tackle_anim' || ph === 'result' ||
+      ph === 'play_call';
     if (!inGameplay) {
-      // Decay flags so they don't linger between plays
-      for (const r of this.refs) if (r.flagT > 0) r.flagT = Math.max(0, r.flagT - dt);
+      // Decay flags AND transient signals so they don't linger between plays
+      for (const r of this.refs) {
+        if (r.flagT > 0) r.flagT = Math.max(0, r.flagT - dt);
+        if (r.signalT > 0) {
+          r.signalT = Math.max(0, r.signalT - dt);
+          if (r.signalT === 0) r.transientSignal = null;
+        }
+      }
       return;
     }
     if (this.refs.length === 0) this.spawnRefs();
