@@ -327,7 +327,7 @@ export type GamePhase =
   | 'team_select' | 'match_prep' | 'sliders' | 'player_customize'
   | 'commentary' | 'broadcast_intro' | 'tunnel_entrance' | 'intro' | 'coin_toss' | 'kickoff' | 'simulate_until_on_field'
   | 'play_call' | 'huddle' | 'pre_snap' | 'live' | 'pass_mode' | 'ball_in_air'
-  | 'tackle_anim' | 'replay' | 'result' | 'touchdown' | 'turnover' | 'fumble_scramble' | 'pause' | 'game_over'
+  | 'tackle_anim' | 'replay' | 'result' | 'touchdown' | 'turnover' | 'fumble_scramble' | 'pause' | 'game_over' | 'highlight_reel'
   | 'halftime_show'       // ← Big-Game halftime concert (Q2 → Q3 transition)
   | 'kick_meter' | 'penalty' | 'penalty_anim' |
   // Franchise Mode phases

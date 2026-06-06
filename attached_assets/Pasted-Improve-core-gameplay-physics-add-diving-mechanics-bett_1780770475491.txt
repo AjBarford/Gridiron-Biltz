@@ -1,0 +1,36 @@
+Improve core gameplay physics, add diving mechanics, better tackling, clutch time, and injury system. Make everything feel responsive and fun like classic football games.
+
+1. Gameplay Physics Polish:
+   - Fix and smooth overall player movement, acceleration, and collision physics.
+   - Make player speed, cutting, and momentum feel natural and responsive (both user and CPU).
+
+2. Clutch Time:
+   - Implement "Clutch Time" mode when game is close in 4th quarter or final 2 minutes.
+   - Boost user and CPU player attributes slightly (speed, catching, tackling) when trailing or in critical moments.
+   - Increase crowd energy and make plays feel more dramatic.
+
+3. Diving Logic (All Positions):
+   - Add diving ability for **all positions**: WR, TE, RB, DBs, Safeties, LB, DL, etc.
+   - Allow players to dive for catches, tackles, or to break up passes.
+   - Trigger dive with a button (mobile: tap a new "DIVE" button when close to ball / in air) or automatically in certain situations.
+   - Make diving realistic: good for reaching balls or making spectacular tackles, but risk of missing or injury.
+
+4. Improved Tackling System:
+   - A tackle occurs when any defender gets close enough to the ball carrier or QB.
+   - Add proper wrap-up animation and physics on contact.
+   - Improve pursuit logic so defenders angle correctly toward the ball carrier.
+
+5. Injury System:
+   - Injuries can happen after big hits or dives.
+   - Show injury after **1 play** (do not hide it).
+   - Display injured player notification at the **bottom of the Pause Menu**.
+   - Add simple substitution logic (CPU replaces injured player).
+
+6. General Requirements:
+   - Works in Play Now, Franchise, Playoff, and Career modes.
+   - Keep everything balanced and fun — not too punishing.
+   - Add appropriate UI feedback (icons, messages, animations).
+   - Maintain backward compatibility.
+   - Make sure mobile controls (including new Dive button) are clear and accessible.
+
+Focus on making physics, diving, and tackling feel satisfying and realistic while keeping the game fast-paced.

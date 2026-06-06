@@ -758,6 +758,20 @@ export class GameEngine {
     bx: number; by: number; bz: number;
     ballInFlight: boolean;
   }> = [];
+  // ── Post-game Highlight Reel ──────────────────────────────────────────────
+  private _savedHighlights: Array<{
+    label: string;
+    gainPriority: number;
+    quarter: number;
+    homeAbbr: string; awayAbbr: string;
+    homeScore: number; awayScore: number;
+    frames: Array<{ px: number[]; py: number[]; carrierIdx: number; bx: number; by: number; bz: number; ballInFlight: boolean; }>;
+  }> = [];
+  private _hlPlayIdx   = 0;    // which highlight is currently playing
+  private _hlElapsed   = 0;    // playback position within that highlight
+  private _hlListMode  = true; // true=list screen, false=playing back a clip
+  // ── Clutch Time ──────────────────────────────────────────────────────────
+  private _clutchTime  = false;
   private replayCaptureT = 0;
   private static REPLAY_CAPTURE_DT = 0.06;     // 60ms per frame ≈ 16fps capture
   private static REPLAY_BUFFER_MAX = 90;       // ≈ 5.4s of capture
@@ -894,6 +908,7 @@ export class GameEngine {
             "game_over",
             "halftime_show",   // ← skip pause during halftime concert
             "kick_meter",
+            "highlight_reel",
             "franchise_hub",
             "franchise_standings",
             "franchise_schedule",
@@ -1000,6 +1015,9 @@ export class GameEngine {
           break;
         }
       }
+      // Highlight Reel button hover
+      if (!this.hoveredMenuBtn && x > cx - 380 && x < cx - 140 && y > cy + 205 && y < cy + 235)
+        this.hoveredMenuBtn = 'highlights';
       if (
         !this.hoveredMenuBtn &&
         x > cx + 260 &&
@@ -1008,6 +1026,17 @@ export class GameEngine {
         y < cy + 228
       )
         this.hoveredMenuBtn = "signout";
+    } else if (ph === "highlight_reel") {
+      // Card hover
+      const hl = this._savedHighlights;
+      for (let i = 0; i < hl.length; i++) {
+        const by = 110 + i * 110, bx = CW / 2 - 320;
+        if (x > bx && x < bx + 640 && y > by && y < by + 94) {
+          this.hoveredMenuBtn = `hl_${i}`; break;
+        }
+      }
+      if (!this.hoveredMenuBtn && x > CW / 2 - 60 && x < CW / 2 + 60 && y > CH - 52 && y < CH - 18)
+        this.hoveredMenuBtn = 'hl_back';
     } else if (ph === "play_now_sub") {
       const opts = ["exhibition", "live", "eras", "moments"];
       for (let i = 0; i < 4; i++) {
@@ -1302,6 +1331,12 @@ export class GameEngine {
         this._playerFatigue.clear();
         this.injuredOut.clear();
         this._lastHitSeverity = 0;
+        this._savedHighlights = [];  // fresh reel each new game
+        // Load persisted highlights from localStorage for the reel screen
+        try {
+          const raw = localStorage.getItem('gridiron_highlights_v1');
+          if (raw) { /* don't overwrite — we cleared above, fresh game */ }
+        } catch {}
         s.phase = "kickoff";
         s.phaseTimer = 0;
       }
@@ -1373,6 +1408,7 @@ export class GameEngine {
     if (ph === "career_relationships") { this.checkCareerRelationshipsClick(x, y); return; }
     if (ph === "career_pregame")      { this.checkCareerPregameClick(x, y); return; }
     if (ph === "career_results")      { this.checkCareerResultsClick(x, y); return; }
+    if (ph === "highlight_reel")      { this.checkHighlightReelClick(x, y); return; }
     if (ph === "franchise_results") { this.checkFranchiseResultsClick(x, y); return; }
     if (ph === "franchise_standings" || ph === "franchise_schedule" ||
         ph === "franchise_playoffs" || ph === "franchise_champion") {
@@ -3163,6 +3199,21 @@ private checkMainMenuClick(mx: number, my: number) {
       }
       return;
     }
+  }
+  // Highlight Reel button
+  if (mx > cx - 380 && mx < cx - 140 && my > cy + 205 && my < cy + 235) {
+    this.state.phase = 'highlight_reel';
+    this._hlPlayIdx  = 0;
+    this._hlElapsed  = 0;
+    this._hlListMode = true;
+    // Load persisted highlights if none saved this session
+    if (this._savedHighlights.length === 0) {
+      try {
+        const raw = localStorage.getItem('gridiron_highlights_v1');
+        if (raw) this._savedHighlights = JSON.parse(raw);
+      } catch {}
+    }
+    return;
   }
   if (mx > cx + 260 && mx < cx + 390 && my > cy + 200 && my < cy + 228) {
     this.state.phase = "landing";
@@ -5259,6 +5310,16 @@ private finishPlayoffGame(winner: NFLTeam) {
         this.showCommentary('⏱  TWO-MINUTE WARNING');
       }
     }
+    // ── Clutch Time: Q4, score within 7, under 2 minutes ────────────────────
+    {
+      const scoreDiff = Math.abs(s.homeScore - s.awayScore);
+      const wasClutch = this._clutchTime;
+      this._clutchTime = s.quarter >= 4 && scoreDiff <= 7 && s.timeRemaining <= 120;
+      if (this._clutchTime && !wasClutch) {
+        this.showCommentary('🔥 CLUTCH TIME — Every play counts!');
+        this.camera.shakeMag = Math.max(this.camera.shakeMag, 4);
+      }
+    }
     const userOnOffense = s.possession === s.controlledTeam;
     const carrier = this.players.find((p) => p.isCarrier && !p.isTackled);
     if (carrier) {
@@ -6313,6 +6374,7 @@ private finishPlayoffGame(winner: NFLTeam) {
     const p = opts.particles ?? { count: 14, color: "#ff4444" };
     this.spawnParts(location.x, location.y, p.count, p.color, "hit");
     this.showCommentary(getCommentary("interception"));
+    this._captureHighlight('⚡ INTERCEPTION!', 60);
     // ── Phase routing ──
     if (liveReturn) {
       // Tip-INT: play continues live; possession flip happens at tackle/score
@@ -6384,6 +6446,8 @@ private finishPlayoffGame(winner: NFLTeam) {
     // SMFE Trench System — clear stunt pairings (re-assigned next setupPlay)
     this._stuntPairs = [];
     s.lastGainYards = gainYds;
+    // Capture long gains as highlights (≥15 yards = a "big play")
+    if (gainYds >= 15) this._captureHighlight(`💨 +${gainYds} YARD GAIN!`, gainYds);
     // Stadium System: register field wear at the carrier's final position
     this._registerWorldWear();
     // Clear the CPU's defensive call so a fresh, situational pick fires next snap
@@ -6641,6 +6705,7 @@ private finishPlayoffGame(winner: NFLTeam) {
       if (s.quarter > 4) {
         // Career game mode — compute rewards and show post-game report instead
         if (s.careerGameActive) { this._finalizeCareerGame(); return; }
+        this._persistHighlights();
         s.phase = "game_over";
         AudioManager.play("final_whistle");
         AudioManager.play("crowd_game_over");
@@ -6742,6 +6807,8 @@ private finishPlayoffGame(winner: NFLTeam) {
     s.tdAnimTimer = 0;
     // Punchy zoom-in on the scorer (smaller value = more zoomed-in)
     this.camera.targetZoom = 0.7;
+    // Capture this TD as a highlight before the replay buffer is cleared
+    this._captureHighlight('🏈 TOUCHDOWN!', 100);
     // Run instant replay first, then transition to the touchdown celebration screen
     this.enterReplay("touchdown", "TOUCHDOWN");
   }
@@ -6905,6 +6972,12 @@ private finishPlayoffGame(winner: NFLTeam) {
     if (this.keys.has("d") || this.keys.has("ArrowRight")) ax += ACCEL;
     if (this.keys.has("w") || this.keys.has("ArrowUp")) ay -= ACCEL;
     if (this.keys.has("s") || this.keys.has("ArrowDown")) ay += ACCEL;
+    // ── Quick stop: no input → kill drift immediately so player doesn't slide ──
+    // This gives responsive "sticky" stopping when joystick/keys are released.
+    if (ax === 0 && ay === 0) {
+      p.vx *= 0.06;
+      p.vy *= 0.06;
+    }
     const isSprinting =
       (this.keys.has("Shift") ||
         this.keys.has("ShiftLeft") ||
@@ -6926,7 +6999,9 @@ private finishPlayoffGame(winner: NFLTeam) {
     // to 1.22× so it stacks readably with sprint instead of doubling
     // perceived speed.
     const boostMult = p.boostTimer > 0 ? 1.22 : 1.0;
-    const effectiveMax = (isSprinting ? p.maxSpeed * sprintBoost : p.maxSpeed) * boostMult;
+    // Clutch Time: slight speed boost when game is on the line (Q4, within 7, <2min)
+    const clutchMult = this._clutchTime ? 1.06 : 1.0;
+    const effectiveMax = (isSprinting ? p.maxSpeed * sprintBoost : p.maxSpeed) * boostMult * clutchMult;
     // Active block shed: user DL/LB presses Space near an OL — physics-driven shed attempt.
     // Runs before hit-stick check; if no OL is close, falls through to hit-stick below.
     if (!p.isOffense && (p.role === 'DL' || p.role === 'LB') &&
@@ -9075,6 +9150,7 @@ private finishPlayoffGame(winner: NFLTeam) {
     else if (ph === "turnover") this.rTurnover();
     else if (ph === "fumble_scramble") this.rFumbleScramble();
     else if (ph === "game_over") this.rGameOver();
+    else if (ph === "highlight_reel") this.rHighlightReel();
     else if (ph === "halftime_show") this.rHalftimeShow();
     else if (ph === "franchise_hub") this.rFranchiseHub();
     else if (ph === "franchise_standings") this.rFranchiseStandings();
@@ -11763,6 +11839,24 @@ private finishPlayoffGame(winner: NFLTeam) {
       ctx.restore();
     }
 
+    // ── Highlight Reel button (below the main 2×4 grid) ─────────────────────
+    {
+      const hasHL = this._savedHighlights.length > 0;
+      const hlHov = this.hoveredMenuBtn === 'highlights';
+      const hlBx = cx - 380, hlBy = cy + 205;
+      ctx.fillStyle = hlHov ? 'rgba(255,160,0,0.20)' : 'rgba(20,30,50,0.82)';
+      ctx.fillRect(hlBx, hlBy, 240, 30);
+      ctx.strokeStyle = hlHov ? 'rgba(255,200,80,0.88)' : (hasHL ? 'rgba(255,180,40,0.55)' : 'rgba(255,255,255,0.12)');
+      ctx.lineWidth = 1;
+      ctx.strokeRect(hlBx + 0.5, hlBy + 0.5, 239, 29);
+      ctx.fillStyle = hasHL ? (hlHov ? '#ffe500' : '#c8902a') : '#4a5a72';
+      ctx.font = 'bold 11px "Courier New",monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText(
+        hasHL ? `🎬 HIGHLIGHT REEL (${this._savedHighlights.length} plays)` : '🎬 HIGHLIGHT REEL — play a game first',
+        hlBx + 14, hlBy + 20
+      );
+    }
     // Sign out / footer
     const soHov = this.hoveredMenuBtn === "signout";
     ctx.fillStyle = soHov ? "rgba(170,40,40,0.6)" : "rgba(40,20,28,0.7)";
@@ -16059,6 +16153,211 @@ private finishPlayoffGame(winner: NFLTeam) {
     cam.y = lerp(cam.y, FH / 2, 6 * dt);
   }
   private _replayMouseConsumed = false;
+
+  // ─── HIGHLIGHT REEL ──────────────────────────────────────────────────────
+
+  /** Capture the current replayBuffer as a highlight play, keeping top 3 by priority. */
+  private _captureHighlight(label: string, gainPriority: number) {
+    if (this.replayBuffer.length < 4) return;
+    const s = this.state;
+    this._savedHighlights.push({
+      label,
+      gainPriority,
+      quarter: s.quarter,
+      homeAbbr: s.homeTeam?.abbr ?? 'HME',
+      awayAbbr: s.awayTeam?.abbr ?? 'AWY',
+      homeScore: s.homeScore,
+      awayScore: s.awayScore,
+      frames: [...this.replayBuffer],
+    });
+    // Sort descending by priority and keep top 3
+    this._savedHighlights.sort((a, b) => b.gainPriority - a.gainPriority);
+    if (this._savedHighlights.length > 3) this._savedHighlights.length = 3;
+  }
+
+  /** Persist the current session's highlights to localStorage. */
+  private _persistHighlights() {
+    if (this._savedHighlights.length === 0) return;
+    try {
+      localStorage.setItem('gridiron_highlights_v1', JSON.stringify(this._savedHighlights));
+    } catch {}
+  }
+
+  /** Render the highlight reel screen. */
+  private rHighlightReel() {
+    const ctx = this.ctx, s = this.state;
+    const cx = CW / 2, cy = CH / 2;
+    const hl = this._savedHighlights;
+
+    // ── PLAYBACK MODE ────────────────────────────────────────────────────────
+    if (!this._hlListMode && hl.length > 0) {
+      const clip = hl[this._hlPlayIdx];
+      this._hlElapsed += 0.016 * 0.65; // ~16ms per frame, 0.65× slow-mo
+      const idx = Math.floor(this._hlElapsed / GameEngine.REPLAY_CAPTURE_DT);
+
+      if (idx >= clip.frames.length || this.keysJP.has(' ') || this.keysJP.has('Escape')) {
+        // Clip finished or skipped — return to list
+        this._hlListMode = true;
+        this._hlElapsed = 0;
+      } else {
+        const f = clip.frames[idx];
+        // Render field background (simple green)
+        ctx.fillStyle = '#2d5a1e';
+        ctx.fillRect(0, 0, CW, CH);
+        // Draw yard lines
+        for (let yrd = 0; yrd <= 100; yrd += 10) {
+          const lx = PF_X0 + yrd * YARD;
+          ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+          ctx.lineWidth = 1;
+          ctx.beginPath(); ctx.moveTo(lx, 0); ctx.lineTo(lx, CH); ctx.stroke();
+        }
+        // Draw ball
+        ctx.fillStyle = '#c97a2a';
+        ctx.beginPath();
+        ctx.ellipse(f.bx, f.by - f.bz * 0.5, 9, 6, 0, 0, Math.PI * 2);
+        ctx.fill();
+        // Simple player dots
+        for (let i = 0; i < f.px.length; i++) {
+          const isCarrier = i === f.carrierIdx;
+          // Determine offense/defense by index in original player array
+          const pl = this.players[i];
+          ctx.fillStyle = isCarrier ? '#ffe500' : (pl?.isOffense ? '#4488ff' : '#ff4444');
+          ctx.beginPath();
+          ctx.arc(f.px[i], f.py[i], isCarrier ? 9 : 6, 0, Math.PI * 2);
+          ctx.fill();
+          if (isCarrier) {
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+          }
+        }
+        // Letterbox
+        ctx.fillStyle = 'rgba(0,0,0,0.85)';
+        ctx.fillRect(0, 0, CW, 32);
+        ctx.fillRect(0, CH - 32, CW, 32);
+        // Label
+        ctx.fillStyle = '#ff3333';
+        ctx.fillRect(cx - 80, 6, 14, 14);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 12px "Courier New",monospace';
+        ctx.textAlign = 'left';
+        ctx.fillText('● HIGHLIGHT', cx - 62, 18);
+        ctx.fillStyle = '#ffe500';
+        ctx.font = 'bold 16px "Courier New",monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(clip.label, cx, CH - 10);
+        ctx.fillStyle = 'rgba(255,255,255,0.55)';
+        ctx.font = '10px "Courier New",monospace';
+        ctx.fillText('TAP / SPACE TO SKIP', cx, 22);
+      }
+      return;
+    }
+
+    // ── LIST MODE ────────────────────────────────────────────────────────────
+    const grad = ctx.createLinearGradient(0, 0, 0, CH);
+    grad.addColorStop(0, '#04080f');
+    grad.addColorStop(1, '#08151f');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, CW, CH);
+
+    // Header
+    ctx.fillStyle = '#ffe500';
+    ctx.font = 'bold 24px "Courier New",monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('🎬 HIGHLIGHT REEL', cx, 52);
+    ctx.fillStyle = '#5a7090';
+    ctx.font = '10px "Courier New",monospace';
+    ctx.fillText('Top plays from your last game — click a play to watch', cx, 70);
+
+    if (hl.length === 0) {
+      ctx.fillStyle = '#4a5a70';
+      ctx.font = '14px "Courier New",monospace';
+      ctx.fillText('No highlights saved yet.', cx, cy);
+      ctx.fillStyle = '#3a4a60';
+      ctx.font = '11px "Courier New",monospace';
+      ctx.fillText('Play a full game to save TDs, INTs, and long gains here.', cx, cy + 24);
+    } else {
+      for (let i = 0; i < hl.length; i++) {
+        const h = hl[i];
+        const by = 110 + i * 110;
+        const bx = cx - 320;
+        const hov = this.hoveredMenuBtn === `hl_${i}`;
+        // Card
+        ctx.fillStyle = hov ? 'rgba(255,220,0,0.12)' : 'rgba(15,25,42,0.88)';
+        ctx.fillRect(bx, by, 640, 94);
+        ctx.strokeStyle = hov ? 'rgba(255,220,60,0.75)' : 'rgba(255,255,255,0.12)';
+        ctx.lineWidth = hov ? 2 : 1;
+        ctx.strokeRect(bx + 0.5, by + 0.5, 639, 93);
+        // Accent bar
+        const accentColor = h.gainPriority >= 100 ? '#ffe500' : h.gainPriority >= 60 ? '#ff4444' : '#44aaff';
+        ctx.fillStyle = accentColor;
+        ctx.fillRect(bx, by, 5, 94);
+        // Play number badge
+        ctx.fillStyle = accentColor;
+        ctx.font = 'bold 11px "Courier New",monospace';
+        ctx.textAlign = 'left';
+        ctx.fillText(`PLAY ${i + 1}`, bx + 18, by + 20);
+        // Play label
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 18px "Courier New",monospace';
+        ctx.fillText(h.label, bx + 18, by + 46);
+        // Score & quarter
+        ctx.fillStyle = '#8aa0c0';
+        ctx.font = '11px "Courier New",monospace';
+        ctx.fillText(`Q${h.quarter}  ·  ${h.homeAbbr} ${h.homeScore}  —  ${h.awayAbbr} ${h.awayScore}`, bx + 18, by + 68);
+        // WATCH button
+        ctx.fillStyle = hov ? '#ffe500' : 'rgba(80,120,180,0.80)';
+        ctx.fillRect(bx + 540, by + 20, 88, 54);
+        ctx.fillStyle = hov ? '#000' : '#fff';
+        ctx.font = 'bold 12px "Courier New",monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('▶ WATCH', bx + 584, by + 52);
+      }
+    }
+
+    // Back button
+    const backHov = this.hoveredMenuBtn === 'hl_back';
+    ctx.fillStyle = backHov ? 'rgba(60,80,120,0.70)' : 'rgba(20,30,50,0.80)';
+    ctx.fillRect(cx - 60, CH - 52, 120, 34);
+    ctx.strokeStyle = backHov ? 'rgba(140,180,255,0.70)' : 'rgba(100,130,180,0.40)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(cx - 59.5, CH - 51.5, 119, 33);
+    ctx.fillStyle = backHov ? '#fff' : '#aabbd0';
+    ctx.font = 'bold 12px "Courier New",monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('← BACK', cx, CH - 29);
+  }
+
+  /** Handle clicks in the highlight reel screen. */
+  private checkHighlightReelClick(mx: number, my: number) {
+    const cx = CW / 2;
+
+    if (!this._hlListMode) {
+      // Any tap/click while playing skips back to list
+      this._hlListMode = true;
+      this._hlElapsed = 0;
+      return;
+    }
+
+    // BACK button
+    if (mx > cx - 60 && mx < cx + 60 && my > CH - 52 && my < CH - 18) {
+      this.state.phase = 'main_menu';
+      return;
+    }
+
+    // Highlight cards
+    const hl = this._savedHighlights;
+    for (let i = 0; i < hl.length; i++) {
+      const by = 110 + i * 110;
+      const bx = cx - 320;
+      if (mx > bx && mx < bx + 640 && my > by && my < by + 94) {
+        this._hlPlayIdx  = i;
+        this._hlElapsed  = 0;
+        this._hlListMode = false;
+        return;
+      }
+    }
+  }
 
   private rReplayOverlay() {
     const ctx = this.ctx;
