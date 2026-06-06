@@ -7488,12 +7488,25 @@ private finishPlayoffGame(winner: NFLTeam) {
           }
           this.moveToward(p, ip.x, ip.y + yOff, pursuitSpd, dt);
         } else {
-          // No carrier yet (QB in pocket or pass play pre-route): hook/curl drop
-          const QB = this.players.find(q => q.role === "QB" && q.isOffense);
-          const zoneX = QB ? QB.x + 55 : PF_X0 + this.state.fieldPosition * YARD + 80;
-          // Spread LBs across hook zones (not both stacking mid-field)
-          const zoneY = p.y < FH / 2 ? FH * 0.32 : FH * 0.68;
-          this.moveToward(p, zoneX, zoneY, spd * 0.54, dt);
+          // No carrier yet — drop to hook/curl zones (~7 yards downfield).
+          // Anchor on LOS, not QB position, so LBs actually drop into the
+          // intermediate zone rather than clustering behind the line of scrimmage.
+          const losX = PF_X0 + this.state.snapFieldPosition * YARD;
+          const zoneX = losX + 70;          // ~6–7 yds downfield of LOS
+          // Spread the two LBs wide enough to bracket the hash marks
+          const zoneY = p.y < FH / 2 ? FH * 0.28 : FH * 0.72;
+          // Drift toward any WR entering the hook zone — robber reads
+          const hookThreat = this.players.find(
+            q => q.isOffense && !q.isTackled &&
+              (q.role === "WR" || q.role === "TE") && q.routeActive &&
+              Math.abs(q.x - zoneX) < 55 &&
+              Math.abs(q.y - zoneY) < FH * 0.20,
+          );
+          if (hookThreat) {
+            this.moveToward(p, hookThreat.x, hookThreat.y, spd * 0.62, dt);
+          } else {
+            this.moveToward(p, zoneX, zoneY, spd * 0.50, dt);
+          }
         }
       } else if (p.role === "CB") {
         const cid = p.coverTarget,
@@ -7521,9 +7534,23 @@ private finishPlayoffGame(winner: NFLTeam) {
             const ip = this.intercept(p, carrier, spd * 0.65, ds.pursuit * 0.28);
             this.moveToward(p, ip.x, ip.y, spd * 0.65, dt);
           }
-        } else if (cov) this.moveToward(p, cov.x + 14, cov.y, spd * 0.95, dt); // tighter pass coverage cushion
-        else if (carrier)
+        } else if (cov) {
+          // Trail technique: stay ~40px downfield of man (between WR and end zone).
+          // Match the WR's lateral lane at 90% speed so a fast WR earns a half-step
+          // of separation on deep routes without the CB just teleporting past them.
+          const trailCushion = 40;
+          this.moveToward(p, cov.x + trailCushion, cov.y, spd * 0.90, dt);
+        } else if (isRunPlay && carrier) {
+          // Run support: chase the carrier
           this.moveToward(p, carrier.x, carrier.y, spd * 0.75, dt);
+        } else {
+          // Pass play with no man assignment: patrol deep outside zone rather than
+          // chasing the QB — keeps the CB in a useful position to break on a throw.
+          const losX = PF_X0 + this.state.snapFieldPosition * YARD;
+          const zoneX = losX + 150;
+          const zoneY = p.y < FH / 2 ? FH * 0.16 : FH * 0.84;
+          this.moveToward(p, zoneX, zoneY, spd * 0.52, dt);
+        }
       } else if (p.role === "S") {
         const losX = PF_X0 + this.state.snapFieldPosition * YARD;
         if (ballInAir) {
@@ -7557,19 +7584,40 @@ private finishPlayoffGame(winner: NFLTeam) {
             this.moveToward(p, ip.x, ip.y, spd * sMult, dt);
           }
         } else {
-          // No ball in air, no carrier: over-the-top coverage + centerfield drift
-          const deepThreat = this.players
-            .filter(q => q.isOffense && !q.isTackled &&
-              (q.role === "WR" || q.role === "TE") && q.routeActive)
-            .sort((a, b) => b.x - a.x)[0];
-          if (deepThreat) {
-            // Stay ~28-42px behind the deepest WR — slight per-player randomness for realism
-            const overhang = 28 + (p.id % 3) * 7;
-            this.moveToward(p, deepThreat.x - overhang, deepThreat.y, spd * 0.72, dt);
+          // No ball in air, no carrier.
+          // Differentiate Free Safety (even id) from Strong Safety (odd id):
+          //   FS = deep center-field; stays over the top of the deepest route.
+          //   SS = robber/intermediate zone; shades toward slot/TE crossing routes.
+          const isFS = p.id % 2 === 0;
+          const routeWRs = this.players.filter(
+            q => q.isOffense && !q.isTackled &&
+              (q.role === "WR" || q.role === "TE") && q.routeActive,
+          );
+          const losX = PF_X0 + this.state.snapFieldPosition * YARD;
+          if (isFS) {
+            // Free Safety: deep centerfield. Over-the-top of the deepest route.
+            const deepThreat = routeWRs.sort((a, b) => b.x - a.x)[0];
+            const deepX = losX + 200;
+            if (deepThreat && deepThreat.x > losX + 80) {
+              // Shade ~45px behind the deepest receiver, drift to center-field y
+              this.moveToward(p, deepThreat.x - 45, FH / 2, spd * 0.68, dt);
+            } else {
+              this.moveToward(p, deepX, FH / 2, spd * 0.42, dt);
+            }
           } else {
-            // Centerfield: drift to deep zone, converge toward mid-field y
-            const deepX = PF_X0 + this.state.fieldPosition * YARD + 195;
-            this.moveToward(p, deepX, FH / 2, spd * 0.44, dt);
+            // Strong Safety: robber zone. Cover the intermediate/slot area.
+            // Find the slot WR closest to middle of field.
+            const slotThreat = routeWRs
+              .filter(q => Math.abs(q.y - FH / 2) < FH * 0.30)
+              .sort((a, b) => b.x - a.x)[0];
+            const robberX = losX + 115;
+            const robberY = p.y < FH / 2 ? FH * 0.36 : FH * 0.64;
+            if (slotThreat) {
+              // Shadow the slot/TE route from 30px behind — break on any throw
+              this.moveToward(p, slotThreat.x - 30, slotThreat.y, spd * 0.72, dt);
+            } else {
+              this.moveToward(p, robberX, robberY, spd * 0.50, dt);
+            }
           }
         }
       }
@@ -8218,8 +8266,11 @@ private finishPlayoffGame(winner: NFLTeam) {
           trackX = this.ball.x;
           trackY = this.ball.y;
           stateMult = 1.05;
+          // Dive only when ball is nearly at ground level (z < 4) AND the WR is
+          // genuinely stretching for it (>36px away). Prevents the "dive on every
+          // short throw" bug where any low ball within arm's reach played as a dive.
           (p as { spriteAnim?: string }).spriteAnim =
-            this.ball.z > 14 ? 'catch' : (d2(p.x, p.y, this.ball.x, this.ball.y) > 18 ? 'dive' : 'catch');
+            (this.ball.z < 4 && d2(p.x, p.y, this.ball.x, this.ball.y) > 36) ? 'dive' : 'catch';
         }
         this.moveToward(p, trackX, trackY, p.maxSpeed * trackMult * staminaMult * stateMult, dt);
         continue;

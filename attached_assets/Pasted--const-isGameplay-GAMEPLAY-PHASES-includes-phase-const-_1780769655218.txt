@@ -1,0 +1,88 @@
+ const isGameplay  = GAMEPLAY_PHASES.includes(phase);
+  const isKickMeter = phase === 'kick_meter';
+  // Show SNAP only when it's OUR pre-snap (user's team has possession).
+  // When CPU is on offense during pre_snap, hide SNAP and show a big SWITCH instead.
+  const isPreSnapMode    = phase === 'pre_snap' && userOnOffense;
+  const isDefensePreSnap = phase === 'pre_snap' && !userOnOffense;
+  const isDefenseLive    = !userOnOffense && (phase === 'live' || phase === 'ball_in_air' || phase === 'tackle_anim');
+  // ── Joystick state ────────────────────────────────────────────────────────
+  const joystickRef   = useRef<HTMLDivElement>(null);
+  const joyTouchId    = useRef<number | null>(null);
+  const [joyPos, setJoyPos] = useState({ x: 0, y: 0 });
+  const activeJoyKeys = useRef(new Set<string>());
+  const applyJoyKeys = useCallback((nx: number, ny: number) => {
+    if (!engine) return;
+    const want = new Set<string>();
+    if (nx < -JOYSTICK_DEAD) want.add('a');
+    if (nx >  JOYSTICK_DEAD) want.add('d');
+    if (ny < -JOYSTICK_DEAD) want.add('w');
+    if (ny >  JOYSTICK_DEAD) want.add('s');
+    for (const k of activeJoyKeys.current)
+      if (!want.has(k)) engine.injectKeyUp(k);
+    for (const k of want)
+      if (!activeJoyKeys.current.has(k)) engine.injectKeyDown(k);
+    activeJoyKeys.current = want;
+  }, [engine]);
+  const releaseAllJoyKeys = useCallback(() => {
+    if (!engine) return;
+    for (const k of activeJoyKeys.current) engine.injectKeyUp(k);
+    activeJoyKeys.current.clear();
+  }, [engine]);
+  const onJoyStart = useCallback((e: React.TouchEvent) => {
+    e.preventDefault(); e.stopPropagation();
+    if (joyTouchId.current !== null) return;
+    joyTouchId.current = e.changedTouches[0].identifier;
+    setJoyPos({ x: 0, y: 0 });
+  }, []);
+  const onJoyMove = useCallback((e: React.TouchEvent) => {
+    e.preventDefault();
+    const rect = joystickRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const cx = rect.left + rect.width  / 2;
+    const cy = rect.top  + rect.height / 2;
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      const t = e.changedTouches[i];
+      if (t.identifier !== joyTouchId.current) continue;
+      const dx = t.clientX - cx, dy = t.clientY - cy;
+      const dist = Math.hypot(dx, dy);
+      const cap  = Math.min(dist, JOYSTICK_MAX);
+      const nx   = dist === 0 ? 0 : (dx / dist) * cap;
+      const ny   = dist === 0 ? 0 : (dy / dist) * cap;
+      setJoyPos({ x: nx, y: ny });
+      applyJoyKeys(nx, ny);
+    }
+  }, [applyJoyKeys]);
+  const onJoyEnd = useCallback((e: React.TouchEvent) => {
+    e.preventDefault();
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      if (e.changedTouches[i].identifier !== joyTouchId.current) continue;
+      joyTouchId.current = null;
+      setJoyPos({ x: 0, y: 0 });
+      releaseAllJoyKeys();
+      break;
+    }
+  }, [releaseAllJoyKeys]);
+  // ── SNAP button (pre_snap phase, user on offense) ─────────────────────────
+  const [snapActive, setSnapActive] = useState(false);
+  const onSnapStart = useCallback((e: React.TouchEvent) => {
+    e.preventDefault(); e.stopPropagation();
+    setSnapActive(true);
+    engine?.injectSnap();
+  }, [engine]);
+  const onSnapEnd = useCallback((e: React.TouchEvent) => {
+    e.preventDefault();
+    setSnapActive(false);
+  }, []);
+  // ── PASS button (live/pass_mode phases) ───────────────────────────────────
+  const passTouchId = useRef<number | null>(null);
+  const passStart   = useRef<{ vx: number; vy: number } | null>(null);
+  const passLastCx  = useRef(CANVAS_W / 2);
+  const passLastCy  = useRef(CANVAS_H / 2);
+  const [passActive, setPassActive] = useState(false);
+  const viewToCanvas = useCallback((vdx: number, vdy: number) => {
+    const rect = canvasRef.current?.getBoundingClientRect();
+    if (!rect) return { cx: CANVAS_W / 2, cy: CANVAS_H / 2 };
+    return {
+      cx: CANVAS_W / 2 + vdx * (CANVAS_W / rect.width),
+      cy: CANVAS_H / 2 + vdy * (CANVAS_H / rect.height...
+[truncated]
