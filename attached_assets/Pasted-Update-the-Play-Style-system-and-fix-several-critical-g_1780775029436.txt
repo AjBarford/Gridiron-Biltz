@@ -1,0 +1,31 @@
+Update the Play Style system and fix several critical gameplay issues to make the game feel smooth, fair, and fun like Retro Bowl / Madden.
+
+1. Play Style Setting (Madden Style):
+   - Add "Play Style" selection BEFORE starting a game (in match_prep screen for Play Now, and in franchise/playoff setup).
+   - Options: Full Game (default), Offense Only, Defense Only, Big Moments Only.
+   - Store in this.state.sliders.playStyle.
+   - This setting applies to Play Now, Franchise Mode, and Playoff Mode only. Career Mode remains unchanged (player lock only).
+   - In Settings menu, also add "Auto Snap" toggle (On/Off) for when user is on offense.
+
+2. Auto Snap Setting:
+   - When "Auto Snap" is ON and user is on offense, the ball snaps automatically after a short realistic delay.
+   - When OFF, user must press SNAP button (like current behavior).
+
+3. Passing System Fixes (Very Important):
+   - The ball must travel directly to where the player releases the pass circle/target (Retro Bowl style accuracy).
+   - Remove or greatly reduce "Late Throw" text — make passing feel responsive and precise.
+   - Fix magical interception glitch: If a defender clearly intercepts the ball, it should be an interception. Do not let the receiver catch it afterward.
+
+4. Defensive Pursuit & Tackling Fixes:
+   - Defenders (especially corners/safeties) must pursue the ball carrier properly instead of running to the end zone when user is breaking away.
+   - Improve tackling: A tackle should only register when defender is very close (almost touching) the ball carrier. Fix unrealistic tackles from 2–4 inches away.
+   - Make pursuit angles and tackling more realistic and fair.
+
+5. General Requirements:
+   - All changes must work smoothly in Play Now, Franchise, and Playoff modes.
+   - Keep Career Mode untouched (player lock remains as is).
+   - Make passing, pursuit, and tackling feel satisfying and skill-based.
+   - Ensure mobile controls (joystick + buttons) stay visible and responsive at all times when on defense.
+   - Add clear visual feedback for Play Style and Auto Snap settings.
+
+Make the implementation clean, well-commented, and test thoroughly for the bugs shown in the screenshots (late throw, magical catch, bad pursuit, unrealistic tackles).

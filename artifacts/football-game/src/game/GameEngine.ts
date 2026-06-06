@@ -2008,6 +2008,8 @@ export class GameEngine {
         autoTrade: false,
         menuMusicEnabled: true,
         quarterLength: 5,
+        playStyle: 'full',
+        autoSnap: false,
       },
       homeJersey: "Home",
       awayJersey: "Away",
@@ -3979,21 +3981,29 @@ private finishPlayoffGame(winner: NFLTeam) {
       }
       return;
     }
-    // YOU CONTROL (settY+138+8 .. settY+138+38)
-    if (my > settY + 146 && my < settY + 180) {
+    // PLAY STYLE (settY+138+8 .. settY+138+34)
+    if (my > settY + 146 && my < settY + 172) {
+      const _psVals: ('full'|'offense'|'defense'|'moments')[] = ['full','offense','defense','moments'];
+      for (let i = 0; i < 4; i++) {
+        if (mx < x0 + i * (bwW + 4) + bwW) { s.sliders.playStyle = _psVals[i]!; break; }
+      }
+      return;
+    }
+    // YOU CONTROL (settY+188+8 .. settY+188+38) — shifted down by 50 for Play Style row
+    if (my > settY + 196 && my < settY + 230) {
       const cBtnW = Math.floor((C_W - 20) / 2);
       if (mx < C_X + 8 + cBtnW) s.controlledTeam = "home"; else s.controlledTeam = "away";
       return;
     }
-    // JERSEY AWAY (settY+188+8 .. settY+188+30)
-    if (my > settY + 196 && my < settY + 218) {
+    // JERSEY AWAY (settY+238+8 .. settY+238+30)
+    if (my > settY + 246 && my < settY + 268) {
       const cur = jerseyOrder.indexOf(s.awayJersey);
       if (mx < C_X + 24) s.awayJersey = jerseyOrder[(cur - 1 + jerseyOrder.length) % jerseyOrder.length];
       else s.awayJersey = jerseyOrder[(cur + 1) % jerseyOrder.length];
       return;
     }
-    // JERSEY HOME (settY+188+8+26 = settY+222)
-    if (my > settY + 222 && my < settY + 244) {
+    // JERSEY HOME (settY+238+8+26 = settY+272)
+    if (my > settY + 272 && my < settY + 294) {
       const cur = jerseyOrder.indexOf(s.homeJersey);
       if (mx < C_X + 24) s.homeJersey = jerseyOrder[(cur - 1 + jerseyOrder.length) % jerseyOrder.length];
       else s.homeJersey = jerseyOrder[(cur + 1) % jerseyOrder.length];
@@ -4232,6 +4242,24 @@ private finishPlayoffGame(winner: NFLTeam) {
       ctx.arc(act ? ppx + ppw - 9 : ppx + 9, ppy + 9, 7, 0, Math.PI * 2); ctx.fill();
     }
 
+    // ── Left column: Auto Snap toggle (y=480..512) ──
+    {
+      const ty = 480, tw = PW, act = s.sliders.autoSnap ?? false;
+      ctx.fillStyle = act ? "rgba(80,160,255,0.18)" : "rgba(255,255,255,0.06)";
+      ctx.beginPath(); ctx.roundRect(LX, ty, tw, 32, 6); ctx.fill();
+      ctx.strokeStyle = act ? "rgba(80,160,255,0.50)" : "rgba(255,255,255,0.10)";
+      ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = "rgba(255,255,255,0.80)"; ctx.font = 'bold 11px Arial'; ctx.textAlign = "left";
+      ctx.fillText("Auto Snap (Offense)", LX + 10, ty + 14);
+      ctx.font = "10px Arial"; ctx.fillStyle = "rgba(255,255,255,0.40)";
+      ctx.fillText("Ball snaps automatically \u00b7 no manual hike needed", LX + 10, ty + 26);
+      const ppw = 38, pph = 18, ppy = ty + 7, ppx = LX + tw - 48;
+      ctx.fillStyle = act ? "#3080ff" : "rgba(255,255,255,0.15)"; ctx.beginPath();
+      ctx.roundRect(ppx, ppy, ppw, pph, 9); ctx.fill();
+      ctx.fillStyle = "#fff"; ctx.beginPath();
+      ctx.arc(act ? ppx + ppw - 9 : ppx + 9, ppy + 9, 7, 0, Math.PI * 2); ctx.fill();
+    }
+
     ctx.font = "11px Arial"; ctx.fillStyle = "rgba(255,255,255,0.22)";
     ctx.textAlign = "center"; ctx.fillText("Click sliders to set value  \u00b7  Esc to close", cx, CH - 16);
     ctx.textAlign = "left";
@@ -4327,6 +4355,11 @@ private finishPlayoffGame(winner: NFLTeam) {
       } else {
         AudioManager.stopMenuMusic();
       }
+      return;
+    }
+    // Auto Snap toggle (left, y=480..512)
+    if (my > 480 && my < 512 && mx >= LX && mx <= LX + PW) {
+      s.sliders.autoSnap = !s.sliders.autoSnap;
       return;
     }
   }
@@ -4651,6 +4684,14 @@ private finishPlayoffGame(winner: NFLTeam) {
   private doPlayCall(_dt: number) {
     const s = this.state,
       userOnOffense = s.possession === s.controlledTeam;
+    // Play Style: if user's play style skips this possession (e.g. Defense-only
+    // while on offense), auto-call a CPU play and skip the play-call screen.
+    if (userOnOffense && !this._userControlsThisPlay(userOnOffense)) {
+      if (!s.selectedPlay) s.selectedPlay = this.selectCPUPlay();
+      this.pushPlayToRecent(s.selectedPlay.id);
+      this.setupPlay();
+      return;
+    }
     if (userOnOffense) {
       const g = this.playCallGeom();
       const tabPlays = this.playsForTab(s.playCallTab);
@@ -4962,6 +5003,35 @@ private finishPlayoffGame(winner: NFLTeam) {
 
 
   // ─── PHASE: PRE-SNAP ───────────────────────────────── 
+  /**
+   * Returns true when the current game situation qualifies as a "Big Moment"
+   * for the Moments-only play style: red zone, 4th down, or late game within 14.
+   */
+  private _checkBigMoment(): boolean {
+    const s = this.state;
+    const q = s.quarter ?? 1;
+    const scoreDiff = Math.abs((s.homeScore ?? 0) - (s.awayScore ?? 0));
+    const isRedZone    = s.snapFieldPosition > 80;
+    const isFourthDown = s.down === 4;
+    const isLateClose  = q >= 4 && scoreDiff <= 14;
+    return isRedZone || isFourthDown || isLateClose;
+  }
+
+  /**
+   * Returns true if the user should actively control this play according to
+   * the current Play Style setting. Career mode always uses player-lock instead.
+   */
+  private _userControlsThisPlay(userOnOffense: boolean): boolean {
+    const s = this.state;
+    if (s.careerGameActive) return true; // Career: controlled by player-lock, not play style
+    const ps = s.sliders.playStyle ?? 'full';
+    if (ps === 'full')    return true;
+    if (ps === 'offense') return userOnOffense;
+    if (ps === 'defense') return !userOnOffense;
+    if (ps === 'moments') return this._checkBigMoment();
+    return true;
+  }
+
   private doPreSnap(dt: number) {
     const s = this.state; 
     s.phaseTimer += dt; 
@@ -4972,12 +5042,21 @@ private finishPlayoffGame(winner: NFLTeam) {
 
     const userOnOffense = s.possession === s.controlledTeam; 
     const userOnDefense = !userOnOffense;
+    void userOnDefense;
 
     // === DYNAMIC ROUTE ADJUSTMENTS & HOT ROUTES ===
     this.handlePreSnapAdjustments();
 
-    if (userOnOffense) { 
-      // Manual snap (still supported for keyboard players) 
+    const userControls = this._userControlsThisPlay(userOnOffense);
+
+    if (userOnOffense && userControls) { 
+      // Auto Snap: when enabled, snap automatically after a short delay (~1.2 s)
+      if ((s.sliders.autoSnap) && s.phaseTimer > 1.2) {
+        this.snapBall();
+        return;
+      }
+
+      // Manual snap (keyboard players)
       if (this.keysJP.has(" ") || this.keysJP.has("Enter")) { 
         this.snapBall(); 
         return; 
@@ -4999,7 +5078,7 @@ private finishPlayoffGame(winner: NFLTeam) {
         this.triggerDelayOfGamePenalty();
       } 
     } else { 
-      // CPU on offense — give the defense time to get set (1.5–2.4 s cadence).
+      // CPU on offense, or play style bypasses user this snap — use AI hike timing.
       if (s.phaseTimer > this._cpuHikeDelay()) this.snapBall(); 
     }
 
@@ -5925,10 +6004,11 @@ private finishPlayoffGame(winner: NFLTeam) {
     const aimTime = s.passAimTimer;
     let timingAccMult = 1.0;
     let releaseLabel = '';
+    // Timing window — LATE THROW label removed so normal throws feel responsive.
+    // Only "PRESSURE!" fires at 3.5+ seconds (sack-level hold time).
     if      (aimTime < 0.22) { timingAccMult = 1.20; releaseLabel = 'QUICK RELEASE'; }
     else if (aimTime < 0.45) { timingAccMult = 0.80; releaseLabel = 'PERFECT RELEASE!'; }
-    else if (aimTime < 1.5)  { timingAccMult = 1.0; }
-    else if (aimTime < 2.8)  { timingAccMult = 1.12; releaseLabel = 'LATE THROW'; }
+    else if (aimTime < 3.5)  { timingAccMult = 1.0; }
     else                     { timingAccMult = 1.35; releaseLabel = 'PRESSURE!'; }
     if (releaseLabel) { s.catchWindowText = releaseLabel; s.catchWindowTimer = 1.5; }
     s.passAimTimer = 0;
@@ -6014,6 +6094,26 @@ private finishPlayoffGame(winner: NFLTeam) {
     this.doRoutes(dt);
     this.doAnimations(dt);
     if (this.ball.landed) {
+      // ── Interception-at-landing: defender is right at the landing spot ──
+      // Check BEFORE the receiver catch to prevent "magical catch" where a
+      // receiver grabs a ball that a CB/S was already standing on.
+      if (!s.activePassState || s.activePassState.cause === 'pending') {
+        const _defAtLand = this.players.filter(
+          p => !p.isOffense && !p.isTackled && (p.role === 'CB' || p.role === 'S')
+        );
+        for (const _def of _defAtLand) {
+          if (d2(_def.x, _def.y, this.ball.x, this.ball.y) < 16 && this.ball.z < 8) {
+            this._resolveInterception({
+              defender: _def,
+              location: { x: _def.x, y: _def.y },
+              userOnOffense,
+              liveReturn: false,
+            });
+            return;
+          }
+        }
+      }
+
       // WRs are now tracking the ball, so find the nearest eligible receiver
       const receivers = this.players.filter(
         (p) => p.isOffense && !p.isTackled &&
@@ -8586,7 +8686,9 @@ private finishPlayoffGame(winner: NFLTeam) {
       // QB from half a body-width away. Regular carriers keep 30px so fast
       // defenders don't tunnel through between frames at high relative velocity.
       const _isQBCarrier = carrier.role === 'QB';
-      const _tackleContactR = _isQBCarrier ? 20 : 30;
+      // Tightened from 30 → 22 px: tackles now require near-body contact,
+      // eliminating the "reaching-arm" phantom tackles from 2–3 px away.
+      const _tackleContactR = _isQBCarrier ? 20 : 22;
       if (d2(def.x, def.y, carrier.x, carrier.y) > _tackleContactR) continue;
       // If this defender is actively engaged by an OL blocker (OL has blockTarget
       // set to this defender and is physically close), they can't make the tackle.
@@ -12230,8 +12332,13 @@ private finishPlayoffGame(winner: NFLTeam) {
     const diffs = ["Rookie","Pro","All-Star","Champion","Hall of Fame"];
     btnRow(diffs, diffs[s.selectedDifficulty], "DIFFICULTY", settY + 92);
 
-    // You control (settY+138)
-    const ctrlY = settY + 138;
+    // Play Style (settY+138) — offense/defense/moments/full
+    const _psOptLabels = ['Full Game','Offense','Defense','Big Moments'];
+    const _psMap: Record<string, string> = { full:'Full Game', offense:'Offense', defense:'Defense', moments:'Big Moments' };
+    btnRow(_psOptLabels, _psMap[s.sliders.playStyle ?? 'full'] ?? 'Full Game', 'PLAY STYLE', settY + 138);
+
+    // You control (settY+188)
+    const ctrlY = settY + 188;
     ctx.fillStyle = "rgba(255,255,255,0.40)"; ctx.font = 'bold 9px Arial'; ctx.textAlign = "left";
     ctx.fillText("YOU CONTROL", C_X + 8, ctrlY);
     const cBtnW = Math.floor((C_W - 20) / 2);
@@ -12247,8 +12354,8 @@ private finishPlayoffGame(winner: NFLTeam) {
       ctx.fillText(t === "home" ? `HOME (${tm.abbr})` : `AWAY (${tm.abbr})`, bx + cBtnW / 2, ctrlY + 27);
     });
 
-    // Jerseys (settY+188)
-    const jLabelY = settY + 188;
+    // Jerseys (settY+238)
+    const jLabelY = settY + 238;
     ctx.fillStyle = "rgba(255,255,255,0.40)"; ctx.font = 'bold 9px Arial'; ctx.textAlign = "left";
     ctx.fillText("JERSEYS  \u25c0\u25b6 to cycle", C_X + 8, jLabelY);
     const jw = C_W - 16;

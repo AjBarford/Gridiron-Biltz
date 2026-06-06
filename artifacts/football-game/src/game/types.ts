@@ -423,6 +423,20 @@ export interface GameSliders {
    * Old saves without this field default to 5.
    */
   quarterLength: number;
+  /**
+   * Play Style (Madden-style control scope).
+   * full     — user controls both offense and defense (default).
+   * offense  — user controls only when their team has the ball; defense is fully AI.
+   * defense  — user controls only when defending; offense is fully AI.
+   * moments  — user controls only on big-moment plays (red zone, 4th down, late close game).
+   * Career Mode ignores this setting (player lock always applies).
+   */
+  playStyle: 'full' | 'offense' | 'defense' | 'moments';
+  /**
+   * Auto Snap (offense only). When true the ball snaps automatically after a
+   * short realistic delay, so the user doesn't have to press SNAP manually.
+   */
+  autoSnap: boolean;
 }
 
 /** Universal text-input field IDs (Career Mode name entry, etc.) */
