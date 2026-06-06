@@ -14,16 +14,6 @@ import { useEffect, useRef, useState, useCallback } from 'react';
 import type { GameEngine } from '../game/GameEngine';
 import type { GamePhase } from '../game/types';
 
-// ─── Device detection ────────────────────────────────────────────────────────
-export function isMobileDevice(): boolean {
-  return (
-    typeof window !== 'undefined' &&
-    ('ontouchstart' in window ||
-      navigator.maxTouchPoints > 0 ||
-      /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent))
-  );
-}
-
 // ─── Constants ───────────────────────────────────────────────────────────────
 const CANVAS_W      = 960;
 const CANVAS_H      = 540;
@@ -49,20 +39,23 @@ interface Props {
 export default function MobileControls({ engine, canvasRef, isTouchDevice }: Props) {
   // ── ALL hooks must be declared before any early return ───────────────────
 
-  // ── Phase + visibility + possession polling via RAF ──────────────────────
+  // ── Phase + visibility + possession + carrier polling via RAF ────────────
   const [phase, setPhase]               = useState<GamePhase>('landing');
   const [showControls, setShow]         = useState(true);
   const [userOnOffense, setUserOnOff]   = useState(false);
+  const [userIsCarrier, setUserIsCarrier] = useState(false);
 
   useEffect(() => {
     let rafId: number;
     let lastPhase: GamePhase = 'landing';
     let lastShow  = true;
     let lastUOO   = false;
+    let lastUIC   = false;
     function poll() {
       const p   = engine?.getPhase()          ?? 'landing';
       const sc  = engine?.getShowControls()   ?? true;
       const uoo = engine?.getUserOnOffense()  ?? false;
+      const uic = engine?.getUserIsCarrier()  ?? false;
       if (p !== lastPhase) {
         lastPhase = p;
         setPhase(p);
@@ -75,8 +68,9 @@ export default function MobileControls({ engine, canvasRef, isTouchDevice }: Pro
           activeJoyKeys.current.clear();
         }
       }
-      if (sc  !== lastShow)  { lastShow  = sc;  setShow(sc);       }
-      if (uoo !== lastUOO)   { lastUOO   = uoo; setUserOnOff(uoo); }
+      if (sc  !== lastShow)  { lastShow  = sc;  setShow(sc);              }
+      if (uoo !== lastUOO)   { lastUOO   = uoo; setUserOnOff(uoo);        }
+      if (uic !== lastUIC)   { lastUIC   = uic; setUserIsCarrier(uic);    }
       rafId = requestAnimationFrame(poll);
     }
     rafId = requestAnimationFrame(poll);
@@ -87,9 +81,13 @@ export default function MobileControls({ engine, canvasRef, isTouchDevice }: Pro
   const joystickRef   = useRef<HTMLDivElement>(null);
   const joyTouchId    = useRef<number | null>(null);
   const [joyPos, setJoyPos] = useState({ x: 0, y: 0 });
+  // Mirror joyPos into a ref so touch handlers can read it without stale closure issues
+  const joyPosRef     = useRef({ x: 0, y: 0 });
   const activeJoyKeys = useRef(new Set<string>());
 
   const applyJoyKeys = useCallback((nx: number, ny: number) => {
+    // Keep ref in sync so juke handler can read latest joystick direction
+    joyPosRef.current = { x: nx, y: ny };
     if (!engine) return;
     const want = new Set<string>();
     if (nx < -JOYSTICK_DEAD) want.add('a');
@@ -157,6 +155,26 @@ export default function MobileControls({ engine, canvasRef, isTouchDevice }: Pro
     e.preventDefault();
     setSnapActive(false);
   }, []);
+
+  // ── JUKE / SPIN button — shown when user has the ball as RB/WR/TE or scrambling QB ──
+  const [jukeActive, setJukeActive] = useState(false);
+  const [jukeCooldownLocal, setJukeCooldownLocal] = useState(0);
+  const jukeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const onJukeTap = useCallback((e: React.TouchEvent) => {
+    e.preventDefault(); e.stopPropagation();
+    if (jukeCooldownLocal > 0) return;
+    setJukeActive(true);
+    // Pass the current joystick Y so the engine can pick the correct direction
+    engine?.injectJuke(joyPosRef.current.y);
+    // Local 400ms cooldown mirrors the engine's jukeCooldown
+    setJukeCooldownLocal(0.4);
+    if (jukeTimerRef.current) clearTimeout(jukeTimerRef.current);
+    jukeTimerRef.current = setTimeout(() => {
+      setJukeActive(false);
+      setJukeCooldownLocal(0);
+    }, 400);
+  }, [engine, jukeCooldownLocal]);
 
   // ── PASS button (live/pass_mode phases) ───────────────────────────────────
   const passTouchId = useRef<number | null>(null);
@@ -446,9 +464,15 @@ export default function MobileControls({ engine, canvasRef, isTouchDevice }: Pro
             )}
           </div>
 
-          {/* SNAP (offense pre_snap) / SWITCH-large (defense pre_snap + live)
-              / PASS (offense live) — context-aware bottom button. */}
+          {/*
+           * Context-aware big bottom button — priority order:
+           *  1. SNAP    — user's pre-snap (offense)
+           *  2. JUKE    — user is the ball carrier (RB/WR/TE or QB past LOS)
+           *  3. SWITCH  — user on defense (pre_snap or live)
+           *  4. PASS    — offense live, QB in pocket
+           */}
           {isPreSnapMode ? (
+            /* ── 1. SNAP ─────────────────────────────────────────────────── */
             <div
               onTouchStart={isTouchDevice ? onSnapStart : undefined}
               onTouchEnd={isTouchDevice ? onSnapEnd    : undefined}
@@ -472,8 +496,39 @@ export default function MobileControls({ engine, canvasRef, isTouchDevice }: Pro
                 }}>SPACE</div>
               )}
             </div>
+          ) : userIsCarrier ? (
+            /* ── 2. JUKE / SPIN — user is running with the ball ─────────── */
+            <div
+              onTouchStart={isTouchDevice ? onJukeTap : undefined}
+              style={{
+                ...btnBase,
+                width: 74, height: 74, position: 'relative',
+                background: jukeActive
+                  ? 'rgba(255,200,0,0.95)'
+                  : jukeCooldownLocal > 0
+                    ? 'rgba(80,70,20,0.60)'
+                    : 'rgba(200,150,0,0.75)',
+                border: `2px solid ${jukeActive ? 'rgba(255,240,80,1)' : jukeCooldownLocal > 0 ? 'rgba(120,100,30,0.70)' : 'rgba(255,210,40,0.90)'}`,
+                boxShadow: jukeActive ? '0 0 24px rgba(255,200,0,0.90)' : '0 2px 12px rgba(0,0,0,0.55)',
+                transform: jukeActive ? 'scale(0.90)' : 'scale(1)',
+                opacity: jukeCooldownLocal > 0 ? 0.55 : 1,
+                flexDirection: 'column', gap: 2,
+              }}
+            >
+              <span style={{ fontSize: 20 }}>{jukeActive ? '💨' : '🔀'}</span>
+              <span style={{ fontSize: 9 }}>
+                {jukeCooldownLocal > 0 ? 'WAIT' : 'JUKE'}
+              </span>
+              {!isTouchDevice && (
+                <div style={{
+                  position: 'absolute', bottom: -18, fontSize: 8,
+                  color: 'rgba(255,255,255,0.45)',
+                  fontFamily: '"Courier New",monospace', whiteSpace: 'nowrap',
+                }}>J / L KEY</div>
+              )}
+            </div>
           ) : (isDefensePreSnap || isDefenseLive) ? (
-            /* Defense: large SWITCH button — get into position / change defender */
+            /* ── 3. SWITCH — defense ─────────────────────────────────────── */
             <div
               onTouchStart={isTouchDevice ? onSwitch : undefined}
               style={{
@@ -496,6 +551,7 @@ export default function MobileControls({ engine, canvasRef, isTouchDevice }: Pro
               )}
             </div>
           ) : (
+            /* ── 4. PASS — offense, QB in pocket ────────────────────────── */
             <div
               onTouchStart={isTouchDevice ? onPassStart : undefined}
               onTouchMove={isTouchDevice ? onPassMove   : undefined}

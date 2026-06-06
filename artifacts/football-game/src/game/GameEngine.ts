@@ -1433,6 +1433,59 @@ export class GameEngine {
     this.keysJP.add('r');
   }
 
+  /**
+   * Returns true when the user-controlled player is the live ball carrier AND
+   * is an eligible ball-carrier position:
+   *   • RB, WR, TE — always eligible once they have the ball
+   *   • QB — only when they have crossed the line of scrimmage (scramble)
+   * Used by MobileControls to swap the big bottom button to JUKE mode.
+   */
+  public getUserIsCarrier(): boolean {
+    const s = this.state;
+    if (s.possession !== s.controlledTeam) return false;
+    if (s.phase !== 'live' && s.phase !== 'ball_in_air') return false;
+    const carrier = this.players.find(p => p.isCarrier && !p.isTackled && p.isOffense);
+    if (!carrier) return false;
+    // Must be user-controlled or the career-locked player
+    if (!carrier.isUserControlled && carrier.id !== s.careerLockedPlayerId) return false;
+    if (carrier.role === 'QB') {
+      // QB is "a ball carrier" only once they cross the line of scrimmage
+      const losX = PF_X0 + s.snapFieldPosition * YARD;
+      return carrier.x > losX + 8;
+    }
+    return carrier.role === 'RB' || carrier.role === 'WR' || carrier.role === 'TE';
+  }
+
+  /**
+   * Mobile JUKE button — fires an instant lateral cut on the user-controlled carrier.
+   * Direction is determined by the joystick Y-position passed in:
+   *   > 0  → juke right  (L key)
+   *   < 0  → juke left   (J key)
+   *   = 0  → picks the direction of nearest defender, or random
+   */
+  public injectJuke(joyY: number) {
+    if (this.state.phase !== 'live' && this.state.phase !== 'ball_in_air') return;
+    const carrier = this.players.find(p => p.isCarrier && !p.isTackled);
+    if (!carrier || (carrier.jukeCooldown ?? 0) > 0) return;
+
+    let dir: 'left' | 'right';
+    if (Math.abs(joyY) > 6) {
+      // Follow joystick: pushed up (negative Y) → juke left, pushed down → juke right
+      dir = joyY < 0 ? 'left' : 'right';
+    } else {
+      // Juke away from the nearest defender (smart auto-juke)
+      const nearestDef = this.players
+        .filter(p => !p.isOffense && !p.isTackled)
+        .sort((a, b) => d2(a.x, a.y, carrier.x, carrier.y) - d2(b.x, b.y, carrier.x, carrier.y))[0];
+      if (nearestDef) {
+        dir = nearestDef.y < carrier.y ? 'right' : 'left';
+      } else {
+        dir = Math.random() > 0.5 ? 'left' : 'right';
+      }
+    }
+    this.keysJP.add(dir === 'left' ? 'j' : 'l');
+  }
+
   /** Returns the user-controlled player's boost state (for mobile overlay UI). */
   public getBoostState(): { active: boolean; cooldown: number; ready: boolean } {
     const p = this.players.find(pl => pl.isUserControlled);

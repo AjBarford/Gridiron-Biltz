@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { GameEngine } from '../game/GameEngine';
 import { EngineV2 } from '../game/v2';
-import MobileControls, { isMobileDevice } from '../components/MobileControls';
+import MobileControls from '../components/MobileControls';
+import { isMobileDevice } from '../utils/deviceDetect';
 
 /** Trigger a browser file-download without navigating away. */
 function triggerDownload(content: string, filename: string) {
