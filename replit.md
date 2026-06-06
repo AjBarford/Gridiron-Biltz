@@ -221,13 +221,15 @@ HS and College use **synthetic teams** (`_careerSyntheticTeam()`), not the TEAMS
 | Position | Slots (in order) |
 |---|---|
 | QB | Throw Pwr · Accuracy · Awareness · Release Spd · Speed |
-| RB | Speed · Agility · Ball Sec · Strength · Catching |
-| WR | Speed · Catching · Route Run · Agility · Ball Sec |
-| TE | Catching · Blocking · Strength · Route Run · Speed |
-| DE | Strength · Pass Rush · Tackle · Agility · Speed |
-| LB | Tackle · Speed · Awareness · Strength · Coverage |
-| CB | Speed · Coverage · Agility · Awareness · Tackle |
-| S | Speed · Coverage · Tackle · Awareness · Agility |
+| RB | Speed · Agility · Break Tckl · Juke Move · Catching |
+| WR | Speed · Catching · Route Run · Juke Move · Break Tckl |
+| TE | Catching · Blocking · Break Tckl · Route Run · Speed |
+| DE | Strength · Pass Rush · Blk Shed · Tackle · Speed |
+| LB | Tackle · Speed · Awareness · Blk Shed · Coverage |
+| CB | Speed · Coverage · Agility · Ball Sec (fumbleRecovery) · Tackle |
+| S | Speed · Coverage · Tackle · Ball Sec (fumbleRecovery) · Awareness |
+
+**New wirable attributes:** `breakTackle`, `spinMove`, `jukeMove`, `fumbleRecovery`, `blockShed` — all in `CareerAttributes`, `baseAttrForPos()`, and the relevant `POS_SLOTS` in `_getCareerUpgradeSlots()`.
 
 **Cost formula:** `baseCost(100) × 1.15^(total_points_spent)` — scales up with each purchase, caps at attribute 99.
 
@@ -276,6 +278,15 @@ State → `FranchiseState` → localStorage `gridiron_franchise_v1` (schema v:2)
 
 ### Trades
 `franchise_trade` phase. Step 0 = 32-team picker. Step 1 = side-by-side OFFERING/WANTING panels → PROPOSE → value-delta accept/reject → swaps in `ROSTER_DB_2026` + appends to `fr.completedTrades`. `applyCompletedTrades(fr)` called idempotently at hub entry. **Auto Trade** (`sliders.autoTrade=true`): CPU offers generated each sim week, auto-accepted/rejected.
+
+### Salary Cap
+`SALARY_CAP_M = 255` ($255M/season). `computeCapHit(fr)` sums OVR-based FA salaries. `capSpaceRemaining(fr)` = 255 − hit. `signFreeAgent()` returns `'cap'` (not `false`) if user team would exceed cap — callers must handle this case. `capManagement` staff attribute discounts the effective cost by up to 20%.
+
+### Injury Reserve (IR)
+Up to 8 IR slots per team. `placeOnIR()` removes from active injuries and docks from active roster. `activateFromIR()` requires `designatedReturn=true` or `weeksRemaining=0`. `advanceIRWeek(fr)` called each new week sim.
+
+### Hall of Fame & Season Records
+`evaluateHallOfFame(fr)` checks all `fr.seasonStats` against per-position thresholds; inducted players appended to `fr.hallOfFame`. `updateSeasonRecords(fr)` tracks 9 stat categories in `fr.seasonRecords`. Career HOF uses `computeLifetimeStats(seasonStats[])` + `careerHofEligible(pos, stats)` in `career.ts`.
 
 ### Hot Seat
 `sliders.hotSeatMode` — fires at week 21 SB. Threshold modulated by `lockerRoomControl` staff attribute.

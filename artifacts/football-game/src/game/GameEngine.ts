@@ -1297,13 +1297,13 @@ export class GameEngine {
       // Phase A: pick heads or tails
       if (!s.coinTossUserPick) {
         const cx2 = CW / 2;
-        // HEADS button: left of center
-        if (x > cx2 - 180 && x < cx2 - 20 && y > 315 && y < 359) {
+        // HEADS button: left of center — bounds match render (bty=285, bh=44)
+        if (x > cx2 - 180 && x < cx2 - 25 && y > 278 && y < 334) {
           s.coinTossUserPick = "heads";
           s.phaseTimer = 0;
         }
-        // TAILS button: right of center
-        if (x > cx2 + 20 && x < cx2 + 180 && y > 315 && y < 359) {
+        // TAILS button: right of center — bounds match render
+        if (x > cx2 + 25 && x < cx2 + 180 && y > 278 && y < 334) {
           s.coinTossUserPick = "tails";
           s.phaseTimer = 0;
         }
@@ -4994,15 +4994,7 @@ private finishPlayoffGame(winner: NFLTeam) {
         return;
       }
 
-      // Mobile-friendly auto-snap: after picking a play in the playbook the
-      // ball hikes itself ~0.6s later so a single tap = play started.
-      if (s.phaseTimer > 0.6) {
-        this.snapBall();
-        return;
-      }
-
-      // Delay of game — the auto-snap should always beat the play clock, 
-      // but if a paused/stalled state somehow lets the clock hit 0, flag it. 
+      // Delay of game — snap required by play clock; user must snap manually.
       if (s.playClock <= 0 && !s.delayOfGameFlag) { 
         this.triggerDelayOfGamePenalty();
       } 
@@ -5693,9 +5685,25 @@ private finishPlayoffGame(winner: NFLTeam) {
         sep = Math.min(sep, d2(d.x, d.y, wr.x, wr.y));
       }
 
-      const depthBonus = Math.max(0, 280 - Math.abs(wr.x - QB.x)); // Reward forward progress
+      // Reward forward progress; strongly penalize receivers behind the QB
+      const forwardDelta = wr.x - QB.x;
+      const depthBonus = forwardDelta > 0
+        ? Math.max(0, 280 - forwardDelta) * 0.55
+        : -280; // massive penalty for throwing backward
       const repeatPenalty = (this._cpuLastTargetId === wr.id) ? 28 : 0;
-      const score = (sep * 1.45) + (depthBonus * 0.55) - repeatPenalty;
+      // Penalize if a DL/DE is directly in the throwing lane (intercept risk)
+      const throwDist = Math.hypot(wr.x - QB.x, wr.y - QB.y) || 1;
+      const throwNx = (wr.x - QB.x) / throwDist;
+      const throwNy = (wr.y - QB.y) / throwDist;
+      const laneDLPenalty = defs.some(d => {
+        const dr = d.role as string;
+        if (dr !== 'DL' && dr !== 'DE' && dr !== 'DT') return false;
+        const dot = (d.x - QB.x) * throwNx + (d.y - QB.y) * throwNy;
+        if (dot < 10 || dot > throwDist - 10) return false;
+        const projX = QB.x + dot * throwNx, projY = QB.y + dot * throwNy;
+        return Math.hypot(d.x - projX, d.y - projY) < 22;
+      }) ? -200 : 0;
+      const score = (sep * 1.45) + depthBonus - repeatPenalty + laneDLPenalty;
 
       if (score > best.score) {
         best = { wr, score, sep, dist: Math.hypot(wr.x - QB.x, wr.y - QB.y) };
@@ -5864,7 +5872,7 @@ private finishPlayoffGame(winner: NFLTeam) {
     // aiming at empty space. 56px keeps assist for near-cursor receivers
     // (sprite is ~24px wide so this is ~one body-width radius) while
     // honoring true off-receiver aim like throwaways and back-shoulders.
-    const SNAP_RADIUS = 56;
+    const SNAP_RADIUS = 76;
     const eligibleReceivers = this.players.filter(
       p => p.isOffense && !p.isTackled && !p.isCarrier &&
            (p.role === 'WR' || p.role === 'TE' || p.role === 'RB')
@@ -5884,7 +5892,7 @@ private finishPlayoffGame(winner: NFLTeam) {
       const dRaw = d2(QB.x, QB.y, snapTo.x, snapTo.y) || 1;
       const baseSpd0 = PASS_SPD * (0.85 + (rate(QB, "thp", 70) - 70) / 180);
       const tFlight = dRaw / baseSpd0;
-      const leadFactor = clamp(0.12 + (awr - 60) / 180, 0.10, 0.38);
+      const leadFactor = clamp(0.22 + (awr - 60) / 140, 0.18, 0.60);
       target = {
         x: snapTo.x + snapTo.vx * tFlight * leadFactor,
         y: snapTo.y + snapTo.vy * tFlight * leadFactor,
@@ -5930,7 +5938,7 @@ private finishPlayoffGame(winner: NFLTeam) {
     const targetingBonus = snapTo ? 0.85 : 1.0;
     // Old-school feel: forgiving base jitter (0.12 vs old 0.22).
     // Snap-targeted throws get an additional 15% bonus; perfect timing further tightens.
-    const baseJitter = (100 - tha) * 0.12 * timingAccMult * targetingBonus;
+    const baseJitter = (100 - tha) * 0.07 * timingAccMult * targetingBonus;
     void awr;
     const jx = rnd(-baseJitter, baseJitter);
     const jy = rnd(-baseJitter, baseJitter);
@@ -6024,8 +6032,8 @@ private finishPlayoffGame(winner: NFLTeam) {
       // Increased from 30/56 → 34/62 so passes that snap-target the receiver but land
       // slightly short don't drop when the receiver is clearly in position.
       const _catchRadius = bestRec
-        ? clamp(34 + (rate(bestRec, 'cat', 70) - 40) * 0.58, 32, 64)
-        : 48;
+        ? clamp(44 + (rate(bestRec, 'cat', 70) - 40) * 0.62, 40, 76)
+        : 58;
       if (bestRec && bestDist < _catchRadius) {
         const cat = rate(bestRec, "cat", 70);
         const rte = rate(bestRec, "rte", 70);
@@ -6121,7 +6129,7 @@ private finishPlayoffGame(winner: NFLTeam) {
           catchProb = clamp(0.62 + (cat - 70) / 110 + awrBonus + archBonus, 0.32, 0.94);
         } else {
           // Clean catch: rating-scaled reliability
-          catchProb = clamp(0.84 + (cat - 70) / 100, 0.52, 0.98);
+          catchProb = clamp(0.90 + (cat - 70) / 100, 0.68, 0.99);
         }
         // SMFE Phase D — sideline penalty (toe-tap territory): -8% across the board
         if (isSideline) catchProb = clamp(catchProb - 0.08, 0.05, 0.97);
@@ -6649,8 +6657,8 @@ private finishPlayoffGame(winner: NFLTeam) {
       const samePlayCount = recentWindow.filter(id => id === userPlayId).length;
       if (samePlayCount >= 2 && !s.cpuAdjustWarning) {
         s.cpuAdjustWarning = true;
-        s.cpuAdjustTimer = 5.0;
-        this.showCommentary(`🧠 CPU DEFENSE ADJUSTS — they've scouted ${s.selectedPlay?.name ?? 'the play'}!`);
+        s.cpuAdjustTimer = 3.0;
+        // Internal adjustment — no visual banner shown to player
       }
     }
 
@@ -9962,21 +9970,9 @@ private finishPlayoffGame(winner: NFLTeam) {
 
     this.rMiniMap();
 
-    // ── CPU coaching adjustment banner — pulses across top of HUD ──
-    if (s.cpuAdjustWarning && s.cpuAdjustTimer > 0) {
-      const pulse = 0.55 + 0.45 * Math.abs(Math.sin(performance.now() * 0.012));
-      ctx.save();
-      ctx.globalAlpha = pulse;
-      ctx.fillStyle = "#cc2200";
-      ctx.fillRect(CW / 2 - 175, 84, 350, 22);
-      ctx.strokeStyle = "#ffe066";
-      ctx.lineWidth = 2;
-      ctx.strokeRect(CW / 2 - 175, 84, 350, 22);
-      ctx.fillStyle = "#fff";
-      ctx.font = 'bold 11px "Courier New",monospace';
-      ctx.textAlign = "center";
-      ctx.fillText("⚠  DEFENSE ADJUSTING — RUN STOP CALLED", CW / 2, 99);
-      ctx.restore();
+    // CPU coaching adjustment — silent internal boost, no visible banner
+    if (false && s.cpuAdjustWarning && s.cpuAdjustTimer > 0) {
+      void s.cpuAdjustWarning;
     }
 
     // ── Live compact stats strip — always-visible during gameplay ──
@@ -18113,7 +18109,10 @@ private finishPlayoffGame(winner: NFLTeam) {
       if (mx > bx && mx < bx + bw && my > by && my < by + bh) {
         const fa = fr.freeAgents[i]!;
         if (!fa.signed) {
-          if (signFreeAgent(fr, i, fr.userTeamIdx)) {
+          const result = signFreeAgent(fr, i, fr.userTeamIdx);
+          if (result === 'cap') {
+            this.showCommentary('⚠ Over the salary cap — release a player or upgrade Cap Management.');
+          } else if (result) {
             saveFranchise(fr);
           }
         }
@@ -27351,8 +27350,8 @@ private finishPlayoffGame(winner: NFLTeam) {
       TE:  [{ key:'cat', name:'CATCHING',       icon:'🙌' }, { key:'blk', name:'BLOCKING',      icon:'🧱' }, { key:'breakTackle', name:'BREAK TCKL', icon:'🦾' }, { key:'rte', name:'ROUTE RUN',   icon:'🔄' }, { key:'spd', name:'SPEED',         icon:'⚡' }],
       DE:  [{ key:'str', name:'STRENGTH',       icon:'💪' }, { key:'psr', name:'PASS RUSH',     icon:'🏃' }, { key:'blockShed', name:'BLK SHED',  icon:'🛡️' }, { key:'tak', name:'TACKLE',       icon:'🛑' }, { key:'spd', name:'SPEED',         icon:'⚡' }],
       LB:  [{ key:'tak', name:'TACKLE',         icon:'🛑' }, { key:'spd', name:'SPEED',         icon:'⚡' }, { key:'awr', name:'AWARENESS',   icon:'🧠' }, { key:'blockShed', name:'BLK SHED',  icon:'🛡️' }, { key:'cov', name:'COVERAGE',      icon:'🔵' }],
-      CB:  [{ key:'spd', name:'SPEED',          icon:'⚡' }, { key:'cov', name:'COVERAGE',      icon:'🛡️' }, { key:'agi', name:'AGILITY',     icon:'🔄' }, { key:'awr', name:'AWARENESS',   icon:'🧠' }, { key:'tak', name:'TACKLE',        icon:'🛑' }],
-      S:   [{ key:'spd', name:'SPEED',          icon:'⚡' }, { key:'cov', name:'COVERAGE',      icon:'🛡️' }, { key:'tak', name:'TACKLE',      icon:'🛑' }, { key:'awr', name:'AWARENESS',   icon:'🧠' }, { key:'agi', name:'AGILITY',       icon:'🔄' }],
+      CB:  [{ key:'spd', name:'SPEED',          icon:'⚡' }, { key:'cov', name:'COVERAGE',      icon:'🛡️' }, { key:'agi', name:'AGILITY',     icon:'🔄' }, { key:'fumbleRecovery', name:'BALL SEC',    icon:'🏈' }, { key:'tak', name:'TACKLE',        icon:'🛑' }],
+      S:   [{ key:'spd', name:'SPEED',          icon:'⚡' }, { key:'cov', name:'COVERAGE',      icon:'🛡️' }, { key:'tak', name:'TACKLE',      icon:'🛑' }, { key:'fumbleRecovery', name:'BALL SEC',    icon:'🏈' }, { key:'awr', name:'AWARENESS',     icon:'🧠' }],
     };
     const slots: Slot[] = POS_SLOTS[career.position] ?? POS_SLOTS['RB']!;
     return slots.map(({ key, name, icon }) => ({

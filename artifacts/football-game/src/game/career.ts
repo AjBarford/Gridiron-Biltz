@@ -245,6 +245,55 @@ export interface CareerSeasonStats {
   tackles: number; sacks: number; ints: number;
 }
 
+/** Cumulative career stat totals across all seasons (for HOF eligibility). */
+export interface CareerLifetimeStats {
+  gp: number;
+  passYds: number; passTD: number; passInt: number;
+  rushYds: number; rushTD: number;
+  rec: number; recYds: number; recTD: number;
+  tackles: number; sacks: number; ints: number;
+}
+
+/** Compute career lifetime totals from all season records. */
+export function computeLifetimeStats(seasons: CareerSeasonStats[]): CareerLifetimeStats {
+  const init: CareerLifetimeStats = { gp:0, passYds:0, passTD:0, passInt:0, rushYds:0, rushTD:0, rec:0, recYds:0, recTD:0, tackles:0, sacks:0, ints:0 };
+  return seasons.reduce((acc, s) => ({
+    gp:      acc.gp + s.gp,
+    passYds: acc.passYds + s.passYds, passTD: acc.passTD + s.passTD, passInt: acc.passInt + s.passInt,
+    rushYds: acc.rushYds + s.rushYds, rushTD: acc.rushTD + s.rushTD,
+    rec:     acc.rec + s.rec, recYds: acc.recYds + s.recYds, recTD: acc.recTD + s.recTD,
+    tackles: acc.tackles + s.tackles, sacks: acc.sacks + s.sacks, ints: acc.ints + s.ints,
+  }), init);
+}
+
+/** Check if a career player qualifies for the Career Hall of Fame based on lifetime stats. */
+export function careerHofEligible(pos: string, stats: CareerLifetimeStats): string | null {
+  switch (pos) {
+    case 'QB':  if (stats.passYds >= 25000) return `${stats.passYds.toLocaleString()}+ Career Pass Yards`;
+                if (stats.passTD  >= 200)   return `${stats.passTD}+ Career Touchdown Passes`;
+                break;
+    case 'RB':  if (stats.rushYds >= 8000)  return `${stats.rushYds.toLocaleString()}+ Career Rush Yards`;
+                if (stats.rushTD  >= 70)    return `${stats.rushTD}+ Career Rush TDs`;
+                break;
+    case 'WR':  if (stats.recYds  >= 9000)  return `${stats.recYds.toLocaleString()}+ Career Rec Yards`;
+                if (stats.rec     >= 600)   return `${stats.rec}+ Career Receptions`;
+                break;
+    case 'TE':  if (stats.recYds  >= 7000)  return `${stats.recYds.toLocaleString()}+ Career Rec Yards`;
+                break;
+    case 'DE':  if (stats.sacks   >= 80)    return `${stats.sacks}+ Career Sacks`;
+                break;
+    case 'LB':  if (stats.tackles >= 800)   return `${stats.tackles}+ Career Tackles`;
+                if (stats.sacks   >= 60)    return `${stats.sacks}+ Career Sacks`;
+                break;
+    case 'CB':  if (stats.ints    >= 40)    return `${stats.ints}+ Career Interceptions`;
+                break;
+    case 'S':   if (stats.ints    >= 30)    return `${stats.ints}+ Career Interceptions`;
+                if (stats.tackles >= 700)   return `${stats.tackles}+ Career Tackles`;
+                break;
+  }
+  return null;
+}
+
 // ── Career Game Mode types (Phase 1 Player Lock) ──────────────────────────────
 /** Depth-chart standing — determines playing time, intro treatment, and coach dialogue. */
 export type DepthChartRole = 'practice_squad' | 'third_string' | 'backup' | 'starter' | 'captain';

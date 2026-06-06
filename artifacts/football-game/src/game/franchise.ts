@@ -75,6 +75,59 @@ export function emptyStat(): SeasonStat {
     rec: 0, recYds: 0, recTD: 0, sacks: 0, ints: 0, tackles: 0, fgMade: 0, fgAtt: 0 };
 }
 
+/** A single record-book entry (e.g. "Most passing yards in a season"). */
+export interface StatRecord {
+  /** Human-readable label. */
+  label: string;
+  /** Stat category key matching SeasonStat fields. */
+  stat: keyof SeasonStat;
+  playerName: string;
+  teamAbbr: string;
+  season: number;
+  value: number;
+}
+
+/** Hall of Fame inductee — automatically nominated when career thresholds met. */
+export interface HallOfFameEntry {
+  playerName: string;
+  pos: string;
+  teamAbbr: string;
+  inductionSeason: number;
+  /** Reason for induction (e.g. "3× Champion", "12,000+ Career Pass Yards"). */
+  reason: string;
+  /** Career seasons played. */
+  seasons: number;
+}
+
+/** Salary cap per season (millions). NFL-modeled figure. */
+export const SALARY_CAP_M = 255;
+
+/** Compute the user team's current total cap hit (FA signings only, as a proxy). */
+export function computeCapHit(fr: FranchiseState): number {
+  const abbr = TEAMS[fr.userTeamIdx]?.abbr ?? '';
+  const signings = fr.signings[abbr] ?? [];
+  // Each signed player contributes their estimated salary based on OVR
+  return signings.reduce((sum, p) => {
+    const salaryM = +(((p.ovr - 65) * 0.7 + 2).toFixed(1));
+    return sum + Math.max(0.5, salaryM);
+  }, 0);
+}
+
+/** Remaining cap space for the user's team (millions). Negative = over the cap. */
+export function capSpaceRemaining(fr: FranchiseState): number {
+  return SALARY_CAP_M - computeCapHit(fr);
+}
+
+/** Check if signing a FA would put the user over the cap. */
+export function canAffordFA(fr: FranchiseState, faIdx: number): boolean {
+  const fa = fr.freeAgents[faIdx];
+  if (!fa) return false;
+  const cm = fr.staffProfile?.attributes.capManagement ?? 70;
+  const discount = Math.max(0, (cm - 70) / 145);
+  const effectiveCost = fa.salaryM * (1 - discount);
+  return capSpaceRemaining(fr) >= effectiveCost;
+}
+
 /** Free-agent pool entry: a RatedPlayer plus an asking salary (visual only). */
 export interface FreeAgent {
   player: RatedPlayer;
@@ -156,6 +209,24 @@ export interface FranchiseState {
   injuries?: Array<{ playerKey: string; weeksOut: number; severity: 'minor' | 'major' }>;
   /** Per-player fatigue (0=fresh, 100=exhausted). Key = `${abbr}|${num}|${pos}`. */
   fatigue?: Record<string, number>;
+  /** Injury Reserve (IR) slots — players on IR don't count toward the active 53-man roster.
+   *  Teams may have up to 8 IR slots. A player on IR misses at least 4 weeks. */
+  irSlots?: Array<{
+    playerKey: string;  // `${abbr}|${num}|${pos}`
+    name: string;
+    pos: string;
+    ovr: number;
+    weeksRemaining: number;
+    /** true = designated for return (max 1 per team per season) */
+    designatedReturn?: boolean;
+  }>;
+  /** Per-team salary cap tracking (millions). Cap is $255M/season.
+   *  Key = team abbr. Populated when the user manages the salary. */
+  capHits?: Record<string, number>;
+  /** Hall of Fame tracker — players with outstanding cumulative stats get inducted. */
+  hallOfFame?: HallOfFameEntry[];
+  /** Season-best stat records for each category. Updated after every sim game. */
+  seasonRecords?: StatRecord[];
 }
 
 export interface CompletedTrade {
@@ -764,28 +835,154 @@ export function generateFreeAgents(seed = 0): FreeAgent[] {
   return pool;
 }
 
-/** Sign a free-agent into the user's team. No-op if already signed. */
-export function signFreeAgent(fr: FranchiseState, faIdx: number, teamIdx: number): boolean {
+/** Sign a free-agent into the user's team. No-op if already signed or over cap.
+ *  Returns false with reason 'cap' if the team would exceed the salary cap. */
+export function signFreeAgent(fr: FranchiseState, faIdx: number, teamIdx: number): boolean | 'cap' {
   const fa = fr.freeAgents[faIdx];
   if (!fa || fa.signed) return false;
   const team = TEAMS[teamIdx];
   if (!team) return false;
-  // Staff Identity: a high `capManagement` attribute reduces the effective
-  // salary hit on the team's owner-mode budget by up to 20%. Only applies
-  // when signing onto the user's team and an Owner-mode budget is being
-  // tracked. Keeps the FA's listed salary unchanged for display.
+  const cm = fr.staffProfile?.attributes.capManagement ?? 70;
+  const discount = Math.max(0, (cm - 70) / 145); // 99 → ~0.20, 70 → 0
+  const effectiveCost = +(fa.salaryM * (1 - discount)).toFixed(1);
+  // Salary cap enforcement for user's team
+  if (teamIdx === fr.userTeamIdx) {
+    const remaining = capSpaceRemaining(fr);
+    if (remaining < effectiveCost) return 'cap';
+  }
+  // Owner-mode budget deduction
   if (fr.budget !== undefined && teamIdx === fr.userTeamIdx) {
-    const cm = fr.staffProfile?.attributes.capManagement ?? 70;
-    const discount = Math.max(0, (cm - 70) / 145); // 99 → ~0.20, 70 → 0
-    const effectiveCost = fa.salaryM * (1 - discount);
     fr.budget = Math.max(0, fr.budget - effectiveCost);
   }
   fa.signed = true;
   fa.signedTeamIdx = teamIdx;
   if (!fr.signings[team.abbr]) fr.signings[team.abbr] = [];
   fr.signings[team.abbr]!.push(fa.player);
-  pushFeed(fr, `✅ Signed ${fa.player.name} (${fa.player.pos}, OVR ${fa.player.ovr}) — $${fa.salaryM}M`);
+  const capLeft = Math.round(capSpaceRemaining(fr) - effectiveCost);
+  pushFeed(fr, `✅ Signed ${fa.player.name} (${fa.player.pos}, OVR ${fa.player.ovr}) — $${fa.salaryM}M | Cap: $${capLeft}M left`);
   return true;
+}
+
+// ── Injury Reserve (IR) Management ──────────────────────────────────────────
+export const IR_MAX_SLOTS = 8;
+
+/** Place an injured player on the IR list. Returns false if IR is full or player already on IR. */
+export function placeOnIR(fr: FranchiseState, playerKey: string, name: string, pos: string, ovr: number, weeksRemaining: number, designatedReturn = false): boolean {
+  if (!fr.irSlots) fr.irSlots = [];
+  if (fr.irSlots.length >= IR_MAX_SLOTS) return false;
+  if (fr.irSlots.some(s => s.playerKey === playerKey)) return false;
+  fr.irSlots.push({ playerKey, name, pos, ovr, weeksRemaining, designatedReturn });
+  // Remove from active injury list once placed on IR
+  if (fr.injuries) {
+    fr.injuries = fr.injuries.filter(i => i.playerKey !== playerKey);
+  }
+  pushFeed(fr, `🚑 ${name} (${pos}) placed on IR — ${weeksRemaining} week${weeksRemaining !== 1 ? 's' : ''} out.`);
+  return true;
+}
+
+/** Activate a player from IR (Designated for Return only, or when weeksRemaining reaches 0). */
+export function activateFromIR(fr: FranchiseState, playerKey: string): boolean {
+  if (!fr.irSlots) return false;
+  const idx = fr.irSlots.findIndex(s => s.playerKey === playerKey);
+  if (idx === -1) return false;
+  const slot = fr.irSlots[idx]!;
+  if (!slot.designatedReturn && slot.weeksRemaining > 0) return false;
+  fr.irSlots.splice(idx, 1);
+  pushFeed(fr, `✅ ${slot.name} (${slot.pos}) activated from IR.`);
+  return true;
+}
+
+/** Advance IR week counter at the start of each new week. */
+export function advanceIRWeek(fr: FranchiseState): void {
+  if (!fr.irSlots) return;
+  for (const slot of fr.irSlots) {
+    slot.weeksRemaining = Math.max(0, slot.weeksRemaining - 1);
+  }
+}
+
+// ── Hall of Fame & Season Records ────────────────────────────────────────────
+
+/** HOF induction thresholds by position for BLF career play. */
+const HOF_THRESHOLDS: Partial<Record<string, { stat: keyof SeasonStat; value: number; label: string }[]>> = {
+  QB:  [{ stat: 'passYds', value: 4200, label: '4,200+ Pass Yds Season' }, { stat: 'passTD', value: 35, label: '35+ TD Season' }],
+  RB:  [{ stat: 'rushYds', value: 1500, label: '1,500+ Rush Yds Season' }, { stat: 'rushTD', value: 14, label: '14+ Rush TD Season' }],
+  WR:  [{ stat: 'recYds',  value: 1400, label: '1,400+ Rec Yds Season' }, { stat: 'rec',    value: 100, label: '100+ Receptions' }],
+  TE:  [{ stat: 'recYds',  value: 1100, label: '1,100+ Rec Yds Season' }],
+  LB:  [{ stat: 'tackles', value: 120,  label: '120+ Tackles Season' }, { stat: 'sacks', value: 12, label: '12+ Sacks' }],
+  DE:  [{ stat: 'sacks',   value: 14,   label: '14+ Sacks Season' }],
+  CB:  [{ stat: 'ints',    value: 8,    label: '8+ Interceptions Season' }],
+  S:   [{ stat: 'ints',    value: 6,    label: '6+ Interceptions Season' }, { stat: 'tackles', value: 100, label: '100+ Tackles' }],
+};
+
+/** Check all players' season stats and induct any HOF-worthy performers. */
+export function evaluateHallOfFame(fr: FranchiseState): HallOfFameEntry[] {
+  const induced: HallOfFameEntry[] = [];
+  if (!fr.hallOfFame) fr.hallOfFame = [];
+  const alreadyIn = new Set(fr.hallOfFame.map(h => h.playerName));
+  for (const [key, stat] of Object.entries(fr.seasonStats)) {
+    const parts = key.split('|');
+    const abbr = parts[0] ?? '';
+    const pos = parts[2] ?? '';
+    const thresholds = HOF_THRESHOLDS[pos] ?? HOF_THRESHOLDS[pos.replace(/[0-9]/g, '')] ?? [];
+    for (const t of thresholds) {
+      const v = (stat as SeasonStat)[t.stat] as number ?? 0;
+      if (v >= t.value) {
+        // Try to get player name from key or signings
+        let playerName = 'Unknown';
+        const signed = Object.values(fr.signings).flat().find(p => `${abbr}|${p.num}|${p.pos}` === key);
+        if (signed) playerName = signed.name;
+        if (alreadyIn.has(playerName)) continue;
+        const entry: HallOfFameEntry = {
+          playerName, pos, teamAbbr: abbr,
+          inductionSeason: fr.season,
+          reason: t.label, seasons: 1,
+        };
+        fr.hallOfFame.push(entry);
+        alreadyIn.add(playerName);
+        induced.push(entry);
+        pushFeed(fr, `🏛️ HOF: ${playerName} (${pos}) — ${t.label}`);
+      }
+    }
+  }
+  return induced;
+}
+
+/** Update season records after simming games. */
+export function updateSeasonRecords(fr: FranchiseState): void {
+  if (!fr.seasonRecords) fr.seasonRecords = [];
+  const RECORD_CATS: { label: string; stat: keyof SeasonStat }[] = [
+    { label: 'Most Passing Yards',    stat: 'passYds' },
+    { label: 'Most Passing TDs',      stat: 'passTD' },
+    { label: 'Most Rush Yards',       stat: 'rushYds' },
+    { label: 'Most Rush TDs',         stat: 'rushTD' },
+    { label: 'Most Receiving Yards',  stat: 'recYds' },
+    { label: 'Most Receptions',       stat: 'rec' },
+    { label: 'Most Sacks',            stat: 'sacks' },
+    { label: 'Most Interceptions',    stat: 'ints' },
+    { label: 'Most Tackles',          stat: 'tackles' },
+  ];
+  for (const cat of RECORD_CATS) {
+    let best: StatRecord | null = null;
+    for (const [key, stat] of Object.entries(fr.seasonStats)) {
+      const v = (stat as SeasonStat)[cat.stat] as number ?? 0;
+      if (v === 0) continue;
+      const parts = key.split('|');
+      const abbr = parts[0] ?? '';
+      const existing = fr.seasonRecords.find(r => r.stat === cat.stat);
+      if (!best || v > best.value) {
+        let playerName = key;
+        const signed = Object.values(fr.signings).flat().find(p => `${abbr}|${p.num}|${p.pos}` === key);
+        if (signed) playerName = signed.name;
+        best = { label: cat.label, stat: cat.stat, playerName, teamAbbr: abbr, season: fr.season, value: v };
+        void existing;
+      }
+    }
+    if (best) {
+      const idx = fr.seasonRecords.findIndex(r => r.stat === cat.stat);
+      if (idx === -1) fr.seasonRecords.push(best);
+      else if (best.value > (fr.seasonRecords[idx]?.value ?? 0)) fr.seasonRecords[idx] = best;
+    }
+  }
 }
 
 /** Simulate a single game. Pure function (uses Math.random internally).
