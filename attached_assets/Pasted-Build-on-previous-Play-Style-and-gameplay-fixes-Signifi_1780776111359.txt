@@ -1,0 +1,33 @@
+Build on previous Play Style and gameplay fixes. Significantly improve CPU AI and passing mechanics for more realistic and enjoyable football.
+
+1. CPU QB Decision Making:
+   - Reduce bad overthrows and poor throws significantly.
+   - Make CPU QB smarter: better accuracy on short/medium passes, only throws deep when appropriate, checks down more often.
+
+2. Secondary & Defensive AI (Critical):
+   - Defensive backs (CBs, Safeties) must stay on their assigned receivers and play real coverage (zone or man).
+   - Improve pursuit: Secondary must aggressively pursue the ball carrier on runs and scrambles instead of running to the end zone.
+   - Tackling must be realistic — stop extra yards after contact.
+   - Visually show pass breakups (defenders swatting or hitting the ball) instead of just text.
+
+3. Passing System (Retro Bowl Style):
+   - The football must travel precisely to where the player releases the target circle.
+   - Fix "magical catch" glitch: If a defender clearly gets to the ball first, it must be an interception or incompletion — receiver should not magically catch it afterward.
+   - Improve pass timing and accuracy feedback.
+
+4. Offensive Play Execution:
+   - WRs and TEs must properly run the actual routes from the play the user (or CPU) called.
+   - Give the user more offensive control (better timing on throws, route adjustments if possible).
+
+5. Overall CPU Intelligence:
+   - Make both offensive and defensive CPU decision-making smarter and more situational.
+   - Better play calling, better reactions to user movement, and better gap responsibility on defense.
+
+6. Requirements:
+   - All fixes must work in Play Now, Franchise, and Playoff modes.
+   - Career Mode remains unchanged (player lock only).
+   - Keep gameplay fast, responsive, and fun.
+   - Ensure mobile controls stay visible at all times.
+   - Add good visual feedback (pass breakups, pursuit angles, etc.).
+
+Focus especially on fixing the magical catch glitch, bad CPU QB throws, and secondary not covering receivers or pursuing properly.

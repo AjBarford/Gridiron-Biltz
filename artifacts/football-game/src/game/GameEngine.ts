@@ -5789,7 +5789,25 @@ private finishPlayoffGame(winner: NFLTeam) {
       }
     }
 
-    const target = best.wr;
+    // ── Smart Checkdown: when every WR/TE is tightly covered and this is NOT
+    //    a desperation/4th-down throw, prefer the RB safety valve rather than
+    //    forcing a throw into coverage (stops the "bad QB throw" complaint).
+    const _ckdDesperate = (() => {
+      const offIsHome_ = s.possession === 'home';
+      const ours = offIsHome_ ? s.homeScore : s.awayScore;
+      const opps = offIsHome_ ? s.awayScore : s.homeScore;
+      return s.quarter >= 4 && ours - opps <= -7;
+    })();
+    let target = best.wr;
+    if (best.sep < 28 && !_ckdDesperate && s.down <= 3) {
+      const _rbCkd = eligible.find(p => p.role === 'RB');
+      if (_rbCkd) {
+        let _rbSep = 999;
+        for (const d of defs) _rbSep = Math.min(_rbSep, d2(d.x, d.y, _rbCkd.x, _rbCkd.y));
+        // Use the RB only if they're meaningfully more open than the best WR/TE
+        if (_rbSep > best.sep + 8) { target = _rbCkd; }
+      }
+    }
     this._cpuLastTargetId = target.id;
 
     // ─── Smart Scramble Decision ─────────────────────────────
@@ -5817,8 +5835,20 @@ private finishPlayoffGame(winner: NFLTeam) {
     const aimX = target.x + target.vx * leadTime * 0.88;
     const aimY = target.y + target.vy * leadTime * 0.88;
 
-    const finalDx = aimX - QB.x;
-    const finalDy = aimY - QB.y;
+    // ── CPU QB accuracy jitter (rating-driven) ──────────────────────────────
+    // tha rating drives miss radius: elite QBs are near-perfect; low-rated QBs
+    // spray passes, especially under pressure (doubles the scatter).
+    // Range: ~0px@tha≥92  →  6px@70  →  11px@52  (before pressure multiplier).
+    const _tha    = rate(QB, 'tha', 70);
+    const _jBase  = Math.max(0, (92 - _tha) / 3.6);
+    const _jMult  = pressured ? 1.8 : 1.0;
+    const _jMag   = _jBase * _jMult * (0.4 + Math.random() * 0.6);
+    const _jAng   = Math.random() * Math.PI * 2;
+    const _jAimX  = aimX + Math.cos(_jAng) * _jMag;
+    const _jAimY  = aimY + Math.sin(_jAng) * _jMag;
+
+    const finalDx = _jAimX - QB.x;
+    const finalDy = _jAimY - QB.y;
     const finalDist = Math.hypot(finalDx, finalDy);
 
     // Throw type based on distance + tendencies
@@ -6420,6 +6450,16 @@ private finishPlayoffGame(winner: NFLTeam) {
     if      (eff === 'broken_up') AudioManager.play("pass_deflected_thud");
     else if (eff === 'batted')    AudioManager.play("pass_batted_down");
     else                          AudioManager.play("incomplete_whistle");
+    // ── Visual pass-breakup feedback ─────────────────────────────────────────
+    // Spawn particles at the ball's position so the player can clearly see a
+    // defender swat or bat the ball — not just a text label.
+    if (eff === 'broken_up') {
+      this.spawnParts(this.ball.x, this.ball.y, 12, '#4fc3f7', 'hit');  // blue burst
+      this.spawnParts(this.ball.x, this.ball.y,  6, '#ffffff', 'star'); // white flash
+    } else if (eff === 'batted') {
+      this.spawnParts(this.ball.x, this.ball.y, 10, '#ffaa33', 'hit');  // orange bat
+      this.spawnParts(this.ball.x, this.ball.y,  5, '#ffffff', 'star');
+    }
     const key: CommentaryCtx =
       eff === 'overthrown' ? 'overthrown'  :
       eff === 'dropped'    ? 'dropped_pass' :
@@ -7749,7 +7789,13 @@ private finishPlayoffGame(winner: NFLTeam) {
           cov = cid !== null ? this.players.find((q) => q.id === cid) : null;
         if (ballInAir) {
           const [lx, ly] = this.landingZone();
-          this.moveToward(p, lx, ly, spd, dt);
+          // Only the CB assigned to the intended receiver (or already very close to
+          // the landing zone) should sprint hard to contest the catch. Other CBs hold
+          // their zones — prevents all 4 CBs chasing the same landing spot.
+          const _intendedId = this.state.activePassState?.intendedReceiverId ?? null;
+          const _isTargetCB = cid !== null && cid === _intendedId;
+          const _nearLZ     = d2(p.x, p.y, lx, ly) < 90;
+          this.moveToward(p, lx, ly, (_isTargetCB || _nearLZ) ? spd * 1.05 : spd * 0.50, dt);
         } else if (isRunPlay && carrier) {
           // CB run pursuit — A* around obstacles once carrier clears LOS; otherwise
           // low-prediction intercept (aim at where the carrier IS, not a future point).
@@ -7771,11 +7817,12 @@ private finishPlayoffGame(winner: NFLTeam) {
             this.moveToward(p, ip.x, ip.y, spd * 0.65, dt);
           }
         } else if (cov) {
-          // Trail technique: stay ~40px downfield of man (between WR and end zone).
-          // Match the WR's lateral lane at 90% speed so a fast WR earns a half-step
-          // of separation on deep routes without the CB just teleporting past them.
-          const trailCushion = 40;
-          this.moveToward(p, cov.x + trailCushion, cov.y, spd * 0.90, dt);
+          // Trail technique: tightened from 40→26px — CB plays tight man coverage
+          // so receivers don't get a free 4-yard cushion every route. At 26px (~2.7 yds)
+          // the CB is close enough to contest but still gives a legitimate step separation
+          // on speed routes (realistic NFL press/off-man blend).
+          const trailCushion = 26;
+          this.moveToward(p, cov.x + trailCushion, cov.y, spd * 0.92, dt);
         } else if (isRunPlay && carrier) {
           // Run support: chase the carrier
           this.moveToward(p, carrier.x, carrier.y, spd * 0.75, dt);
@@ -7790,9 +7837,13 @@ private finishPlayoffGame(winner: NFLTeam) {
       } else if (p.role === "S") {
         const losX = PF_X0 + this.state.snapFieldPosition * YARD;
         if (ballInAir) {
-          // Chase the landing zone at full speed — safeties must not loaf on deep balls
           const [lx, ly] = this.landingZone();
-          this.moveToward(p, lx, ly, spd, dt);
+          // Deep balls (>120px downfield): safeties over-pursue at full+ speed to
+          // prevent easy seam and post routes. Checkdowns: moderated pursuit so
+          // safeties don't vacate the middle of the field on a 5-yard dump-off.
+          const _ballDepth = lx - (PF_X0 + this.state.snapFieldPosition * YARD);
+          const _safeBallSpd = _ballDepth > 120 ? spd * 1.10 : spd * 0.82;
+          this.moveToward(p, lx, ly, _safeBallSpd, dt);
         } else if (carrier) {
           // Safety run pursuit — last line of defense; A* around obstacles on run plays once
           // carrier clears LOS. Low prediction keeps natural downhill angles (no magic cutoffs).
