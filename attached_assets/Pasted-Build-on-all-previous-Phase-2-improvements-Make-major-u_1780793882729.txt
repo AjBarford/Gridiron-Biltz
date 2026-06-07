@@ -1,0 +1,40 @@
+Build on all previous Phase 2 improvements. Make major upgrades to passing reliability, defensive play, formations, and add deep player individuality inspired by NBA 2K.
+
+1. Fix Magical Catch / Interception Glitch (Highest Priority):
+   - Completely eliminate situations where a defender clearly touches or intercepts the ball but the WR or TE still magically catches it.
+   - Improve collision detection in the air: If a defender is near the ball path or receiver at catch time, it should result in incompletion, breakup, or interception.
+   - Make pass defense feel fair and realistic — no more ghost catches.
+
+2. Defensive Player Improvements:
+   - Safeties, Cornerbacks, and Middle Linebackers must be much more active:
+     - Proper zone coverage, man coverage, and help defense.
+     - Aggressive pursuit on runs and scrambles.
+     - They should not stand still — make them react to the play call and ball movement in real time.
+
+3. Formations & Play Variety:
+   - Add multiple offensive and defensive formations (e.g., Spread, I-Formation, Pistol, 4-3, Nickel, Dime, etc.).
+   - Allow better play selection based on formation.
+   - Improve route running so WRs/TEs actually follow the chosen play's routes properly.
+
+4. Player Tendencies (NBA 2K Style):
+   - Give every player unique tendencies (e.g., "Aggressive Tackler", "Deep Threat", "Pass Blocker", "Speedster", "Clutch Performer", etc.).
+   - These tendencies affect AI behavior and player performance in specific situations.
+   - Store tendencies on each player object.
+
+5. Player Visual & Physical Customization:
+   - Each player should have:
+     - Different height and weight (affects speed, strength, jumping, etc.)
+     - Different skin tones
+     - Different hairstyles
+     - Different face models / features
+     - Different body types (slim, muscular, stocky, etc.)
+   - Apply these visuals in roster views, gameplay, and career mode.
+   - Make sure it works for generated high school / college players too.
+
+6. General AI & Gameplay Polish:
+   - Make CPU QB throws smarter and more accurate (reduce bad overthrows).
+   - Improve overall offensive and defensive decision making.
+   - Ensure passing is precise — ball goes exactly where the release circle/target is.
+   - All changes apply to Play Now, Franchise, and Playoff modes. Career Mode stays player-locked only.
+
+Make the game feel much more realistic, skill-based, and visually diverse. Focus heavily on fixing the magical catch issue and making the secondary actually play football.

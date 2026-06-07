@@ -1,0 +1,24 @@
+We are upgrading our 2-D football game "Gridiron Blitz" to prioritize realistic, smooth, and fun physics-based gameplay over everything else (inspired by Legend Bowl and All-Pro Football 2K8). Fix the visual glitches, critical gameplay bugs, and implementation rules below without breaking existing engine modules. 
+
+CRITICAL SAFETY RULES:
+- DO NOT remove core engine loops, rendering structures, or state management frameworks.
+- Optimize code for performance to ensure ZERO crashes, null pointer errors, or infinite loops.
+- Support dual input: Keyboard/Mouse for PC and touch coordinates/virtual buttons for Mobile.
+
+### 1. CORE GAMEPLAY & PHYSICS OVERHAUL
+- PHYSICS-BASED TACKLING SYSTEM: Implement a dynamic wrap-up animation and momentum-based physics engine upon defender-to-ball-carrier contact. Eliminate instant touch-tackles. Defenders must angle their pursuit tracks dynamically based on the ball carrier's speed vector.
+- OFFENSIVE LINE BALL-ELIGIBILITY BUG: Fix the illegal receiver glitch immediately. Offensive linemen (Centers, Guards, Tackles) must be strictly flagged as ineligible receivers in the passing code. If the ball impacts an offensive lineman, it must result in an incomplete pass or an illegal touching penalty, preventing them from catching the ball and freezing player controls.
+- OFFENSIVE FORMATIONS GRID: Replace the cramped, clustered player layout on the right side of the field with distinct, structured offensive formations (e.g., Shotgun, Pro Set, I-Formation) featuring accurate vertical and horizontal spacing.
+- USER-CONTROLLED SNAP LOGIC: If the user is playing offense, disable automatic snapping. The ball must ONLY snap when the user clicks the "Snap" button or presses the SPACEBAR. Automatic snapping after 2-3 seconds should exclusively apply if the CPU is controlling the offense or during total simulation modes.
+
+### 2. VISUALS, HUD, AND ALIGNMENT CORRECTIONS
+- FIELD MARKINGS MARGINS: Re-align vertical yard lines so they lock symmetrically to their respective number markings (20, 30, 40, 50) on both sides of the 50-yard line. 
+- SCOREBOARD HUD CLEANUP: Lower the text position for team abbreviations ("BUF", "HOU") and the game clock inside the top header so they do not clip or cut off at the top border of the screen.
+- TEXT OVERLAP PROTECTION: Add distinct horizontal padding between separate string variables in the top status bar. Stop "HOU 0YDS" from overlapping the neighboring text parameters.
+- SPRITE STYLISTIC CONSISTENCY: Update the blue and white blocky player squares into detailed pixel-art characters that match the visual density, proportions, and style of the referee sprites.
+
+### 3. SMART QB AI AND PASSING MECHANICS
+- AI QB SCRUTINY: Upgrade the CPU Quarterback decision tree. The CPU QB must never throw directly into the defensive line or target areas devoid of eligible wide receivers or running backs. 
+- PASSING PRECISION AND CATCH RESOLUTION: Refine pass trajectory code. Reduce the random throwing inaccuracy offset down to zero on clean pockets, ensuring passes fly exactly where aimed. Increase the fundamental catch probability rate for open receivers, and adjust defensive interception logic to prevent unfair defensive superhuman reaches. Remove the intrusive "AI defense adjusting" text overlay from the gameplay screen.
+
+Provide clean, end-to-end updated code blocks for GameEngine.ts, HUD layout components, and control handler frameworks.

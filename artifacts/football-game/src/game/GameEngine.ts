@@ -5773,18 +5773,24 @@ private finishPlayoffGame(winner: NFLTeam) {
         ? Math.max(0, 280 - forwardDelta) * 0.55
         : -280; // massive penalty for throwing backward
       const repeatPenalty = (this._cpuLastTargetId === wr.id) ? 28 : 0;
-      // Penalize if a DL/DE is directly in the throwing lane (intercept risk)
+      // Penalize if a DL/DE/LB is directly in the throwing lane (intercept risk).
+      // DL penalty: −200 (near-certain deflection). LB in zone drops: −110 (risky throw).
       const throwDist = Math.hypot(wr.x - QB.x, wr.y - QB.y) || 1;
       const throwNx = (wr.x - QB.x) / throwDist;
       const throwNy = (wr.y - QB.y) / throwDist;
-      const laneDLPenalty = defs.some(d => {
+      let laneScore = 0;
+      for (const d of defs) {
         const dr = d.role as string;
-        if (dr !== 'DL' && dr !== 'DE' && dr !== 'DT') return false;
+        if (dr !== 'DL' && dr !== 'DE' && dr !== 'DT' && dr !== 'LB') continue;
         const dot = (d.x - QB.x) * throwNx + (d.y - QB.y) * throwNy;
-        if (dot < 10 || dot > throwDist - 10) return false;
+        if (dot < 10 || dot > throwDist - 10) continue;
         const projX = QB.x + dot * throwNx, projY = QB.y + dot * throwNy;
-        return Math.hypot(d.x - projX, d.y - projY) < 22;
-      }) ? -200 : 0;
+        const laneW = (dr === 'LB') ? 16 : 22;
+        if (Math.hypot(d.x - projX, d.y - projY) < laneW) {
+          laneScore += (dr === 'LB') ? -110 : -200;
+        }
+      }
+      const laneDLPenalty = Math.max(laneScore, -200);
       const score = (sep * 1.45) + depthBonus - repeatPenalty + laneDLPenalty;
 
       if (score > best.score) {
@@ -6049,9 +6055,15 @@ private finishPlayoffGame(winner: NFLTeam) {
     // Smart-targeted throws get a small accuracy bonus (15%) — locking on a
     // receiver tightens the cone vs raw cursor aim that requires precise wrist work.
     const targetingBonus = snapTo ? 0.85 : 1.0;
+    // Clean pocket bonus: no defender within 50px → QB throws tight spirals with
+    // significantly reduced inaccuracy. High-rated QBs are near-perfect on clean pockets.
+    const _nearestDefToQB = this.players
+      .filter(p => !p.isOffense && !p.isTackled)
+      .reduce((min, p) => Math.min(min, d2(p.x, p.y, QB.x, QB.y)), 999);
+    const _cleanPocketMult = _nearestDefToQB > 50 ? 0.30 : 1.0;
     // Old-school feel: forgiving base jitter (0.12 vs old 0.22).
     // Snap-targeted throws get an additional 15% bonus; perfect timing further tightens.
-    const baseJitter = (100 - tha) * 0.07 * timingAccMult * targetingBonus;
+    const baseJitter = (100 - tha) * 0.07 * timingAccMult * targetingBonus * _cleanPocketMult;
     void awr;
     const jx = rnd(-baseJitter, baseJitter);
     const jy = rnd(-baseJitter, baseJitter);
@@ -6128,6 +6140,29 @@ private finishPlayoffGame(winner: NFLTeam) {
     this.doPhysics(dt);
     this.doRoutes(dt);
     this.doAnimations(dt);
+    // ── MID-FLIGHT BAT: defender in the ball's actual flight path ──────────────
+    // Prevents ghost-ball passes where the ball visually flies through a defender.
+    // Only fires after the first 0.15s of flight (not at point of release) and
+    // only when ball is at arm-reach height (z < 24). Causes a bat-down completion.
+    if (!this.ball.landed && s.phaseTimer > 0.15 && this.ball.z < 24 &&
+        this.ball.z > 3 && s.activePassState?.cause === 'pending') {
+      const _midFlight = this.players.find(
+        p => !p.isOffense && !p.isTackled &&
+             (p.role === 'CB' || p.role === 'S' || p.role === 'LB' || p.role === 'DL') &&
+             d2(p.x, p.y, this.ball.x, this.ball.y) < 18
+      );
+      if (_midFlight) {
+        // Bat probability scales with role: CBs/S are most athletic in the air
+        const _batP = _midFlight.role === 'CB' ? 0.45
+                    : _midFlight.role === 'S'  ? 0.38
+                    : _midFlight.role === 'LB' ? 0.22
+                    : 0.30; // DL
+        if (Math.random() < _batP) {
+          this._resolveIncompletePass("Pass Batted Down", 'batted');
+          return;
+        }
+      }
+    }
     if (this.ball.landed) {
       // ── Interception-at-landing: defender is right at the landing spot ──
       // Check BEFORE the receiver catch to prevent "magical catch" where a
@@ -6263,8 +6298,10 @@ private finishPlayoffGame(winner: NFLTeam) {
                              bestRec.ratings?.arch === "Route Technician") ? 0.08 : 0;
           catchProb = clamp(0.62 + (cat - 70) / 110 + awrBonus + archBonus, 0.32, 0.94);
         } else {
-          // Clean catch: rating-scaled reliability
-          catchProb = clamp(0.90 + (cat - 70) / 100, 0.68, 0.99);
+          // Clean catch: rating-scaled reliability. Bumped base from 0.90→0.93
+          // so wide-open receivers are reliably trusted — the "randomly drops a
+          // clean ball" complaint is almost always a low cat-rating receiver.
+          catchProb = clamp(0.93 + (cat - 70) / 100, 0.70, 0.99);
         }
         // SMFE Phase D — sideline penalty (toe-tap territory): -8% across the board
         if (isSideline) catchProb = clamp(catchProb - 0.08, 0.05, 0.97);
@@ -7774,24 +7811,38 @@ private finishPlayoffGame(winner: NFLTeam) {
           }
           this.moveToward(p, ip.x, ip.y + yOff, pursuitSpd, dt);
         } else {
-          // No carrier yet — drop to hook/curl zones (~7 yards downfield).
-          // Anchor on LOS, not QB position, so LBs actually drop into the
-          // intermediate zone rather than clustering behind the line of scrimmage.
           const losX = PF_X0 + this.state.snapFieldPosition * YARD;
-          const zoneX = losX + 70;          // ~6–7 yds downfield of LOS
-          // Spread the two LBs wide enough to bracket the hash marks
-          const zoneY = p.y < FH / 2 ? FH * 0.28 : FH * 0.72;
-          // Drift toward any WR entering the hook zone — robber reads
-          const hookThreat = this.players.find(
-            q => q.isOffense && !q.isTackled &&
-              (q.role === "WR" || q.role === "TE") && q.routeActive &&
-              Math.abs(q.x - zoneX) < 55 &&
-              Math.abs(q.y - zoneY) < FH * 0.20,
-          );
-          if (hookThreat) {
-            this.moveToward(p, hookThreat.x, hookThreat.y, spd * 0.62, dt);
+          if (ballInAir) {
+            // Ball is in the air — LBs react to the throw.
+            // If the landing zone is shallow (within ~15 yds of LOS) the LB
+            // can realistically get there; deep throws are out of their range.
+            const [lx, ly] = this.landingZone();
+            const landDepth = lx - losX;
+            if (landDepth < YARD * 16) {
+              // Shallow or intermediate throw — converge on landing zone
+              this.moveToward(p, lx, ly, spd * 0.80, dt);
+            } else {
+              // Deep throw — drift toward QB depth to stay disciplined
+              this.moveToward(p, losX + 65, p.y, spd * 0.30, dt);
+            }
           } else {
-            this.moveToward(p, zoneX, zoneY, spd * 0.50, dt);
+            // No carrier, QB dropping back — hook/curl zone coverage.
+            // Anchor on LOS so LBs actually drop into the intermediate zone
+            // rather than clustering behind the line of scrimmage.
+            const zoneX = losX + 70;
+            const zoneY = p.y < FH / 2 ? FH * 0.28 : FH * 0.72;
+            // Drift toward any WR entering the hook zone — robber reads
+            const hookThreat = this.players.find(
+              q => q.isOffense && !q.isTackled &&
+                (q.role === "WR" || q.role === "TE") && q.routeActive &&
+                Math.abs(q.x - zoneX) < 55 &&
+                Math.abs(q.y - zoneY) < FH * 0.20,
+            );
+            if (hookThreat) {
+              this.moveToward(p, hookThreat.x, hookThreat.y, spd * 0.62, dt);
+            } else {
+              this.moveToward(p, zoneX, zoneY, spd * 0.50, dt);
+            }
           }
         }
       } else if (p.role === "CB") {
