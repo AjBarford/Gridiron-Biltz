@@ -964,6 +964,8 @@ export class GameEngine {
             "career_results",
             "franchise_contract",
             "career_fa",
+            "career_roster_view",
+            "career_depth_chart",
           ].includes(this.state.phase)
         )
           this.togglePause();
@@ -1180,6 +1182,8 @@ export class GameEngine {
           "simulate_until_on_field",
           "franchise_contract",
           "career_fa",
+          "career_roster_view",
+          "career_depth_chart",
         ].includes(ph)
       ) {
         this.togglePause();
@@ -1424,6 +1428,8 @@ export class GameEngine {
     if (ph === "career_results")      { this.checkCareerResultsClick(x, y); return; }
     if (ph === "franchise_contract")  { this.checkFranchiseContractClick(x, y); return; }
     if (ph === "career_fa")           { this.checkCareerFAClick(x, y); return; }
+    if (ph === "career_roster_view")  { this.checkCareerRosterViewClick(x, y); return; }
+    if (ph === "career_depth_chart")  { this.checkCareerDepthChartClick(x, y); return; }
     if (ph === "highlight_reel")      { this.checkHighlightReelClick(x, y); return; }
     if (ph === "franchise_results") { this.checkFranchiseResultsClick(x, y); return; }
     if (ph === "franchise_standings" || ph === "franchise_schedule" ||
@@ -2899,8 +2905,10 @@ export class GameEngine {
       case "career_home":
       case "career_shop":
       case "career_relationships":
+      case "career_roster_view":
+      case "career_depth_chart":
         this.menuAnimT += dt;
-        if (this.keysJP.has("Escape")) this.state.phase = "main_menu";
+        if (this.keysJP.has("Escape")) this.state.phase = "career_home";
         break;
       case "career_upgrade":
         this.menuAnimT += dt;
@@ -9304,7 +9312,7 @@ private finishPlayoffGame(winner: NFLTeam) {
       'main_menu', 'play_now_sub', 'team_select',
       'favorite_team', 'tutorial', 'guest_warning',
       'sliders', 'player_customize',
-      'career_hub', 'career_slot_menu', 'career_create', 'career_home', 'career_shop',
+      'career_hub', 'career_slot_menu', 'career_create', 'career_home', 'career_shop', 'career_roster_view', 'career_depth_chart',
       'player_profile', 'practice_setup', 'practice_eval', 'minigames_menu',
       'coming_soon', 'customization_hub', 'customization_player_editor', 'customization_team_editor',
       'franchise_hub', 'franchise_standings', 'franchise_schedule',
@@ -9544,6 +9552,8 @@ private finishPlayoffGame(winner: NFLTeam) {
     else if (ph === "career_results")      this.rCareerResults();
     else if (ph === "franchise_contract")  this.rFranchiseContract();
     else if (ph === "career_fa")           this.rCareerFA();
+    else if (ph === "career_roster_view")  this.rCareerRosterView();
+    else if (ph === "career_depth_chart")  this.rCareerDepthChartView();
     // playoff_bracket renders in the early-return block above (own background)
     else if (ph === "live" || ph === "ball_in_air") { this.rLiveHint(); this.rCatchWindow(); }
     else if (ph === "pause") this.rPause();
@@ -26771,13 +26781,27 @@ private finishPlayoffGame(winner: NFLTeam) {
       bX += b.w + 12;
     });
 
-    // FREE AGENCY button (BLF only, second row below main buttons)
+    // ── Secondary action row (always visible) ──────────────────────────────
+    const row2Y = btnY2 + 52, row2H = 34;
+    const row2Btns = [
+      { label: "📋  ROSTER",      bg: "rgba(40,100,160,0.30)", fg: "#88ccff", stroke: "rgba(80,160,255,0.5)", x: 14,  w: 140 },
+      { label: "📊  DEPTH CHART", bg: "rgba(60,140,80,0.28)",  fg: "#88ffbb", stroke: "rgba(80,220,130,0.5)", x: 162, w: 155 },
+    ];
+    row2Btns.forEach(b => {
+      ctx.fillStyle = b.bg; ctx.beginPath(); ctx.roundRect(b.x, row2Y, b.w, row2H, 6); ctx.fill();
+      ctx.strokeStyle = b.stroke; ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = b.fg; ctx.font = 'bold 11px "Arial Black"'; ctx.textAlign = "center";
+      ctx.fillText(b.label, b.x + b.w / 2, row2Y + 22);
+    });
+    ctx.textAlign = "left";
+
+    // FREE AGENCY button (BLF only)
     if (career.level !== 'High School' && career.level !== 'College') {
-      const faX = 14, faY = btnY2 + 56, faW = 160, faH = 34;
+      const faX = 325, faY = row2Y, faW = 160, faH = row2H;
       ctx.fillStyle = "rgba(80,160,100,0.25)";
-      ctx.beginPath(); ctx.roundRect(faX, faY, faW, faH, 8); ctx.fill();
-      ctx.strokeStyle = "rgba(100,220,130,0.5)"; ctx.lineWidth = 1.5; ctx.stroke();
-      ctx.fillStyle = "#7ef0a0"; ctx.font = 'bold 12px "Arial Black"'; ctx.textAlign = "center";
+      ctx.beginPath(); ctx.roundRect(faX, faY, faW, faH, 6); ctx.fill();
+      ctx.strokeStyle = "rgba(100,220,130,0.5)"; ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = "#7ef0a0"; ctx.font = 'bold 11px "Arial Black"'; ctx.textAlign = "center";
       ctx.fillText("🤝  FREE AGENCY", faX + faW / 2, faY + 22);
       ctx.textAlign = "left";
     }
@@ -26786,7 +26810,7 @@ private finishPlayoffGame(winner: NFLTeam) {
     if ((career.practiceCount ?? 0) > 0) {
       ctx.fillStyle = 'rgba(68,255,136,0.18)';
       ctx.font = '9px Arial'; ctx.textAlign = 'left';
-      ctx.fillText(`${career.practiceCount} session${career.practiceCount === 1 ? '' : 's'} completed`, 14 + 220 + 12, btnY2 + 56);
+      ctx.fillText(`${career.practiceCount} session${career.practiceCount === 1 ? '' : 's'} completed`, 500, row2Y + 22);
     }
 
     // ── Career Season History table ──────────────────────────────────────────
@@ -27165,6 +27189,286 @@ private finishPlayoffGame(winner: NFLTeam) {
         this.state.phase = "career_home";
       }
     });
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════
+  //  CAREER ROSTER VIEW — career_roster_view
+  //  Read-only team roster for any level (HS/College/Pro).
+  //  BLF teams pull from ROSTER_DB_2026; HS/College show a synthetic list.
+  // ═══════════════════════════════════════════════════════════════════════
+
+  private rCareerRosterView() {
+    const ctx = this.ctx, s = this.state;
+    const career = s.activeCareer;
+    if (!career) { s.phase = 'career_home'; return; }
+
+    const synTeam = (career.level === 'High School' || career.level === 'College')
+      ? this._careerSyntheticTeam(career) : null;
+    const nflTeam = synTeam ? null : TEAMS.find(t => t.abbr === career.teamAbbr);
+    const primary   = synTeam?.primary   ?? nflTeam?.primary   ?? '#1a3a6a';
+    const secondary = synTeam?.secondary ?? nflTeam?.secondary ?? '#d4af37';
+    const textClr   = '#ffffff';
+    const teamLabel = synTeam
+      ? `${career.teamCity} ${career.teamName}`
+      : `${nflTeam?.city ?? ''} ${nflTeam?.name ?? ''}`;
+
+    // Background
+    const bg = ctx.createLinearGradient(0, 0, 0, CH);
+    bg.addColorStop(0, '#060c18'); bg.addColorStop(1, '#0a1422');
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, CW, CH);
+
+    // Header band
+    ctx.fillStyle = primary; ctx.fillRect(0, 0, CW, 52);
+    ctx.fillStyle = secondary; ctx.fillRect(0, 48, CW, 4);
+    ctx.fillStyle = textClr; ctx.font = 'bold 18px "Arial Black"'; ctx.textAlign = 'center';
+    ctx.fillText(`${teamLabel.toUpperCase()}  —  ROSTER`, CW / 2, 32);
+    ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.font = '10px Arial';
+    ctx.fillText(`${career.level}  ·  Season ${career.season}`, CW / 2, 46);
+
+    // BACK button
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.beginPath(); ctx.roundRect(10, 12, 72, 26, 4); ctx.fill();
+    ctx.fillStyle = textClr; ctx.font = 'bold 11px Arial'; ctx.textAlign = 'left';
+    ctx.fillText('◄ BACK', 22, 29);
+
+    // Column headers
+    const HDR_Y = 58;
+    ctx.fillStyle = 'rgba(255,255,255,0.06)'; ctx.fillRect(0, HDR_Y, CW, 20);
+    ctx.fillStyle = 'rgba(255,255,255,0.42)'; ctx.font = 'bold 9px Arial'; ctx.textAlign = 'left';
+    const colX = [14, 46, 100, 210, 490, 600, 700, 800];
+    ['#', 'POS', 'NAME', 'ARCHETYPE', 'SPD', 'AWR', 'OVR', 'STATUS'].forEach((h, i) => {
+      ctx.fillText(h, colX[i]!, HDR_Y + 14);
+    });
+    ctx.fillStyle = 'rgba(255,255,255,0.15)'; ctx.fillRect(0, HDR_Y + 20, CW, 1);
+
+    // Get players
+    const rosterDB = (synTeam ? null : ROSTER_DB_2026[career.teamAbbr]);
+    const allPlayers: Array<{ num: number; name: string; pos: string; ovr: number; arch?: string; spd?: number; awr?: number; isCareer?: boolean }> = [];
+
+    if (rosterDB) {
+      // BLF — real roster
+      for (const p of rosterDB.players) {
+        allPlayers.push({ num: p.num, name: p.name, pos: p.pos, ovr: p.ovr, arch: p.arch, spd: p.spd, awr: p.awr });
+      }
+    } else {
+      // HS / College — career player + note about synthetic teammates
+      allPlayers.push({
+        num: 1, name: career.playerName, pos: career.position,
+        ovr: career.ovr, arch: career.archetype,
+        spd: career.attributes.spd, awr: career.attributes.awr,
+        isCareer: true,
+      });
+    }
+
+    // Group by position order
+    const POS_ORDER = ['QB','RB','WR','TE','OL','LT','LG','C','RG','RT','DL','LE','RE','DT','LB','MLB','OLB','CB','FS','SS','S','K','P'];
+    allPlayers.sort((a, b) => {
+      const ai = POS_ORDER.indexOf(a.pos), bi = POS_ORDER.indexOf(b.pos);
+      if (ai !== bi) return (ai < 0 ? 999 : ai) - (bi < 0 ? 999 : bi);
+      return b.ovr - a.ovr;
+    });
+
+    const ROW_H = 18, START_Y = HDR_Y + 22;
+    const maxRows = Math.floor((CH - START_Y - 20) / ROW_H);
+
+    allPlayers.slice(0, maxRows).forEach((p, i) => {
+      const ry = START_Y + i * ROW_H;
+      const isCareerPlayer = p.isCareer || p.name === career.playerName;
+      const isStarter = i === 0 || isCareerPlayer;
+
+      // Row background
+      ctx.fillStyle = isCareerPlayer
+        ? primary + '44'
+        : (i % 2 === 0 ? 'rgba(255,255,255,0.03)' : 'transparent');
+      ctx.fillRect(0, ry, CW, ROW_H);
+
+      if (isCareerPlayer) {
+        ctx.strokeStyle = secondary + '88'; ctx.lineWidth = 1;
+        ctx.strokeRect(0, ry, CW, ROW_H);
+      }
+
+      // Data
+      const ovrClr = p.ovr >= 88 ? '#00ffaa' : p.ovr >= 76 ? '#ffdd33' : p.ovr >= 60 ? '#cccccc' : '#888888';
+      ctx.fillStyle = isCareerPlayer ? secondary : '#ffffff';
+      ctx.font = isCareerPlayer ? 'bold 10px Arial' : '10px Arial';
+      ctx.textAlign = 'left';
+      ctx.fillText(String(p.num), colX[0]!, ry + 13);
+      ctx.fillText(p.pos, colX[1]!, ry + 13);
+      ctx.fillText(p.name.slice(0, 22), colX[2]!, ry + 13);
+      ctx.fillStyle = isCareerPlayer ? '#ffee88' : 'rgba(255,255,255,0.5)';
+      ctx.font = '9px Arial';
+      ctx.fillText((p.arch ?? '').slice(0, 18), colX[3]!, ry + 13);
+      ctx.fillStyle = isCareerPlayer ? '#88ffcc' : 'rgba(255,255,255,0.7)';
+      ctx.font = '10px Arial';
+      ctx.fillText(String(p.spd ?? '—'), colX[4]!, ry + 13);
+      ctx.fillText(String(p.awr ?? '—'), colX[5]!, ry + 13);
+      ctx.fillStyle = isCareerPlayer ? '#ffd700' : ovrClr;
+      ctx.font = 'bold 10px Arial';
+      ctx.fillText(String(p.ovr), colX[6]!, ry + 13);
+      if (isCareerPlayer) {
+        ctx.fillStyle = secondary; ctx.font = 'bold 8px Arial';
+        ctx.fillText('★ YOU', colX[7]!, ry + 13);
+      } else if (isStarter) {
+        ctx.fillStyle = '#00ff88'; ctx.font = '8px Arial';
+        ctx.fillText('STARTER', colX[7]!, ry + 13);
+      }
+    });
+
+    if (!rosterDB) {
+      // HS/College note
+      const noteY = START_Y + ROW_H + 16;
+      ctx.fillStyle = 'rgba(255,255,255,0.06)';
+      ctx.beginPath(); ctx.roundRect(14, noteY, CW - 28, 60, 8); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.10)'; ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,0.40)'; ctx.font = 'italic 11px Arial'; ctx.textAlign = 'center';
+      ctx.fillText('Teammates are procedurally generated each game at this level.', CW / 2, noteY + 22);
+      ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.font = '10px Arial';
+      ctx.fillText(`Ratings scale with career level progression. You are the star of the team.`, CW / 2, noteY + 40);
+      ctx.fillText(`Earn enough XP to advance to College → Big League Football and join a real roster.`, CW / 2, noteY + 56);
+    }
+
+    ctx.fillStyle = 'rgba(255,255,255,0.20)'; ctx.font = '10px Arial'; ctx.textAlign = 'center';
+    ctx.fillText('Tap BACK or press ESC to return', CW / 2, CH - 10);
+  }
+
+  private checkCareerRosterViewClick(mx: number, my: number) {
+    if (mx > 10 && mx < 82 && my > 12 && my < 38) {
+      this.state.phase = 'career_home';
+    }
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════
+  //  CAREER DEPTH CHART VIEW — career_depth_chart
+  //  Read-only depth chart for the career team.
+  //  BLF: uses ROSTER_DB_2026. HS/College: shows career player as starter
+  //  with "GENERATED" labels for other slots.
+  // ═══════════════════════════════════════════════════════════════════════
+
+  private rCareerDepthChartView() {
+    const ctx = this.ctx, s = this.state;
+    const career = s.activeCareer;
+    if (!career) { s.phase = 'career_home'; return; }
+
+    const synTeam = (career.level === 'High School' || career.level === 'College')
+      ? this._careerSyntheticTeam(career) : null;
+    const nflTeam = synTeam ? null : TEAMS.find(t => t.abbr === career.teamAbbr);
+    const primary   = synTeam?.primary   ?? nflTeam?.primary   ?? '#1a3a6a';
+    const secondary = synTeam?.secondary ?? nflTeam?.secondary ?? '#d4af37';
+    const teamLabel = synTeam
+      ? `${career.teamCity} ${career.teamName}`
+      : `${nflTeam?.city ?? ''} ${nflTeam?.name ?? ''}`;
+
+    const bg = ctx.createLinearGradient(0, 0, 0, CH);
+    bg.addColorStop(0, '#060c18'); bg.addColorStop(1, '#0a1422');
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, CW, CH);
+
+    // Header
+    ctx.fillStyle = primary; ctx.fillRect(0, 0, CW, 52);
+    ctx.fillStyle = secondary; ctx.fillRect(0, 48, CW, 4);
+    ctx.fillStyle = '#ffffff'; ctx.font = 'bold 18px "Arial Black"'; ctx.textAlign = 'center';
+    ctx.fillText(`${teamLabel.toUpperCase()}  —  DEPTH CHART`, CW / 2, 32);
+    ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.font = '10px Arial';
+    ctx.fillText(`${career.level}  ·  Season ${career.season}  ·  Read-only`, CW / 2, 46);
+
+    // BACK
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.beginPath(); ctx.roundRect(10, 12, 72, 26, 4); ctx.fill();
+    ctx.fillStyle = '#ffffff'; ctx.font = 'bold 11px Arial'; ctx.textAlign = 'left';
+    ctx.fillText('◄ BACK', 22, 29);
+
+    const rosterDB = (synTeam ? null : ROSTER_DB_2026[career.teamAbbr]);
+    const groups = [
+      { title: 'OFFENSE', color: '#00FFAA', positions: [
+        { pos:'QB',depth:3 }, { pos:'RB',depth:4 }, { pos:'WR',depth:5 }, { pos:'TE',depth:3 }, { pos:'OL',depth:5 }
+      ]},
+      { title: 'DEFENSE', color: '#FF6666', positions: [
+        { pos:'DL',depth:5 }, { pos:'LB',depth:4 }, { pos:'CB',depth:4 }, { pos:'S',depth:3 }
+      ]},
+      { title: 'SPECIAL TEAMS', color: '#66CCFF', positions: [
+        { pos:'K',depth:2 }, { pos:'P',depth:2 }
+      ]}
+    ];
+    const leftX = 48, colW = 460;
+    let y = 60;
+
+    ctx.textAlign = 'left';
+
+    for (const group of groups) {
+      ctx.fillStyle = group.color; ctx.font = 'bold 17px "Arial Black"';
+      ctx.fillText(group.title, leftX, y); y += 28;
+
+      for (const slot of group.positions) {
+        // Position strip
+        ctx.fillStyle = 'rgba(255,255,255,0.07)';
+        ctx.fillRect(leftX - 12, y - 5, colW + 24, 24);
+        ctx.fillStyle = '#fff'; ctx.font = 'bold 13px Arial';
+        ctx.fillText(slot.pos, leftX, y + 15);
+
+        if (rosterDB) {
+          // BLF: real depth order
+          const players = this._getDepthOrder(career.teamAbbr, slot.pos, rosterDB.players, slot.depth);
+          players.forEach((p, i) => {
+            const x = leftX + 88 + i * 168;
+            const isCareerPlayer = p.name === career.playerName;
+            const isStarter = i === 0;
+            ctx.fillStyle = isCareerPlayer
+              ? primary + '55'
+              : isStarter ? 'rgba(0,255,140,0.18)' : 'rgba(255,255,255,0.07)';
+            ctx.fillRect(x - 6, y - 3, 158, 22);
+            if (isCareerPlayer) {
+              ctx.strokeStyle = secondary; ctx.lineWidth = 1.5;
+              ctx.strokeRect(x - 6, y - 3, 158, 22);
+            }
+            // Slot marker
+            if (isStarter) { ctx.fillStyle = isCareerPlayer ? secondary : '#00FF88'; ctx.font = 'bold 10px Arial'; ctx.fillText('★', x - 2, y + 14); }
+            else { ctx.fillStyle = 'rgba(180,180,180,0.5)'; ctx.font = 'bold 9px Arial'; ctx.fillText(`${i+1}`, x + 1, y + 14); }
+            ctx.fillStyle = isCareerPlayer ? '#FFE566' : '#eeeeee'; ctx.font = '10px Arial';
+            ctx.fillText(`#${p.num} ${p.name}`, x + 18, y + 14);
+            const ovrClr = p.ovr >= 88 ? '#00ffaa' : p.ovr >= 76 ? '#ffdd33' : '#cccccc';
+            ctx.fillStyle = isCareerPlayer ? '#FFE566' : ovrClr; ctx.font = 'bold 11px Arial'; ctx.textAlign = 'right';
+            ctx.fillText(String(p.ovr), x + 150, y + 14);
+            ctx.textAlign = 'left';
+          });
+          for (let i = players.length; i < slot.depth; i++) {
+            const x = leftX + 88 + i * 168;
+            ctx.fillStyle = 'rgba(180,180,180,0.3)'; ctx.font = 'italic 9px Arial';
+            ctx.fillText('— OPEN —', x + 20, y + 13);
+          }
+        } else {
+          // HS/College: career player as starter, others "GENERATED"
+          const isCareerPos = slot.pos === career.position;
+          const numSlots = slot.depth;
+          for (let i = 0; i < numSlots; i++) {
+            const x = leftX + 88 + i * 168;
+            const showCareer = isCareerPos && i === 0;
+            ctx.fillStyle = showCareer ? primary + '44' : 'rgba(255,255,255,0.05)';
+            ctx.fillRect(x - 6, y - 3, 158, 22);
+            if (showCareer) {
+              ctx.strokeStyle = secondary; ctx.lineWidth = 1.5;
+              ctx.strokeRect(x - 6, y - 3, 158, 22);
+              ctx.fillStyle = secondary; ctx.font = 'bold 10px Arial';
+              ctx.fillText('★', x - 2, y + 14);
+              ctx.fillStyle = '#FFE566'; ctx.font = 'bold 10px Arial';
+              ctx.fillText(career.playerName.slice(0, 14), x + 18, y + 14);
+              ctx.fillStyle = '#ffd700'; ctx.font = 'bold 11px Arial'; ctx.textAlign = 'right';
+              ctx.fillText(String(career.ovr), x + 150, y + 14);
+              ctx.textAlign = 'left';
+            } else {
+              ctx.fillStyle = 'rgba(180,180,180,0.3)'; ctx.font = 'italic 9px Arial';
+              ctx.fillText(i === 0 ? '— STARTER —' : '— GENERATED —', x + 20, y + 13);
+            }
+          }
+        }
+        y += 30;
+      }
+      y += 16;
+    }
+  }
+
+  private checkCareerDepthChartClick(mx: number, my: number) {
+    if (mx > 10 && mx < 82 && my > 12 && my < 38) {
+      this.state.phase = 'career_home';
+    }
   }
 
   // ═══════════════════════════════════════════════════════════════════════
@@ -28933,9 +29237,19 @@ private finishPlayoffGame(winner: NFLTeam) {
       s.phase = "career_create";
       return;
     }
-    // FREE AGENCY (BLF only)
+    // ── Secondary row (row2Y = btnY2 + 52, h = 34) ─────────────────────────
+    const row2Y = btnY2 + 52;
+    // ROSTER button  (x=14, w=140)
+    if (mx > 14 && mx < 154 && my > row2Y && my < row2Y + 34) {
+      s.phase = "career_roster_view"; return;
+    }
+    // DEPTH CHART button  (x=162, w=155)
+    if (mx > 162 && mx < 317 && my > row2Y && my < row2Y + 34) {
+      s.phase = "career_depth_chart"; return;
+    }
+    // FREE AGENCY (BLF only, x=325, w=160)
     if (career.level !== 'High School' && career.level !== 'College') {
-      if (mx > 14 && mx < 174 && my > btnY2 + 56 && my < btnY2 + 90) {
+      if (mx > 325 && mx < 485 && my > row2Y && my < row2Y + 34) {
         s.phase = "career_fa"; return;
       }
     }

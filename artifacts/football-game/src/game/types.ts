@@ -375,6 +375,10 @@ export type GamePhase =
   // ── New Career phases ──
   /** Career free agency — spend coins to sign with a new BLF team. */
   | 'career_fa'
+  /** Read-only roster list for the career team (HS/College/Pro). */
+  | 'career_roster_view'
+  /** Read-only depth chart for the career team (HS/College/Pro). */
+  | 'career_depth_chart'
   // ── Scouting combine mini-game ──
   | 'combine_menu';
 
