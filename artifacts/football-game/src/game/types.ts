@@ -368,7 +368,15 @@ export type GamePhase =
   /** Depth-chart + role summary shown before the player enters a career game. */
   | 'career_pregame'
   /** Post-game career report: XP earned, trust delta, objectives, stats. */
-  | 'career_results';
+  | 'career_results'
+  // ── New Franchise phases ──
+  /** Contract negotiation screen — re-sign / cut / extend player contracts. */
+  | 'franchise_contract'
+  // ── New Career phases ──
+  /** Career free agency — spend coins to sign with a new BLF team. */
+  | 'career_fa'
+  // ── Scouting combine mini-game ──
+  | 'combine_menu';
 
 // ── Per-player stat line tracked across the whole game ──
 export interface PlayerStatLine {

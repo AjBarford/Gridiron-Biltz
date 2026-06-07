@@ -227,6 +227,10 @@ export interface FranchiseState {
   hallOfFame?: HallOfFameEntry[];
   /** Season-best stat records for each category. Updated after every sim game. */
   seasonRecords?: StatRecord[];
+  /** Fan engagement meter (0-100, starts 50). +3 on user wins, -2 on losses. */
+  fanEngagement?: number;
+  /** Draft picks owed in pending/future trades. */
+  draftPicksOwed?: DraftPickObligation[];
 }
 
 export interface CompletedTrade {
@@ -236,6 +240,15 @@ export interface CompletedTrade {
   playerPos: string;
   playerName: string;
   playerOvr: number;
+}
+
+/** A draft pick owed as part of a trade deal. */
+export interface DraftPickObligation {
+  fromAbbr: string;   // team giving the pick
+  toAbbr: string;     // team receiving the pick
+  round: 1 | 2 | 3;
+  season: number;
+  used?: boolean;
 }
 
 export interface TradeOffer {
@@ -1327,6 +1340,7 @@ export function createFranchise(userTeamIdx: number, season = 2026): FranchiseSt
     freeAgents: generateFreeAgents(),
     signings: {},
     defendingChampAbbr: PRIOR_CHAMPION_2025_ABBR,
+    fanEngagement: 50,
   };
 }
 
@@ -1796,6 +1810,63 @@ export function makePick(fr: FranchiseState, dc: DraftClass, prospect: Prospect,
   fr.signings[abbr].push(rated);
   dc.pickIdx += 1;
   if (dc.pickIdx >= dc.draftOrder.length) dc.completed = true;
+}
+
+/** Apply per-season aging to all NFL rosters.
+ *  OVR peaks around age 27, then declines steadily.
+ *  Call once per franchise season rollover (`advanceToNewSeason`). */
+export function ageRostersForNewSeason(): void {
+  for (const abbr of Object.keys(ROSTER_DB_2026)) {
+    const db = ROSTER_DB_2026[abbr];
+    if (!db) continue;
+    const toRetire: number[] = [];
+    db.players.forEach((p, idx) => {
+      if (!p.age) return;
+      p.age += 1;
+      const a = p.age;
+      if (a <= 24) {
+        // Still developing — possible +1-2 OVR
+        p.ovr = Math.min(99, p.ovr + (Math.random() < 0.55 ? 1 : 0) + (Math.random() < 0.25 ? 1 : 0));
+      } else if (a <= 27) {
+        // Prime years — slight upside
+        if (Math.random() < 0.25) p.ovr = Math.min(99, p.ovr + 1);
+      } else if (a <= 30) {
+        // Post-prime plateau — mild decline risk
+        p.ovr = Math.max(60, p.ovr - (Math.random() < 0.45 ? 1 : 0));
+      } else if (a <= 34) {
+        // Early decline ~1pt/yr average
+        p.ovr = Math.max(55, p.ovr - 1 - (Math.random() < 0.35 ? 1 : 0));
+      } else {
+        // Steep decline ~2-3pt/yr
+        p.ovr = Math.max(50, p.ovr - 2 - (Math.random() < 0.45 ? 1 : 0));
+        // Retirement eligibility: 38+ with OVR < 72
+        if (a >= 38 && p.ovr < 72 && Math.random() < 0.70) toRetire.push(idx);
+      }
+    });
+    // Remove retirees (highest index first to preserve positions)
+    for (const idx of [...toRetire].sort((a, b) => b - a)) {
+      db.players.splice(idx, 1);
+    }
+  }
+}
+
+/** Roll the franchise into a fresh new season: age rosters, reset schedule,
+ *  increment season counter, clear per-season data. */
+export function advanceToNewSeason(fr: FranchiseState): void {
+  fr.season += 1;
+  fr.week = 1;
+  fr.champion = null;
+  fr.runnerUp = null;
+  fr.seasonStats = {};
+  fr.signings = {};
+  fr.freeAgents = generateFreeAgents(fr.season);
+  fr.schedule = generateSchedule();
+  fr.playoffs = [];
+  fr.feed = [`Season ${fr.season} is underway — good luck, Coach!`];
+  fr.draftClass = undefined;
+  // Fan engagement regresses slightly to 50 each off-season
+  fr.fanEngagement = Math.round(((fr.fanEngagement ?? 50) * 0.80) + 50 * 0.20);
+  ageRostersForNewSeason();
 }
 
 /** Returns the team currently on the clock, or null when draft is over. */
