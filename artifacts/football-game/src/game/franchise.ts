@@ -70,6 +70,13 @@ export interface SeasonStat {
   tfl?: number; pbu?: number; ff?: number;
 }
 
+/** One season's stat line stored in history (includes which season + team). */
+export interface SeasonStatEntry {
+  season: number;
+  abbr: string;
+  stat: SeasonStat;
+}
+
 export function emptyStat(): SeasonStat {
   return { games: 0, passYds: 0, passTD: 0, passInt: 0, rushYds: 0, rushTD: 0,
     rec: 0, recYds: 0, recTD: 0, sacks: 0, ints: 0, tackles: 0, fgMade: 0, fgAtt: 0 };
@@ -164,6 +171,9 @@ export interface FranchiseState {
   feed: string[];
   /** Per-player season-cumulative stats. Key = `${abbr}|${num}|${pos}`. */
   seasonStats: Record<string, SeasonStat>;
+  /** Historical stat archive — one SeasonStatEntry per completed season per player.
+   *  Key = playerKey (`${abbr}|${num}|${pos}`), value = array newest-first after sort. */
+  seasonStatHistory?: Record<string, SeasonStatEntry[]>;
   /** Free-agent market for the current season. */
   freeAgents: FreeAgent[];
   /** Per-team list of FAs the user (or CPU) has signed this season.
@@ -507,23 +517,42 @@ export function creditOffense(
     rushMult = rBias * iqMult;
   }
 
-  // Base volume (tuned for realistic season totals)
-  const basePass = (130 + scored * 4.2 + opp * 1.3 + rnd(-40, 50)) * passMult;
-  const baseRush = (55  + scored * 2.4 + rnd(-25, 35)) * rushMult;
+  // Base volume — tuned for realistic NFL season totals:
+  //   QB: avg starter 3200-4200 yds/season, top QBs 4500-5200
+  //   RB: avg starter 700-1100 yds/season, elite backs 1200-1700
+  const basePass = (100 + scored * 3.5 + opp * 0.9 + rnd(-30, 40)) * passMult;
+  const baseRush = (42  + scored * 1.8 + rnd(-20, 28)) * rushMult;
+
+  // ── Shared TD Budget — prevents the over-inflation bug where each position
+  //    independently generates TDs, inflating season totals by 2-3× reality.
+  //    NFL avg: ~1 TD per 7 pts scored, ~62% pass / 38% rush historical split.
+  const tdBudget   = Math.max(0, Math.round(scored / 7.5 + (Math.random() < 0.5 ? 0.4 : -0.4)));
+  const rushTDBudg = Math.max(0, Math.min(tdBudget, Math.round(tdBudget * 0.38 + (Math.random() - 0.5) * 0.6)));
+  const passTDBudg = Math.max(0, tdBudget - rushTDBudg);
+  // TE gets ~25% of receiving TDs when targeted; WRs split the rest by slot role
+  const teTDBudg   = passTDBudg > 0 && Math.random() < 0.28 ? 1 : 0;
+  const wrTDBudg   = Math.max(0, passTDBudg - teTDBudg);
+  const wrTDBySlot = [
+    Math.round(wrTDBudg * 0.55),
+    Math.round(wrTDBudg * 0.30),
+    Math.max(0, wrTDBudg - Math.round(wrTDBudg * 0.55) - Math.round(wrTDBudg * 0.30)),
+  ];
 
   // ====================== QB ======================
   if (qb) {
     const rm = ratingMult(qb.ovr);
     const gs = gameScriptMult();
 
-    const rawPass = Math.max(40, basePass * rm * gs);
-    const rawTD   = Math.max(0, (scored / 11) * rm * gs + rnd(-0.6, 1.2));
-    const rawInt  = ri(0, 2) + (gs < 0.85 ? 1 : 0); // worse on off days
+    const rawPass = Math.max(35, basePass * rm * gs);
+    // Football IQ: high-AWR QBs throw fewer picks (smarter game management)
+    const awr      = (qb as any).awr ?? 72;
+    const intBase  = ri(0, 1) + (gs < 0.85 ? 1 : 0);
+    const rawInt   = Math.max(0, Math.round(intBase * (1.40 - awr / 100)));
 
     addStat(fr, abbr, qb, {
       games: 1,
       passYds: capAdd(getCurrentStat(fr, abbr, qb).passYds, Math.round(rawPass), PG_CAP.passYds, SEASON_CAP.passYds),
-      passTD:  capAdd(getCurrentStat(fr, abbr, qb).passTD,  Math.round(rawTD),   PG_CAP.passTD,  SEASON_CAP.passTD),
+      passTD:  capAdd(getCurrentStat(fr, abbr, qb).passTD,  passTDBudg,          PG_CAP.passTD,  SEASON_CAP.passTD),
       passInt: capAdd(getCurrentStat(fr, abbr, qb).passInt, rawInt,              PG_CAP.passInt, SEASON_CAP.passInt),
     });
   }
@@ -533,32 +562,30 @@ export function creditOffense(
     const rm = ratingMult(rb.ovr);
     const gs = gameScriptMult();
 
-    const rawRush = Math.max(15, baseRush * rm * gs);
-    const rawTD   = Math.max(0, (scored / 24) * rm * gs + rnd(-0.4, 0.8));
+    const rawRush = Math.max(10, baseRush * rm * gs);
 
     addStat(fr, abbr, rb, {
       games: 1,
       rushYds: capAdd(getCurrentStat(fr, abbr, rb).rushYds, Math.round(rawRush), PG_CAP.rushYds, SEASON_CAP.rushYds),
-      rushTD:  capAdd(getCurrentStat(fr, abbr, rb).rushTD,  Math.round(rawTD),   PG_CAP.rushTD,  SEASON_CAP.rushTD),
+      rushTD:  capAdd(getCurrentStat(fr, abbr, rb).rushTD,  rushTDBudg,          PG_CAP.rushTD,  SEASON_CAP.rushTD),
     });
   }
 
   // ====================== WRs ======================
-  const wrSplits = [0.45, 0.28, 0.15]; // Primary / Secondary / Slot-ish
+  const wrSplits = [0.44, 0.27, 0.14]; // Primary WR1 / Secondary WR2 / Slot WR3
   for (let i = 0; i < wrs.length && i < 3; i++) {
     const wr = wrs[i]!;
     const rm = ratingMult(wr.ovr);
     const gs = gameScriptMult();
 
-    const rawRecYds = Math.max(8, basePass * wrSplits[i]! * rm * gs);
+    const rawRecYds = Math.max(6, basePass * wrSplits[i]! * rm * gs);
     const rawRec    = Math.max(0, Math.round(rawRecYds / 14) + ri(-1, 2));
-    const rawTD     = Math.max(0, (scored / 28) * rm * gs + rnd(-0.4, 0.7));
 
     addStat(fr, abbr, wr, {
       games: 1,
-      rec:    capAdd(getCurrentStat(fr, abbr, wr).rec,    rawRec,            PG_CAP.rec,   400),
+      rec:    capAdd(getCurrentStat(fr, abbr, wr).rec,    rawRec,                PG_CAP.rec,   400),
       recYds: capAdd(getCurrentStat(fr, abbr, wr).recYds, Math.round(rawRecYds), PG_CAP.recYds, SEASON_CAP.recYds),
-      recTD:  capAdd(getCurrentStat(fr, abbr, wr).recTD,  Math.round(rawTD),     PG_CAP.recTD,  SEASON_CAP.recTD),
+      recTD:  capAdd(getCurrentStat(fr, abbr, wr).recTD,  wrTDBySlot[i] ?? 0,   PG_CAP.recTD,  SEASON_CAP.recTD),
     });
   }
 
@@ -567,15 +594,14 @@ export function creditOffense(
     const rm = ratingMult(te.ovr);
     const gs = gameScriptMult();
 
-    const rawRecYds = Math.max(5, basePass * 0.16 * rm * gs);
+    const rawRecYds = Math.max(4, basePass * 0.14 * rm * gs);
     const rawRec    = ri(2, 5);
-    const rawTD     = ri(0, 1);
 
     addStat(fr, abbr, te, {
       games: 1,
-      rec:    capAdd(getCurrentStat(fr, abbr, te).rec,    rawRec,            PG_CAP.rec,   220),
+      rec:    capAdd(getCurrentStat(fr, abbr, te).rec,    rawRec,                PG_CAP.rec,   220),
       recYds: capAdd(getCurrentStat(fr, abbr, te).recYds, Math.round(rawRecYds), PG_CAP.recYds, 1600),
-      recTD:  capAdd(getCurrentStat(fr, abbr, te).recTD,  rawTD,             PG_CAP.recTD, 14),
+      recTD:  capAdd(getCurrentStat(fr, abbr, te).recTD,  teTDBudg,              PG_CAP.recTD, 14),
     });
   }
 }
@@ -1001,15 +1027,30 @@ export function updateSeasonRecords(fr: FranchiseState): void {
 /** Simulate a single game. Pure function (uses Math.random internally).
  *  Returns realistic scores in the 7-42 typical NFL range. */
 export function simGame(homeIdx: number, awayIdx: number, fr?: FranchiseState | null): { homeScore: number; awayScore: number } {
+  const homeAbbr = TEAMS[homeIdx]?.abbr;
+  const awayAbbr = TEAMS[awayIdx]?.abbr;
+
   const homeR = teamRating(homeIdx, fr) + 2.5; // home-field bump (~2.5 pts)
   const awayR = teamRating(awayIdx, fr);
   const diff = homeR - awayR;              // typically -25..+25
   // Base expected points around 22 each, modulated by rating diff
   const baseHome = 22 + diff * 0.45;
   const baseAway = 22 - diff * 0.45;
-  // RNG: big spread for upsets (±13)
-  const homeScore = Math.max(0, Math.round(baseHome + (Math.random() - 0.5) * 26));
-  const awayScore = Math.max(0, Math.round(baseAway + (Math.random() - 0.5) * 26));
+
+  // ── Football IQ — QB Awareness drives game management quality ────────────
+  // High AWR → more consistent scoring, better late-game decisions, fewer 3-and-outs.
+  // Scale: AWR 50 → 0.93× scoring + more variance; AWR 99 → 1.06× + tighter variance.
+  const homeQBraw = homeAbbr ? getStarter(homeAbbr, 'QB', new Set()) : null;
+  const awayQBraw = awayAbbr ? getStarter(awayAbbr, 'QB', new Set()) : null;
+  const homeAWR   = (homeQBraw as any)?.awr ?? 72;
+  const awayAWR   = (awayQBraw as any)?.awr ?? 72;
+  const homeIQ    = 0.93 + Math.max(0, homeAWR - 50) * (0.13 / 49);
+  const awayIQ    = 0.93 + Math.max(0, awayAWR - 50) * (0.13 / 49);
+  // Variance inversely proportional to IQ — elite QBs are more clock-consistent
+  const homeVar   = 26 / Math.max(0.92, homeIQ);
+  const awayVar   = 26 / Math.max(0.92, awayIQ);
+  const homeScore = Math.max(0, Math.round(baseHome * homeIQ + (Math.random() - 0.5) * homeVar));
+  const awayScore = Math.max(0, Math.round(baseAway * awayIQ + (Math.random() - 0.5) * awayVar));
 
   // ── Sim Injury Rolls ──────────────────────────────────────────────────────
   // Each game, starters at contact positions have a small chance of injury.
@@ -1048,8 +1089,6 @@ export function simGame(homeIdx: number, awayIdx: number, fr?: FranchiseState | 
         injuredKeys.add(playerKey);
       }
     };
-    const homeAbbr = TEAMS[homeIdx]?.abbr;
-    const awayAbbr = TEAMS[awayIdx]?.abbr;
     if (homeAbbr) checkTeam(homeAbbr);
     if (awayAbbr) checkTeam(awayAbbr);
   }
@@ -1853,6 +1892,17 @@ export function ageRostersForNewSeason(): void {
 /** Roll the franchise into a fresh new season: age rosters, reset schedule,
  *  increment season counter, clear per-season data. */
 export function advanceToNewSeason(fr: FranchiseState): void {
+  // ── Archive current-season stats into history before wiping ──────────────
+  if (!fr.seasonStatHistory) fr.seasonStatHistory = {};
+  for (const [key, stat] of Object.entries(fr.seasonStats)) {
+    if (stat.games === 0) continue;
+    const abbr = key.split('|')[0] ?? '';
+    if (!fr.seasonStatHistory[key]) fr.seasonStatHistory[key] = [];
+    fr.seasonStatHistory[key]!.push({ season: fr.season, abbr, stat: { ...stat } });
+    // Keep at most 15 historical seasons per player
+    if (fr.seasonStatHistory[key]!.length > 15) fr.seasonStatHistory[key]!.shift();
+  }
+
   fr.season += 1;
   fr.week = 1;
   fr.champion = null;
