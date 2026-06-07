@@ -23106,7 +23106,10 @@ private finishPlayoffGame(winner: NFLTeam) {
     ctx.fillText("ARCHETYPE", PAD + 158, ID_Y + 14);
     ctx.fillStyle = "#fff"; ctx.font = "bold 11px Arial";
     ctx.fillText(dbPlayer?.arch ?? "—", PAD + 158, ID_Y + 30);
-    if (dbPlayer?.tend?.length) {
+    if (dbPlayer?.role) {
+      ctx.fillStyle = secondary; ctx.font = "bold 9px Arial";
+      ctx.fillText(dbPlayer.role, PAD + 158, ID_Y + 44);
+    } else if (dbPlayer?.tend?.length) {
       ctx.fillStyle = "rgba(255,255,255,0.45)"; ctx.font = "9px Arial";
       ctx.fillText(dbPlayer.tend.slice(0,2).join(" · "), PAD + 158, ID_Y + 44);
     }

@@ -105,6 +105,9 @@ export interface RatedPlayer {
   contract?: PlayerContract;
   awards?: PlayerAward[];
   tendencyDetail?: PlayerTendencyDetail;
+  /** Franchise / league role designation (e.g. "Franchise Elite QB").
+   *  Shows in the player card identity strip below the archetype. */
+  role?: string;
 }
 
 // ─── DEVELOPER GUIDE: Adding player-specific data ───────────────────────────
@@ -124,6 +127,9 @@ export interface RatedPlayer {
 // To add a contract for a player:
 //   1. Add:  contract: { totalValue:200, incentiveCap:220, yearsRemaining:3,
 //              expiryYear:2028, noTradeClause:false, annualBreakdown:[...] }
+//
+// To add a role designation (shows under archetype on the player card):
+//   1. Add:  role: 'Franchise Elite QB'
 //
 // To add tendencies (numeric):
 //   1. Add:  tendencyDetail: { driveScramble:75, shotSelection:85, ... }
@@ -330,7 +336,16 @@ export const ROSTER_DB_2026: Record<string, TeamRoster2026> = {
     players: [
       // ==================== QUARTERBACKS ====================
       {
-        num: 17, name: 'Nathan Brooks', pos: 'QB',ovr: 97, arch: 'Gunslinger', draftPick:7, draftRound: 1, draftYear: 2018, draftTeam: 'BUF', age: 30, experience_years: 8, inj: 88, sta: 90, clutch_factor: 95, spd: 88, agi: 82, str: 92, awr: 92, thp: 98, tha: 89, tend: ['aggressive_deep', "rpo_run", "escape_pressure"]},
+        num: 17, name: 'Nathan Brooks', pos: 'QB', ovr: 97, arch: 'Gunslinger',
+        draftPick:7, draftRound: 1, draftYear: 2018, draftTeam: 'BUF',
+        age: 30, experience_years: 8, inj: 88, sta: 90, clutch_factor: 95,
+        spd: 88, agi: 82, str: 92, awr: 92, thp: 98, tha: 89,
+        tend: ['aggressive_deep', "rpo_run", "escape_pressure"],
+        awards: [
+          { icon: "🏆", label: "NFL MVP", desc: "2024", year: 2024 },
+          { icon: "🏟️", label: "GRAND IRON CLASSIC  ×2", desc: "2020, 2023", year: 2023 },
+        ],
+      },
       {num: 11, name: 'Ryan Whitaker', pos: 'QB', ovr: 72, arch: 'Field General', age: 28, experience_years: 6, inj: 82, sta: 78, clutch_factor: 74, spd: 65, awr: 78, thp: 84, tha: 80, tend: ['safe_decisions', 'check_down'] },
       {num: 6, name: 'Tyler Brennan', pos: 'QB', ovr: 68, arch: 'Mobile Passer', age: 24, experience_years: 1, inj: 85, sta: 88, clutch_factor: 70, spd: 84, thp: 86, tha: 74},
       // ==================== RUNNING BACKS ====================
@@ -1072,6 +1087,7 @@ export const ROSTER_DB_2026: Record<string, TeamRoster2026> = {
     players: [
       {
         num:15, name:'Patrick Malone', pos:'QB', ovr:99, arch:'Scrambler',
+        role:'Franchise Elite QB',
         age:30, birthday:'1995-09-17', college:'West Texas Tech',
         experience_years:9, inj:92, sta:94, clutch_factor:99,
         spd:84, agi:90, str:96, awr:96, thp:96, tha:94,
