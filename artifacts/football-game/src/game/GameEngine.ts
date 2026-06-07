@@ -623,6 +623,8 @@ export class GameEngine {
   private _cpuRecentPlays: string[] = [];
   /** How many consecutive CPU-offense run plays have failed to gain ≥ 3 yards. */
   private _cpuRunFailStreak = 0;
+  /** How many consecutive CPU-offense pass plays have failed to gain ≥ 5 yards. */
+  private _cpuPassFailStreak = 0;
   /** How many consecutive CPU-offense plays the user's defense has completely stopped (< 2 yds). */
   private _cpuOffenseStopStreak = 0;
   /** Tracks whether CPU has been pass-heavy or run-heavy recently (1=pass, -1=run, 0=neutral). */
@@ -1971,6 +1973,7 @@ export class GameEngine {
     this._cpuLastTargetId = null;
     this._cpuOffenseStopStreak = 0;
     this._cpuSchemeBalance = 0;
+    this._cpuPassFailStreak = 0;
     this._userOffHistory = [];
     this._userRunStreak  = 0;
     this._userPassStreak = 0;
@@ -6073,11 +6076,13 @@ private finishPlayoffGame(winner: NFLTeam) {
     // Distance-proportional arc: short throws stay flat; deep balls arc higher.
     // Bullet/lob arcMult already bends the base shape — we scale on top of that
     // so a bullet to 300px still rises higher than a bullet to 50px.
-    const distArcScale = dist_ < 120
-      ? 0.55
-      : dist_ > 260
-        ? Math.min(1.50, 1.0 + (dist_ - 260) / 560)
-        : 1.0;
+    // distArcScale: deep balls get extra height; standard throws keep minimum arc.
+    // NOTE: never go below 1.0 — values below 1.0 cause the ball to hit z=0
+    // (field level) before reaching the receiver, producing the "hits the ground
+    // then magically caught" visual glitch on short throws.
+    const distArcScale = dist_ > 260
+      ? Math.min(1.50, 1.0 + (dist_ - 260) / 560)
+      : 1.0;
     this.ball.vz = (GRAVITY * t) / 2 * arcMult * heightMult * distArcScale;
     this.ball.spin = s.throwType === 'bullet' ? 22 : s.throwType === 'lob' ? 10 : 18;
     this.ball.spinDir = dx > 0 ? 1 : -1;
@@ -6765,8 +6770,13 @@ private finishPlayoffGame(winner: NFLTeam) {
     if (cpuOnOffense) {
       if (isRun && gainYds < 3) {
         this._cpuRunFailStreak++;
+        this._cpuPassFailStreak = 0; // reset pass streak when running
+      } else if (!isRun && gainYds < 5) {
+        this._cpuPassFailStreak++;   // consecutive stalled pass plays → force a run
+        this._cpuRunFailStreak = 0;
       } else {
         this._cpuRunFailStreak = 0;
+        this._cpuPassFailStreak = 0;
       }
       // Global stop streak: any play < 2 yds counts as "user defense stops CPU"
       if (gainYds < 2) {
@@ -7817,18 +7827,26 @@ private finishPlayoffGame(winner: NFLTeam) {
             this.moveToward(p, ip.x, ip.y, spd * 0.65, dt);
           }
         } else if (cov) {
-          // Trail technique: tightened from 40→26px — CB plays tight man coverage
-          // so receivers don't get a free 4-yard cushion every route. At 26px (~2.7 yds)
-          // the CB is close enough to contest but still gives a legitimate step separation
-          // on speed routes (realistic NFL press/off-man blend).
-          const trailCushion = 26;
-          this.moveToward(p, cov.x + trailCushion, cov.y, spd * 0.92, dt);
-        } else if (isRunPlay && carrier) {
-          // Run support: chase the carrier
-          this.moveToward(p, carrier.x, carrier.y, spd * 0.75, dt);
+          if (carrier && cov.id === carrier.id) {
+            // The player I'm covering HAS THE BALL — stop trailing, close to tackle.
+            // Previously CB stayed 26px ahead (downfield) of the carrier, which meant
+            // the CB moved away from the carrier and the tackle radius was never reached.
+            const ip = this.intercept(p, carrier, spd, ds.pursuit * 0.65);
+            this.moveToward(p, ip.x, ip.y, spd, dt);
+          } else {
+            // Trail technique: 26px downfield cushion between CB and end zone.
+            // Receiver hasn't caught yet — maintain press/off-man position.
+            const trailCushion = 26;
+            this.moveToward(p, cov.x + trailCushion, cov.y, spd * 0.92, dt);
+          }
+        } else if (carrier) {
+          // Ball is in play (run, or pass that was caught) — pursue the carrier.
+          // Low prediction factor (0.28) keeps the outside-contain angle realistic.
+          const ip = this.intercept(p, carrier, spd * 0.72, ds.pursuit * 0.28);
+          this.moveToward(p, ip.x, ip.y, spd * 0.72, dt);
         } else {
-          // Pass play with no man assignment: patrol deep outside zone rather than
-          // chasing the QB — keeps the CB in a useful position to break on a throw.
+          // No carrier, no cover target: QB still dropping back.
+          // Patrol deep outside zone to cover the deep corner routes.
           const losX = PF_X0 + this.state.snapFieldPosition * YARD;
           const zoneX = losX + 150;
           const zoneY = p.y < FH / 2 ? FH * 0.16 : FH * 0.84;
@@ -14895,8 +14913,9 @@ private finishPlayoffGame(winner: NFLTeam) {
     const runs = PLAYS.filter(p => p.isRun);
 
     // ── HARD SITUATIONAL OVERRIDES (highest priority) ───────────────────────
-    if (twoMinuteDrill)                 return chooseUnique(passes);          // must score fast
+    if (twoMinuteDrill)                   return chooseUnique(passes);          // must score fast
     if (this._cpuRunFailStreak >= 2)  { this._cpuRunFailStreak = 0; return chooseUnique(passes); }
+    if (this._cpuPassFailStreak >= 2) { this._cpuPassFailStreak = 0; return chooseUnique(runs); }   // pass game stalling → run
     if (goalLine && shortYardage)       return chooseUnique(runs);            // power it in
     if (desperate && s.down >= 3)       return chooseUnique(passes);          // need yards
     if (protectingLead && s.down <= 2)  return chooseUnique(runs);            // kill clock
