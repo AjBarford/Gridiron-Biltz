@@ -51,6 +51,8 @@ import {
   type RatedPlayer,
   type Position,
   type Archetype,
+  type PlayerContract,
+  type PlayerAward,
 } from "./roster2026";
 import {
   applyRatingOverride,
@@ -701,6 +703,20 @@ export class GameEngine {
   private _dcSelectedKey: string | null = null;
   // Active tab in the player profile overlay: 0=PROFILE, 1=HISTORY, 2=CONTRACT & AWARDS
   private _profileTab = 0;
+  // Portrait image cache — maps URL path → loaded HTMLImageElement (or sentinel)
+  private _portraitCache = new Map<string, HTMLImageElement | 'loading' | 'error'>();
+  /** Load and cache a portrait image; returns the element when ready, null otherwise. */
+  private _getPortraitImg(url: string): HTMLImageElement | null {
+    const cached = this._portraitCache.get(url);
+    if (cached instanceof HTMLImageElement) return cached;
+    if (cached === 'loading' || cached === 'error') return null;
+    this._portraitCache.set(url, 'loading');
+    const img = new Image();
+    img.onload  = () => this._portraitCache.set(url, img);
+    img.onerror = () => this._portraitCache.set(url, 'error');
+    img.src = url;
+    return null;
+  }
   // Trade builder state
   private _ftStep: 0 | 1 = 0;
   private _ftTargetIdx: number = -1;
@@ -23027,10 +23043,36 @@ private finishPlayoffGame(winner: NFLTeam) {
     ctx.fillStyle = primary; ctx.font = 'bold 28px "Arial Black"'; ctx.textAlign = "center";
     ctx.fillText(`#${p.num}`, CW - PAD - BADGE_W / 2, 51);
 
+    // ── Portrait headshot (top-left of header, 62×54px)
+    // Space PAD → PAD+62 is reserved for the portrait; name starts at PAD+70.
+    const dbPlayerEarly = ROSTER_DB_2026[p.abbr]?.players.find(pl => pl.num === p.num && pl.pos === p.pos);
+    const portraitUrl = dbPlayerEarly?.portrait;
+    if (portraitUrl) {
+      const pImg = this._getPortraitImg(portraitUrl);
+      const px = PAD, py = 9, pw = 62, ph = 55;
+      if (pImg) {
+        // Clip to rounded rect before drawing
+        ctx.save();
+        ctx.beginPath(); ctx.roundRect(px, py, pw, ph, 6); ctx.clip();
+        ctx.drawImage(pImg, px, py, pw, ph);
+        ctx.restore();
+        // Thin team-color border
+        ctx.strokeStyle = secondary; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.roundRect(px, py, pw, ph, 6); ctx.stroke();
+      } else {
+        // Placeholder while loading
+        ctx.fillStyle = 'rgba(255,255,255,0.08)';
+        ctx.beginPath(); ctx.roundRect(px, py, pw, ph, 6); ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.font = '9px Arial'; ctx.textAlign = 'center';
+        ctx.fillText('Loading…', px + pw / 2, py + ph / 2 + 4);
+      }
+    }
+
     ctx.fillStyle = textColor; ctx.font = 'bold 22px "Arial Black"'; ctx.textAlign = "left";
-    ctx.fillText(p.name, PAD + 76, 40);
+    const nameX = portraitUrl ? PAD + 70 : PAD + 76;
+    ctx.fillText(p.name, nameX, 40);
     ctx.fillStyle = "rgba(255,255,255,0.65)"; ctx.font = "bold 11px Arial";
-    ctx.fillText(`${p.pos}  ·  ${td?.city ?? p.abbr}  ·  ${td?.name ?? ""}`, PAD + 76, 58);
+    ctx.fillText(`${p.pos}  ·  ${td?.city ?? p.abbr}  ·  ${td?.name ?? ""}`, nameX, 58);
 
     // ── Identity strip (OVR | POT | ARCH | DRAFT)
     const ID_Y = HDR_H + 6, ID_H = 52;
@@ -23246,46 +23288,136 @@ private finishPlayoffGame(winner: NFLTeam) {
       }
 
     // ════════════════════════════ TAB 2: CONTRACT & AWARDS ═════════════════
+    //
+    // ── DEVELOPER GUIDE ────────────────────────────────────────────────────
+    // CONTRACT data source:
+    //   • If dbPlayer.contract exists  → shows the real PlayerContract object.
+    //   • Otherwise                    → generates data from OVR/name hash.
+    //   To add a real contract: set `contract: { … }` on the player's entry
+    //   in ROSTER_DB_2026 in roster2026.ts. See the PlayerContract interface
+    //   and the inline guide comment block near the top of that file.
+    //
+    // AWARDS data source (merged in this order):
+    //   1. dbPlayer.awards[]           — real hand-authored awards (always first)
+    //   2. Franchise HOF / records     — earned in your franchise save
+    //   3. Career-games milestone      — based on tracked game stats
+    //   4. OVR milestone badge         — 99 Club / Superstar
+    //   To add awards for any player: set `awards: [ … ]` on their roster entry.
+    //   Schema: { icon: string; label: string; desc: string; year?: number }
+    // ──────────────────────────────────────────────────────────────────────
     } else {
-      // ── Contract
-      const ovr = p.ovr;
-      const salM = ovr >= 95 ? 28 + (ovr - 95) * 1.5
-                 : ovr >= 90 ? 22 + (ovr - 90) * 1.2
-                 : ovr >= 85 ? 16 + (ovr - 85) * 1.2
-                 : ovr >= 80 ? 11 + (ovr - 80)
-                 : ovr >= 75 ?  6 + (ovr - 75)
-                 : ovr >= 70 ?  3 + (ovr - 70) * 0.6
-                 : Math.max(0.8, 0.8 + (ovr - 60) * 0.22);
-      let nameHash = p.num * 31;
-      for (const c of p.name) nameHash = (nameHash * 7 + c.charCodeAt(0)) & 0xFFFF;
-      const yrsLeft  = 1 + (nameHash % 4);
-      const capPct   = ((salM / 255) * 100).toFixed(1);
-      const salColor = salM >= 20 ? "#ff6b6b" : salM >= 12 ? "#ffd700" : salM >= 6 ? "#40e060" : "#88aaff";
+      // ── Contract ──────────────────────────────────────────────────────────
+      const realContract: PlayerContract | undefined = dbPlayer?.contract;
+      const CTY = CONT_Y + 16;
 
-      ctx.fillStyle = secondary; ctx.font = 'bold 8px "Arial Black"'; ctx.textAlign = "left";
-      ctx.fillText("CONTRACT DETAILS", PAD, CONT_Y + 12);
+      if (realContract) {
+        // ── REAL contract data ──────────────────────────────────────────────
+        ctx.fillStyle = secondary; ctx.font = 'bold 8px "Arial Black"'; ctx.textAlign = "left";
+        ctx.fillText("CONTRACT DETAILS", PAD, CONT_Y + 12);
 
-      const ctw = Math.floor((CW - PAD * 2 - 3 * 8) / 4), cth = 62, CTY = CONT_Y + 16;
-      const contractTiles: [string, string, string, string][] = [
-        ["ANNUAL SALARY", `$${salM.toFixed(1)}M`, "per year", salColor],
-        ["YEARS LEFT",    String(yrsLeft), yrsLeft === 1 ? "year remaining" : "years remaining", secondary],
-        ["CAP HIT",       `${capPct}%`, "of $255M cap", salColor],
-        ["POSITION",      p.pos, td?.city ?? p.abbr, secondary],
-      ];
-      contractTiles.forEach(([lbl, val, sub, col], i) => {
-        const ctx_x = PAD + i * (ctw + 8);
-        ctx.fillStyle = "rgba(255,255,255,0.06)";
-        ctx.beginPath(); ctx.roundRect(ctx_x, CTY, ctw, cth, 6); ctx.fill();
-        ctx.fillStyle = col; ctx.font = "bold 8px Arial"; ctx.textAlign = "center";
-        ctx.fillText(lbl, ctx_x + ctw / 2, CTY + 14);
-        ctx.fillStyle = "#fff"; ctx.font = 'bold 20px "Arial Black"';
-        ctx.fillText(val, ctx_x + ctw / 2, CTY + 40);
-        ctx.fillStyle = "rgba(255,255,255,0.42)"; ctx.font = "8px Arial";
-        ctx.fillText(sub, ctx_x + ctw / 2, CTY + 54);
-      });
+        // Top-line badges (Total Value | Incentive Cap | Years Left | Expiry)
+        const ctw = Math.floor((CW - PAD * 2 - 3 * 8) / 4), cth = 62;
+        const badge: [string, string, string, string][] = [
+          ["TOTAL VALUE",    `$${realContract.totalValue}M`,     "guaranteed package",  "#ffd700"],
+          ["INCENTIVE CAP",  `$${realContract.incentiveCap}M`,   "w/ all incentives",   "#ff9955"],
+          ["YEARS LEFT",     String(realContract.yearsRemaining), `expires ${realContract.expiryYear}`, secondary],
+          ["ANNUAL AVG",     `$${(realContract.totalValue / realContract.yearsRemaining).toFixed(1)}M`, "per season avg", "#40e060"],
+        ];
+        badge.forEach(([lbl, val, sub, col], i) => {
+          const bx = PAD + i * (ctw + 8);
+          ctx.fillStyle = "rgba(255,255,255,0.06)";
+          ctx.beginPath(); ctx.roundRect(bx, CTY, ctw, cth, 6); ctx.fill();
+          ctx.fillStyle = col; ctx.font = "bold 8px Arial"; ctx.textAlign = "center";
+          ctx.fillText(lbl, bx + ctw / 2, CTY + 14);
+          ctx.fillStyle = "#fff"; ctx.font = 'bold 18px "Arial Black"';
+          ctx.fillText(val, bx + ctw / 2, CTY + 40);
+          ctx.fillStyle = "rgba(255,255,255,0.42)"; ctx.font = "8px Arial";
+          ctx.fillText(sub, bx + ctw / 2, CTY + 56);
+        });
 
-      // ── Awards
-      const AWARD_Y = CTY + cth + 12;
+        // Clause flags (NTC / Rolling Guarantee / Management Camp)
+        let flagY = CTY + cth + 8;
+        const flags: string[] = [];
+        if (realContract.noTradeClause) flags.push("🔒 No-Trade Clause");
+        if (realContract.rollingGuarantee) flags.push(`🛡️ Rolling Guarantee: $${realContract.rollingGuarantee}M (injury)`);
+        if (realContract.managementCamp)   flags.push(`🏋️ ${realContract.managementCamp}`);
+        if (flags.length) {
+          ctx.fillStyle = "rgba(255,255,255,0.07)"; ctx.fillRect(PAD, flagY, CW - PAD * 2, flags.length * 16 + 6);
+          flags.forEach((f, fi) => {
+            ctx.fillStyle = "rgba(255,255,255,0.75)"; ctx.font = "9px Arial"; ctx.textAlign = "left";
+            ctx.fillText(f, PAD + 8, flagY + 13 + fi * 16);
+          });
+          flagY += flags.length * 16 + 10;
+        }
+
+        // Year-by-year breakdown
+        ctx.fillStyle = secondary; ctx.font = 'bold 8px "Arial Black"'; ctx.textAlign = "left";
+        ctx.fillText("YEAR-BY-YEAR BREAKDOWN", PAD, flagY + 12);
+        flagY += 16;
+        const colBW = Math.floor((CW - PAD * 2) / realContract.annualBreakdown.length);
+        realContract.annualBreakdown.forEach((row, bi) => {
+          const bx = PAD + bi * colBW;
+          const bh = 40;
+          const isCurrent = fr ? row.year === fr.season : bi === 0;
+          ctx.fillStyle = isCurrent ? secondary + "33" : "rgba(255,255,255,0.04)";
+          ctx.beginPath(); ctx.roundRect(bx, flagY, colBW - 2, bh, 4); ctx.fill();
+          if (isCurrent) {
+            ctx.strokeStyle = secondary + "88"; ctx.lineWidth = 1;
+            ctx.beginPath(); ctx.roundRect(bx, flagY, colBW - 2, bh, 4); ctx.stroke();
+          }
+          ctx.fillStyle = isCurrent ? secondary : "rgba(255,255,255,0.45)"; ctx.font = "bold 8px Arial"; ctx.textAlign = "center";
+          ctx.fillText(String(row.year), bx + colBW / 2, flagY + 12);
+          ctx.fillStyle = isCurrent ? "#fff" : "rgba(255,255,255,0.75)"; ctx.font = 'bold 13px "Arial Black"';
+          ctx.fillText(`$${row.cash}M`, bx + colBW / 2, flagY + 30);
+        });
+
+        // Set awards start Y below breakdown
+        var awardSectionY = flagY + 48;
+      } else {
+        // ── GENERATED contract data (fallback) ─────────────────────────────
+        const ovr = p.ovr;
+        const salM = ovr >= 95 ? 28 + (ovr - 95) * 1.5
+                   : ovr >= 90 ? 22 + (ovr - 90) * 1.2
+                   : ovr >= 85 ? 16 + (ovr - 85) * 1.2
+                   : ovr >= 80 ? 11 + (ovr - 80)
+                   : ovr >= 75 ?  6 + (ovr - 75)
+                   : ovr >= 70 ?  3 + (ovr - 70) * 0.6
+                   : Math.max(0.8, 0.8 + (ovr - 60) * 0.22);
+        let nameHash = p.num * 31;
+        for (const c of p.name) nameHash = (nameHash * 7 + c.charCodeAt(0)) & 0xFFFF;
+        const yrsLeft  = 1 + (nameHash % 4);
+        const capPct   = ((salM / 255) * 100).toFixed(1);
+        const salColor = salM >= 20 ? "#ff6b6b" : salM >= 12 ? "#ffd700" : salM >= 6 ? "#40e060" : "#88aaff";
+
+        ctx.fillStyle = secondary; ctx.font = 'bold 8px "Arial Black"'; ctx.textAlign = "left";
+        ctx.fillText("CONTRACT DETAILS", PAD, CONT_Y + 12);
+
+        const ctw = Math.floor((CW - PAD * 2 - 3 * 8) / 4), cth = 62;
+        const contractTiles: [string, string, string, string][] = [
+          ["ANNUAL SALARY", `$${salM.toFixed(1)}M`, "per year", salColor],
+          ["YEARS LEFT",    String(yrsLeft), yrsLeft === 1 ? "year remaining" : "years remaining", secondary],
+          ["CAP HIT",       `${capPct}%`, "of $255M cap", salColor],
+          ["POSITION",      p.pos, td?.city ?? p.abbr, secondary],
+        ];
+        contractTiles.forEach(([lbl, val, sub, col], i) => {
+          const ctx_x = PAD + i * (ctw + 8);
+          ctx.fillStyle = "rgba(255,255,255,0.06)";
+          ctx.beginPath(); ctx.roundRect(ctx_x, CTY, ctw, cth, 6); ctx.fill();
+          ctx.fillStyle = col; ctx.font = "bold 8px Arial"; ctx.textAlign = "center";
+          ctx.fillText(lbl, ctx_x + ctw / 2, CTY + 14);
+          ctx.fillStyle = "#fff"; ctx.font = 'bold 20px "Arial Black"';
+          ctx.fillText(val, ctx_x + ctw / 2, CTY + 40);
+          ctx.fillStyle = "rgba(255,255,255,0.42)"; ctx.font = "8px Arial";
+          ctx.fillText(sub, ctx_x + ctw / 2, CTY + 54);
+        });
+        var awardSectionY = CTY + cth + 12;
+      }
+
+      // ── Awards ─────────────────────────────────────────────────────────────
+      // DEVELOPER GUIDE: To add awards for a player, set `awards: [...]` on
+      // their entry in ROSTER_DB_2026. Format: { icon, label, desc, year? }
+      // The real awards appear first; franchise-earned awards append after.
+      const AWARD_Y = awardSectionY;
       ctx.fillStyle = "rgba(255,255,255,0.08)"; ctx.fillRect(PAD, AWARD_Y, CW - PAD * 2, 1);
       ctx.fillStyle = secondary; ctx.font = 'bold 8px "Arial Black"'; ctx.textAlign = "left";
       ctx.fillText("AWARDS & ACHIEVEMENTS", PAD, AWARD_Y + 16);
@@ -23293,11 +23425,16 @@ private finishPlayoffGame(winner: NFLTeam) {
       type AwardItem = { icon: string; label: string; desc: string };
       const awards: AwardItem[] = [];
 
-      // Hall of Fame check
+      // 1. Real hand-authored awards from roster data (always shown first)
+      if (dbPlayer?.awards?.length) {
+        for (const aw of dbPlayer.awards) awards.push({ icon: aw.icon, label: aw.label, desc: aw.desc });
+      }
+
+      // 2. Hall of Fame (franchise save)
       const hofEntry = fr?.hallOfFame?.find(h => h.playerName === p.name);
       if (hofEntry) awards.push({ icon: "🏛️", label: "HALL OF FAME INDUCTEE", desc: `Inducted in ${hofEntry.inductionSeason} season` });
 
-      // Season records held by this player
+      // 3. Season records held by this player (franchise save)
       if (fr?.seasonRecords) {
         for (const rec of fr.seasonRecords) {
           if (rec.playerName === p.name) {
@@ -23306,23 +23443,23 @@ private finishPlayoffGame(winner: NFLTeam) {
         }
       }
 
-      // Super Bowl rings (user team wins in history)
+      // 4. Championship rings (franchise save)
       if (fr?.history) {
         for (const h of fr.history) {
           if (h.userWonChampionship) {
             const userT = TEAMS[fr.userTeamIdx];
-            if (userT?.abbr === p.abbr) awards.push({ icon: "💍", label: "SUPER BOWL CHAMPION", desc: `Season ${h.season} Championship` });
+            if (userT?.abbr === p.abbr) awards.push({ icon: "💍", label: "BIG GAME CHAMPION", desc: `Season ${h.season} Championship` });
           }
         }
       }
 
-      // Career games milestone
+      // 5. Career games milestones (franchise save stats)
       const careerGP = (fr?.seasonStats?.[playerKey]?.games ?? 0)
         + (fr?.seasonStatHistory?.[playerKey]?.reduce((s, e) => s + (e.stat.games ?? 0), 0) ?? 0);
       if (careerGP >= 100) awards.push({ icon: "🎖️", label: "100 CAREER GAMES", desc: `${careerGP} games played` });
       else if (careerGP >= 50) awards.push({ icon: "⭐", label: "50 CAREER GAMES", desc: `${careerGP} games played` });
 
-      // OVR milestones
+      // 6. OVR badges
       if (p.ovr >= 99) awards.push({ icon: "👑", label: "ELITE 99 CLUB", desc: "Maximum overall rating" });
       else if (p.ovr >= 95) awards.push({ icon: "🔥", label: "SUPERSTAR", desc: `Overall: ${p.ovr}` });
 
@@ -23331,9 +23468,9 @@ private finishPlayoffGame(winner: NFLTeam) {
         ctx.fillText("No awards yet — win games and records to earn recognition.", CW / 2, AWARD_Y + 50);
       } else {
         const AWARD_RH = 30;
-        awards.slice(0, 8).forEach((aw, i) => {
+        awards.slice(0, 10).forEach((aw, i) => {
           const ay = AWARD_Y + 22 + i * AWARD_RH;
-          if (ay + AWARD_RH > CH - 6) return;
+          if (ay + AWARD_RH > CH - 4) return;
           ctx.fillStyle = i % 2 === 0 ? "rgba(255,255,255,0.04)" : "transparent";
           ctx.fillRect(PAD, ay, CW - PAD * 2, AWARD_RH - 2);
           ctx.font = "16px Arial"; ctx.textAlign = "center";

@@ -94,6 +94,75 @@ export interface RatedPlayer {
   draftTeam?: string;
   draftRound?: number;
   draftPick?: number;
+  // ── Extended profile ──────────────────────────────────────────────────
+  /** ISO date "YYYY-MM-DD". Engine ages the player on this date each season. */
+  birthday?: string;
+  /** College/university attended. */
+  college?: string;
+  /** Portrait image path served from /public, e.g. "/portraits/malone.png".
+   *  Renders in the top-left of the player card header when present. */
+  portrait?: string;
+  contract?: PlayerContract;
+  awards?: PlayerAward[];
+  tendencyDetail?: PlayerTendencyDetail;
+}
+
+// ─── DEVELOPER GUIDE: Adding player-specific data ───────────────────────────
+//
+// PlayerContract — real contract shown in the CONTRACT tab of any player card.
+//   Add to any RatedPlayer in ROSTER_DB_2026 to override the generated data.
+//
+// PlayerAward    — real awards shown in the AWARDS section of any player card.
+//   Items appear in order; include icon, label, desc, and optional year.
+//
+// PlayerTendencyDetail — numeric tendency ratings (0-99) for advanced scouting.
+//
+// To add awards for a player:
+//   1. Find their entry in ROSTER_DB_2026 below.
+//   2. Add:  awards: [ { icon:'🏆', label:'MVP', desc:'2024', year:2024 }, ... ]
+//
+// To add a contract for a player:
+//   1. Add:  contract: { totalValue:200, incentiveCap:220, yearsRemaining:3,
+//              expiryYear:2028, noTradeClause:false, annualBreakdown:[...] }
+//
+// To add tendencies (numeric):
+//   1. Add:  tendencyDetail: { driveScramble:75, shotSelection:85, ... }
+//
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface PlayerContract {
+  totalValue: number;          // total guaranteed + non-guaranteed, in $M
+  incentiveCap: number;        // maximum with all incentives earned, in $M
+  yearsRemaining: number;
+  expiryYear: number;
+  noTradeClause: boolean;
+  /** Optional: management/training-camp attendance clause description */
+  managementCamp?: string;
+  /** Rolling guarantee — injury protection amount in $M */
+  rollingGuarantee?: number;
+  annualBreakdown: Array<{ year: number; cash: number }>; // cash in $M per season
+}
+
+export interface PlayerAward {
+  icon: string;
+  label: string;
+  desc: string;
+  year?: number;
+}
+
+export interface PlayerTendencyDetail {
+  /** Likelihood to scramble / escape pocket (0-99) */
+  driveScramble: number;
+  /** Preference for deeper passing targets vs check-downs (0-99) */
+  shotSelection: number;
+  /** Willingness to throw into tight / contested coverage (0-99) */
+  contestedShot: number;
+  /** Tendency for creative throws: no-look, behind-back, shovels (0-99) */
+  flashyPasser: number;
+  /** When scrambling, looks downfield for receiver rather than tucking (0-99) */
+  dishToOpenMan: number;
+  /** Frequency of off-platform / fadeaway throws (0-99) */
+  stepbackFadeaway: number;
 }
 
 export type OffensiveStyle = 'Air Raid' | 'West Coast' | 'Balanced' | 'Run Heavy' | 'Vertical Attack' | 'RPO-focused';
@@ -1001,7 +1070,42 @@ export const ROSTER_DB_2026: Record<string, TeamRoster2026> = {
     abbr: 'KCC', team: 'Kansas City C',
     coaching: { hc: 'Andy Reid', off: 'Air Raid', def: 'Hybrid', fourthDownAggression: 80, tempo: 'Fast', notes: 'Creative passing concepts, motion-heavy West Coast variant' },
     players: [
-      { num:15, name:'P. Mahomes',     pos:'QB',  ovr:99, age: 31, experience_years: 9, arch:'Scrambler',      spd:84, agi:90, str:96, awr:96, thp:96, tha:94, sta:92, inj:88, tend:['off_platform','escape_pressure','scramble_often','play_action'] },
+      {
+        num:15, name:'Patrick Malone', pos:'QB', ovr:99, arch:'Scrambler',
+        age:30, birthday:'1995-09-17', college:'West Texas Tech',
+        experience_years:9, inj:92, sta:94, clutch_factor:99,
+        spd:84, agi:90, str:96, awr:96, thp:96, tha:94,
+        hight:74, weight:225,
+        draftPick:10, draftRound:1, draftYear:2017, draftTeam:'KCC',
+        portrait:'/portraits/malone.png',
+        tend:['off_platform','escape_pressure','scramble_often','play_action','aggressive_deep'],
+        tendencyDetail:{
+          driveScramble:75, shotSelection:85, contestedShot:90,
+          flashyPasser:99, dishToOpenMan:95, stepbackFadeaway:98,
+        },
+        contract:{
+          totalValue:450, incentiveCap:503,
+          yearsRemaining:6, expiryYear:2031, noTradeClause:true,
+          managementCamp:'Mandatory camp attendance — $500K fine per missed day',
+          rollingGuarantee:141.4,
+          annualBreakdown:[
+            {year:2026,cash:56.75},{year:2027,cash:48.225},
+            {year:2028,cash:43.814},{year:2029,cash:33.975},
+            {year:2030,cash:44.525},{year:2031,cash:31.55},
+          ],
+        },
+        awards:[
+          {icon:'🏆',label:'NFL MVP',                    desc:'2018, 2022',                   year:2022},
+          {icon:'🎯',label:'OFFENSIVE PLAYER OF THE YEAR',desc:'2018',                         year:2018},
+          {icon:'💍',label:'BIG GAME CHAMPION  ×3',      desc:'Won: 2019, 2020, 2022',         year:2022},
+          {icon:'🌟',label:'BIG GAME MVP  ×2',           desc:'MVP: 2019, 2022',               year:2022},
+          {icon:'🏟️',label:'GRAND IRON CLASSIC  ×6',    desc:'6 selections',                  year:2024},
+          {icon:'🎖️',label:'GRAND CLASSIC MVP',          desc:'2019',                          year:2019},
+          {icon:'👑',label:'FIRST TEAM ELITE  ×2',       desc:'Top QB honors — 2 seasons',     year:2022},
+          {icon:'⭐',label:'SECOND TEAM ELITE',           desc:'QB honors',                     year:2020},
+          {icon:'🏈',label:'BIG GAME APPEARANCES  ×5',   desc:'2019, 2020, 2022, 2023, 2024', year:2024},
+        ],
+      },
       { num: 7, name:'C. Henne',       pos:'QB',  ovr:68, age: 27, experience_years: 5, arch:'Field General',  spd:60, awr:80, thp:78, tha:78 },
       { num: 9, name:'K. Walker III',  pos:'RB',  ovr:84, age: 26, experience_years: 4, arch:'Receiving',      spd:90, cat:86, agi:88, awr:80, sta:84, tend:['pass_catcher','home_run_hitter'] },
       { num:34, name:'I. Pacheco',     pos:'RB',  ovr:82, age: 25, experience_years: 3, arch:'Power',          spd:88, str:88, awr:80, tend:['break_tackles','patient_runner'] },

@@ -1857,15 +1857,34 @@ export function makePick(fr: FranchiseState, dc: DraftClass, prospect: Prospect,
 
 /** Apply per-season aging to all NFL rosters.
  *  OVR peaks around age 27, then declines steadily.
- *  Call once per franchise season rollover (`advanceToNewSeason`). */
-export function ageRostersForNewSeason(): void {
+ *  Call once per franchise season rollover (`advanceToNewSeason`).
+ *
+ *  Birthday-aware age: if `p.birthday` is set (ISO "YYYY-MM-DD") and
+ *  `seasonYear` is provided, the player's age is derived exactly from their
+ *  birth year so ages stay accurate across multi-season franchises.
+ *  Players with a birthday on or after Sept 17 in the current season
+ *  (i.e. the NFL season year) will have that birthday reflected.
+ *
+ *  DEVELOPER NOTE — to update ages:
+ *    Simply set `birthday` in the player's roster2026.ts entry; this function
+ *    will derive the correct age automatically each offseason rollover.
+ */
+export function ageRostersForNewSeason(seasonYear?: number): void {
   for (const abbr of Object.keys(ROSTER_DB_2026)) {
     const db = ROSTER_DB_2026[abbr];
     if (!db) continue;
     const toRetire: number[] = [];
     db.players.forEach((p, idx) => {
       if (!p.age) return;
-      p.age += 1;
+      // Birthday-aware: derive exact age from birth year if data available
+      if (p.birthday && seasonYear) {
+        const birthYear = parseInt(p.birthday.slice(0, 4), 10);
+        // Season N runs Sep N – Feb N+1. Age as of this season = N – birthYear.
+        // (Their Nth-year birthday occurs during the season they are that age.)
+        p.age = seasonYear - birthYear;
+      } else {
+        p.age += 1;
+      }
       const a = p.age;
       if (a <= 24) {
         // Still developing — possible +1-2 OVR
@@ -1920,7 +1939,7 @@ export function advanceToNewSeason(fr: FranchiseState): void {
   fr.draftClass = undefined;
   // Fan engagement regresses slightly to 50 each off-season
   fr.fanEngagement = Math.round(((fr.fanEngagement ?? 50) * 0.80) + 50 * 0.20);
-  ageRostersForNewSeason();
+  ageRostersForNewSeason(fr.season);
 }
 
 /** Returns the team currently on the clock, or null when draft is over. */
