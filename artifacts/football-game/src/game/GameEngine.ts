@@ -6371,12 +6371,13 @@ private finishPlayoffGame(winner: NFLTeam) {
         // isContested, otherwise contested precedence swallows the special
         // case and the back-shoulder branch is dead code.
         if (isBackShoulder) {
-          // Back-shoulder: receiver leverages defender, AWR + Route Tech help
+          // Back-shoulder: AWR + Route Tech + spectacular catch all help
           const awrBonus  = (rate(bestRec, "awr", 70) - 70) / 130;
           const archBonus = (bestRec.ratings?.arch === "Route Technician" ||
                              bestRec.ratings?.arch === "Possession") ? 0.10 : 0;
           const ccBonus   = hasTend(bestRec, "contested_catch") ? 0.08 : 0;
-          catchProb = clamp(0.58 + (cat - 70) / 110 + awrBonus + archBonus + ccBonus, 0.20, 0.92);
+          const specBonus = (rate(bestRec, "spectacularCatch", 70) - 70) / 200;
+          catchProb = clamp(0.58 + (cat - 70) / 110 + awrBonus + archBonus + ccBonus + specBonus, 0.20, 0.92);
           resultText = "Back-Shoulder Catch";
         } else if (isContested) {
           // Systematic Contested Catch Duel:
@@ -6388,7 +6389,11 @@ private finishPlayoffGame(winner: NFLTeam) {
           const _defPosBon   = _recDistBall > _defDistBall + 6 ? 15 : 0;
           const _ccBonus     = hasTend(bestRec, "contested_catch") ? 10 : 0;
           const _jamAdj      = nearestDefDist < 16 ? -12 : 0;
-          const _contMargin  = (cat + _recPosBon + _ccBonus + _jamAdj) - (covRating + _defPosBon);
+          // catchingTraffic + spectacularCatch help in contested situations
+          const _ctBonus     = Math.round((rate(bestRec, "catchingTraffic", 70) - 70) / 5);
+          const _specAerial  = isHighPoint ? Math.round((rate(bestRec, "spectacularCatch", 70) - 70) / 5) : 0;
+          const _jumpBonus   = isHighPoint ? Math.round((rate(bestRec, "jump", 70) - 70) / 7) : 0;
+          const _contMargin  = (cat + _recPosBon + _ccBonus + _jamAdj + _ctBonus + _specAerial + _jumpBonus) - (covRating + _defPosBon);
           _contestedMargin = _contMargin;
           // Three-tier probability: dominant advantage = reliable, even battle = coin flip, dominated = longshot
           catchProb = _contMargin > 20 ? 0.85 : _contMargin >= -20 ? 0.45 : 0.15;
@@ -6398,7 +6403,8 @@ private finishPlayoffGame(winner: NFLTeam) {
           const archBonus = (bestRec.ratings?.arch === "Possession" ||
                              bestRec.ratings?.arch === "Route Technician") ? 0.10 : 0;
           const ccBonus   = hasTend(bestRec, "contested_catch") ? 0.08 : 0;
-          catchProb = clamp(0.28 + (cat - 70) / 80 + (rte - 70) / 120 + archBonus + ccBonus, 0.06, 0.72);
+          const specBns = (rate(bestRec, "spectacularCatch", 70) - 70) / 200;
+          catchProb = clamp(0.28 + (cat - 70) / 80 + (rte - 70) / 120 + archBonus + ccBonus + specBns, 0.06, 0.72);
           resultText = "Incomplete Pass";
         } else if (isOverShoulder) {
           // Over-shoulder grab: requires concentration; AWR + Deep Threat archetype help
@@ -6407,10 +6413,11 @@ private finishPlayoffGame(winner: NFLTeam) {
                              bestRec.ratings?.arch === "Route Technician") ? 0.08 : 0;
           catchProb = clamp(0.62 + (cat - 70) / 110 + awrBonus + archBonus, 0.32, 0.94);
         } else {
-          // Clean catch: rating-scaled reliability. Bumped base from 0.90→0.93
-          // so wide-open receivers are reliably trusted — the "randomly drops a
-          // clean ball" complaint is almost always a low cat-rating receiver.
-          catchProb = clamp(0.93 + (cat - 70) / 100, 0.70, 0.99);
+          // Clean catch: cat + awr both matter. Elite receivers (90+cat) = ~97%.
+          // Average (70 cat) = ~84%. Low-end (60 cat) = ~69%.
+          // This means average WRs will occasionally drop clean throws — intended.
+          const awrB2 = (rate(bestRec, "awr", 70) - 70) / 350;
+          catchProb = clamp(0.84 + (cat - 70) / 80 + awrB2, 0.52, 0.98);
         }
         // SMFE Phase D — sideline penalty (toe-tap territory): -8% across the board
         if (isSideline) catchProb = clamp(catchProb - 0.08, 0.05, 0.97);
@@ -13163,36 +13170,35 @@ private finishPlayoffGame(winner: NFLTeam) {
     ctx.font = 'bold 18px "Courier New",monospace';
     ctx.fillText('▶', archBoxX + archBoxW - 16, archBoxY + 26);
 
-    // Tendencies (read-only chips for now — Phase 2 MVP)
+    // ── TENDENCIES — interactive toggle grid ──────────────────────────
     ctx.fillStyle = '#FFE500';
     ctx.font = 'bold 13px "Courier New",monospace';
     ctx.textAlign = 'left';
     ctx.fillText('TENDENCIES', 24, colLY + 80);
-    ctx.fillStyle = '#778';
-    ctx.font = '10px "Courier New",monospace';
-    const tends = player.tend ?? [];
-    if (tends.length === 0) {
-      ctx.fillText('— none —', 24, colLY + 102);
-    } else {
-      let tx = 24, ty = colLY + 100;
-      for (const t of tends) {
-        const label = String(t).replace(/_/g, ' ');
-        const w = ctx.measureText(label).width + 12;
-        if (tx + w > archBoxW + 24) { tx = 24; ty += 22; }
-        ctx.fillStyle = 'rgba(255,229,0,0.15)';
-        ctx.fillRect(tx, ty - 12, w, 18);
-        ctx.strokeStyle = 'rgba(255,229,0,0.4)';
-        ctx.strokeRect(tx, ty - 12, w, 18);
-        ctx.fillStyle = '#ffd76b';
-        ctx.fillText(label, tx + 6, ty + 1);
-        tx += w + 4;
-      }
-    }
+    ctx.fillStyle = 'rgba(255,229,0,0.45)';
+    ctx.font = '8px "Courier New",monospace';
+    ctx.fillText('Click to toggle ON/OFF', 24, colLY + 92);
 
-    // Hint
-    ctx.fillStyle = '#556';
-    ctx.font = '9px "Courier New",monospace';
-    ctx.fillText('Tendency editing coming in a later phase.', 24, colLY + 180);
+    const tends = player.tend ?? [];
+    const posTends = this._cpeTendenciesForPos(player.pos);
+    let tChipX = 24, tChipY = colLY + 100;
+    const chipH = 18, chipGap = 3;
+    const maxChipX = archBoxW + 24; // 264
+    for (const t of posTends) {
+      const label = String(t).replace(/_/g, ' ').toUpperCase();
+      const chipW = ctx.measureText(label).width + 12;
+      if (tChipX + chipW > maxChipX) { tChipX = 24; tChipY += chipH + chipGap; }
+      const isOn = tends.includes(t as import('./roster2026').Tendency);
+      ctx.fillStyle = isOn ? 'rgba(255,229,0,0.30)' : 'rgba(255,255,255,0.06)';
+      ctx.fillRect(tChipX, tChipY, chipW, chipH);
+      ctx.strokeStyle = isOn ? '#FFE500' : 'rgba(255,255,255,0.18)';
+      ctx.lineWidth = isOn ? 1.5 : 1;
+      ctx.strokeRect(tChipX, tChipY, chipW, chipH);
+      ctx.fillStyle = isOn ? '#FFE500' : '#556';
+      ctx.font = '8px "Courier New",monospace';
+      ctx.fillText(label, tChipX + 6, tChipY + 12);
+      tChipX += chipW + chipGap;
+    }
 
     // ── Right column: rating ± grid ────────────────────────────────
     const ratings = editableRatings(player.pos);
@@ -13447,6 +13453,34 @@ private finishPlayoffGame(winner: NFLTeam) {
       }
     }
 
+    // ── Tendency chip clicks ──────────────────────────────────────────
+    // Rebuild the same geometry used in render to detect which chip was tapped.
+    {
+      const posTends = this._cpeTendenciesForPos(pos);
+      const colLY2 = 90;
+      const chipH2 = 18, chipGap2 = 3;
+      const maxChipX2 = 264;
+      let tcX = 24, tcY = colLY2 + 100;
+      // Use an offscreen temporary canvas measurement via a fixed-width font estimate.
+      const AVG_CH_W = 6.2; // approx char width at 8px Courier New
+      for (const t of posTends) {
+        const label = String(t).replace(/_/g, ' ').toUpperCase();
+        const chipW = Math.ceil(label.length * AVG_CH_W) + 12;
+        if (tcX + chipW > maxChipX2) { tcX = 24; tcY += chipH2 + chipGap2; }
+        if (mx >= tcX && mx <= tcX + chipW && my >= tcY && my <= tcY + chipH2) {
+          // Toggle this tendency
+          const curTends: string[] = (player.tend ?? []).map(String);
+          const idx = curTends.indexOf(t);
+          const newTends = idx >= 0
+            ? curTends.filter(x => x !== t)
+            : [...curTends, t];
+          setOverride(abbr, pos, num, { tend: newTends as import('./roster2026').Tendency[] });
+          return;
+        }
+        tcX += chipW + chipGap2;
+      }
+    }
+
     // Rating ± buttons
     const ratings = editableRatings(pos);
     const gridX = 290, gridY = colLY, rowH = 30;
@@ -13465,6 +13499,38 @@ private finishPlayoffGame(winner: NFLTeam) {
         }
       }
     }
+  }
+
+  // Return the list of tendencies that are meaningful for a given position.
+  // Used to drive the interactive tendency toggle chips in the player editor.
+  private _cpeTendenciesForPos(pos: Position): string[] {
+    if (pos === 'QB') return [
+      'scramble_often','pocket_passer','aggressive_deep','check_down',
+      'play_action','rpo_run','off_platform','quick_release',
+      'escape_pressure','safe_decisions','aggressive','conservative',
+    ];
+    if (pos === 'RB') return [
+      'break_tackles','cutback','pass_catcher','patient_runner',
+      'home_run_hitter','pass_block',
+    ];
+    if (pos === 'WR' || pos === 'TE') return [
+      'contested_catch','yac_threat','deep_threat','crisp_routes',
+      'red_zone_target','block_tight',
+    ];
+    if (pos === 'LT' || pos === 'LG' || pos === 'C' || pos === 'RG' || pos === 'RT') return [
+      'pull_blocker','reach_block','anchor','bull_rush',
+    ];
+    if (pos === 'LE' || pos === 'RE') return [
+      'edge_speed','bull_rush','gap_shoot','blitz_threat',
+    ];
+    if (pos === 'DT') return ['bull_rush','two_gap','gap_shoot'];
+    if (pos === 'MLB' || pos === 'OLB') return [
+      'blitz_threat','spy_qb','zone_drop','big_hitter',
+    ];
+    if (pos === 'CB' || pos === 'FS' || pos === 'SS') return [
+      'press_man','zone_drop','jump_routes','big_hitter','blitz_threat',
+    ];
+    return [];
   }
 
   // Map a position to the archetype list it can validly hold. Pulls from the
@@ -18347,30 +18413,50 @@ private finishPlayoffGame(winner: NFLTeam) {
     const coyPct  = sorted[0] ? winPct(sorted[0]) : 0;
     const coyWins = sorted[0] ? sorted[0].wins : 0;
     const coyLoss = sorted[0] ? sorted[0].losses : 0;
+    // Show actual HC name instead of city+name HC generic
+    const coyCoachName = coyTeam
+      ? (ROSTER_DB_2026[coyTeam.abbr]?.coaching.hc ?? `${coyTeam.city} HC`)
+      : "—";
 
-    // Rookie of the Year — top rusher or receiver from current season stats
-    const rushers = leadersByCategory(fr, 'rushYds', 1);
-    const recvrs  = leadersByCategory(fr, 'recYds', 1);
-    const royRush = rushers[0];
-    const royRecv = recvrs[0];
-    // pick best combined stat
-    const royEntry = (royRush?.value ?? 0) + 200 > (royRecv?.value ?? 0)
-      ? royRush : royRecv;
+    // Rookie of the Year — top rusher or receiver who is actually a rookie (exp_years ≤ 1)
+    const _isRookie = (entry: { name: string; abbr: string }) => {
+      const rdb = ROSTER_DB_2026[entry.abbr];
+      const plr = rdb?.players.find(p2 => p2.name === entry.name);
+      // If experience_years is missing or ≤ 1 they qualify
+      return !plr || ((plr as { experience_years?: number }).experience_years ?? 0) <= 1;
+    };
+    const rushers32 = leadersByCategory(fr, 'rushYds', 32);
+    const recvrs32  = leadersByCategory(fr, 'recYds', 32);
+    const rookieRush = rushers32.find(_isRookie);
+    const rookieRecv = recvrs32.find(_isRookie);
+    const royEntry = (rookieRush?.value ?? 0) >= (rookieRecv?.value ?? 0) ? rookieRush : rookieRecv;
+    const royType  = royEntry && rookieRush && royEntry === rookieRush ? "rush yds" : "rec yds";
 
-    // Legacy score: lead rusher + lead receiver combined yardage × 0.01
-    const passLeader = leadersByCategory(fr, 'passYds', 1)[0];
-    const legacyTop = passLeader ?? royEntry;
+    // Comeback Player of the Year — top veteran (exp_years ≥ 4) who also had an
+    // injury recorded this season; fall back to second-best performer if no injury match.
+    const _injuredKeys = new Set((fr.injuries ?? []).map(i => i.playerKey));
+    const _isVet = (entry: { name: string; abbr: string }) => {
+      const rdb2 = ROSTER_DB_2026[entry.abbr];
+      const plr2 = rdb2?.players.find(p2 => p2.name === entry.name);
+      const exp = (plr2 as { experience_years?: number } | undefined)?.experience_years ?? 0;
+      return exp >= 4;
+    };
+    const _cbpCandidates = [...rushers32.slice(0,10), ...recvrs32.slice(0,10)];
+    const combackPlayer =
+      _cbpCandidates.find(e => _isVet(e) && _injuredKeys.has(`${e.abbr}|${e.name}`))
+      ?? _cbpCandidates.find(e => _isVet(e))
+      ?? rushers32[1];
 
     const awd: [string, string, string][] = [
       ["🏈  COACH OF THE YEAR",
-        coyTeam ? `${coyTeam.city} ${coyTeam.name} HC` : "—",
-        coyTeam ? `${coyWins}-${coyLoss}  (${(coyPct * 100).toFixed(0)}%)` : ""],
+        coyCoachName,
+        coyTeam ? `${coyTeam.abbr}  ${coyWins}-${coyLoss}  (${(coyPct * 100).toFixed(0)}%)` : ""],
       ["⭐  ROOKIE OF THE YEAR",
-        royEntry ? `${royEntry.name}  (${royEntry.abbr})` : "—",
-        royEntry ? `${royEntry.value} ${royEntry.value === (royRush?.value ?? 0) && royEntry === royRush ? "rush yds" : "rec yds"}` : ""],
-      ["🌟  LEGACY SCORE LEAD",
-        legacyTop ? `${legacyTop.name}  (${legacyTop.abbr})` : "—",
-        legacyTop ? `${(legacyTop.value * 0.12 + 50).toFixed(0)} pts` : ""],
+        royEntry ? `${royEntry.name}  (${royEntry.abbr})` : "— No Rookies —",
+        royEntry ? `${royEntry.value} ${royType}` : ""],
+      ["🔄  COMEBACK PLAYER",
+        combackPlayer ? `${combackPlayer.name}  (${combackPlayer.abbr})` : "—",
+        combackPlayer ? `${combackPlayer.value} yds` : ""],
     ];
 
     const awdColW = Math.floor(CW / 3) - 10;
@@ -23220,6 +23306,72 @@ private finishPlayoffGame(winner: NFLTeam) {
         ctx.fillText(lbl, rx + rw / 2, RY0 + rh + 10);
       });
 
+      // ── ADVANCED attributes block ─────────────────────────────────
+      // Show position-specific advanced ratings in a compact 2-row mini-tile grid
+      const advPairs: [string, number][] = ((): [string, number | undefined][] => {
+        if (!dbPlayer) return [];
+        if (p.pos === 'QB') return [
+          ["TH RUN",  dbPlayer.throwOnRun],   ["PRSSURE", dbPlayer.throwUnderPressure],
+          ["BRK SCK", dbPlayer.breakSack],     ["PLAY ACT", dbPlayer.playAction],
+          ["JUK",     dbPlayer.juke],          ["ELUSIVE",  dbPlayer.elusiveness],
+        ];
+        if (p.pos === 'WR') return [
+          ["TRAFFIC", dbPlayer.catchingTraffic], ["SPEC",   dbPlayer.spectacularCatch],
+          ["RELEASE", dbPlayer.release],          ["JUMP",  dbPlayer.jump],
+          ["BRK TKL", dbPlayer.breakTackle],      ["YAC",   dbPlayer.elusiveness],
+        ];
+        if (p.pos === 'TE') return [
+          ["TRAFFIC", dbPlayer.catchingTraffic], ["SPEC",  dbPlayer.spectacularCatch],
+          ["RELEASE", dbPlayer.release],          ["JUMP",  dbPlayer.jump],
+          ["BLK IMP", dbPlayer.impactBlocking],   ["LEAD",  dbPlayer.leadBlocking],
+        ];
+        if (p.pos === 'RB') return [
+          ["JUK",      dbPlayer.juke],          ["ELUSIVE", dbPlayer.elusiveness],
+          ["BRK TKL",  dbPlayer.breakTackle],   ["STIFF",   dbPlayer.stiffArm],
+          ["BALL CAR", dbPlayer.ballCarrying],  ["COD",     dbPlayer.changeOfDirection],
+        ];
+        if (p.pos === 'LT' || p.pos === 'RT' || p.pos === 'LG' || p.pos === 'RG' || p.pos === 'C') return [
+          ["PBP",   dbPlayer.pbp], ["PBF", dbPlayer.pbf],
+          ["RBP",   dbPlayer.rbp], ["RBF", dbPlayer.rbf],
+          ["PWR MV", dbPlayer.powerMoves], ["IMP BLK", dbPlayer.impactBlocking],
+        ];
+        if (p.pos === 'LE' || p.pos === 'RE' || p.pos === 'DT') return [
+          ["PWR MV",  dbPlayer.powerMoves], ["FIN MV",  dbPlayer.finesseMoves],
+          ["HIT PWR", dbPlayer.hitPower],   ["PRESS",   dbPlayer.press],
+          ["ZONE",    dbPlayer.zoneCoverage], ["MAN",   dbPlayer.manCoverage],
+        ];
+        if (p.pos === 'MLB' || p.pos === 'OLB') return [
+          ["HIT PWR", dbPlayer.hitPower],   ["ZONE",  dbPlayer.zoneCoverage],
+          ["MAN",     dbPlayer.manCoverage], ["PRESS", dbPlayer.press],
+          ["BRK TKL", dbPlayer.breakTackle], ["PLAY REC", dbPlayer.playRecognition],
+        ];
+        if (p.pos === 'CB' || p.pos === 'FS' || p.pos === 'SS') return [
+          ["ZONE", dbPlayer.zoneCoverage], ["MAN",   dbPlayer.manCoverage],
+          ["PRESS", dbPlayer.press],        ["HIT PWR", dbPlayer.hitPower],
+          ["PLAY REC", dbPlayer.playRecognition], ["JUMP", dbPlayer.jump],
+        ];
+        return [];
+      })().filter((pair): pair is [string, number] => pair[1] !== undefined);
+
+      if (advPairs.length > 0) {
+        const arw = 74, arh = 34, ARY0 = RY0 + rh + 18;
+        ctx.fillStyle = secondary; ctx.font = 'bold 8px "Arial Black"'; ctx.textAlign = "left";
+        ctx.fillText("ADVANCED", PAD, ARY0 - 5);
+        advPairs.forEach(([lbl, val], i) => {
+          const arx = PAD + i * (arw + 4);
+          if (arx + arw > CW - PAD) return;
+          const bc = val >= 90 ? "#ffd700" : val >= 80 ? "#40e060" : val >= 70 ? "#88aaff" : "#888";
+          ctx.fillStyle = "rgba(255,255,255,0.04)";
+          ctx.beginPath(); ctx.roundRect(arx, ARY0, arw, arh, 3); ctx.fill();
+          ctx.fillStyle = bc + "33";
+          ctx.beginPath(); ctx.roundRect(arx, ARY0 + arh - 4, Math.round(val * arw / 99), 4, [0,0,2,2]); ctx.fill();
+          ctx.fillStyle = "#fff"; ctx.font = "bold 13px Arial"; ctx.textAlign = "center";
+          ctx.fillText(String(val), arx + arw / 2, ARY0 + arh - 8);
+          ctx.fillStyle = "rgba(255,255,255,0.38)"; ctx.font = "7px Arial";
+          ctx.fillText(lbl, arx + arw / 2, ARY0 + arh + 8);
+        });
+      }
+
     // ════════════════════════════════ TAB 1: HISTORY ═══════════════════════
     } else if (this._profileTab === 1) {
       // Build rows: current season first, then history newest-first
@@ -26897,22 +27049,19 @@ private finishPlayoffGame(winner: NFLTeam) {
     });
 
     // ── Action buttons ────────────────────────────────────────────────────────
-    // ── Action buttons ────────────────────────────────────────────────────────
     const btnY2 = c3Y + c3H + 14;
+    // 6 main buttons — sized to fit within CW=960 (total ≈ 876px incl gaps)
     const btns = [
-      { label: "▶  PLAY NEXT GAME", bg: "#1a4099", fg: "#fff",        w: 200 },
-      { label: "⚡  SIM GAME",      bg: "#9c3a00", fg: "#ffdd88",     w: 135 },
-      { label: "⬆  UPGRADE",       bg: "#1a5c9a", fg: "#88ddff",     w: 135 },
-      { label: "✦  SHOP",          bg: "#4a2a00", fg: "#ffd700",     w: 110 },
-      { label: "🤝  RELATIONSHIPS", bg: "#6b3a8c", fg: "#e0b0ff",     w: 150 },
-      { label: "🏋  PRACTICE",      bg: "#0d3320", fg: "#44ff88",     w: 130 },
-      { label: "✎  EDIT LOOK",     bg: "rgba(110,80,160,0.32)", fg: "#d4afff", w: 140 },
-      { label: "◄  HUB",           bg: "rgba(255,255,255,0.08)", fg: "rgba(255,255,255,0.72)", w: 110 },
+      { label: "▶  PLAY NEXT GAME", bg: "#1a4099", fg: "#fff",        w: 192 },
+      { label: "⚡  SIM GAME",      bg: "#9c3a00", fg: "#ffdd88",     w: 128 },
+      { label: "⬆  UPGRADE",       bg: "#1a5c9a", fg: "#88ddff",     w: 128 },
+      { label: "✦  SHOP",          bg: "#4a2a00", fg: "#ffd700",     w: 100 },
+      { label: "🤝  RELATIONSHIPS", bg: "#6b3a8c", fg: "#e0b0ff",     w: 145 },
+      { label: "🏋  PRACTICE",      bg: "#0d3320", fg: "#44ff88",     w: 125 },
     ];
     let bX = 14;
     btns.forEach(b => {
       ctx.fillStyle = b.bg; ctx.beginPath(); ctx.roundRect(bX, btnY2, b.w, 42, 8); ctx.fill();
-      // Practice button: green border
       if (b.label.includes('PRACTICE')) {
         ctx.strokeStyle = '#33cc66'; ctx.lineWidth = 1.5; ctx.stroke();
       }
@@ -26937,12 +27086,23 @@ private finishPlayoffGame(winner: NFLTeam) {
 
     // FREE AGENCY button (BLF only)
     if (career.level !== 'High School' && career.level !== 'College') {
-      const faX = 325, faY = row2Y, faW = 160, faH = row2H;
+      const faX = 325, faY = row2Y, faW = 155, faH = row2H;
       ctx.fillStyle = "rgba(80,160,100,0.25)";
       ctx.beginPath(); ctx.roundRect(faX, faY, faW, faH, 6); ctx.fill();
       ctx.strokeStyle = "rgba(100,220,130,0.5)"; ctx.lineWidth = 1; ctx.stroke();
       ctx.fillStyle = "#7ef0a0"; ctx.font = 'bold 11px "Arial Black"'; ctx.textAlign = "center";
       ctx.fillText("🤝  FREE AGENCY", faX + faW / 2, faY + 22);
+      ctx.textAlign = "left";
+    }
+
+    // EDIT LOOK button — always in row 2 at fixed x so it's never clipped
+    {
+      const elX = 492, elW = 145, elH = row2H;
+      ctx.fillStyle = "rgba(110,80,160,0.32)";
+      ctx.beginPath(); ctx.roundRect(elX, row2Y, elW, elH, 6); ctx.fill();
+      ctx.strokeStyle = "rgba(180,130,255,0.45)"; ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = "#d4afff"; ctx.font = 'bold 11px "Arial Black"'; ctx.textAlign = "center";
+      ctx.fillText("✎  EDIT LOOK", elX + elW / 2, row2Y + 22);
       ctx.textAlign = "left";
     }
 
@@ -29277,8 +29437,8 @@ private finishPlayoffGame(winner: NFLTeam) {
 
     let bX = 14;
 
-    // 1. PLAY NEXT GAME
-    if (mx > bX && mx < bX + 200 && my > btnY2 && my < btnY2 + 42) {
+    // 1. PLAY NEXT GAME  (w=192)
+    if (mx > bX && mx < bX + 192 && my > btnY2 && my < btnY2 + 42) {
       if (career.level === "High School" || career.level === "College") {
         s.homeTeam = this._careerSyntheticTeam(career);
         s.awayTeam = this._pickCareerOpponent(career);
@@ -29307,39 +29467,39 @@ private finishPlayoffGame(winner: NFLTeam) {
       this.menuAnimT = 0;
       return;
     }
-    bX += 212;
+    bX += 204;  // 192 + 12
 
-    // 2. SIM GAME
-    if (mx > bX && mx < bX + 135 && my > btnY2 && my < btnY2 + 42) {
+    // 2. SIM GAME  (w=128)
+    if (mx > bX && mx < bX + 128 && my > btnY2 && my < btnY2 + 42) {
       this.simCareerGame();
       return;
     }
-    bX += 147;
+    bX += 140;  // 128 + 12
 
-    // 3. UPGRADE PLAYER
-    if (mx > bX && mx < bX + 135 && my > btnY2 && my < btnY2 + 42) {
+    // 3. UPGRADE PLAYER  (w=128)
+    if (mx > bX && mx < bX + 128 && my > btnY2 && my < btnY2 + 42) {
       s.phase = "career_upgrade";
       return;
     }
-    bX += 147;
+    bX += 140;  // 128 + 12
 
-    // 4. SHOP (Phase 2 — Cosmetic Shop)
-    if (mx > bX && mx < bX + 110 && my > btnY2 && my < btnY2 + 42) {
+    // 4. SHOP  (w=100)
+    if (mx > bX && mx < bX + 100 && my > btnY2 && my < btnY2 + 42) {
       this._careerShopTabIdx = 0;
       s.phase = "career_shop";
       return;
     }
-    bX += 122;
+    bX += 112;  // 100 + 12
 
-    // 5. RELATIONSHIPS
-    if (mx > bX && mx < bX + 150 && my > btnY2 && my < btnY2 + 42) {
+    // 5. RELATIONSHIPS  (w=145)
+    if (mx > bX && mx < bX + 145 && my > btnY2 && my < btnY2 + 42) {
       s.phase = "career_relationships";
       return;
     }
-    bX += 162;
+    bX += 157;  // 145 + 12
 
-    // 5. PRACTICE (original)
-    if (mx > bX && mx < bX + 130 && my > btnY2 && my < btnY2 + 42) {
+    // 6. PRACTICE  (w=125)
+    if (mx > bX && mx < bX + 125 && my > btnY2 && my < btnY2 + 42) {
       if (career.level === "High School" || career.level === "College") {
         s.homeTeam = this._careerSyntheticTeam(career);
         s.awayTeam = this._pickCareerOpponent(career);
@@ -29355,11 +29515,25 @@ private finishPlayoffGame(winner: NFLTeam) {
       s.phase = "practice_setup";
       return;
     }
-    bX += 142;
 
-    // 6. EDIT LOOK (original)
-    if (mx > bX && mx < bX + 140 && my > btnY2 && my < btnY2 + 42) {
-      // ... your original EDIT LOOK code ...
+    // ── Secondary row (row2Y = btnY2 + 52, h = 34) ─────────────────────────
+    const row2Y = btnY2 + 52;
+    // ROSTER button  (x=14, w=140)
+    if (mx > 14 && mx < 154 && my > row2Y && my < row2Y + 34) {
+      s.phase = "career_roster_view"; return;
+    }
+    // DEPTH CHART button  (x=162, w=155)
+    if (mx > 162 && mx < 317 && my > row2Y && my < row2Y + 34) {
+      s.phase = "career_depth_chart"; return;
+    }
+    // FREE AGENCY (BLF only, x=325, w=155)
+    if (career.level !== 'High School' && career.level !== 'College') {
+      if (mx > 325 && mx < 480 && my > row2Y && my < row2Y + 34) {
+        s.phase = "career_fa"; return;
+      }
+    }
+    // EDIT LOOK (x=492, w=145) — always in row 2, always on-screen
+    if (mx > 492 && mx < 637 && my > row2Y && my < row2Y + 34) {
       const apr = career.appearance ?? defaultAppearance(career.position, career.playerName);
       const bio = career.biography ?? defaultBiography(career.teamAbbr);
       s.careerAppearanceDraft = cloneAppearance(apr);
@@ -29376,22 +29550,6 @@ private finishPlayoffGame(winner: NFLTeam) {
       s.careerCreateStep = 4;
       s.phase = "career_create";
       return;
-    }
-    // ── Secondary row (row2Y = btnY2 + 52, h = 34) ─────────────────────────
-    const row2Y = btnY2 + 52;
-    // ROSTER button  (x=14, w=140)
-    if (mx > 14 && mx < 154 && my > row2Y && my < row2Y + 34) {
-      s.phase = "career_roster_view"; return;
-    }
-    // DEPTH CHART button  (x=162, w=155)
-    if (mx > 162 && mx < 317 && my > row2Y && my < row2Y + 34) {
-      s.phase = "career_depth_chart"; return;
-    }
-    // FREE AGENCY (BLF only, x=325, w=160)
-    if (career.level !== 'High School' && career.level !== 'College') {
-      if (mx > 325 && mx < 485 && my > row2Y && my < row2Y + 34) {
-        s.phase = "career_fa"; return;
-      }
     }
 
     // HUB already handled at top

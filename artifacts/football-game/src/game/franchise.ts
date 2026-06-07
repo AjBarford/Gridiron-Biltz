@@ -553,11 +553,31 @@ export function creditOffense(
     const intBase  = ri(0, 1) + (gs < 0.85 ? 1 : 0);
     const rawInt   = Math.max(0, Math.round(intBase * (1.40 - awr / 100)));
 
+    // ── QB Scramble Rush Yards ─────────────────────────────────────────
+    // Scramblers and mobile QBs rack up rush yards in sims.
+    // Base: 0 yds. Boosts: scramble_often tend +12–28 yds/game, spd>=82 +8 yds,
+    // Scrambler/Mobile Passer arch +10 yds. Caps: 70 pg / 900 season.
+    const qbSpd  = (qb as any).spd ?? 70;
+    const qbArch = (qb as any).arch ?? '';
+    const qbTend = (qb as any).tend ?? [];
+    const hasScrTend = Array.isArray(qbTend) && qbTend.includes('scramble_often');
+    let rawQBRush = 0;
+    if (hasScrTend)            rawQBRush += rnd(12, 28);
+    if (qbSpd >= 85)           rawQBRush += rnd(10, 20);
+    else if (qbSpd >= 80)      rawQBRush += rnd(5, 14);
+    else if (qbSpd >= 75)      rawQBRush += rnd(0, 8);
+    if (qbArch === 'Scrambler')       rawQBRush += rnd(8, 18);
+    else if (qbArch === 'Mobile Passer') rawQBRush += rnd(4, 12);
+    const qbRushYds = Math.round(rawQBRush * gs * ratingMult(qb.ovr));
+    const qbRushTD  = qbRushYds > 45 && Math.random() < 0.22 ? 1 : 0;
+
     addStat(fr, abbr, qb, {
       games: 1,
       passYds: capAdd(getCurrentStat(fr, abbr, qb).passYds, Math.round(rawPass), PG_CAP.passYds, SEASON_CAP.passYds),
       passTD:  capAdd(getCurrentStat(fr, abbr, qb).passTD,  passTDBudg,          PG_CAP.passTD,  SEASON_CAP.passTD),
       passInt: capAdd(getCurrentStat(fr, abbr, qb).passInt, rawInt,              PG_CAP.passInt, SEASON_CAP.passInt),
+      rushYds: capAdd(getCurrentStat(fr, abbr, qb).rushYds, qbRushYds,           70,             900),
+      rushTD:  capAdd(getCurrentStat(fr, abbr, qb).rushTD,  qbRushTD,            1,              12),
     });
   }
 

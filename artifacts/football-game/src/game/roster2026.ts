@@ -84,6 +84,38 @@ export interface RatedPlayer {
   tak?: number; psr?: number; cov?: number;
   // Conditioning
   sta?: number; inj?: number;
+  // ── QB advanced ───────────────────────────────────────────────────────────
+  throwOnRun?: number;          // accuracy while scrambling outside pocket
+  throwUnderPressure?: number;  // composure with pass rushers closing
+  breakSack?: number;           // evade / escape before sack is complete
+  playAction?: number;          // play-action fake sell; boosts open routes
+  // ── Receiving advanced (WR / TE / RB) ────────────────────────────────────
+  catchingTraffic?: number;     // over-the-middle / contested reliability
+  spectacularCatch?: number;    // one-handed, diving, acrobatic grabs
+  release?: number;             // off-the-line quickness vs press
+  jump?: number;                // vertical / jump ball wins
+  // ── Universal ball-carrier skills ────────────────────────────────────────
+  juke?: number;
+  playRecognition?: number;
+  breakTackle?: number;
+  stiffArm?: number;
+  elusiveness?: number;
+  changeOfDirection?: number;
+  ballCarrying?: number;        // ball security / fumble resistance
+  // ── OL-specific ───────────────────────────────────────────────────────────
+  leadBlocking?: number;
+  impactBlocking?: number;
+  pbp?: number;   // pass block power
+  rbp?: number;   // run block power
+  pbf?: number;   // pass block finesse
+  rbf?: number;   // run block finesse
+  powerMoves?: number;
+  finesseMoves?: number;
+  // ── Defensive / universal ─────────────────────────────────────────────────
+  hitPower?: number;
+  zoneCoverage?: number;
+  manCoverage?: number;
+  press?: number;               // press-coverage skill vs WR release
   tend?: Tendency[];
   // Development
   /** Developmental ceiling (0-99). Drives growth rate and max OVR.
@@ -337,9 +369,11 @@ export const ROSTER_DB_2026: Record<string, TeamRoster2026> = {
       // ==================== QUARTERBACKS ====================
       {
         num: 17, name: 'Nathan Brooks', pos: 'QB', ovr: 97, arch: 'Gunslinger',
+        role: 'Elite Quarterback',
         draftPick:7, draftRound: 1, draftYear: 2018, draftTeam: 'BUF',
         age: 30, experience_years: 8, inj: 88, sta: 90, clutch_factor: 95,
         spd: 88, agi: 82, str: 92, awr: 92, thp: 98, tha: 89,
+        throwOnRun: 85, throwUnderPressure: 92, breakSack: 82, playAction: 88,
         tend: ['aggressive_deep', "rpo_run", "escape_pressure"],
         awards: [
           { icon: "🏆", label: "NFL MVP", desc: "2024", year: 2024 },
@@ -732,7 +766,7 @@ export const ROSTER_DB_2026: Record<string, TeamRoster2026> = {
   },
   NEP: {
     abbr: 'NEP', team: 'New England P',
-    coaching: { hc: 'Mike Vrabel', off: 'Run Heavy', def: 'Blitz Heavy', fourthDownAggression: 64, tempo: 'Average', notes: 'Defense-first identity, situational pressure looks' },
+    coaching: { hc: 'Vince Gable', off: 'Run Heavy', def: 'Blitz Heavy', fourthDownAggression: 64, tempo: 'Average', notes: 'Defense-first identity, situational pressure looks' },
     players: [
       { num:10, name:'Drayton Maye',        pos:'QB',  ovr:90, age: 29, experience_years: 3, arch:'Mobile Passer',  spd:84, agi:78, str:88, awr:85, thp:94, tha:92, sta:88, inj:88, tend:['aggressive_deep','escape_pressure'] },
       { num: 15, name:'Tommy Vance',    pos:'QB',  ovr:72, age: 25, experience_years: 3, arch:'Field General',  spd:68, awr:84, thp:82, tha:82, tend:['safe_decisions'] },

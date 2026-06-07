@@ -132,30 +132,72 @@ export function computeOvr(p: Pick<RatedPlayer, 'pos' | 'spd' | 'acc' | 'agi' | 
  *  only ratings meaningful for the position; OL/K/P see a slimmer set. */
 export function editableRatings(pos: Position): (keyof RatingOverride)[] {
   const common: (keyof RatingOverride)[] = ['spd', 'acc', 'agi', 'str', 'awr'];
-  if (pos === 'QB') return [...common, 'thp', 'tha', 'psr', 'sta', 'inj'];
-  if (pos === 'RB') return [...common, 'cat', 'sta', 'inj'];
-  if (pos === 'WR' || pos === 'TE') return [...common, 'cat', 'rte', 'sta', 'inj'];
+  if (pos === 'QB') return [
+    ...common, 'thp', 'tha', 'throwOnRun', 'throwUnderPressure', 'breakSack', 'playAction', 'psr', 'sta', 'inj',
+  ];
+  if (pos === 'RB') return [
+    ...common, 'cat', 'catchingTraffic', 'juke', 'elusiveness', 'breakTackle', 'stiffArm',
+    'changeOfDirection', 'ballCarrying', 'playRecognition', 'sta', 'inj',
+  ];
+  if (pos === 'WR') return [
+    ...common, 'cat', 'catchingTraffic', 'spectacularCatch', 'rte', 'release', 'jump',
+    'juke', 'elusiveness', 'playRecognition', 'sta', 'inj',
+  ];
+  if (pos === 'TE') return [
+    ...common, 'cat', 'catchingTraffic', 'spectacularCatch', 'rte', 'release', 'jump',
+    'breakTackle', 'leadBlocking', 'impactBlocking', 'sta', 'inj',
+  ];
   if (pos === 'LT' || pos === 'LG' || pos === 'C' || pos === 'RG' || pos === 'RT') {
-    return ['str', 'awr', 'agi', 'acc', 'spd', 'sta', 'inj'];
+    return [
+      'str', 'awr', 'agi', 'acc', 'spd',
+      'pbp', 'rbp', 'pbf', 'rbf', 'leadBlocking', 'impactBlocking',
+      'powerMoves', 'finesseMoves', 'sta', 'inj',
+    ];
   }
   if (pos === 'LE' || pos === 'DT' || pos === 'RE') {
-    return [...common, 'tak', 'psr', 'sta', 'inj'];
+    return [...common, 'tak', 'psr', 'hitPower', 'powerMoves', 'finesseMoves', 'sta', 'inj'];
   }
   if (pos === 'MLB' || pos === 'OLB') {
-    return [...common, 'tak', 'psr', 'cov', 'sta', 'inj'];
+    return [
+      ...common, 'tak', 'psr', 'cov', 'hitPower',
+      'zoneCoverage', 'manCoverage', 'playRecognition', 'sta', 'inj',
+    ];
   }
   if (pos === 'CB' || pos === 'FS' || pos === 'SS') {
-    return [...common, 'cov', 'tak', 'sta', 'inj'];
+    return [
+      ...common, 'cov', 'tak', 'press', 'manCoverage', 'zoneCoverage',
+      'hitPower', 'jump', 'playRecognition', 'sta', 'inj',
+    ];
   }
   return ['awr', 'str', 'sta', 'inj'];
 }
 
 export const RATING_LABELS: Record<string, string> = {
+  // Core
   spd: 'Speed', acc: 'Acceleration', agi: 'Agility', str: 'Strength', awr: 'Awareness',
-  thp: 'Throw Power', tha: 'Throw Accuracy', psr: 'Pass Rush / Pressure',
+  thp: 'Throw Power', tha: 'Throw Accuracy', psr: 'Pass Rush',
   cat: 'Catching', rte: 'Route Running',
   tak: 'Tackling', cov: 'Coverage',
   sta: 'Stamina', inj: 'Injury Resistance',
+  // QB advanced
+  throwOnRun: 'Throw on the Run', throwUnderPressure: 'Throw Under Pressure',
+  breakSack: 'Break Sack', playAction: 'Play Action',
+  // Receiving advanced
+  catchingTraffic: 'Catch in Traffic', spectacularCatch: 'Spectacular Catch',
+  release: 'Release', jump: 'Jump',
+  // Ball-carrier skills
+  juke: 'Juke Move', playRecognition: 'Play Recognition',
+  breakTackle: 'Break Tackle', stiffArm: 'Stiff Arm',
+  elusiveness: 'Elusiveness', changeOfDirection: 'Change of Direction',
+  ballCarrying: 'Ball Carrying',
+  // OL
+  leadBlocking: 'Lead Blocking', impactBlocking: 'Impact Blocking',
+  pbp: 'Pass Block Power', rbp: 'Run Block Power',
+  pbf: 'Pass Block Finesse', rbf: 'Run Block Finesse',
+  powerMoves: 'Power Moves', finesseMoves: 'Finesse Moves',
+  // Defensive
+  hitPower: 'Hit Power', zoneCoverage: 'Zone Coverage',
+  manCoverage: 'Man Coverage', press: 'Press Coverage',
 };
 
 /** Force the in-memory cache to reload from localStorage on next access.
