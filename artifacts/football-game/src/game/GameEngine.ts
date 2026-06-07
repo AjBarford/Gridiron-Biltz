@@ -5969,6 +5969,7 @@ private finishPlayoffGame(winner: NFLTeam) {
     const QB = this.players.find((p) => p.role === "QB" && p.isCarrier);
     if (!QB || QB.isTackled) return;
     const s = this.state;
+    const userOnOffense = s.possession === s.controlledTeam;
     // ── SAFETY GATE: block throws from past the LOS (e.g. touchscreen race-condition) ──
     if (QB.x > s.lineOfScrimmage + 8) {
       s.phase = "live";
@@ -6063,9 +6064,12 @@ private finishPlayoffGame(winner: NFLTeam) {
       .filter(p => !p.isOffense && !p.isTackled)
       .reduce((min, p) => Math.min(min, d2(p.x, p.y, QB.x, QB.y)), 999);
     const _cleanPocketMult = _nearestDefToQB > 50 ? 0.30 : 1.0;
+    // Clutch Time accuracy: user QB in late-game situations throws tighter.
+    // Only boosts the user-controlled team so the CPU doesn't also get it free.
+    const _clutchAccMult = (this._clutchTime && userOnOffense) ? 0.78 : 1.0;
     // Old-school feel: forgiving base jitter (0.12 vs old 0.22).
     // Snap-targeted throws get an additional 15% bonus; perfect timing further tightens.
-    const baseJitter = (100 - tha) * 0.07 * timingAccMult * targetingBonus * _cleanPocketMult;
+    const baseJitter = (100 - tha) * 0.07 * timingAccMult * targetingBonus * _cleanPocketMult * _clutchAccMult;
     void awr;
     const jx = rnd(-baseJitter, baseJitter);
     const jy = rnd(-baseJitter, baseJitter);
@@ -6382,6 +6386,11 @@ private finishPlayoffGame(winner: NFLTeam) {
           const defMom = s.possession === 'home' ? s.momentumAway : s.momentumHome;
           const momBonus = (offMom - defMom) / 100 * 0.08;
           catchProb = clamp(catchProb + momBonus, 0.04, 0.97);
+        }
+        // ── Clutch Time catch bonus ──
+        // Receivers hold on tighter with the game on the line (user team only).
+        if (this._clutchTime && userOnOffense) {
+          catchProb = clamp(catchProb + 0.07, 0.04, 0.97);
         }
 
         if (Math.random() < catchProb) {
@@ -6803,9 +6812,26 @@ private finishPlayoffGame(winner: NFLTeam) {
         if (Math.random() < injChance) {
           const team = c.isOffense ? s.possession : (s.possession === "home" ? "away" : "home");
           const teamName = team === "home" ? s.homeTeam.abbr : s.awayTeam.abbr;
-          s.playerOutText = `🚑 ${teamName} ${c.role} #${c.number} ${c.name} has left the game`;
-          s.playerOutTimer = 4.5;
-          this.injuredOut.add(`${team}|${c.role}|${c.number}`);
+          // Injury severity: high-force hits (hitSev ≥ 0.48) are MAJOR (out for game).
+          // Lower-force hits are MINOR/QUESTIONABLE (player stays but is severely slowed).
+          const isMajor = hitSev >= 0.48 || (hitSev >= 0.32 && Math.random() < 0.45);
+          if (isMajor) {
+            // Find backup sub at same position to notify fans
+            const _sub = this.players.find(
+              p => p.isOffense === c.isOffense && p.role === c.role &&
+                   p.id !== c.id && !p.isTackled &&
+                   !this.injuredOut.has(`${team}|${p.role}|${p.number}`)
+            );
+            const _subTxt = _sub ? ` · #${_sub.number} ${_sub.name} in` : '';
+            s.playerOutText = `🚑 ${teamName} #${c.number} ${c.name} is OUT${_subTxt}`;
+            s.playerOutTimer = 5.0;
+            this.injuredOut.add(`${team}|${c.role}|${c.number}`);
+          } else {
+            // Minor/questionable: player limps through the rest of the drive at reduced speed
+            c.stamina = Math.min(c.stamina, 12);
+            s.playerOutText = `⚠️ ${teamName} #${c.number} ${c.name} is QUESTIONABLE`;
+            s.playerOutTimer = 3.5;
+          }
         }
       }
     }
