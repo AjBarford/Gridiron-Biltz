@@ -241,6 +241,10 @@ export interface FranchiseState {
   fanEngagement?: number;
   /** Draft picks owed in pending/future trades. */
   draftPicksOwed?: DraftPickObligation[];
+  /** User-customised depth chart slot order.
+   *  Key = `${abbr}|${posGroup}` (e.g. "NYG|QB").
+   *  Value = ordered array of playerKeys `${num}|${name}` — starter at index 0. */
+  depthChartOrder?: Record<string, string[]>;
 }
 
 export interface CompletedTrade {

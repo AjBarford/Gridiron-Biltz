@@ -697,6 +697,8 @@ export class GameEngine {
   private _rosterScrollOffset = 0;   // rows scrolled down in franchise/career roster
   // Phase to return to from player_profile overlay
   private _profileReturnPhase: GamePhase = 'franchise_stats';
+  // Depth chart swap selection — playerKey of currently-selected player (null = none)
+  private _dcSelectedKey: string | null = null;
   // Active tab in the player profile overlay: 0=PROFILE, 1=HISTORY, 2=CONTRACT & AWARDS
   private _profileTab = 0;
   // Trade builder state
@@ -20400,47 +20402,93 @@ private finishPlayoffGame(winner: NFLTeam) {
     const fr = this.state.franchise;
     if (!fr) { this.state.phase = 'franchise_hub'; return; }
     const teamIdx = this._frTeamViewIdx ?? fr.userTeamIdx;
-    // BACK button
-    if (mx > 14 && mx < 96 && my > 12 && my < 38) { this.state.phase = 'franchise_hub'; return; }
-    // Team selector arrows (y=54..78)
-    if (my > 54 && my < 78) {
-      const n = TEAMS.length;
-      if (mx < 50) { this._frTeamViewIdx = (teamIdx - 1 + n) % n; return; }
-      if (mx > CW - 50) { this._frTeamViewIdx = (teamIdx + 1) % n; return; }
+
+    // ── BACK button
+    if (mx > 14 && mx < 96 && my > 12 && my < 38) {
+      this._dcSelectedKey = null;
+      this.state.phase = 'franchise_hub';
       return;
     }
-    // Player card click — scan depth chart layout
+    // ── Team selector arrows (y=54..78)
+    if (my > 54 && my < 78) {
+      const n = TEAMS.length;
+      if (mx < 50) { this._dcSelectedKey = null; this._frTeamViewIdx = (teamIdx - 1 + n) % n; return; }
+      if (mx > CW - 50) { this._dcSelectedKey = null; this._frTeamViewIdx = (teamIdx + 1) % n; return; }
+      return;
+    }
+
     const abbr = TEAMS[teamIdx]?.abbr ?? '';
     const rosterDB = ROSTER_DB_2026[abbr]; if (!rosterDB) return;
+    const isUserTeam = teamIdx === fr.userTeamIdx;
+
     const groups = [
-      { positions: [{ pos:"QB",depth:3},{ pos:"RB",depth:4},{ pos:"WR",depth:5},{ pos:"TE",depth:3},{ pos:"OL",depth:5}]},
-      { positions: [{ pos:"DL",depth:5},{ pos:"LB",depth:4},{ pos:"CB",depth:4},{ pos:"S",depth:3}]},
-      { positions: [{ pos:"K",depth:2},{ pos:"P",depth:2}]},
+      { positions: [{ pos:'QB',depth:3},{ pos:'RB',depth:4},{ pos:'WR',depth:5},{ pos:'TE',depth:3},{ pos:'OL',depth:5}]},
+      { positions: [{ pos:'DL',depth:5},{ pos:'LB',depth:4},{ pos:'CB',depth:4},{ pos:'S',depth:3}]},
+      { positions: [{ pos:'K',depth:2},{ pos:'P',depth:2}]},
     ];
-    const leftX = 48, colWidth = 460;
-    let y = 94; // matches rFranchiseDepthChart start y
+    const leftX = 48;
+    let y = 94; // must match rFranchiseDepthChart layout
+
     for (const group of groups) {
-      y += 32; // group title
+      y += 32; // group title row
       for (const slot of group.positions) {
-        const players = this.getPlayersByPos(rosterDB.players, slot.pos)
-          .sort((a,b) => b.ovr - a.ovr).slice(0, slot.depth);
-        // check each player card hitbox
+        const players = this._getDepthOrder(abbr, slot.pos, rosterDB.players, slot.depth);
+        const pKey = (p: RatedPlayer) => `${p.num}|${p.name}`;
+
+        let hit = false;
         players.forEach((p, i) => {
           const x = leftX + 88 + i * 172;
           if (mx > x - 8 && mx < x - 8 + 160 && my > y - 4 && my < y + 20) {
+            hit = true;
+            const clickedKey = pKey(p);
+
+            if (isUserTeam && this._dcSelectedKey && this._dcSelectedKey !== clickedKey) {
+              // ── Swap mode: find the selected player in this same pos group
+              const selIdx = players.findIndex(q => pKey(q) === this._dcSelectedKey);
+              if (selIdx !== -1) {
+                // Same position group → perform swap
+                const newOrder = [...players];
+                [newOrder[selIdx], newOrder[i]] = [newOrder[i]!, newOrder[selIdx]!];
+                this._saveDCOrder(abbr, slot.pos, newOrder);
+                this._dcSelectedKey = null;
+                return;
+              }
+              // Different pos group → switch selection to this player
+              this._dcSelectedKey = clickedKey;
+              return;
+            }
+
+            if (isUserTeam && this._dcSelectedKey === clickedKey) {
+              // Re-tap selected → deselect
+              this._dcSelectedKey = null;
+              return;
+            }
+
+            if (isUserTeam) {
+              // First tap → select for swap
+              this._dcSelectedKey = clickedKey;
+              return;
+            }
+
+            // Non-user team → open player profile (read-only)
             this.state.profilePlayer = { name: p.name, abbr, pos: p.pos, num: p.num, age: (p as any).age ?? 27, ovr: p.ovr };
             this._profileReturnPhase = 'franchise_depthchart';
             this._profileTab = 0;
             this.state.phase = 'player_profile';
           }
         });
+
+        if (hit) return;
         y += 34;
       }
       y += 22;
     }
+
+    // Tapped empty space → deselect
+    this._dcSelectedKey = null;
   }
 
-  // ====================== DEPTH CHART HELPERS ======================
+  // ── DEPTH CHART HELPERS ─────────────────────────────────────────────────────
 
   private getPlayersByPos(players: RatedPlayer[], posGroup: string): RatedPlayer[] {
     return players.filter(p => {
@@ -20450,6 +20498,35 @@ private finishPlayoffGame(winner: NFLTeam) {
       if (posGroup === 'OL') return ['LT','LG','C','RG','RT'].includes(p.pos);
       return p.pos === posGroup;
     });
+  }
+
+  /** Returns players for a position group in depth-chart slot order.
+   *  Respects user-defined `depthChartOrder` (from swap UI); falls back to OVR sort.
+   *  Result is capped at `depth` slots. */
+  private _getDepthOrder(abbr: string, posGroup: string, allPlayers: RatedPlayer[], depth: number): RatedPlayer[] {
+    const fr = this.state.franchise;
+    const pool = this.getPlayersByPos(allPlayers, posGroup).sort((a, b) => b.ovr - a.ovr);
+    const key = `${abbr}|${posGroup}`;
+    const customOrder = fr?.depthChartOrder?.[key];
+    if (!customOrder || customOrder.length === 0) return pool.slice(0, depth);
+    // Build ordered list: first match custom order keys, append remaining by OVR
+    const pKey = (p: RatedPlayer) => `${p.num}|${p.name}`;
+    const ordered: RatedPlayer[] = [];
+    for (const k of customOrder) {
+      const found = pool.find(p => pKey(p) === k);
+      if (found) ordered.push(found);
+    }
+    for (const p of pool) if (!ordered.includes(p)) ordered.push(p);
+    return ordered.slice(0, depth);
+  }
+
+  /** Saves a new slot order for `abbr|posGroup` into `fr.depthChartOrder`. */
+  private _saveDCOrder(abbr: string, posGroup: string, players: RatedPlayer[]) {
+    const fr = this.state.franchise;
+    if (!fr) return;
+    if (!fr.depthChartOrder) fr.depthChartOrder = {};
+    fr.depthChartOrder[`${abbr}|${posGroup}`] = players.map(p => `${p.num}|${p.name}`);
+    saveFranchise(fr);
   }
 
   private drawPlayerStatusIndicator(p: RatedPlayer, x: number, y: number, fr: FranchiseState) {
@@ -20474,16 +20551,19 @@ private finishPlayoffGame(winner: NFLTeam) {
     }
   }
 
-  // ── DEPTH CHART ────────────────────────────────────────────────────────────
+  // ── DEPTH CHART RENDER ─────────────────────────────────────────────────────
   private rFranchiseDepthChart() {
     const ctx = this.ctx;
     const fr = this.state.franchise;
     if (!fr) return;
 
     const teamIdx = this._frTeamViewIdx ?? fr.userTeamIdx;
-    const abbr = TEAMS[teamIdx]?.abbr ?? '';
+    const abbr    = TEAMS[teamIdx]?.abbr ?? '';
     const rosterDB = ROSTER_DB_2026[abbr];
     if (!rosterDB) return;
+    const isUserTeam = teamIdx === fr.userTeamIdx;
+    const team = TEAMS[teamIdx];
+    const teamColor = team?.primary ?? '#4488ff';
 
     this._drawFranchiseBg('DEPTH CHART', abbr);
 
@@ -20493,8 +20573,24 @@ private finishPlayoffGame(winner: NFLTeam) {
     ctx.fillStyle = '#aac8ff'; ctx.font = 'bold 12px Arial'; ctx.textAlign = 'left';
     ctx.fillText('◄ BACK', 26, 30);
 
+    // ── Swap-mode hint bar (just below BACK, only when a player is selected)
+    if (isUserTeam && this._dcSelectedKey) {
+      ctx.fillStyle = 'rgba(255,200,40,0.15)';
+      ctx.fillRect(100, 10, CW - 114, 28);
+      ctx.strokeStyle = '#d4af37'; ctx.lineWidth = 1;
+      ctx.strokeRect(100.5, 10.5, CW - 115, 27);
+      ctx.fillStyle = '#FFE066'; ctx.font = 'bold 11px Arial'; ctx.textAlign = 'center';
+      ctx.fillText('✦  TAP ANOTHER PLAYER TO SWAP  ·  TAP SAME PLAYER TO CANCEL', CW / 2, 28);
+      ctx.textAlign = 'left';
+    } else if (isUserTeam) {
+      // Subtle instruction when idle
+      ctx.fillStyle = 'rgba(180,200,255,0.5)'; ctx.font = '10px Arial'; ctx.textAlign = 'center';
+      ctx.fillText('TAP ANY PLAYER TO SWAP DEPTH SLOTS', CW / 2, 27);
+      ctx.textAlign = 'left';
+    }
+
     // ── Team selector row (y=56)
-    const selY = 56, team = TEAMS[teamIdx];
+    const selY = 56;
     ctx.fillStyle = 'rgba(255,255,255,0.08)'; ctx.fillRect(0, selY - 2, CW, 22);
     ctx.fillStyle = '#aac8ff'; ctx.font = 'bold 18px Arial'; ctx.textAlign = 'center';
     ctx.fillText('◄', 26, selY + 15);
@@ -20506,78 +20602,89 @@ private finishPlayoffGame(winner: NFLTeam) {
     ctx.fillText(`${team?.city ?? ''} ${team?.name ?? ''}  (${abbr})`, CW / 2, selY + 15);
 
     const groups = [
-      { title: "OFFENSE", color: "#00FFAA", positions: [
-        { pos: "QB", depth: 3 }, { pos: "RB", depth: 4 },
-        { pos: "WR", depth: 5 }, { pos: "TE", depth: 3 },
-        { pos: "OL", depth: 5 }
+      { title: 'OFFENSE',      color: '#00FFAA', positions: [
+        { pos:'QB',depth:3 }, { pos:'RB',depth:4 },
+        { pos:'WR',depth:5 }, { pos:'TE',depth:3 }, { pos:'OL',depth:5 }
       ]},
-      { title: "DEFENSE", color: "#FF6666", positions: [
-        { pos: "DL", depth: 5 }, { pos: "LB", depth: 4 },
-        { pos: "CB", depth: 4 }, { pos: "S",  depth: 3 }
+      { title: 'DEFENSE',      color: '#FF6666', positions: [
+        { pos:'DL',depth:5 }, { pos:'LB',depth:4 },
+        { pos:'CB',depth:4 }, { pos:'S', depth:3 }
       ]},
-      { title: "SPECIAL TEAMS", color: "#66CCFF", positions: [
-        { pos: "K", depth: 2 }, { pos: "P", depth: 2 }
+      { title: 'SPECIAL TEAMS',color: '#66CCFF', positions: [
+        { pos:'K',depth:2 }, { pos:'P',depth:2 }
       ]}
     ];
 
+    const leftX = 48, colWidth = 460;
     let y = 94;
-    const leftX = 48;
-    const colWidth = 460;
+    const pKey = (p: RatedPlayer) => `${p.num}|${p.name}`;
 
     ctx.textAlign = 'left';
 
     for (const group of groups) {
-      // Group Title
+      // ── Group title row
       ctx.fillStyle = group.color;
       ctx.font = 'bold 19px "Arial Black"';
       ctx.fillText(group.title, leftX, y);
       y += 32;
 
       for (const slot of group.positions) {
-        const players = this.getPlayersByPos(rosterDB.players, slot.pos)
-          .sort((a, b) => b.ovr - a.ovr)
-          .slice(0, slot.depth);
+        const players = this._getDepthOrder(abbr, slot.pos, rosterDB.players, slot.depth);
 
-        // Position Header
+        // Position label strip
         ctx.fillStyle = 'rgba(255,255,255,0.09)';
         ctx.fillRect(leftX - 12, y - 6, colWidth + 24, 26);
-
-        ctx.fillStyle = '#FFFFFF';
-        ctx.font = 'bold 15px Arial';
+        ctx.fillStyle = '#FFFFFF'; ctx.font = 'bold 15px Arial';
         ctx.fillText(slot.pos, leftX, y + 17);
 
-        // Render Players
+        // ── Render each player card in this position group
         players.forEach((p, i) => {
           const x = leftX + 88 + i * 172;
-          const isStarter = i === 0;
+          const isStarter  = i === 0;
+          const isSelected = isUserTeam && this._dcSelectedKey === pKey(p);
 
-          // Row Background
-          ctx.fillStyle = isStarter ? 'rgba(0, 255, 140, 0.25)' : 'rgba(255,255,255,0.08)';
+          // Card background — gold tint if selected, green tint if starter
+          ctx.fillStyle = isSelected
+            ? 'rgba(255,210,40,0.35)'
+            : isStarter ? 'rgba(0,255,140,0.25)' : 'rgba(255,255,255,0.08)';
           ctx.fillRect(x - 8, y - 4, 160, 24);
 
-          if (isStarter) {
-            ctx.fillStyle = '#00FF88';
-            ctx.font = 'bold 11px Arial';
-            ctx.fillText('★', x - 3, y + 14);
+          // Selected ring — glowing border in team color
+          if (isSelected) {
+            ctx.strokeStyle = teamColor; ctx.lineWidth = 2;
+            ctx.strokeRect(x - 8, y - 4, 160, 24);
+            ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = 1;
+            ctx.strokeRect(x - 6, y - 2, 156, 20);
           }
 
-          ctx.fillStyle = '#EEEEEE';
+          // Slot badge: ★ starter, slot number for backups
+          if (isStarter) {
+            ctx.fillStyle = isSelected ? '#FFE066' : '#00FF88';
+            ctx.font = 'bold 11px Arial';
+            ctx.fillText('★', x - 3, y + 14);
+          } else {
+            ctx.fillStyle = isSelected ? '#FFE066' : 'rgba(180,180,180,0.6)';
+            ctx.font = 'bold 10px Arial';
+            ctx.fillText(`${i + 1}`, x + 1, y + 14);
+          }
+
+          // Player name
+          ctx.fillStyle = isSelected ? '#FFE566' : '#EEEEEE';
           ctx.font = '11px Arial';
           ctx.fillText(`#${p.num} ${p.name}`, x + 18, y + 14);
 
-          // OVR
+          // OVR (right-aligned)
           const ovrColor = p.ovr >= 88 ? '#00FFAA' : p.ovr >= 76 ? '#FFDD33' : '#CCCCCC';
-          ctx.fillStyle = ovrColor;
-          ctx.font = 'bold 13px Arial';
-          ctx.textAlign = 'right';
+          ctx.fillStyle = isSelected ? '#FFE566' : ovrColor;
+          ctx.font = 'bold 13px Arial'; ctx.textAlign = 'right';
           ctx.fillText(p.ovr.toString(), x + 145, y + 15);
           ctx.textAlign = 'left';
 
-          // Status (Injury / Fatigue)
+          // Injury / fatigue badge
           this.drawPlayerStatusIndicator(p, x + 152, y + 13, fr);
         });
 
-        // Empty Slots
+        // Empty slots
         for (let i = players.length; i < slot.depth; i++) {
           const x = leftX + 88 + i * 172;
           ctx.fillStyle = 'rgba(180,180,180,0.4)';
@@ -20587,9 +20694,8 @@ private finishPlayoffGame(winner: NFLTeam) {
 
         y += 34;
       }
-      y += 22; // Gap between groups
+      y += 22; // gap between unit groups
     }
-
   }
 
   // ══════════════════════════════════════════════════════════════════════════
