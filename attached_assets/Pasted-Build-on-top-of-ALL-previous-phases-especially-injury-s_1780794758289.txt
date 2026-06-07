@@ -1,0 +1,45 @@
+Build on top of ALL previous phases (especially injury system, tendencies, and AI). Do not remove existing functionality unless absolutely necessary for stability. Make everything more detailed and impactful while keeping the game stable and performant.
+
+1. Expanded Player Attributes & Ratings:
+   - Add more detailed ratings for every position (QB, RB, WR, TE, OL, DL, LB, CB, S, K, P, etc.).
+   - Examples: Throw Power, Throw Accuracy, Short/Medium/Deep Accuracy, Speed, Acceleration, Agility, Strength, Tackle, Coverage, Route Running, Blocking, Catching, Jump, Stamina, Injury Resistance, Clutch, etc.
+   - Make all ratings actually matter on the field:
+     - Higher ratings = noticeably better performance in their area.
+     - Ratings affect success rate based on situation (e.g., 3rd & long favors high Route Running + Deep Accuracy).
+   - Keep existing ratings and build on top of them.
+
+2. Improved Injury System:
+   - Build directly on the current injury system.
+   - Injuries triggered by big hits, dives, or low Injury Resistance + high impact plays.
+   - Show injury notification clearly after the play (bottom of screen + Pause Menu).
+   - Different severity: Minor (next play questionable), Major (out for game/season).
+   - Add substitution logic when a player is injured.
+   - Make it realistic but not overly punishing — balance fun and realism.
+
+3. Player Tendencies (Deep Integration):
+   - Expand tendencies (Aggressive, Conservative, Clutch, Speedster, Power Runner, Shutdown Corner, etc.).
+   - Tendencies + Ratings influence AI behavior situationally (e.g., Clutch players perform better late in games).
+   - Make tendencies visible in rosters and affect gameplay noticeably.
+
+4. Player Visualization Customization:
+   - Clarify and improve visual variety:
+     - Height (affects jump, blocking, tackling reach)
+     - Weight (affects strength, speed, stamina)
+     - Skin tone variations
+     - Hairstyles (multiple options)
+     - Face features (different head shapes, facial hair, etc.)
+     - Body types (slim, athletic, bulky, etc.)
+   - Apply these consistently in gameplay, roster screens, and career mode (including generated HS/College players).
+
+5. Coaching AI Improvements:
+   - Make offensive playcalling smart and balanced (mix run/pass based on situation, score, clock, down & distance — not repetitive).
+   - Defensive AI should call appropriate schemes (blitz on obvious passing downs, prevent on late leads, etc.).
+   - Avoid one-dimensional playcalling (e.g., not always passing like a bad coordinator).
+   - Make CPU coaching feel competent and adaptive.
+
+6. Stability & Performance:
+   - Ensure no crashes, freezes, or performance issues on mobile or PC.
+   - Keep all changes optimized and backward compatible with existing saves.
+   - Pay strong attention to detail in physics, AI reactions, and visual feedback.
+
+Focus on making player ratings, tendencies, and injuries feel meaningful while keeping gameplay fun and stable. Improve coaching AI to be situational and realistic.

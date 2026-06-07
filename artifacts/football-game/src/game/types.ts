@@ -85,6 +85,7 @@ export interface Ball {
   spin: number; spinDir: number;
   carrier: Player | null;
   inFlight: boolean; landed: boolean; incomplete: boolean; shadow: number;
+  tipped: boolean; tipTimer: number;
 }
 
 // ── Enhanced Franchise Types (add near the bottom) ───────────────────────

@@ -3874,6 +3874,8 @@ private finishPlayoffGame(winner: NFLTeam) {
   landed: false,
   incomplete: false,
   shadow: 0,
+  tipped: false,
+  tipTimer: 0,
   };
   }
   
@@ -6140,28 +6142,90 @@ private finishPlayoffGame(winner: NFLTeam) {
     this.doPhysics(dt);
     this.doRoutes(dt);
     this.doAnimations(dt);
-    // ── MID-FLIGHT BAT: defender in the ball's actual flight path ──────────────
-    // Prevents ghost-ball passes where the ball visually flies through a defender.
-    // Only fires after the first 0.15s of flight (not at point of release) and
-    // only when ball is at arm-reach height (z < 24). Causes a bat-down completion.
-    if (!this.ball.landed && s.phaseTimer > 0.15 && this.ball.z < 24 &&
-        this.ball.z > 3 && s.activePassState?.cause === 'pending') {
-      const _midFlight = this.players.find(
+    // ── MID-FLIGHT BAT: defender physically in the ball's flight path ──────────
+    // DL exploit fix: DL can only bat very low balls (z < 12) at the line of
+    // scrimmage (within 50px of QB). CBs/S/LBs can bat mid-flight normally.
+    // On a successful bat, the ball becomes a LIVE tipped ball for 0.65s — both
+    // teams can catch it before it hits the ground.
+    if (!this.ball.tipped && !this.ball.landed && s.phaseTimer > 0.15 &&
+        this.ball.z < 24 && this.ball.z > 3 && s.activePassState?.cause === 'pending') {
+      const _btQB = this.players.find(p => p.isOffense && p.role === 'QB' && !p.isTackled);
+      const _batDef = this.players.find(
         p => !p.isOffense && !p.isTackled &&
              (p.role === 'CB' || p.role === 'S' || p.role === 'LB' || p.role === 'DL') &&
-             d2(p.x, p.y, this.ball.x, this.ball.y) < 18
+             d2(p.x, p.y, this.ball.x, this.ball.y) < 18 &&
+             // DL only bats very low balls at the line — no unrealistic downfield jump-bats
+             (p.role !== 'DL' || (this.ball.z < 12 && _btQB !== undefined && d2(p.x, p.y, _btQB.x, _btQB.y) < 50))
       );
-      if (_midFlight) {
-        // Bat probability scales with role: CBs/S are most athletic in the air
-        const _batP = _midFlight.role === 'CB' ? 0.45
-                    : _midFlight.role === 'S'  ? 0.38
-                    : _midFlight.role === 'LB' ? 0.22
-                    : 0.30; // DL
+      if (_batDef) {
+        const _batP = _batDef.role === 'CB' ? 0.45
+                    : _batDef.role === 'S'  ? 0.38
+                    : _batDef.role === 'LB' ? 0.22
+                    : 0.28; // DL — constrained by height + proximity anyway
         if (Math.random() < _batP) {
-          this._resolveIncompletePass("Pass Batted Down", 'batted');
+          // Launch a live tipped ball — 0.65s window for either team to catch it
+          this.ball.tipped = true;
+          this.ball.tipTimer = 0.65;
+          const _tipDir = Math.random() * Math.PI * 2;
+          const _tipSpd = 55 + Math.random() * 60;
+          this.ball.vx = Math.cos(_tipDir) * _tipSpd;
+          this.ball.vy = Math.sin(_tipDir) * _tipSpd;
+          this.ball.vz = Math.max(50, this.ball.vz + 30 + Math.random() * 40);
+          this.spawnParts(this.ball.x, this.ball.y, 10, '#ffaa33', 'hit');
+          this.spawnParts(this.ball.x, this.ball.y,  5, '#ffffff', 'star');
+          s.catchWindowText = 'TIPPED!';
+          s.catchWindowTimer = 0.65;
           return;
         }
       }
+    }
+    // ── TIPPED BALL: live window after a deflection ──────────────────────────
+    // Either team can catch the bouncing tipped ball for up to 0.65 s.
+    if (this.ball.tipped) {
+      this.ball.tipTimer -= dt;
+      if (this.ball.z < 22) {
+        const _tipCatch = this.players.find(
+          p => !p.isTackled &&
+               (p.role === 'WR' || p.role === 'TE' || p.role === 'RB' ||
+                p.role === 'CB' || p.role === 'S'  || p.role === 'LB') &&
+               d2(p.x, p.y, this.ball.x, this.ball.y) < 22
+        );
+        if (_tipCatch) {
+          this.ball.tipped = false;
+          this.ball.tipTimer = 0;
+          this.ball.inFlight = false;
+          this.ball.landed = false;
+          if (_tipCatch.isOffense) {
+            _tipCatch.isCarrier = true;
+            _tipCatch.isUserControlled = userOnOffense;
+            this.ball.carrier = _tipCatch;
+            s.catchWindowText = 'TIPPED CATCH!';
+            s.catchWindowTimer = 2.2;
+            this.spawnParts(_tipCatch.x, _tipCatch.y, 16, '#44ff88', 'star');
+            this.spawnParts(_tipCatch.x, _tipCatch.y,  8, '#ffe066', 'confetti');
+            this.addMomentum(s.possession, 16);
+            s.phase = 'live';
+          } else {
+            this.spawnParts(_tipCatch.x, _tipCatch.y, 8, '#ffe066', 'star');
+            this._resolveInterception({
+              defender: _tipCatch,
+              location: { x: _tipCatch.x, y: _tipCatch.y },
+              userOnOffense,
+              liveReturn: true,
+              particles: { count: 14, color: '#ff8844' },
+            });
+          }
+          return;
+        }
+      }
+      // Timer expired or ball fully grounded — resolve as incomplete bat-down
+      if (this.ball.tipTimer <= 0 || this.ball.landed) {
+        this.ball.tipped = false;
+        this.ball.tipTimer = 0;
+        this._resolveIncompletePass("Pass Batted Down", 'batted');
+        return;
+      }
+      return; // still airborne — let physics advance the ball
     }
     if (this.ball.landed) {
       // ── Interception-at-landing: defender is right at the landing spot ──
@@ -6258,6 +6322,7 @@ private finishPlayoffGame(winner: NFLTeam) {
           Math.abs(ballToWrDx) > 8;
 
         let catchProb: number;
+        let _contestedMargin = 0; // shared between isContested branch and tip-INT check
         let resultText = "Incomplete Pass";
 
         // SMFE Phase D — back-shoulder must be checked BEFORE generic
@@ -6272,17 +6337,19 @@ private finishPlayoffGame(winner: NFLTeam) {
           catchProb = clamp(0.58 + (cat - 70) / 110 + awrBonus + archBonus + ccBonus, 0.20, 0.92);
           resultText = "Back-Shoulder Catch";
         } else if (isContested) {
-          // Contested: receiver catch skill vs defender coverage rating
-          const catchAdv  = (cat - 70) / 100;           // -0.30 … +0.30
-          const coverAdv  = (covRating - 70) / 130;      // -0.23 … +0.23
-          const jamPenalty = nearestDefDist < 16 ? -0.14 : 0;
-          const ccBonus   = hasTend(bestRec, "contested_catch") ? 0.10 : 0;
-          // Momentum penalty: fast-closing heavy defender disrupts the catch
-          const momentumPenalty = clamp((defSpeed / 220) * (defWeight / 1.1) * 0.12, 0, 0.18);
-          catchProb = clamp(
-            0.52 + catchAdv - coverAdv + jamPenalty + ccBonus - momentumPenalty,
-            0.06, 0.88,
-          );
+          // Systematic Contested Catch Duel:
+          // Margin = (receiver cat + position bonus) − (defender cov + position bonus)
+          // Positioning Bonus: +15 to whichever player is physically closer to the ball.
+          const _recDistBall = d2(bestRec.x, bestRec.y, this.ball.x, this.ball.y);
+          const _defDistBall = nearestDef ? d2(nearestDef.x, nearestDef.y, this.ball.x, this.ball.y) : 999;
+          const _recPosBon   = _defDistBall > _recDistBall + 6 ? 15 : 0;
+          const _defPosBon   = _recDistBall > _defDistBall + 6 ? 15 : 0;
+          const _ccBonus     = hasTend(bestRec, "contested_catch") ? 10 : 0;
+          const _jamAdj      = nearestDefDist < 16 ? -12 : 0;
+          const _contMargin  = (cat + _recPosBon + _ccBonus + _jamAdj) - (covRating + _defPosBon);
+          _contestedMargin = _contMargin;
+          // Three-tier probability: dominant advantage = reliable, even battle = coin flip, dominated = longshot
+          catchProb = _contMargin > 20 ? 0.85 : _contMargin >= -20 ? 0.45 : 0.15;
           resultText = "Pass Broken Up";
         } else if (isDive) {
           // Dive / off-target: harder catch, Possession / Route Technician archetypes help
@@ -6383,8 +6450,10 @@ private finishPlayoffGame(winner: NFLTeam) {
           }
           s.phase = "live";
         } else {
-          // ── BALL TIP: contested drops have ~22% chance of tipping to a nearby defender ──
-          if (isContested && Math.random() < 0.13) {
+          // ── BALL TIP: margin-scaled INT chance after a contested drop ──
+          // Dominant defender coverage → up to 50% tip-INT; receiver winning → only 5%
+          const _tipIntChance = _contestedMargin < -20 ? 0.50 : _contestedMargin >= 20 ? 0.05 : 0.15;
+          if (isContested && Math.random() < _tipIntChance) {
             const tipDef: typeof defPlayers[0] | null = nearestDef;
             // Only award tip-INT if defender is very close — prevents "magic" intercepts
             // where a defender barely in coverage converts every contested drop into a pick.
@@ -8587,9 +8656,13 @@ private finishPlayoffGame(winner: NFLTeam) {
         }
       }
 
-      // ── BALL TRACKING: eligible receivers abandon route and chase landing zone ──
+      // ── BALL TRACKING: only the INTENDED receiver (wrState ≠ route_running)
+      // chases the landing zone. Non-target WRs keep running their routes so
+      // they don't all collapse to center field — the #1 cause of the "receivers
+      // clumping in the middle" complaint. Tips/overthrows still let nearby WRs react.
       if (ballInAir && p.isOffense &&
-          (p.role === "WR" || p.role === "TE" || p.role === "RB")) {
+          (p.role === "WR" || p.role === "TE" || p.role === "RB") &&
+          p.wrState !== 'route_running') {
         const cat = rate(p, "cat", 70);
         const spd = rate(p, "spd", 70);
         const staminaMult = 0.85 + (p.stamina / 100) * 0.15;

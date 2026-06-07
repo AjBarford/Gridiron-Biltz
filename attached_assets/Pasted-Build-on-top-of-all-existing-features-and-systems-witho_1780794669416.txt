@@ -1,0 +1,28 @@
+Build on top of all existing features and systems without breaking the core architecture. Implement the following major gameplay passes to make the game highly physical, fluid, unpredictable, and polished like All-Pro Football 2K8 and Retro Bowl.
+
+1 — STOP D-LINE JUMPING EXPLOIT
+- Currently, defensive linemen jump unrealistically high to swat passes. Limit DL bat height check: if a defender is classified as a DL or DE, their max arm-reach height 'z' threshold for a pass deflection should be drastically lowered from z < 24 to z < 12.
+- A DL can only trigger a bat attempt if they are within 15px of the QB (simulating a hand up at the line of scrimmage). If they are further away downfield, their bat probability drops to 0%.
+
+2 — SYSTEMATIC CONTESTED CATCH ENGINE (WR/TE/RB vs. DB/S)
+- Completely rebuild the logic when a receiver and a defensive back arrive at the landing zone simultaneously.
+- When the ball arrives, if a DB/S is within 25px of the WR/TE/RB, trigger a Contested Catch Duel instead of a simple random check.
+- Calculate a Catch Success Margin: 
+  Margin = (Receiver Catch Rating + Positioning Bonus) - (Defender Coverage Rating + Positioning Bonus)
+- Positioning Bonus: Give a +15 rating boost to whichever player is physically closer to the exact ball landing coordinates.
+- Calculate the final outcome using a rolling random seed to ensure high unpredictability:
+  * Margin > 20: 85% Catch, 10% Knockout/Incomplete, 5% Interception
+  * Margin between -20 and 20: 45% Catch, 40% Deflection/Incomplete, 15% Interception
+  * Margin < -20: 15% Catch, 35% Deflection, 50% Interception
+- If the receiver wins a tightly contested catch, apply a 0.5-second speed penalty (simulating bobbling the ball or absorbing a hit) before they can accelerate.
+
+3 — FOOTBALL MOMENTUM & SMOOTH PHYSICS
+- Eliminate stiff, instant stops when controlling receivers. Implement physics-based acceleration and deceleration.
+- When turning or stopping, apply a friction coefficient based on the player's agility rating. Players must "plant their feet" and round out tight turns over 3-5 frames rather than shifting instantly, making open-field running feel weightless yet grounded.
+
+4 — UNPREDICTABILITY & DYNAMIC PLAYS (Fumbles, Tips, and Broken Tackles)
+- Introduce a Dynamic Fumble System: When a ball carrier is tackled, if the defender's tackling force is high and the carrier's strength rating is low, trigger a fumble chance (base 2% on standard tackles, up to 8% on high-velocity momentum hits).
+- Tipped Ball Physics: If a pass is batted down via the mid-flight defender bat system, do not immediately kill the play. Instead, give the ball a random bouncing x/y velocity and set its z-height to decay over time. Any nearby player (offense or defense) can dive to catch the live tipped ball before it hits the ground.
+- Stiff Arms & Jukes: When user-controlling a receiver or running back, pressing a movement modifier should allow a rating-based chance to break or evade the first incoming tackle, creating exciting, unpredictable breakaway moments.
+
+Review code, ensure clean type-checking, preserve all working game modes, and make the on-field physics feel incredibly satisfying.
