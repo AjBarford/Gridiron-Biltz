@@ -80,6 +80,16 @@ function darken(hex: string, by = 0.7): string {
   return '#' + ((r << 16) | (g << 8) | b).toString(16).padStart(6, '0');
 }
 
+function lighten(hex: string, by = 1.18): string {
+  const m = /^#([0-9a-f]{6})$/i.exec(hex);
+  if (!m) return hex;
+  const v = parseInt(m[1]!, 16);
+  const r = Math.min(255, Math.floor(((v >> 16) & 0xff) * by));
+  const g = Math.min(255, Math.floor(((v >> 8) & 0xff) * by));
+  const b = Math.min(255, Math.floor((v & 0xff) * by));
+  return '#' + ((r << 16) | (g << 8) | b).toString(16).padStart(6, '0');
+}
+
 /** Render a portrait into the given rect. Snaps to pixel grid for crispness. */
 export function drawStaffPortrait(
   ctx: CanvasRenderingContext2D,
@@ -119,11 +129,16 @@ export function drawStaffPortrait(
                  Math.ceil(cw * px), Math.ceil(ch * py));
   };
 
-  // Background
-  fill(0, 0, GW, GH, '#1a2538');
-  // Vignette top strip (sky)
-  fill(0, 0, GW, 6, '#243450');
-  fill(0, 6, GW, 1, '#1a2538');
+  // Background — deep navy with subtle depth layers (matches reference quality)
+  fill(0, 0, GW, GH, '#161e2e');
+  // Upper zone gradient (lighter blue-navy behind the head)
+  fill(2, 1, GW-4, 5, '#1e2c42');
+  fill(4, 2, GW-8, 4, '#243450');
+  // Edge vignette — sides darker
+  fill(0, 0, 2, GH, '#0c1218');
+  fill(GW-2, 0, 2, GH, '#0c1218');
+  // Bottom darker
+  fill(0, GH-3, GW, 3, '#0c1218');
 
   // ─── Shoulders / clothing ─────────────────────────────────────────────
   const cloth = CLOTH[a.clothing] ?? '#222';
@@ -185,14 +200,24 @@ export function drawStaffPortrait(
   }
 
   // ─── Skin depth pass (applied to all face shapes) ─────────────────────
-  // Temple shadows — add dimension to the sides of the face
-  fill(9,  13, 2, 8, darken(skin, 0.78));
-  fill(21, 13, 2, 8, darken(skin, 0.78));
-  // Cheekbone shadow zone (under eye level, above jaw)
-  fill(9,  20, 3, 4, darken(skin, 0.82));
-  fill(20, 20, 3, 4, darken(skin, 0.82));
-  // Under-chin shadow
-  fill(12, 27, 8, 2, darken(skin, 0.76));
+  // Forehead center highlight — bright spot catches the light
+  fill(13, 10, 6, 3, lighten(skin, 1.10));
+  // Nose bridge gleam — vertical bright column
+  fill(15, 13, 2, 6, lighten(skin, 1.06));
+  // Temple shadows — strong lateral depth
+  fill(9,  12, 2, 10, darken(skin, 0.74));
+  fill(21, 12, 2, 10, darken(skin, 0.74));
+  // Under-eye bag / orbital shadow
+  fill(11, 18, 3,  2, darken(skin, 0.82));
+  fill(18, 18, 3,  2, darken(skin, 0.82));
+  // Cheekbone shadow zone (wider + stronger contrast)
+  fill(9,  20, 3,  5, darken(skin, 0.77));
+  fill(20, 20, 3,  5, darken(skin, 0.77));
+  // Nasolabial folds — lines from nose corners to mouth corners
+  fill(12, 22, 1,  3, darken(skin, 0.73));
+  fill(19, 22, 1,  3, darken(skin, 0.73));
+  // Under-chin shadow (deep)
+  fill(12, 27, 8,  2, darken(skin, 0.70));
 
   // ─── Hair ─────────────────────────────────────────────────────────────
   const hairColor = HAIR[a.hairColor] ?? '#1a1612';
@@ -206,24 +231,30 @@ export function drawStaffPortrait(
 
   // ─── Eyes ─────────────────────────────────────────────────────────────
   const eye = EYES[a.eyeColor] ?? '#4a2a10';
-  // Upper eyelid crease / lash line
-  fill(11, 15, 3, 1, darken(skin, 0.50));
-  fill(18, 15, 3, 1, darken(skin, 0.50));
-  // Eye whites (warm off-white, not pure white)
-  fill(11, 16, 3, 2, '#f4f0e8');
-  fill(18, 16, 3, 2, '#f4f0e8');
+  // Brow ridge shadow (deep shadow above each eye socket)
+  fill(11, 14, 4, 1, darken(skin, 0.52));
+  fill(18, 14, 4, 1, darken(skin, 0.52));
+  // Upper eyelid / lash line (thick dark bar — like references)
+  fill(11, 15, 4, 1, '#1a1010');
+  fill(18, 15, 4, 1, '#1a1010');
+  // Eye whites — warm off-white, 3px wide × 2px tall
+  fill(11, 16, 4, 2, '#f0ece0');
+  fill(18, 16, 4, 2, '#f0ece0');
   // Lower lid crease
-  fill(11, 18, 3, 1, darken(skin, 0.82));
-  fill(18, 18, 3, 1, darken(skin, 0.82));
-  // Iris (centered in white)
-  fill(12, 16, 1, 2, eye);
-  fill(19, 16, 1, 2, eye);
-  // Pupil — dark center gives life to the portrait
-  fill(12, 17, 1, 1, '#0c0808');
-  fill(19, 17, 1, 1, '#0c0808');
-  // Specular highlight — tiny bright dot (classic pixel-art eye technique)
-  fill(12, 16, 1, 1, 'rgba(255,255,255,0.72)');
-  fill(19, 16, 1, 1, 'rgba(255,255,255,0.72)');
+  fill(11, 18, 4, 1, darken(skin, 0.80));
+  fill(18, 18, 4, 1, darken(skin, 0.80));
+  // Iris — wider and more visible (2px wide)
+  fill(12, 16, 2, 2, eye);
+  fill(19, 16, 2, 2, eye);
+  // Pupil — dark center, 1px
+  fill(13, 17, 1, 1, '#080404');
+  fill(20, 17, 1, 1, '#080404');
+  // Specular highlight — top-left corner of each iris (classic retro look)
+  fill(12, 16, 1, 1, 'rgba(255,255,255,0.85)');
+  fill(19, 16, 1, 1, 'rgba(255,255,255,0.85)');
+  // Inner eye corner (medial canthus) shadow
+  fill(11, 17, 1, 1, darken(skin, 0.68));
+  fill(18, 17, 1, 1, darken(skin, 0.68));
 
   // ─── Nose ─────────────────────────────────────────────────────────────
   // Nose bridge (narrow, runs from brow to tip)
@@ -385,11 +416,16 @@ function drawHair(idx: number, fill: Fill, color: string): void {
       fill(8, 8, 2, 4, color);                            // left side braid
       fill(22, 8, 2, 4, color);                           // right side braid
       break;
-    case 17: // Short Fade — very short crop with tapered sides
-      fill(10, 7, 12, 2, color);                          // top cap
-      fill(9, 8, 14, 1, color);                           // wide mid band
-      fill(9, 9, 6, 1, color);                            // left taper
-      fill(17, 9, 6, 1, color);                           // right taper
+    case 17: // Short Fade — tight crop on top, hard fade (reference style)
+      fill(10, 6, 12, 3, color);                          // top cap (taller volume)
+      fill(9,  8, 14, 1, color);                          // wide base row
+      fill(9,  9,  5, 1, color);                          // left taper row 1
+      fill(18, 9,  5, 1, color);                          // right taper row 1
+      fill(10, 9,  3, 1, dk(color, 0.72));                // left texture stripe
+      fill(19, 9,  3, 1, dk(color, 0.72));                // right texture stripe
+      fill(13, 6,  2, 1, dk(color, 0.75));                // crown texture dot A
+      fill(17, 6,  2, 1, dk(color, 0.75));                // crown texture dot B
+      fill(11, 7,  2, 1, dk(color, 0.80));                // texture depth line
       break;
     case 18: // Side Dread — dreads swept to one side / undercut
       fill(9, 6, 14, 3, color);
@@ -408,14 +444,23 @@ function drawHair(idx: number, fill: Fill, color: string): void {
       fill(9, 9, 2, 9, color);                            // left inner flow
       fill(21, 9, 2, 9, color);                           // right inner flow
       break;
-    case 20: // Modern Crop — structured textured top, clean sides
-      fill(9, 6, 14, 3, color);                           // top block
-      fill(10, 5, 12, 1, color);                          // peak
-      fill(8, 8, 2, 2, color);                            // left temple stub
-      fill(22, 8, 2, 2, color);                           // right temple stub
-      fill(11, 6, 2, 1, darken(color, 0.72));             // texture stripe 1
-      fill(15, 5, 2, 1, darken(color, 0.72));             // texture stripe 2
-      fill(19, 6, 2, 1, darken(color, 0.72));             // texture stripe 3
+    case 20: // Modern Crop — structured textured top, hard fade sides (reference style)
+      // Crown volume — taller block for a proper footballer crop
+      fill(9,  5, 14, 4, color);                          // top block
+      fill(10, 4, 12, 1, color);                          // peak crown
+      // Subtle forehead swoop (front fringe sweeps slightly forward)
+      fill(9,  8, 5,  1, color);                          // left swoop
+      fill(18, 8, 5,  1, color);                          // right swoop
+      // Fade sides — barely-there stubble only
+      fill(8,  9, 2,  2, dk(color, 0.60));                // left fade stubble
+      fill(22, 9, 2,  2, dk(color, 0.60));                // right fade stubble
+      // Texture stripes across crown (finger-combed look)
+      fill(11, 5, 2,  1, dk(color, 0.70));                // stripe 1
+      fill(14, 4, 2,  1, dk(color, 0.70));                // stripe 2 (higher)
+      fill(17, 5, 2,  1, dk(color, 0.70));                // stripe 3
+      fill(20, 5, 2,  1, dk(color, 0.72));                // stripe 4
+      // Shadow line at base of hair (defines hairline edge)
+      fill(9,  8, 14, 1, dk(color, 0.65));
       break;
     case 21: // Undercut — long swept top, shaved sides
       fill(9, 5, 14, 2, color);                           // long swept top
@@ -482,11 +527,26 @@ function drawBrows(style: string, fill: Fill, color: string): void {
 }
 
 function drawFacial(style: string, fill: Fill, color: string): void {
+  const dk = (f: number) => darken(color, f);
   switch (style) {
-    case 'mustache':
-      fill(13,24,6,1,color); break;
+    case 'mustache': {
+      // Thick horseshoe sports mustache — matches reference image quality
+      // Top arc: outer anchors sit one row higher for the horseshoe curve
+      fill(11, 22, 1, 1, color);  fill(20, 22, 1, 1, color);  // corner anchors (top of curve)
+      // Main body — 2 rows tall, 10px wide, centered on face
+      fill(11, 23, 10, 2, color);
+      // Philtrum valley stays as skin — the two corner anchors above create the arch
+      // Shadow underscore — depth below mustache
+      fill(12, 25, 8, 1, dk(0.62));
+      // Inner highlight stripe (2nd row lighter) — gives volume/3D look
+      fill(13, 23, 6, 1, dk(0.88));
+      break;
+    }
     case 'pencil_stache':
-      fill(14,24,4,1,color); break;  // thin pencil line just above lip
+      // Thin well-defined pencil mustache — 1px tall, precise edges
+      fill(13, 24, 7, 1, color);
+      fill(13, 24, 1, 1, dk(0.75));  fill(19, 24, 1, 1, dk(0.75));  // tapered ends
+      break;
     case 'goatee':
       fill(14,26,4,2,color); break;
     case 'anchor_beard':  // mustache + soul-patch + chin horizontal
