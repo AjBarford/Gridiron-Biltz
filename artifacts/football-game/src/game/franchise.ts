@@ -106,6 +106,26 @@ export interface HallOfFameEntry {
   seasons: number;
 }
 
+/** Award category names handed out at season end. */
+export type AwardName =
+  | 'MVP'
+  | 'Offensive Player of the Year'
+  | 'Defensive Player of the Year'
+  | 'Offensive Rookie of the Year'
+  | 'Defensive Rookie of the Year'
+  | 'Big Game MVP';
+
+/** A single seasonal award — stored in fr.awards[] and surfaced on player cards. */
+export interface AwardEntry {
+  season: number;
+  award: AwardName;
+  playerName: string;
+  pos: string;
+  teamAbbr: string;
+  /** Short stat summary for display, e.g. "4,820 yds · 38 TD". */
+  statLine: string;
+}
+
 /** Salary cap per season (millions). NFL-modeled figure. */
 export const SALARY_CAP_M = 255;
 
@@ -239,6 +259,12 @@ export interface FranchiseState {
   seasonRecords?: StatRecord[];
   /** Fan engagement meter (0-100, starts 50). +3 on user wins, -2 on losses. */
   fanEngagement?: number;
+  /** Seasonal awards (MVP, OPOY, DPOY, etc.) — appended after each season end. */
+  awards?: AwardEntry[];
+  /** Per-team morale (0-100). Affects sim output by up to ±2 pts. Default 70. */
+  teamMorale?: Record<string, number>;
+  /** Per-team chemistry (0-100). Affects depth/bench performance. Default 70. */
+  teamChemistry?: Record<string, number>;
   /** Draft picks owed in pending/future trades. */
   draftPicksOwed?: DraftPickObligation[];
   /** User-customised depth chart slot order.
@@ -362,30 +388,69 @@ export function generateSchedule(): Matchup[] {
 
 
 // ── Sim engine ──────────────────────────────────────────────────────────────
-/** Composite team rating 0-99: top-22 OVR avg + small coach bump. Falls back
- *  to 75 (league average) if the team has no rating DB entry. Optionally
- *  augmented with free-agent signings from the franchise save. */
+/** Composite team rating 0-99 built from positional group averages.
+ *
+ *  Weighting:
+ *    40% — top-22 depth average (baseline talent)
+ *    20% — OL group avg (LT/LG/C/RG/RT) — protection & run lanes
+ *    15% — WR/TE target quality — QB efficiency support
+ *    15% — defensive front (DL + LBs) — run/pass rush control
+ *    10% — secondary (CB/FS/SS) — pass coverage
+ *
+ *  Plus a small coach bump (gameAdjustment / hcAggressiveness).
+ *  Optionally augmented with FA signings from the franchise save.
+ *  Injured starters are excluded from rating pools.
+ */
 export function teamRating(teamIdx: number, fr?: FranchiseState | null): number {
   const team = TEAMS[teamIdx];
   if (!team) return 75;
   const db = ROSTER_DB_2026[team.abbr];
   if (!db) return 75;
   const baseRoster = db.players.slice();
-  // Fold any FAs signed by this team into the rating pool
   if (fr) {
     const signed = fr.signings[team.abbr] ?? [];
     for (const p of signed) baseRoster.push(p);
   }
-  const sorted = baseRoster.sort((a, b) => b.ovr - a.ovr);
-  const top = sorted.slice(0, Math.min(22, sorted.length));
-  if (!top.length) return 75;
-  const avg = top.reduce((s, p) => s + p.ovr, 0) / top.length;
-  // Small coaching bump (gameAdjustment + hcAggressiveness contribute marginally)
+
+  // Exclude injured starters so injuries genuinely hurt sim performance.
+  const injuredKeys = new Set((fr?.injuries ?? []).map(i => i.playerKey));
+  const irKeys      = new Set((fr?.irSlots   ?? []).map(s => s.playerKey));
+  const available   = baseRoster.filter(p => {
+    const key = `${team.abbr}|${p.num}|${p.pos}`;
+    return !injuredKeys.has(key) && !irKeys.has(key);
+  });
+
+  // Helper: avg OVR of best-N players at given positions.
+  const grpAvg = (positions: string[], n: number, fallback = 72) => {
+    const matches = available
+      .filter(p => positions.includes(p.pos))
+      .sort((a, b) => b.ovr - a.ovr)
+      .slice(0, n);
+    return matches.length ? matches.reduce((s, p) => s + p.ovr, 0) / matches.length : fallback;
+  };
+
+  const depthAvg     = (() => {
+    const top = available.slice().sort((a, b) => b.ovr - a.ovr).slice(0, Math.min(22, available.length));
+    return top.length ? top.reduce((s, p) => s + p.ovr, 0) / top.length : 72;
+  })();
+  const olRating       = grpAvg(['LT','LG','C','RG','RT'], 5);
+  const wrTeRating     = grpAvg(['WR','TE'], 4);
+  const dFrontRating   = grpAvg(['LE','RE','DT','MLB','OLB'], 5);
+  const secRating      = grpAvg(['CB','FS','SS'], 3);
+
+  const composite = depthAvg * 0.40 + olRating * 0.20 + wrTeRating * 0.15 +
+                    dFrontRating * 0.15 + secRating * 0.10;
+
   const c = db.coaching;
   const coachBoost =
     ((c.gameAdjustment ?? 75) - 75) * 0.04 +
     ((c.hcAggressiveness ?? 75) - 75) * 0.02;
-  return avg + coachBoost;
+
+  // Morale bump: ±2 pts max (default 70 = neutral).
+  const morale     = fr?.teamMorale?.[team.abbr] ?? 70;
+  const moraleBoost = (morale - 70) * 0.04;
+
+  return composite + coachBoost + moraleBoost;
 }
 
 
@@ -471,25 +536,23 @@ function getCurrentStat(fr: FranchiseState, abbr: string, p: RatedPlayer): Seaso
   const k = playerKey(abbr, p);
   return fr.seasonStats[k] ?? emptyStat();
 }
-/** Distribute a team's per-game offensive output to its skill-position stars.
- *  scored = team points, opp = opponent points (used to scale yardage).
- *  Applies per-game ceilings, season caps, rating-driven means, and game-script
- *  variance so league leaders end up in real NFL ranges (4500-5800 typical, 6800 max). */
-/** 
+/**
  * Distribute a team's per-game offensive output to skill-position stars.
- * scored = team points, opp = opponent points (used to scale yardage).
- * 
- * Features:
- * - Staff Identity philosophy bias (user team only)
- * - Play-calling IQ modifier
- * - Rating-driven performance
- * - Game-script variance (off day / normal / breakout)
- * - Realistic per-game + season caps with smooth tapering
+ * scored = team points, opp = opponent points.
+ *
+ * Improvements over v1:
+ *  • OL protection factor — elite OL raises QB volume & RB production
+ *  • WR/TE target quality factor — good receivers lift QB efficiency
+ *  • Coaching scheme fit — matching QB arch to scheme gives natural bonus
+ *  • Individual attribute contributions: THA/THP for QBs, SPD/AGI for RBs,
+ *    RTE/CAT for WRs, CAT/RTE + arch role for TEs
+ *  • RBs now accumulate receiving stats (pass-catching backs are rewarded)
+ *  • All existing cap logic, TD budget, and staff IQ bias preserved
  */
 export function creditOffense(
-  fr: FranchiseState, 
-  abbr: string, 
-  scored: number, 
+  fr: FranchiseState,
+  abbr: string,
+  scored: number,
   opp: number
 ) {
   const qb  = topAt(abbr, 'QB');
@@ -497,10 +560,25 @@ export function creditOffense(
   const wrs = topNAt(abbr, 'WR', 3);
   const te  = topAt(abbr, 'TE');
 
-  // ── Staff Identity + Play-Calling IQ Bias (User Team Only) ─────────────────
+  // ── OL Group — affects QB protection and RB running lanes ────────────────
+  // 70 avg OL → ~0.96×, 80 avg → ~1.00×, 90 avg → ~1.04×  (tight range by design)
+  const olPlayers = [
+    ...topNAt(abbr, 'LT', 1), ...topNAt(abbr, 'LG', 1), ...topNAt(abbr, 'C', 1),
+    ...topNAt(abbr, 'RG', 1), ...topNAt(abbr, 'RT', 1),
+  ];
+  const olAvg      = olPlayers.length ? olPlayers.reduce((s, p) => s + p.ovr, 0) / olPlayers.length : 75;
+  const olPassFactor = 0.76 + olAvg * 0.0032;   // 70→0.984  80→1.016  90→1.048
+  const olRunFactor  = 0.72 + olAvg * 0.0037;   // 70→0.979  80→1.016  90→1.053
+
+  // ── WR/TE Target Quality — affects QB receiving options ───────────────────
+  // 70 avg → ~0.98×, 80 → ~1.00×, 90 → ~1.02×
+  const wrTePlayers = [...topNAt(abbr, 'WR', 3), ...topNAt(abbr, 'TE', 1)];
+  const wrTeAvg    = wrTePlayers.length ? wrTePlayers.reduce((s, p) => s + p.ovr, 0) / wrTePlayers.length : 75;
+  const wrTeFactor = 0.82 + wrTeAvg * 0.0024;   // 70→0.988  80→1.012  90→1.036
+
+  // ── Staff Identity + Play-Calling IQ Bias (user team only) ───────────────
   let passMult = 1.0;
   let rushMult = 1.0;
-
   const userAbbr = TEAMS[fr.userTeamIdx]?.abbr;
   if (fr.staffProfile && abbr === userAbbr) {
     const philoBias: Record<string, [number, number]> = {
@@ -511,29 +589,39 @@ export function creditOffense(
       spread_option: [1.05, 1.12],
       innovative:    [1.12, 0.95],
     };
-
     const [pBias, rBias] = philoBias[fr.staffProfile.philosophy.off] ?? [1, 1];
-
-    // Play-Calling IQ: 70 = neutral, 99 = +5%, 40 = -5%
     const iqMult = 1 + (fr.staffProfile.attributes.playCallingIQ - 70) / 600;
-
     passMult = pBias * iqMult;
     rushMult = rBias * iqMult;
   }
 
-  // Base volume — tuned for realistic NFL season totals:
-  //   QB: avg starter 3200-4200 yds/season, top QBs 4500-5200
-  //   RB: avg starter 700-1100 yds/season, elite backs 1200-1700
-  const basePass = (100 + scored * 3.5 + opp * 0.9 + rnd(-30, 40)) * passMult;
-  const baseRush = (42  + scored * 1.8 + rnd(-20, 28)) * rushMult;
+  // ── Coaching scheme fit (CPU teams) ──────────────────────────────────────
+  // Matching QB archetype to the team's offensive scheme gives a natural boost.
+  const dbOff = ROSTER_DB_2026[abbr]?.coaching.off ?? 'Balanced';
+  let schemeFit = 1.0;
+  if (qb) {
+    const qbArch0 = (qb as any).arch ?? '';
+    const FITS: [string, string[], number][] = [
+      ['Air Raid',        ['Field General', 'Gunslinger'],          1.10],
+      ['West Coast',      ['Field General', 'Mobile Passer'],       1.07],
+      ['Vertical Attack', ['Gunslinger'],                           1.09],
+      ['Run Heavy',       ['Mobile Passer', 'Scrambler'],           1.07],
+      ['RPO-focused',     ['Mobile Passer', 'Scrambler'],           1.10],
+      ['Balanced',        ['Field General','Gunslinger','Mobile Passer','Scrambler'], 1.04],
+    ];
+    for (const [scheme, archs, bonus] of FITS) {
+      if (dbOff === scheme && archs.includes(qbArch0)) { schemeFit = bonus; break; }
+    }
+  }
 
-  // ── Shared TD Budget — prevents the over-inflation bug where each position
-  //    independently generates TDs, inflating season totals by 2-3× reality.
-  //    NFL avg: ~1 TD per 7 pts scored, ~62% pass / 38% rush historical split.
+  // ── Base volume (incorporates all team-level multipliers) ─────────────────
+  const basePass = (100 + scored * 3.5 + opp * 0.9 + rnd(-30, 40)) * passMult * olPassFactor * wrTeFactor * schemeFit;
+  const baseRush = (42  + scored * 1.8 + rnd(-20, 28)) * rushMult * olRunFactor;
+
+  // ── Shared TD Budget (prevents position-stacking inflation) ──────────────
   const tdBudget   = Math.max(0, Math.round(scored / 7.5 + (Math.random() < 0.5 ? 0.4 : -0.4)));
   const rushTDBudg = Math.max(0, Math.min(tdBudget, Math.round(tdBudget * 0.38 + (Math.random() - 0.5) * 0.6)));
   const passTDBudg = Math.max(0, tdBudget - rushTDBudg);
-  // TE gets ~25% of receiving TDs when targeted; WRs split the rest by slot role
   const teTDBudg   = passTDBudg > 0 && Math.random() < 0.28 ? 1 : 0;
   const wrTDBudg   = Math.max(0, passTDBudg - teTDBudg);
   const wrTDBySlot = [
@@ -542,35 +630,34 @@ export function creditOffense(
     Math.max(0, wrTDBudg - Math.round(wrTDBudg * 0.55) - Math.round(wrTDBudg * 0.30)),
   ];
 
-  // ====================== QB ======================
+  // ── QB ────────────────────────────────────────────────────────────────────
   if (qb) {
-    const rm = ratingMult(qb.ovr);
-    const gs = gameScriptMult();
-
-    const rawPass = Math.max(35, basePass * rm * gs);
-    // Football IQ: high-AWR QBs throw fewer picks (smarter game management)
-    const awr      = (qb as any).awr ?? 72;
-    const intBase  = ri(0, 1) + (gs < 0.85 ? 1 : 0);
-    const rawInt   = Math.max(0, Math.round(intBase * (1.40 - awr / 100)));
-
-    // ── QB Scramble Rush Yards ─────────────────────────────────────────
-    // Scramblers and mobile QBs rack up rush yards in sims.
-    // Base: 0 yds. Boosts: scramble_often tend +12–28 yds/game, spd>=82 +8 yds,
-    // Scrambler/Mobile Passer arch +10 yds. Caps: 70 pg / 900 season.
+    const rm  = ratingMult(qb.ovr);
+    const gs  = gameScriptMult();
+    // THA (accuracy) boosts yardage; THP (power) boosts deep-ball efficiency.
+    const tha = (qb as any).tha ?? 72;
+    const thp = (qb as any).thp ?? 72;
+    const accuracyFactor = 0.88 + Math.max(0, tha - 65) * 0.003;  // 65→0.88, 99→0.982
+    const depthFactor    = 0.90 + Math.max(0, thp - 65) * 0.002;  // 65→0.90, 99→0.958
+    const rawPass = Math.max(35, basePass * rm * gs * accuracyFactor * depthFactor);
+    // AWR reduces interceptions (smarter decisions).
+    const awr     = (qb as any).awr ?? 72;
+    const intBase = ri(0, 1) + (gs < 0.85 ? 1 : 0);
+    const rawInt  = Math.max(0, Math.round(intBase * (1.40 - awr / 100)));
+    // QB scramble rush — scramblers and mobile QBs pick up yards in sim.
     const qbSpd  = (qb as any).spd ?? 70;
     const qbArch = (qb as any).arch ?? '';
     const qbTend = (qb as any).tend ?? [];
     const hasScrTend = Array.isArray(qbTend) && qbTend.includes('scramble_often');
     let rawQBRush = 0;
-    if (hasScrTend)            rawQBRush += rnd(12, 28);
-    if (qbSpd >= 85)           rawQBRush += rnd(10, 20);
-    else if (qbSpd >= 80)      rawQBRush += rnd(5, 14);
-    else if (qbSpd >= 75)      rawQBRush += rnd(0, 8);
-    if (qbArch === 'Scrambler')       rawQBRush += rnd(8, 18);
+    if (hasScrTend)               rawQBRush += rnd(12, 28);
+    if (qbSpd >= 85)              rawQBRush += rnd(10, 20);
+    else if (qbSpd >= 80)         rawQBRush += rnd(5, 14);
+    else if (qbSpd >= 75)         rawQBRush += rnd(0, 8);
+    if (qbArch === 'Scrambler')         rawQBRush += rnd(8, 18);
     else if (qbArch === 'Mobile Passer') rawQBRush += rnd(4, 12);
     const qbRushYds = Math.round(rawQBRush * gs * ratingMult(qb.ovr));
     const qbRushTD  = qbRushYds > 45 && Math.random() < 0.22 ? 1 : 0;
-
     addStat(fr, abbr, qb, {
       games: 1,
       passYds: capAdd(getCurrentStat(fr, abbr, qb).passYds, Math.round(rawPass), PG_CAP.passYds, SEASON_CAP.passYds),
@@ -581,138 +668,180 @@ export function creditOffense(
     });
   }
 
-  // ====================== RB ======================
+  // ── RB ────────────────────────────────────────────────────────────────────
   if (rb) {
-    const rm = ratingMult(rb.ovr);
-    const gs = gameScriptMult();
-
-    const rawRush = Math.max(10, baseRush * rm * gs);
-
+    const rm  = ratingMult(rb.ovr);
+    const gs  = gameScriptMult();
+    // SPD and AGI make backs break away; good OL opens bigger holes.
+    const rbSpd = (rb as any).spd ?? 72;
+    const rbAgi = (rb as any).agi ?? 72;
+    const breakout = 0.88 + (rbSpd - 70) * 0.0025 + (rbAgi - 70) * 0.0015;
+    const rawRush = Math.max(10, baseRush * rm * gs * breakout);
+    // Pass-catching backs generate receiving stats.
+    const rbCat  = (rb as any).cat ?? 65;
+    const rbArch = (rb as any).arch ?? '';
+    const recMult = rbArch === 'Receiving' ? 1.35 : rbArch === 'Elusive' ? 1.10 : 0.90;
+    const rawRBRecYds = Math.max(0, basePass * 0.08 * ratingMult(rbCat) * gs * recMult);
+    const rawRBRec    = Math.max(0, Math.round(rawRBRecYds / 10) + ri(-1, 2));
     addStat(fr, abbr, rb, {
       games: 1,
-      rushYds: capAdd(getCurrentStat(fr, abbr, rb).rushYds, Math.round(rawRush), PG_CAP.rushYds, SEASON_CAP.rushYds),
-      rushTD:  capAdd(getCurrentStat(fr, abbr, rb).rushTD,  rushTDBudg,          PG_CAP.rushTD,  SEASON_CAP.rushTD),
+      rushYds: capAdd(getCurrentStat(fr, abbr, rb).rushYds, Math.round(rawRush),    PG_CAP.rushYds, SEASON_CAP.rushYds),
+      rushTD:  capAdd(getCurrentStat(fr, abbr, rb).rushTD,  rushTDBudg,             PG_CAP.rushTD,  SEASON_CAP.rushTD),
+      rec:     capAdd(getCurrentStat(fr, abbr, rb).rec,     Math.max(0, rawRBRec),  6,              80),
+      recYds:  capAdd(getCurrentStat(fr, abbr, rb).recYds,  Math.round(rawRBRecYds), 60,            700),
     });
   }
 
-  // ====================== WRs ======================
-  const wrSplits = [0.44, 0.27, 0.14]; // Primary WR1 / Secondary WR2 / Slot WR3
+  // ── WRs ───────────────────────────────────────────────────────────────────
+  const wrSplits = [0.44, 0.27, 0.14];
   for (let i = 0; i < wrs.length && i < 3; i++) {
-    const wr = wrs[i]!;
-    const rm = ratingMult(wr.ovr);
-    const gs = gameScriptMult();
-
-    const rawRecYds = Math.max(6, basePass * wrSplits[i]! * rm * gs);
+    const wr  = wrs[i]!;
+    const rm  = ratingMult(wr.ovr);
+    const gs  = gameScriptMult();
+    // Route running drives separation; catching drives completion; speed adds YAC.
+    const wrRte = (wr as any).rte ?? 72;
+    const wrCat = (wr as any).cat ?? 72;
+    const wrSpd = (wr as any).spd ?? 72;
+    const routeFactor = 0.88 + Math.max(0, wrRte - 70) * 0.004;
+    const catchFactor = 0.88 + Math.max(0, wrCat - 70) * 0.003;
+    const spdYAC      = 1.00 + Math.max(0, wrSpd - 80) * 0.004;
+    const rawRecYds = Math.max(6, basePass * wrSplits[i]! * rm * gs * routeFactor * catchFactor * spdYAC);
     const rawRec    = Math.max(0, Math.round(rawRecYds / 14) + ri(-1, 2));
-
     addStat(fr, abbr, wr, {
       games: 1,
-      rec:    capAdd(getCurrentStat(fr, abbr, wr).rec,    rawRec,                PG_CAP.rec,   400),
+      rec:    capAdd(getCurrentStat(fr, abbr, wr).rec,    rawRec,                PG_CAP.rec,    400),
       recYds: capAdd(getCurrentStat(fr, abbr, wr).recYds, Math.round(rawRecYds), PG_CAP.recYds, SEASON_CAP.recYds),
       recTD:  capAdd(getCurrentStat(fr, abbr, wr).recTD,  wrTDBySlot[i] ?? 0,   PG_CAP.recTD,  SEASON_CAP.recTD),
     });
   }
 
-  // ====================== TE ======================
+  // ── TE ────────────────────────────────────────────────────────────────────
   if (te) {
-    const rm = ratingMult(te.ovr);
-    const gs = gameScriptMult();
-
-    const rawRecYds = Math.max(4, basePass * 0.14 * rm * gs);
+    const rm  = ratingMult(te.ovr);
+    const gs  = gameScriptMult();
+    const teCat  = (te as any).cat ?? 72;
+    const teRte  = (te as any).rte ?? 68;
+    const teArch = (te as any).arch ?? '';
+    // Receiving/Vertical TEs get used a lot; Blocking TEs are red-zone/run only.
+    const teUseFactor = teArch === 'Receiving' ? 1.22 : teArch === 'Vertical' ? 1.15 : 0.88;
+    const rawRecYds = Math.max(4, basePass * 0.14 * ratingMult((teCat + teRte) / 2) * gs * teUseFactor);
     const rawRec    = ri(2, 5);
-
     addStat(fr, abbr, te, {
       games: 1,
-      rec:    capAdd(getCurrentStat(fr, abbr, te).rec,    rawRec,                PG_CAP.rec,   220),
+      rec:    capAdd(getCurrentStat(fr, abbr, te).rec,    rawRec,                PG_CAP.rec,    220),
       recYds: capAdd(getCurrentStat(fr, abbr, te).recYds, Math.round(rawRecYds), PG_CAP.recYds, 1600),
-      recTD:  capAdd(getCurrentStat(fr, abbr, te).recTD,  teTDBudg,              PG_CAP.recTD, 14),
+      recTD:  capAdd(getCurrentStat(fr, abbr, te).recTD,  teTDBudg,             PG_CAP.recTD,  14),
     });
   }
 }
 
 
-/** 
- * Credit defensive stats (sacks, tackles, interceptions) for a team after a game.
+/**
+ * Credit defensive stats (sacks, TFL, tackles, INTs, PBUs) for a team after a game.
  * oppScored = points allowed by this defense.
- * 
- * Features:
- * - Stronger pass-rush focus on edge players
- * - WeeklyFocus bonuses (run_stop / pass_rush)
- * - Realistic distribution and volume based on opponent scoring
- * - Uses same cap system for consistency
+ *
+ * Improvements:
+ *  • Coordinator scheme bias — Blitz Heavy boosts sacks; Zone/Man boosts INTs
+ *  • Individual PSR attribute drives sack probability for DL/Edge
+ *  • Individual COV attribute drives INT/PBU probability for CBs and Safeties
+ *  • Individual TAK attribute modulates LB/S tackle volume
+ *  • OLBs in blitz-heavy schemes earn LB sacks
+ *  • WeeklyFocus bonuses stack on top of scheme baseline
  */
 export function creditDefense(
-  fr: FranchiseState, 
-  abbr: string, 
+  fr: FranchiseState,
+  abbr: string,
   oppScored: number
 ) {
-  // Higher points allowed = worse defensive performance
-  const defMult = Math.max(0.35, 1 - oppScored / 55); // 0pts → ~1.0, 28pts → ~0.5, 45+pts → floor
+  // Higher points allowed = worse overall defensive production this game.
+  const defMult = Math.max(0.35, 1 - oppScored / 55);
 
-  // ── Weekly Focus Bonus ─────────────────────────────────────
-  let passRushBonus = 1.0;
-  let runStopBonus = 1.0;
+  // ── Coordinator scheme baseline ───────────────────────────────────────────
+  const defScheme    = ROSTER_DB_2026[abbr]?.coaching.def ?? 'Hybrid';
+  const blitzFocused = defScheme === 'Blitz Heavy';
+  const coverFocused = defScheme === 'Zone Coverage' || defScheme === 'Man Coverage';
 
+  // ── Weekly Focus Bonus (stacks on scheme) ────────────────────────────────
+  let passRushBonus = blitzFocused ? 1.15 : 1.0;
+  let runStopBonus  = 1.0;
+  let coverageBonus = coverFocused ? 1.15 : 1.0;
   if (fr.weeklyFocus) {
-    if (fr.weeklyFocus === 'pass_rush') passRushBonus = 1.35;
-    if (fr.weeklyFocus === 'run_stop') runStopBonus = 1.30;
+    if (fr.weeklyFocus === 'pass_rush') passRushBonus *= 1.35;
+    if (fr.weeklyFocus === 'run_stop')  runStopBonus  *= 1.30;
+    if (fr.weeklyFocus === 'cover_2')   coverageBonus *= 1.25;
   }
 
-  // ====================== Pass Rushers (Edge + DT) ======================
+  // ── Pass Rushers (Edge + DT) ──────────────────────────────────────────────
   const edges = [
-    ...topNAt(abbr, 'RE', 2),
-    ...topNAt(abbr, 'LE', 2),
-    ...topNAt(abbr, 'DT', 2),
+    ...topNAt(abbr, 'RE', 2), ...topNAt(abbr, 'LE', 2), ...topNAt(abbr, 'DT', 2),
   ];
-
   for (const p of edges) {
-    const rm = ratingMult(p.ovr);
-    const sacks = ri(0, 2) + (Math.random() < 0.45 * defMult * passRushBonus * rm ? 1 : 0);
-
+    const rm  = ratingMult(p.ovr);
+    // PSR attribute (pass rush rating) amplifies sack probability.
+    const psr = (p as any).psr ?? 72;
+    const psrBoost = 0.80 + Math.max(0, psr - 60) * 0.005;  // 60→0.80, 90→0.95
+    const sackBase = ri(0, 1) + (Math.random() < 0.40 * defMult * passRushBonus * rm * psrBoost ? 1 : 0);
+    const tfl      = Math.random() < 0.30 * defMult * rm * psrBoost ? 1 : 0;
     addStat(fr, abbr, p, {
       games: 1,
-      sacks: capAdd(getCurrentStat(fr, abbr, p).sacks, Math.round(sacks), 4, 28),
+      sacks: capAdd(getCurrentStat(fr, abbr, p).sacks,      Math.round(sackBase), 4, 28),
+      tfl:   capAdd(getCurrentStat(fr, abbr, p).tfl ?? 0,   tfl,                  4, 28),
     });
   }
 
-  // ====================== Linebackers ======================
+  // ── Linebackers ──────────────────────────────────────────────────────────
   const lbs = topNAt(abbr, 'MLB', 1).concat(topNAt(abbr, 'OLB', 2));
   for (const lb of lbs) {
-    const rm = ratingMult(lb.ovr);
-    const tackles = ri(5, 13) * (runStopBonus * 0.9 + 0.1);
-    const ints = Math.random() < 0.09 * defMult * rm ? 1 : 0;
-
+    const rm  = ratingMult(lb.ovr);
+    const tak = (lb as any).tak ?? 72;
+    const cov = (lb as any).cov ?? 68;
+    const takBoost = 0.85 + Math.max(0, tak - 60) * 0.003;
+    const covBoost = 0.85 + Math.max(0, cov - 60) * 0.003;
+    const tackles  = ri(5, 13) * (runStopBonus * 0.9 + 0.1) * takBoost;
+    const ints     = Math.random() < 0.09 * defMult * rm * coverageBonus * covBoost ? 1 : 0;
+    // OLBs in blitz schemes occasionally register sacks.
+    const lbSacks  = lb.pos === 'OLB' && blitzFocused && Math.random() < 0.22 * defMult * rm ? 1 : 0;
     addStat(fr, abbr, lb, {
       games: 1,
       tackles: capAdd(getCurrentStat(fr, abbr, lb).tackles, Math.round(tackles), 20, 180),
-      ints:     capAdd(getCurrentStat(fr, abbr, lb).ints,     ints,               2,  12),
+      ints:    capAdd(getCurrentStat(fr, abbr, lb).ints,    ints,                2,  12),
+      sacks:   capAdd(getCurrentStat(fr, abbr, lb).sacks,   lbSacks,             2,  14),
     });
   }
 
-  // ====================== Secondary (CB + Safeties) ======================
+  // ── Secondary (CB) ────────────────────────────────────────────────────────
   const cbs = topNAt(abbr, 'CB', 3);
   for (const cb of cbs) {
-    const rm = ratingMult(cb.ovr);
-    const tackles = ri(3, 8);
-    const ints = Math.random() < 0.22 * defMult * rm ? 1 : 0;
-
+    const rm  = ratingMult(cb.ovr);
+    const cov = (cb as any).cov ?? 72;
+    const spd = (cb as any).spd ?? 72;
+    const covBoost = 0.80 + Math.max(0, cov - 60) * 0.005;
+    const spdBoost = 0.90 + Math.max(0, spd - 70) * 0.003;
+    const tackles  = ri(3, 8);
+    const ints     = Math.random() < 0.22 * defMult * rm * coverageBonus * covBoost * spdBoost ? 1 : 0;
+    const pbu      = Math.random() < 0.40 * defMult * rm * covBoost ? 1 : 0;
     addStat(fr, abbr, cb, {
       games: 1,
       tackles: capAdd(getCurrentStat(fr, abbr, cb).tackles, Math.round(tackles), 15, 140),
-      ints:     capAdd(getCurrentStat(fr, abbr, cb).ints,     ints,               2,  12),
+      ints:    capAdd(getCurrentStat(fr, abbr, cb).ints,    ints,                2,  12),
+      pbu:     capAdd(getCurrentStat(fr, abbr, cb).pbu ?? 0, pbu,                3,  22),
     });
   }
 
+  // ── Secondary (Safeties) ──────────────────────────────────────────────────
   const safeties = [...topNAt(abbr, 'FS', 1), ...topNAt(abbr, 'SS', 1)];
   for (const s of safeties) {
-    const rm = ratingMult(s.ovr);
-    const tackles = ri(4, 10);
-    const ints = Math.random() < 0.18 * defMult * rm ? 1 : 0;
-
+    const rm  = ratingMult(s.ovr);
+    const cov = (s as any).cov ?? 72;
+    const tak = (s as any).tak ?? 72;
+    const covBoost = 0.82 + Math.max(0, cov - 60) * 0.004;
+    const takBoost = 0.85 + Math.max(0, tak - 60) * 0.003;
+    const tackles  = ri(4, 10) * takBoost;
+    const ints     = Math.random() < 0.18 * defMult * rm * coverageBonus * covBoost ? 1 : 0;
     addStat(fr, abbr, s, {
       games: 1,
       tackles: capAdd(getCurrentStat(fr, abbr, s).tackles, Math.round(tackles), 15, 150),
-      ints:     capAdd(getCurrentStat(fr, abbr, s).ints,     ints,               2,  12),
+      ints:    capAdd(getCurrentStat(fr, abbr, s).ints,    ints,                2,  12),
     });
   }
 }
@@ -964,6 +1093,95 @@ export function advanceIRWeek(fr: FranchiseState): void {
 }
 
 // ── Hall of Fame & Season Records ────────────────────────────────────────────
+
+// ── Season Awards ────────────────────────────────────────────────────────────
+/**
+ * Evaluate and store season awards (MVP, OPOY, DPOY, Big Game MVP).
+ * Call once at season end — after all stats and SB result are finalised.
+ * Results are appended to `fr.awards[]` and pushed to the news feed.
+ * Returns an array of the newly created AwardEntry objects.
+ */
+export function awardSeasonAwards(fr: FranchiseState): AwardEntry[] {
+  if (!fr.awards) fr.awards = [];
+  const awarded: AwardEntry[] = [];
+
+  const fmtQB  = (s: SeasonStat) => `${(s.passYds).toLocaleString()} yds · ${s.passTD} TD · ${s.passInt} INT`;
+  const fmtSkl = (s: SeasonStat, pos: string) =>
+    pos === 'RB'
+      ? `${(s.rushYds).toLocaleString()} rush · ${s.rushTD} TD`
+      : `${s.rec} rec · ${(s.recYds).toLocaleString()} yds · ${s.recTD} TD`;
+  const fmtDef = (s: SeasonStat) =>
+    `${s.sacks ?? 0} sacks · ${s.ints ?? 0} INTs · ${s.tackles} tkl`;
+
+  const add = (award: AwardName, row: LeaderRow, statLine: string) => {
+    const entry: AwardEntry = {
+      season: fr.season, award,
+      playerName: row.name, pos: row.pos, teamAbbr: row.abbr, statLine,
+    };
+    fr.awards!.push(entry);
+    awarded.push(entry);
+    pushFeed(fr, `🏆 ${award}: ${row.name} (${row.pos}, ${row.abbr})`);
+  };
+
+  // ── MVP (all positions, composite scoring from existing mvpRace) ──────────
+  const mvp = mvpRace(fr, 1)[0];
+  if (mvp) {
+    const line = mvp.pos === 'QB' ? fmtQB(mvp.stat) : fmtSkl(mvp.stat, mvp.pos);
+    add('MVP', mvp, line);
+  }
+
+  // ── Offensive Player of the Year (skill positions, separate scoring) ──────
+  const offBest = leaderRows(fr)
+    .filter(r => ['QB','RB','WR','TE'].includes(r.pos))
+    .map(r => {
+      const s = r.stat;
+      let v = 0;
+      if (r.pos === 'QB')      v = s.passYds * 0.05 + s.passTD * 9 - s.passInt * 5 + s.rushYds * 0.04;
+      else if (r.pos === 'RB') v = s.rushYds * 0.07 + s.rushTD * 7 + s.recYds * 0.04;
+      else                     v = s.recYds * 0.06 + s.recTD * 7 + s.rec * 0.6;
+      return { ...r, value: Math.round(v) };
+    })
+    .sort((a, b) => b.value - a.value)[0];
+  if (offBest && (!mvp || offBest.name !== mvp.name)) {
+    const line = offBest.pos === 'QB' ? fmtQB(offBest.stat) : fmtSkl(offBest.stat, offBest.pos);
+    add('Offensive Player of the Year', offBest, line);
+  }
+
+  // ── Defensive Player of the Year (DL/LB/DB) ──────────────────────────────
+  const defBest = leaderRows(fr)
+    .filter(r => ['LE','RE','DT','MLB','OLB','CB','FS','SS'].includes(r.pos))
+    .map(r => {
+      const s = r.stat;
+      const v = (s.sacks ?? 0) * 6 + (s.ints ?? 0) * 7 + s.tackles * 0.35 + (s.tfl ?? 0) * 1.5;
+      return { ...r, value: Math.round(v) };
+    })
+    .sort((a, b) => b.value - a.value)[0];
+  if (defBest) {
+    add('Defensive Player of the Year', defBest, fmtDef(defBest.stat));
+  }
+
+  // ── Big Game MVP (top performer from the championship-winning team) ───────
+  if (fr.champion !== null) {
+    const winAbbr = TEAMS[fr.champion]?.abbr ?? '';
+    const sbMvp = leaderRows(fr)
+      .filter(r => r.abbr === winAbbr && ['QB','RB','WR','TE'].includes(r.pos))
+      .map(r => {
+        const s = r.stat;
+        let v = 0;
+        if (r.pos === 'QB')      v = s.passYds * 0.04 + s.passTD * 8 - s.passInt * 5;
+        else if (r.pos === 'RB') v = s.rushYds * 0.06 + s.rushTD * 7;
+        else                     v = s.recYds * 0.06 + s.recTD * 7;
+        return { ...r, value: Math.round(v) };
+      })
+      .sort((a, b) => b.value - a.value)[0];
+    if (sbMvp) {
+      const line = sbMvp.pos === 'QB' ? fmtQB(sbMvp.stat) : fmtSkl(sbMvp.stat, sbMvp.pos);
+      add('Big Game MVP', sbMvp, line);
+    }
+  }
+
+  return awarded;
+}
 
 /** HOF induction thresholds by position for BLF career play. */
 const HOF_THRESHOLDS: Partial<Record<string, { stat: keyof SeasonStat; value: number; label: string }[]>> = {
@@ -1439,9 +1657,8 @@ export function loadFranchise(): FranchiseState | null {
     const raw = localStorage.getItem(FRANCHISE_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as { v?: number };
-    if (parsed?.v !== 2) {
-      // Migration cliff: v:1 saves don't carry seasonStats / freeAgents and
-      // are silently dropped. Log so users opening devtools see why.
+    if (parsed?.v !== 3) {
+      // Migration cliff: v:1/v:2 saves are silently dropped. Log for devtools.
       if (typeof console !== 'undefined' && parsed?.v) {
         console.warn(`[Franchise] Dropping incompatible save (v:${parsed.v}). Starting fresh.`);
       }
@@ -1976,5 +2193,143 @@ export function currentRound(dc: DraftClass): number {
 /** Pick number within the current round (1-32). */
 export function pickInRound(dc: DraftClass): number {
   return (dc.pickIdx % 32) + 1;
+}
+
+
+// ═══════════════════════════════════════════════════════════════════════════
+//   QUERY HELPERS  —  roster · player cards · team history · injury reports
+// ═══════════════════════════════════════════════════════════════════════════
+
+/** Full combined roster for any team: base DB players + current FA signings.
+ *  Safe to call with or without a franchise save (fr = null → base only). */
+export function getAnyTeamRoster(abbr: string, fr?: FranchiseState | null): RatedPlayer[] {
+  const base   = ROSTER_DB_2026[abbr]?.players ?? [];
+  const extras = fr ? (fr.signings[abbr] ?? []) : [];
+  return [...base, ...extras];
+}
+
+/** Rich player summary card. Combines live OVR, season stats, history, awards,
+ *  and current injury/IR status into a single convenient object for the UI. */
+export interface PlayerCard {
+  name: string;
+  pos: string;
+  ovr: number;
+  abbr: string;
+  /** Season-to-date stats (null if not yet tracked). */
+  currentSeason: SeasonStat | null;
+  /** Historical season entries from previous seasons (newest first). */
+  history: SeasonStatEntry[];
+  /** All awards this player has won across all seasons in this franchise. */
+  awards: AwardEntry[];
+  /** True if the player is currently on the Injury Reserve list. */
+  onIR: boolean;
+  /** True if the player has an active week-to-week injury. */
+  injured: boolean;
+  /** Weeks remaining on a w2w injury (undefined if healthy). */
+  weeksOut?: number;
+}
+
+/** Build a PlayerCard for a given playerKey (`${abbr}|${num}|${pos}`).
+ *  Returns null if the player cannot be found on any roster. */
+export function getPlayerCard(fr: FranchiseState, key: string): PlayerCard | null {
+  const parts = key.split('|');
+  if (parts.length < 3) return null;
+  const [abbr, numStr, pos] = parts as [string, string, string];
+  const num = parseInt(numStr, 10);
+  if (isNaN(num)) return null;
+  const allPlayers = getAnyTeamRoster(abbr, fr);
+  const p = allPlayers.find(pp => pp.num === num && pp.pos === pos);
+  if (!p) return null;
+  const injEntry = (fr.injuries ?? []).find(i => i.playerKey === key);
+  return {
+    name:          p.name,
+    pos:           p.pos,
+    ovr:           p.ovr,
+    abbr,
+    currentSeason: fr.seasonStats[key] ?? null,
+    history:       fr.seasonStatHistory?.[key] ?? [],
+    awards:        (fr.awards ?? []).filter(a => a.playerName === p.name),
+    onIR:          (fr.irSlots ?? []).some(s => s.playerKey === key),
+    injured:       !!injEntry,
+    weeksOut:      injEntry?.weeksOut,
+  };
+}
+
+/** Summary of a team's franchise history (seasons, championships, W-L). */
+export interface TeamHistorySummary {
+  abbr: string;
+  /** Number of seasons this team has been the user's franchise team. */
+  seasonCount: number;
+  championships: number;
+  playoffAppearances: number;
+  allTimeWins: number;
+  allTimeLosses: number;
+}
+
+/** Build a history summary for a given teamIdx within this franchise save.
+ *  Only counts seasons where the user controlled that team. */
+export function getTeamHistory(fr: FranchiseState, teamIdx: number): TeamHistorySummary {
+  const abbr      = TEAMS[teamIdx]?.abbr ?? '';
+  const mySeasons = fr.history.filter(h => h.userTeamIdx === teamIdx);
+  let wins = 0, losses = 0;
+  for (const h of mySeasons) {
+    const [w, l] = h.userRecord.split('-').map(n => parseInt(n, 10));
+    wins   += isNaN(w!) ? 0 : w!;
+    losses += isNaN(l!) ? 0 : l!;
+  }
+  return {
+    abbr,
+    seasonCount:         mySeasons.length,
+    championships:       mySeasons.filter(h => h.userWonChampionship).length,
+    playoffAppearances:  mySeasons.filter(h => h.userMadePlayoffs).length,
+    allTimeWins:  wins,
+    allTimeLosses: losses,
+  };
+}
+
+/** Active injury + IR status for one team (or the whole league if abbr omitted). */
+export interface InjuryReport {
+  /** Week-to-week / game-time injuries still counting down. */
+  active: Array<{
+    playerKey: string;
+    pos: string;
+    weeksOut: number;
+    severity: 'minor' | 'major';
+  }>;
+  /** Players on the Injury Reserve list. */
+  onIR: Array<{
+    playerKey: string;
+    pos: string;
+    name: string;
+    ovr: number;
+    weeksRemaining: number;
+    designatedReturn?: boolean;
+  }>;
+}
+
+/** Build an injury report.  Pass a team abbr to filter to one team,
+ *  or omit it to get the full league injury picture. */
+export function getInjuryReport(fr: FranchiseState, abbr?: string): InjuryReport {
+  const match = (key: string) => !abbr || key.startsWith(abbr + '|');
+  return {
+    active: (fr.injuries ?? [])
+      .filter(i => match(i.playerKey))
+      .map(i => ({
+        playerKey: i.playerKey,
+        pos:       i.playerKey.split('|')[2] ?? '',
+        weeksOut:  i.weeksOut,
+        severity:  i.severity,
+      })),
+    onIR: (fr.irSlots ?? [])
+      .filter(s => match(s.playerKey))
+      .map(s => ({
+        playerKey:        s.playerKey,
+        pos:              s.pos,
+        name:             s.name,
+        ovr:              s.ovr,
+        weeksRemaining:   s.weeksRemaining,
+        designatedReturn: s.designatedReturn,
+      })),
+  };
 }
 

@@ -1,0 +1,46 @@
+Update my franchise.ts file with major simulation engine improvements while preserving ALL existing code, gameplay, and functionality. Do not remove or break anything.
+
+### Core Goals:
+- Make simulation much more realistic and balanced for long-term (10+ year) franchises.
+- No more "every QB is amazing" — good and bad players should emerge naturally.
+- Performance should be heavily influenced by: player attributes (ovr + specific ratings), team composition (OL for QB/RB, WR support, defensive front, etc.), player tendencies, coach/coordinator schemes, and game context.
+
+### Specific Improvements:
+
+1. **teamRating() Enhancement**:
+   - Weight Offensive Line (LT/LG/C/RG/RT) heavily for passing/rushing success.
+   - Weight WR/TE group for QB efficiency and passing volume.
+   - Weight defensive front (DL/LB) for run/pass defense.
+   - Include overall depth and tendencies.
+
+2. **creditOffense() Major Refactor**:
+   - QB performance = base QB ratings * OL protection * WR/TE support * coach scheme fit.
+   - RB performance = RB attributes * OL run blocking * coach run emphasis.
+   - WR/TE performance = route running, catching, QB accuracy + scheme.
+   - Use player tendencies (from roster) and coordinator philosophy when available.
+
+3. **Defensive Simulation**:
+   - Pass rush success based on DL/Edge attributes + blitz schemes.
+   - Coverage and run defense based on secondary + LB attributes + defensive coordinator philosophy.
+   - Sacks, INTs, tackles should vary realistically.
+
+4. **Special Teams**:
+   - Kicker accuracy and FG success based on kicker attributes + weather (if available) + coach special teams focus.
+
+5. **Injuries**:
+   - Add realistic injury chance in simGame() / creditGameStats() — higher for high-usage players (QB, RB).
+   - Store in fr.injuries[teamIdx].
+
+6. **Awards System**:
+   - After each season, determine MVP, Offensive/Defensive Player of the Year, etc.
+   - Add those awards to the winning player's PlayerCardHistory (so they appear in future player cards).
+
+7. **Other Requirements**:
+   - Keep "Super Bowl" renamed to "Big Game" everywhere.
+   - Bump FranchiseState version to v: 3.
+   - Add supporting functions: getAnyTeamRoster, getPlayerCard (with historical stats/awards), getTeamHistory, getInjuryReport.
+   - Add basic staff/morale/chemistry placeholders.
+   - Ensure leadersByCategory, sortByStandings, and all existing exports work.
+   - Output the **complete updated franchise.ts file**.
+
+Make the simulation deep and attribute-driven so that team building (drafting, free agency, coaching) has real long-term impact. Balance is critical — elite players should stand out but not dominate every sim.
