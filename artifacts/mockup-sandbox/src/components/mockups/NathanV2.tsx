@@ -2,13 +2,13 @@ import { useEffect, useRef } from "react";
 import { drawPortrait } from "../portraitDraw";
 
 const CFG = {
-  skinTone: 3,
+  skinTone: 2,              // slightly lighter — tan/olive
   faceIdx: 5,
-  hairIdx: 20,              // Modern Crop — structured textured top, hard fade sides
+  hairIdx: 4,               // Long Flowing — shoulder-length sides
   hairColor: "#1a1612",
   eyeColor: "#4a2a10",
   eyebrowStyle: "thick",
-  facialHair: "pencil_stache",  // clean thin pencil mustache — different vibe
+  facialHair: "mustache",   // thick horseshoe sports mustache
   clothingColor: "#1e2e42",
 };
 
@@ -86,7 +86,7 @@ export default function NathanV2() {
           textTransform: "uppercase",
           fontWeight: 700,
         }}>
-          Modern Crop · Pencil Stache
+          Long Hair · Horseshoe Stache
         </div>
       </div>
     </div>

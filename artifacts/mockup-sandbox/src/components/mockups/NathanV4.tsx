@@ -2,13 +2,13 @@ import { useEffect, useRef } from "react";
 import { drawPortrait } from "../portraitDraw";
 
 const CFG = {
-  skinTone: 3,
+  skinTone: 2,              // slightly lighter — tan/olive
   faceIdx: 5,
-  hairIdx: 5,              // Buzz Cut — tight military stipple
+  hairIdx: 4,               // Long Flowing — shoulder-length sides
   hairColor: "#1a1612",
   eyeColor: "#4a2a10",
   eyebrowStyle: "thick",
-  facialHair: "anchor_beard",  // mustache + soul patch + chin bar
+  facialHair: "goatee",     // clean goatee
   clothingColor: "#1e2e42",
 };
 
@@ -86,7 +86,7 @@ export default function NathanV4() {
           textTransform: "uppercase",
           fontWeight: 700,
         }}>
-          Buzz Cut · Anchor Beard
+          Long Hair · Goatee
         </div>
       </div>
     </div>

@@ -64,6 +64,14 @@ function drawHair(idx: number, fill: Fill, color: string): void {
       for (let xx = 10; xx <= 20; xx += 2) fill(xx,6,1,1,dk(color,0.65));
       for (let xx = 9; xx <= 21; xx += 2) fill(xx,7,1,1,dk(color,0.65));
       fill(7,8,1,3,dk(color,0.58)); fill(24,8,1,3,dk(color,0.58)); break;
+    case 4: // Long Flowing — shoulder-length sides, wave curl at ends
+      fill(9,6,14,4,color);                              // crown cap
+      fill(7,9,3,14,color); fill(22,9,3,14,color);      // thick side falls
+      fill(8,18,2,5,color); fill(22,18,2,5,color);      // wave curl at ends
+      fill(8,9,1,9,dk(color)); fill(24,9,1,9,dk(color)); // outer edge depth
+      fill(11,5,10,1,color); fill(10,6,12,1,color);     // crown peak rows
+      fill(9,6,2,1,dk(color,0.80)); fill(21,6,2,1,dk(color,0.80)); // crown shade
+      break;
     case 7: // Afro
       fill(9,4,14,4,color); fill(8,5,16,5,color);
       fill(7,7,2,5,color); fill(23,7,2,5,color);
@@ -199,20 +207,24 @@ export function drawPortrait(
       fill(7,22,1,5,darken(skin)); fill(24,22,1,5,darken(skin)); break;
   }
 
-  // ── 4-level skin shading ──────────────────────────────────────────────
-  fill(13,9,6,3,lighten(skin,1.12));    // forehead highlight
-  fill(15,12,2,7,lighten(skin,1.07));   // nose bridge gleam
-  fill(10,17,3,4,lighten(skin,1.04));   // left cheek mid-light
-  fill(19,17,3,4,lighten(skin,1.04));   // right cheek mid-light
-  fill(7,11,3,11,darken(skin,0.73));    // left temple shadow
-  fill(22,11,3,11,darken(skin,0.73));   // right temple shadow
-  fill(10,18,3,2,darken(skin,0.82));    // under-eye L
-  fill(19,18,3,2,darken(skin,0.82));    // under-eye R
-  fill(7,21,4,5,darken(skin,0.76));     // cheekbone L
-  fill(21,21,4,5,darken(skin,0.76));    // cheekbone R
-  fill(12,23,1,3,darken(skin,0.72));    // nasolabial L
-  fill(19,23,1,3,darken(skin,0.72));    // nasolabial R
-  fill(12,27,8,2,darken(skin,0.68));    // chin shadow
+  // ── 4-level skin shading — softer, blended ───────────────────────────
+  // L1 highlight
+  fill(13,9,6,3,lighten(skin,1.10));    // forehead center
+  fill(15,12,2,6,lighten(skin,1.06));   // nose bridge
+  // L2 mid-light
+  fill(10,17,3,4,lighten(skin,1.03));   // left cheek
+  fill(19,17,3,4,lighten(skin,1.03));   // right cheek
+  // L3 shadow — softer/narrower than before (was 0.73, now 0.83)
+  fill(8,11,2,10,darken(skin,0.83));    // left temple
+  fill(22,11,2,10,darken(skin,0.83));   // right temple
+  fill(10,18,3,2,darken(skin,0.87));    // left under-eye
+  fill(19,18,3,2,darken(skin,0.87));    // right under-eye
+  fill(8,21,3,5,darken(skin,0.82));     // left cheekbone edge
+  fill(21,21,3,5,darken(skin,0.82));    // right cheekbone edge
+  // L4 deep — only nasolabial + chin (was too dark, soften)
+  fill(13,23,1,3,darken(skin,0.78));    // left nasolabial
+  fill(18,23,1,3,darken(skin,0.78));    // right nasolabial
+  fill(13,27,6,2,darken(skin,0.74));    // chin shadow (narrower)
 
   // ── Hair ──────────────────────────────────────────────────────────────
   drawHair(cfg.hairIdx, fill, cfg.hairColor);
