@@ -140,6 +140,19 @@ export interface RatedPlayer {
   /** Franchise / league role designation (e.g. "Franchise Elite QB").
    *  Shows in the player card identity strip below the archetype. */
   role?: string;
+
+  // ── Procedural portrait appearance ────────────────────────────────────────
+  // When set, overrides the hash-derived default look on the player card.
+  // All values map exactly to the palettes in staffPortrait.ts:
+  //   skinTone 0 (#f3d4b1, lightest) … 7 (#2e1808, darkest)
+  //   faceIdx  0-7 — face shapes in drawStaffPortrait()'s switch statement
+  //   hairIdx  0-25 — styles in drawHair() (0=Crew, 7=Afro, 10=Bald, 11=Dreads …)
+  //   hairColor — key in the HAIR palette object in staffPortrait.ts
+  // Leave any field undefined to let the engine derive it from the name hash.
+  skinTone?: number;
+  faceIdx?:  number;
+  hairIdx?:  number;
+  hairColor?: 'black' | 'brown' | 'blonde' | 'red' | 'auburn' | 'gray' | 'white' | 'bald';
 }
 
 // ─── DEVELOPER GUIDE: Adding player-specific data ───────────────────────────
@@ -231,6 +244,17 @@ export interface CoachingStaff {
   ocAggressiveness?: number;   // 0-99
   dcName?: string;
   dcAggressiveness?: number;   // 0-99
+  /** Special Teams Coordinator */
+  stcName?: string;
+  stcAggressiveness?: number;  // 0-99
+  // ── HC pixel-art portrait appearance ──────────────────────────────────────
+  // Used by drawStaffPortrait() in the coaching center and coach editor.
+  // Leave undefined to fall back to the appearance set in the coach editor UI.
+  // Palette references: staffPortrait.ts SKIN[] (0-7) and HAIR{} object.
+  hcSkinTone?: number;          // 0-7
+  hcFaceIdx?:  number;          // 0-7
+  hcHairIdx?:  number;          // 0-25
+  hcHairColor?: 'black' | 'brown' | 'blonde' | 'red' | 'auburn' | 'gray' | 'white' | 'bald';
 }
 
 // ─── Custom 2026 canon coaching overrides ───
@@ -243,6 +267,8 @@ export const COACHING_CANON_2026: Record<string, Partial<CoachingStaff>> = {
     hc: 'John Harbaugh', hcType: 'Defensive-minded',
     hcAggressiveness: 86, fourthDownAggression: 90,
     clockMgmt: 92, riskTolerance: 80, playerDevelopment: 88, gameAdjustment: 92,
+    hcSkinTone: 2, hcFaceIdx: 4, hcHairIdx: 6, hcHairColor: 'gray',
+    stcName: 'Chris Horton', stcAggressiveness: 80,
   },
   // Titans: Robert Saleh HC (defensive-minded, conservative) + Brian Daboll OC (Air Raid)
   TEN: {
@@ -258,6 +284,8 @@ export const COACHING_CANON_2026: Record<string, Partial<CoachingStaff>> = {
     hc: 'Dan Campbell', hcType: 'Aggressive',
     hcAggressiveness: 99, fourthDownAggression: 96,
     clockMgmt: 86, riskTolerance: 96, playerDevelopment: 92, gameAdjustment: 90,
+    hcSkinTone: 2, hcFaceIdx: 6, hcHairIdx: 10, hcHairColor: 'bald',
+    stcName: 'Dave Fipp', stcAggressiveness: 84,
     notes: 'Bite kneecaps. Ultra-aggressive 4th-down identity.',
   },
   PHI: {
@@ -272,6 +300,8 @@ export const COACHING_CANON_2026: Record<string, Partial<CoachingStaff>> = {
     hcAggressiveness: 82, fourthDownAggression: 76,
     clockMgmt: 88, riskTolerance: 72, playerDevelopment: 86, gameAdjustment: 88,
     def: 'Hybrid', dcAggressiveness: 84,
+    hcSkinTone: 2, hcFaceIdx: 2, hcHairIdx: 5, hcHairColor: 'brown',
+    stcName: 'Joe Judge', stcAggressiveness: 76,
     notes: 'Physical, situational football — disciplined fronts',
   },
   LAR: {
@@ -279,6 +309,8 @@ export const COACHING_CANON_2026: Record<string, Partial<CoachingStaff>> = {
     hcAggressiveness: 90, fourthDownAggression: 82,
     clockMgmt: 92, riskTolerance: 80, playerDevelopment: 88, gameAdjustment: 96,
     off: 'West Coast', tempo: 'Fast', ocAggressiveness: 90,
+    hcSkinTone: 1, hcFaceIdx: 5, hcHairIdx: 3, hcHairColor: 'brown',
+    stcName: 'Ejiro Evero', stcAggressiveness: 78,
     notes: 'Wide-zone, play-action concepts off 11 personnel',
   },
   SF4: {
@@ -286,6 +318,8 @@ export const COACHING_CANON_2026: Record<string, Partial<CoachingStaff>> = {
     hcAggressiveness: 86, fourthDownAggression: 80,
     clockMgmt: 88, riskTolerance: 78, playerDevelopment: 90, gameAdjustment: 96,
     off: 'West Coast', tempo: 'Average', ocAggressiveness: 88,
+    hcSkinTone: 1, hcFaceIdx: 4, hcHairIdx: 5, hcHairColor: 'blonde',
+    stcName: 'Brian Schneider', stcAggressiveness: 82,
     notes: 'Outside-zone identity, scheming receivers open',
   },
   SEA: {
@@ -293,6 +327,8 @@ export const COACHING_CANON_2026: Record<string, Partial<CoachingStaff>> = {
     hcAggressiveness: 80, fourthDownAggression: 74,
     clockMgmt: 84, riskTolerance: 72, playerDevelopment: 86, gameAdjustment: 90,
     def: 'Hybrid', dcAggressiveness: 88,
+    hcSkinTone: 2, hcFaceIdx: 0, hcHairIdx: 2, hcHairColor: 'brown',
+    stcName: 'Larry Izzo', stcAggressiveness: 80,
     notes: 'Multiple-look defense, late-down coverage disguises',
   },
   DAL: {
@@ -340,6 +376,8 @@ export const COACHING_CANON_2026: Record<string, Partial<CoachingStaff>> = {
     hcAggressiveness: 92, fourthDownAggression: 86,
     clockMgmt: 78, riskTolerance: 86, playerDevelopment: 92, gameAdjustment: 98,
     off: 'West Coast', tempo: 'Fast', ocAggressiveness: 92,
+    hcSkinTone: 2, hcFaceIdx: 3, hcHairIdx: 5, hcHairColor: 'gray',
+    stcName: 'Dave Toub', stcAggressiveness: 90,
     notes: 'Mahomes-led West Coast/spread hybrid, late-game wizardry',
   },
 };
@@ -374,6 +412,8 @@ export const ROSTER_DB_2026: Record<string, TeamRoster2026> = {
         age: 30, experience_years: 8, inj: 88, sta: 90, clutch_factor: 95,
         spd: 88, agi: 82, str: 92, awr: 92, thp: 98, tha: 89,
         throwOnRun: 85, throwUnderPressure: 92, breakSack: 82, playAction: 88,
+        // Portrait appearance — staffPortrait.ts palette refs in comments
+        skinTone: 3, faceIdx: 5, hairIdx: 0, hairColor: 'black', // tone 3=#b07a4f, face Athletic, Crew cut
         tend: ['aggressive_deep', "rpo_run", "escape_pressure"],
         awards: [
           { icon: "🏆", label: "NFL MVP", desc: "2024", year: 2024 },
@@ -964,7 +1004,7 @@ export const ROSTER_DB_2026: Record<string, TeamRoster2026> = {
       { num: 7, name:'C. Stroud',      pos:'QB',  ovr:83, age: 26, experience_years: 4, arch:'Gunslinger',     spd:78, awr:90, thp:91, tha:92, sta:88, inj:84, tend:['aggressive_deep','quick_release','pocket_passer'] },
       { num:11, name:'D. Mills',       pos:'QB',  ovr:72, age: 28, experience_years: 6, arch:'Field General',  spd:68, awr:80, thp:82, tha:82, tend:['safe_decisions'] },
       { num:25, name:'J. Mixon',       pos:'RB',  ovr:84, age: 23, experience_years: 1, arch:'Power',          spd:86, str:88, cat:80, awr:84, sta:88, tend:['break_tackles','patient_runner'] },
-      { num:26, name:'D. Montgomery',  pos:'RB',  ovr:84, age: 27, experience_years: 5, arch:'Power',          spd:82, str:92, cat:80, awr:86, sta:90, tend:['break_tackles','patient_runner'] },
+      { num:26, name:'D. Montgomery',  pos:'RB',  ovr:84, age: 27, experience_years: 5, arch:'Power',          spd:82, str:92, cat:80, awr:86, sta:90, skinTone:6, faceIdx:2, hairIdx:9, hairColor:'black', tend:['break_tackles','patient_runner'] },
       { num: 3, name:'N. Collins',     pos:'WR',  ovr:90, age: 26, experience_years: 4, arch:'Possession',     spd:88, str:88, cat:92, rte:84, awr:84, tend:['contested_catch','red_zone_target'] },
       { num:13, name:'C. Olave',       pos:'WR',  ovr:84, age: 27, experience_years: 5, arch:'Route Technician', spd:90, cat:84, rte:90, awr:84, tend:['crisp_routes','deep_threat'] },
       { num: 5, name:'J. Dell',        pos:'WR',  ovr:78, age: 26, experience_years: 4, arch:'Route Technician', spd:90, agi:90, cat:80, rte:84, tend:['yac_threat'] },
@@ -1023,7 +1063,7 @@ export const ROSTER_DB_2026: Record<string, TeamRoster2026> = {
     abbr: 'JAX', team: 'Jacksonville J',
     coaching: { hc: 'Liam Coen', off: 'Air Raid', def: 'Man Coverage', fourthDownAggression: 76, tempo: 'Fast', notes: 'Spread + RPO concepts; aggressive 4th-down calls' },
     players: [
-      { num: 1, name:'T. Lawrence',    pos:'QB',  ovr:88, age: 31, experience_years: 9, arch:'Gunslinger',     spd:82, awr:88, thp:96, tha:88, sta:88, inj:84, tend:['aggressive_deep','play_action','pocket_passer'] },
+      { num: 1, name:'T. Lawrence',    pos:'QB',  ovr:88, age: 31, experience_years: 9, arch:'Gunslinger',     spd:82, awr:88, thp:96, tha:88, sta:88, inj:84, skinTone:2, faceIdx:4, hairIdx:4, hairColor:'blonde', tend:['aggressive_deep','play_action','pocket_passer'] },
       { num:11, name:'N. Mullens',       pos:'QB',  ovr:70, age: 26, experience_years: 4, arch:'Field General',  spd:68, awr:80, thp:80, tha:84, tend:['safe_decisions','quick_release'] },
       { num:27, name:'B. Tuten', pos:'RB',  ovr:79, age: 25, experience_years: 3, arch:'Elusive',        spd:80, agi:80, cat:72, awr:70, sta:84, tend:['home_run_hitter','cutback'] },
       { num:20, name:'T. Bigsby',      pos:'RB',  ovr:78, age: 23, experience_years: 1, arch:'Power',          spd:84, str:88, awr:78, tend:['break_tackles'] },
@@ -1054,7 +1094,7 @@ export const ROSTER_DB_2026: Record<string, TeamRoster2026> = {
     abbr: 'TEN', team: 'Tennessee T',
     coaching: { hc: 'Brian Callahan', off: 'Vertical Attack', def: 'Hybrid', fourthDownAggression: 70, tempo: 'Fast', notes: 'Cam Ward shot-play offense; Henry-influenced power running' },
     players: [
-      { num: 1, name:'C. Ward',        pos:'QB',  ovr:88, age: 30, experience_years: 8, arch:'Mobile Passer',  spd:88, agi:88, str:90, awr:80, thp:96, tha:84, sta:88, inj:84, tend:['scramble_often','aggressive_deep','off_platform','escape_pressure'] },
+      { num: 1, name:'C. Ward',        pos:'QB',  ovr:88, age: 30, experience_years: 8, arch:'Mobile Passer',  spd:88, agi:88, str:90, awr:80, thp:96, tha:84, sta:88, inj:84, skinTone:5, faceIdx:5, hairIdx:0, hairColor:'black', tend:['scramble_often','aggressive_deep','off_platform','escape_pressure'] },
       { num:17, name:'W. Levis',       pos:'QB',  ovr:74, age: 24, experience_years: 2, arch:'Gunslinger',     spd:80, awr:74, thp:96, tha:74, tend:['aggressive_deep'] },
       { num:25, name:'T. Pollard',     pos:'RB',  ovr:80, age: 23, experience_years: 1, arch:'Elusive',        spd:90, agi:90, cat:80, awr:80, sta:84, tend:['cutback','home_run_hitter'] },
       { num:32, name:'T. Spears',      pos:'RB',  ovr:78, age: 27, experience_years: 5, arch:'Receiving',      spd:88, cat:84, agi:88, tend:['pass_catcher'] },
@@ -1093,7 +1133,7 @@ export const ROSTER_DB_2026: Record<string, TeamRoster2026> = {
       { num:35, name:'J. McLaughlin',  pos:'RB',  ovr:78, age: 26, experience_years: 4, arch:'Receiving',      spd:88, cat:84, agi:88, awr:78, tend:['pass_catcher'] },
       { num:23, name:'A. Estimé',      pos:'RB',  ovr:76, age: 22, experience_years: 1, arch:'Power',          spd:84, str:88, awr:74, tend:['break_tackles'] },
       { num:14, name:'C. Sutton',      pos:'WR',  ovr:84, age: 27, experience_years: 5, arch:'Possession',     spd:84, str:84, cat:88, rte:82, awr:84, tend:['contested_catch','red_zone_target'] },
-      { num:17, name:'J. Waddle',      pos:'WR',  ovr:86, age: 26, experience_years: 4, arch:'Deep Threat',    spd:97, agi:94, cat:84, rte:84, awr:80, tend:['deep_threat','yac_threat'] },
+      { num:17, name:'J. Waddle',      pos:'WR',  ovr:86, age: 26, experience_years: 4, arch:'Deep Threat',    spd:97, agi:94, cat:84, rte:84, awr:80, skinTone:4, faceIdx:5, hairIdx:0, hairColor:'black', tend:['deep_threat','yac_threat'] },
       { num:12, name:'M. Mims Jr.',    pos:'WR',  ovr:74, age: 25, experience_years: 3, arch:'Deep Threat',    spd:96, cat:78, rte:74, tend:['deep_threat'] },
       { num:88, name:'A. Trautman',    pos:'TE',  ovr:74, age: 25, experience_years: 3, arch:'Blocking',       str:80, cat:78, rte:74, tend:['block_tight'] },
       { num:71, name:'G. Bolles',      pos:'LT',  ovr:84, age: 28, experience_years: 6, arch:'Pass Protector', str:88, awr:84, tend:['anchor'] },
@@ -1187,7 +1227,7 @@ export const ROSTER_DB_2026: Record<string, TeamRoster2026> = {
     abbr: 'LVR', team: 'Las Vegas R',
     coaching: { hc: 'Klint Kubiak', off: 'Balanced', def: 'Zone Coverage', fourthDownAggression: 60, tempo: 'Average', notes: 'Mendoza-led balanced attack; Maxx Crosby anchors front' },
     players: [
-      { num: 15, name:'F. Mendoza',     pos:'QB',  ovr:84, age: 22, experience_years: 1, arch:'Field General',  spd:78, agi:80, str:84, awr:88, thp:84, tha:92, sta:88, inj:88, draftPick:1, draftRound:1, draftYear:2026, draftTeam:'LVR', tend:['quick_release','safe_decisions','play_action','pocket_passer'] },
+      { num: 15, name:'F. Mendoza',     pos:'QB',  ovr:84, age: 22, experience_years: 1, arch:'Field General',  spd:78, agi:80, str:84, awr:88, thp:84, tha:92, sta:88, inj:88, skinTone:4, faceIdx:1, hairIdx:2, hairColor:'black', draftPick:1, draftRound:1, draftYear:2026, draftTeam:'LVR', tend:['quick_release','safe_decisions','play_action','pocket_passer'] },
       { num: 8, name:'K. Cousins',     pos:'QB',  ovr:80, age: 28, experience_years: 6, arch:'Field General',  spd:64, awr:90, thp:84, tha:90, sta:84, inj:80, tend:['pocket_passer','play_action','safe_decisions'] },
       { num:2, name:'A. Jentey',      pos:'RB',  ovr:84, age: 24, experience_years: 2, arch:'Power',          spd:86, acc:86, str:90, cat:80, awr:84, sta:88, tend:['break_tackles','patient_runner'] },
       { num:25, name:'Z. Charbonnet',  pos:'RB',  ovr:76, age: 23, experience_years: 1, arch:'Power',          spd:84, str:86, awr:78, tend:['break_tackles'] },
@@ -1282,9 +1322,9 @@ export const ROSTER_DB_2026: Record<string, TeamRoster2026> = {
     abbr: 'NYG', team: 'New York G',
     coaching: { hc: 'John Harbaugh', off: 'Vertical Attack', def: 'Hybrid', fourthDownAggression: 84, tempo: 'Fast', notes: 'Dart-led RPO + Skattebo power; aggressive on 4th down' },
     players: [
-      { num: 6, name:'J. Dart',        pos:'QB',  ovr:85, age: 29, experience_years: 7, arch:'Scrambler',      spd:92, agi:90, str:86, awr:81, thp:88, tha:80, sta:90, inj:88, tend:['scramble_often','rpo_run','aggressive_deep','escape_pressure'] },
+      { num: 6, name:'J. Dart',        pos:'QB',  ovr:85, age: 29, experience_years: 7, arch:'Scrambler',      spd:92, agi:90, str:86, awr:81, thp:88, tha:80, sta:90, inj:88, skinTone:2, faceIdx:1, hairIdx:2, hairColor:'brown', tend:['scramble_often','rpo_run','aggressive_deep','escape_pressure'] },
       { num: 19, name:'J. Winston',        pos:'QB',  ovr:74, age: 25, experience_years: 3, arch:'Mobile Passer',  spd:80, awr:76, thp:84, tha:81 },
-      { num:44, name:'C. Skattebo',    pos:'RB',  ovr:84, age: 27, experience_years: 5, arch:'Power',          spd:84, acc:86, str:94, cat:78, awr:80, sta:88, inj:84, tend:['break_tackles','patient_runner'] },
+      { num:44, name:'C. Skattebo',    pos:'RB',  ovr:84, age: 27, experience_years: 5, arch:'Power',          spd:84, acc:86, str:94, cat:78, awr:80, sta:88, inj:84, skinTone:4, faceIdx:2, hairIdx:0, hairColor:'black', tend:['break_tackles','patient_runner'] },
       { num:26, name:'T. Tracy',       pos:'RB',  ovr:76, age: 24, experience_years: 2, arch:'Power',          spd:84, str:86, awr:76, tend:['break_tackles'] },
       { num: 1, name:'M. Nabers',      pos:'WR',  ovr:90, age: 29, experience_years: 7, arch:'Route Technician', spd:92, agi:94, cat:88, rte:90, awr:84, tend:['yac_threat','crisp_routes'] },
       { num:13, name:'D. Mooney',      pos:'WR',  ovr:78, age: 26, experience_years: 4, arch:'Deep Threat',    spd:90, cat:80, rte:78, tend:['deep_threat'] },
@@ -1447,7 +1487,7 @@ export const ROSTER_DB_2026: Record<string, TeamRoster2026> = {
     coaching: { hc: 'Matt LaFleur', off: 'West Coast', def: 'Hybrid', fourthDownAggression: 72, tempo: 'Average', notes: 'Outside-zone identity, motion + play-action shots' },
     players: [
       { num:10, name:'J. Love',        pos:'QB',  ovr:90, age: 30, experience_years: 8, arch:'Gunslinger',     spd:80, awr:88, thp:96, tha:88, sta:88, inj:84, tend:['aggressive_deep','play_action','off_platform','escape_pressure'] },
-      { num:18, name:'M. Willis',      pos:'QB',  ovr:74, age: 27, experience_years: 5, arch:'Scrambler',      spd:92, awr:74, thp:88, tha:74, tend:['scramble_often'] },
+      { num:18, name:'M. Willis',      pos:'QB',  ovr:74, age: 27, experience_years: 5, arch:'Scrambler',      spd:92, awr:74, thp:88, tha:74, skinTone:6, faceIdx:5, hairIdx:0, hairColor:'black', tend:['scramble_often'] },
       { num:33, name:'J. Jacobs',      pos:'RB',  ovr:88, age: 26, experience_years: 4, arch:'Power',          spd:88, acc:88, str:92, cat:78, awr:84, sta:88, tend:['break_tackles','patient_runner'] },
       { num:21, name:'A. Wilson',      pos:'RB',  ovr:74, age: 26, experience_years: 4, arch:'Power',          spd:84, str:84, awr:74 },
       { num:22, name:'M. Golden',      pos:'WR',  ovr:80, age: 25, experience_years: 3, arch:'Route Technician', spd:90, agi:88, cat:84, rte:84, awr:78, tend:['crisp_routes','yac_threat'] },
@@ -1510,7 +1550,7 @@ export const ROSTER_DB_2026: Record<string, TeamRoster2026> = {
     abbr: 'ATL', team: 'Atlanta F',
     coaching: { hc: 'Raheem Morris', off: 'West Coast', def: 'Zone Coverage', fourthDownAggression: 70, tempo: 'Average', notes: 'Tua quick game + Bijan Robinson outside zone' },
     players: [
-      { num: 1, name:'T. Tagovailoa',  pos:'QB',  ovr:86, age: 30, experience_years: 8, arch:'Field General',  spd:74, awr:90, thp:84, tha:94, sta:78, inj:60, tend:['quick_release','play_action','safe_decisions','pocket_passer'] },
+      { num: 1, name:'T. Tagovailoa',  pos:'QB',  ovr:86, age: 30, experience_years: 8, arch:'Field General',  spd:74, awr:90, thp:84, tha:94, sta:78, inj:60, skinTone:5, faceIdx:3, hairIdx:0, hairColor:'black', tend:['quick_release','play_action','safe_decisions','pocket_passer'] },
       { num:14, name:'M. Penix Jr.',   pos:'QB',  ovr:78, age: 27, experience_years: 5, arch:'Gunslinger',     spd:74, awr:80, thp:96, tha:84, tend:['aggressive_deep','pocket_passer'] },
       { num: 7, name:'B. Robinson',    pos:'RB',  ovr:92, age: 28, experience_years: 6, arch:'Power',          spd:90, acc:92, agi:90, str:90, cat:84, awr:84, sta:90, inj:88, tend:['break_tackles','home_run_hitter','cutback','pass_catcher'] },
       { num:24, name:'T. Allgeier',    pos:'RB',  ovr:78, age: 25, experience_years: 3, arch:'Power',          spd:84, str:88, awr:78, tend:['break_tackles'] },
@@ -1571,7 +1611,7 @@ export const ROSTER_DB_2026: Record<string, TeamRoster2026> = {
     abbr: 'NOS', team: 'New Orleans S',
     coaching: { hc: 'Kellen Moore', off: 'Air Raid', def: 'Hybrid', fourthDownAggression: 74, tempo: 'Fast', notes: 'Shough-led spread offense; Etienne home-run threat' },
     players: [
-      { num: 6, name:'T. Shough',      pos:'QB',  ovr:80, age: 29, experience_years: 7, arch:'Gunslinger',     spd:78, agi:80, str:90, awr:80, thp:96, tha:84, sta:88, inj:80, tend:['aggressive_deep','play_action','off_platform'] },
+      { num: 6, name:'T. Shough',      pos:'QB',  ovr:80, age: 29, experience_years: 7, arch:'Gunslinger',     spd:78, agi:80, str:90, awr:80, thp:96, tha:84, sta:88, inj:80, skinTone:2, faceIdx:0, hairIdx:3, hairColor:'brown', tend:['aggressive_deep','play_action','off_platform'] },
       { num: 9, name:'D. Carr',        pos:'QB',  ovr:78, age: 28, experience_years: 6, arch:'Field General',  spd:70, awr:88, thp:88, tha:84, tend:['pocket_passer','quick_release'] },
       { num: 1, name:'T. Etienne',     pos:'RB',  ovr:84, age: 27, experience_years: 5, arch:'Elusive',        spd:96, acc:94, agi:92, str:78, cat:82, awr:80, sta:84, inj:80, tend:['home_run_hitter','cutback','pass_catcher'] },
       { num:41, name:'A. Kamara',      pos:'RB',  ovr:84, age: 25, experience_years: 3, arch:'Receiving',      spd:88, cat:90, agi:90, str:80, awr:88, sta:84, tend:['pass_catcher','cutback'] },

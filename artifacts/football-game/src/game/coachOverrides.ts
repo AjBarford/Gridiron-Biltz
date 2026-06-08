@@ -17,6 +17,13 @@ export interface CoachOverride {
   portrait?: number;
   /** Full pixel-art portrait appearance set via the coach editor. */
   appearance?: StaffAppearance;
+  // ── Coordinator name overrides ─────────────────────────────────────────────
+  /** Offensive Coordinator display name. */
+  ocName?: string;
+  /** Defensive Coordinator display name. */
+  dcName?: string;
+  /** Special Teams Coordinator display name. */
+  stcName?: string;
 }
 
 type CoachOverrideMap = Record<string, CoachOverride>;
@@ -64,11 +71,14 @@ export function applyAllCoachOverridesInPlace(): void {
   for (const [abbr, patch] of Object.entries(map)) {
     const db = ROSTER_DB_2026[abbr];
     if (!db) continue;
-    if (patch.off !== undefined)                 db.coaching.off = patch.off;
-    if (patch.def !== undefined)                 db.coaching.def = patch.def;
-    if (patch.tempo !== undefined)               db.coaching.tempo = patch.tempo;
+    if (patch.off !== undefined)                  db.coaching.off = patch.off;
+    if (patch.def !== undefined)                  db.coaching.def = patch.def;
+    if (patch.tempo !== undefined)                db.coaching.tempo = patch.tempo;
     if (patch.fourthDownAggression !== undefined) db.coaching.fourthDownAggression = patch.fourthDownAggression;
     if (patch.hcName !== undefined && patch.hcName.length > 0) db.coaching.hc = patch.hcName;
+    if (patch.ocName !== undefined && patch.ocName.length > 0) db.coaching.ocName = patch.ocName;
+    if (patch.dcName !== undefined && patch.dcName.length > 0) db.coaching.dcName = patch.dcName;
+    if (patch.stcName !== undefined && patch.stcName.length > 0) db.coaching.stcName = patch.stcName;
   }
 }
 

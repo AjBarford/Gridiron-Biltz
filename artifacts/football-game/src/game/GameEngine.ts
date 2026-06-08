@@ -1705,6 +1705,27 @@ export class GameEngine {
         const ov = getCoachOverride(abbr);
         return ov.hcAge != null ? String(ov.hcAge) : '';
       }
+      case 'cce_oc': {
+        const abbr = this._cceAbbr ?? '';
+        if (!abbr) return '';
+        const ov = getCoachOverride(abbr);
+        const db = ROSTER_DB_2026[abbr];
+        return ov.ocName ?? db?.coaching.ocName ?? '';
+      }
+      case 'cce_dc': {
+        const abbr = this._cceAbbr ?? '';
+        if (!abbr) return '';
+        const ov = getCoachOverride(abbr);
+        const db = ROSTER_DB_2026[abbr];
+        return ov.dcName ?? db?.coaching.dcName ?? '';
+      }
+      case 'cce_stc': {
+        const abbr = this._cceAbbr ?? '';
+        if (!abbr) return '';
+        const ov = getCoachOverride(abbr);
+        const db = ROSTER_DB_2026[abbr];
+        return ov.stcName ?? db?.coaching.stcName ?? '';
+      }
       case 'rsv_name': return this._rsvEditName;
       case 'cmp_first':  return this._cmpData.firstName;
       case 'cmp_last':   return this._cmpData.lastName;
@@ -1777,6 +1798,30 @@ export class GameEngine {
         if (!abbr) break;
         const n = parseInt(val, 10);
         if (!isNaN(n) && n >= 20 && n <= 80) setCoachOverride(abbr, { hcAge: n });
+        break;
+      }
+      case 'cce_oc': {
+        const abbr = this._cceAbbr ?? '';
+        if (!abbr) break;
+        setCoachOverride(abbr, { ocName: val });
+        const db = ROSTER_DB_2026[abbr];
+        if (db && val.length > 0) db.coaching.ocName = val;
+        break;
+      }
+      case 'cce_dc': {
+        const abbr = this._cceAbbr ?? '';
+        if (!abbr) break;
+        setCoachOverride(abbr, { dcName: val });
+        const db = ROSTER_DB_2026[abbr];
+        if (db && val.length > 0) db.coaching.dcName = val;
+        break;
+      }
+      case 'cce_stc': {
+        const abbr = this._cceAbbr ?? '';
+        if (!abbr) break;
+        setCoachOverride(abbr, { stcName: val });
+        const db = ROSTER_DB_2026[abbr];
+        if (db && val.length > 0) db.coaching.stcName = val;
         break;
       }
       case 'rsv_name': this._rsvEditName = val; break;
@@ -20197,6 +20242,7 @@ private finishPlayoffGame(winner: NFLTeam) {
       ];
       if(staff.ocName) fields.push(['OC',staff.ocName]);
       if(staff.dcName) fields.push(['DC',staff.dcName]);
+      if(staff.stcName) fields.push(['STC',staff.stcName]);
       fields.forEach(([k,v],idx)=>{
         const fy=ly+52+idx*36;
         c.font='11px Arial'; c.fillStyle='rgba(255,255,255,0.5)'; c.fillText(k,rx+16,fy);
@@ -21246,51 +21292,50 @@ private finishPlayoffGame(winner: NFLTeam) {
         ctx.fillText('▶', CBOXX + CBOXW - 12, ry + 16);
       });
 
-      // HC Name text field (y=432 — after 8 rows: 204 + 8*28 = 428)
-      const nfY = 432, nfX = CW / 2 - 180, nfW = 240, nfH = 26;
-      const nameFocused = this.state.activeTextField === 'cce_name';
-      ctx.fillStyle = 'rgba(255,255,255,0.45)'; ctx.font = '10px Arial'; ctx.textAlign = 'right';
-      ctx.fillText('HC NAME', nfX - 8, nfY + 17);
-      ctx.fillStyle = nameFocused ? 'rgba(212,175,55,0.18)' : 'rgba(255,255,255,0.07)';
-      ctx.beginPath(); ctx.roundRect(nfX, nfY, nfW, nfH, 4); ctx.fill();
-      ctx.strokeStyle = nameFocused ? '#d4af37' : 'rgba(255,255,255,0.22)'; ctx.lineWidth = 1.2; ctx.stroke();
-      const nameVal = this._readTextField('cce_name');
-      ctx.fillStyle = nameVal ? '#fff' : 'rgba(255,255,255,0.28)'; ctx.font = '13px Arial'; ctx.textAlign = 'left';
-      ctx.fillText(nameVal || 'Enter name…', nfX + 8, nfY + 18);
-      if (nameFocused) {
-        ctx.fillStyle = '#FFE500';
-        ctx.fillRect(nfX + 8 + ctx.measureText(nameVal).width, nfY + 5, 1.5, 16);
-      }
-
-      // Age text field
-      const afX = nfX + nfW + 20, afW = 70;
-      const ageFocused = this.state.activeTextField === 'cce_age';
-      ctx.fillStyle = 'rgba(255,255,255,0.45)'; ctx.font = '10px Arial'; ctx.textAlign = 'right';
-      ctx.fillText('AGE', afX - 8, nfY + 17);
-      ctx.fillStyle = ageFocused ? 'rgba(212,175,55,0.18)' : 'rgba(255,255,255,0.07)';
-      ctx.beginPath(); ctx.roundRect(afX, nfY, afW, nfH, 4); ctx.fill();
-      ctx.strokeStyle = ageFocused ? '#d4af37' : 'rgba(255,255,255,0.22)'; ctx.lineWidth = 1.2; ctx.stroke();
-      const ageVal = this._readTextField('cce_age');
-      ctx.fillStyle = ageVal ? '#fff' : 'rgba(255,255,255,0.28)'; ctx.font = '13px Arial'; ctx.textAlign = 'center';
-      ctx.fillText(ageVal || '—', afX + afW / 2, nfY + 18);
-      if (ageFocused) {
-        ctx.fillStyle = '#FFE500';
-        ctx.fillRect(afX + afW / 2 + ctx.measureText(ageVal).width / 2 + 2, nfY + 5, 1.5, 16);
-      }
+      // ── Name / coordinator text fields ────────────────────────────────────
+      // Layout: rows at y=424, y=454, y=484; two columns (left x=200, right x=522)
+      // RESET/SAVE buttons at y=512.
+      const _cceDrawField = (id: TextFieldId, label: string, fx: number, fy: number, fw: number, fh: number, placeholder: string, centered = false) => {
+        const focused = this.state.activeTextField === id;
+        const val = this._readTextField(id);
+        ctx.fillStyle = 'rgba(255,255,255,0.40)'; ctx.font = '10px Arial'; ctx.textAlign = 'right';
+        ctx.fillText(label, fx - 8, fy + 17);
+        ctx.fillStyle = focused ? 'rgba(212,175,55,0.18)' : 'rgba(255,255,255,0.07)';
+        ctx.beginPath(); ctx.roundRect(fx, fy, fw, fh, 4); ctx.fill();
+        ctx.strokeStyle = focused ? '#d4af37' : 'rgba(255,255,255,0.22)'; ctx.lineWidth = 1.2; ctx.stroke();
+        ctx.fillStyle = val ? '#fff' : 'rgba(255,255,255,0.28)'; ctx.font = '12px Arial';
+        if (centered) {
+          ctx.textAlign = 'center';
+          ctx.fillText(val || placeholder, fx + fw / 2, fy + 18);
+          if (focused) { ctx.fillStyle = '#FFE500'; ctx.fillRect(fx + fw / 2 + ctx.measureText(val).width / 2 + 2, fy + 5, 1.5, 16); }
+        } else {
+          ctx.textAlign = 'left';
+          ctx.fillText(val || placeholder, fx + 8, fy + 18);
+          if (focused) { ctx.fillStyle = '#FFE500'; ctx.fillRect(fx + 8 + ctx.measureText(val).width, fy + 5, 1.5, 16); }
+        }
+      };
+      const NF_H = 26, NF_X1 = 200, NF_W = 240;
+      const NF_AGE_X = NF_X1 + NF_W + 16, NF_AGE_W = 70;
+      const NF_X2 = 522, NF_W2 = 240;   // right column (DC)
+      _cceDrawField('cce_name', 'HC NAME', NF_X1, 424, NF_W,     NF_H, 'Head Coach…');
+      _cceDrawField('cce_age',  'AGE',     NF_AGE_X, 424, NF_AGE_W, NF_H, '—', true);
+      _cceDrawField('cce_oc',   'OC NAME', NF_X1, 454, NF_W,     NF_H, 'Offensive Coord…');
+      _cceDrawField('cce_dc',   'DC NAME', NF_X2, 454, NF_W2,    NF_H, 'Defensive Coord…');
+      _cceDrawField('cce_stc',  'STC NAME',NF_X1, 484, NF_W,     NF_H, 'Special Teams Coord…');
 
       // RESET button
-      const rw = 110, rh2 = 24, rx = CW / 2 - rw - 8, ry = 466;
+      const rw = 130, rh2 = 22, rx = NF_X1, ry = 512;
       ctx.fillStyle = 'rgba(255,80,80,0.25)'; ctx.beginPath(); ctx.roundRect(rx, ry, rw, rh2, 4); ctx.fill();
       ctx.strokeStyle = 'rgba(255,80,80,0.5)'; ctx.lineWidth = 1; ctx.strokeRect(rx + 0.5, ry + 0.5, rw - 1, rh2 - 1);
       ctx.fillStyle = '#f08080'; ctx.font = 'bold 10px Arial'; ctx.textAlign = 'center';
-      ctx.fillText('RESET TO DEFAULT', rx + rw / 2, ry + 16);
+      ctx.fillText('RESET TO DEFAULT', rx + rw / 2, ry + 15);
 
       // SAVE & BACK button
-      const sw = 110, sX = CW / 2 + 8, sY = 466;
-      ctx.fillStyle = 'rgba(40,160,80,0.30)'; ctx.beginPath(); ctx.roundRect(sX, sY, sw, 24, 4); ctx.fill();
-      ctx.strokeStyle = 'rgba(40,160,80,0.6)'; ctx.strokeRect(sX + 0.5, sY + 0.5, sw - 1, 23);
+      const sw = 130, sX = NF_X1 + rw + 16, sY = 512;
+      ctx.fillStyle = 'rgba(40,160,80,0.30)'; ctx.beginPath(); ctx.roundRect(sX, sY, sw, rh2, 4); ctx.fill();
+      ctx.strokeStyle = 'rgba(40,160,80,0.6)'; ctx.strokeRect(sX + 0.5, sY + 0.5, sw - 1, rh2 - 1);
       ctx.fillStyle = '#40e080'; ctx.font = 'bold 10px Arial';
-      ctx.fillText('SAVE & BACK', sX + sw / 2, sY + 16);
+      ctx.fillText('SAVE & BACK', sX + sw / 2, sY + 15);
     }
   }
 
@@ -21381,22 +21426,24 @@ private finishPlayoffGame(winner: NFLTeam) {
         }
       }
 
-      // HC Name field (y=432)
-      const nfY = 432, nfX = CW / 2 - 180, nfW = 240, nfH = 26;
-      if (mx > nfX && mx < nfX + nfW && my > nfY && my < nfY + nfH) {
-        this.state.activeTextField = 'cce_name';
-        return;
-      }
+      // ── Text field hit areas (must match rCoachEditor layout) ────────────
+      const NF_H2 = 26, NF_X1c = 200, NF_Wc = 240;
+      const NF_AGE_Xc = NF_X1c + NF_Wc + 16, NF_AGE_Wc = 70;
+      const NF_X2c = 522, NF_W2c = 240;
+      const _hitField = (fx: number, fy: number, fw: number, id: TextFieldId) => {
+        if (mx > fx && mx < fx + fw && my > fy && my < fy + NF_H2) {
+          this.state.activeTextField = id; return true;
+        }
+        return false;
+      };
+      if (_hitField(NF_X1c, 424, NF_Wc,     'cce_name') ||
+          _hitField(NF_AGE_Xc, 424, NF_AGE_Wc, 'cce_age') ||
+          _hitField(NF_X1c, 454, NF_Wc,     'cce_oc')   ||
+          _hitField(NF_X2c, 454, NF_W2c,    'cce_dc')   ||
+          _hitField(NF_X1c, 484, NF_Wc,     'cce_stc')) return;
 
-      // Age field
-      const afX = nfX + nfW + 20, afW = 70;
-      if (mx > afX && mx < afX + afW && my > nfY && my < nfY + nfH) {
-        this.state.activeTextField = 'cce_age';
-        return;
-      }
-
-      // RESET button (y=466)
-      const rw = 110, rh2 = 24, rx = CW / 2 - rw - 8, ry = 466;
+      // RESET button (y=512)
+      const rw = 130, rh2 = 22, rx = NF_X1c, ry = 512;
       if (mx > rx && mx < rx + rw && my > ry && my < ry + rh2) {
         clearCoachOverride(abbr);
         this._cceAppear = defaultStaffAppearance();
@@ -21404,19 +21451,24 @@ private finishPlayoffGame(winner: NFLTeam) {
         return;
       }
 
-      // SAVE & BACK (y=466)
-      const sw = 110, sX = CW / 2 + 8, sY = 466;
-      if (mx > sX && mx < sX + sw && my > sY && my < sY + 24) {
+      // SAVE & BACK (y=512)
+      const sw = 130, sX = NF_X1c + rw + 16, sY = 512;
+      if (mx > sX && mx < sX + sw && my > sY && my < sY + rh2) {
         this._cceView = 'team'; this._cceAbbr = null;
         this.state.activeTextField = '';
         return;
       }
 
-      // Click outside text fields → blur
-      if (this.state.activeTextField === 'cce_name' || this.state.activeTextField === 'cce_age') {
-        const inName = mx > nfX && mx < nfX + nfW && my > nfY && my < nfY + nfH;
-        const inAge  = mx > afX && mx < afX + afW && my > nfY && my < nfY + nfH;
-        if (!inName && !inAge) this.state.activeTextField = '';
+      // Click outside all cce_ text fields → blur
+      const CCE_FIELDS: TextFieldId[] = ['cce_name','cce_age','cce_oc','cce_dc','cce_stc'];
+      if (CCE_FIELDS.includes(this.state.activeTextField as TextFieldId)) {
+        const inAny =
+          (mx > NF_X1c    && mx < NF_X1c    + NF_Wc     && my > 424 && my < 424 + NF_H2) ||
+          (mx > NF_AGE_Xc && mx < NF_AGE_Xc + NF_AGE_Wc && my > 424 && my < 424 + NF_H2) ||
+          (mx > NF_X1c    && mx < NF_X1c    + NF_Wc     && my > 454 && my < 454 + NF_H2) ||
+          (mx > NF_X2c    && mx < NF_X2c    + NF_W2c    && my > 454 && my < 454 + NF_H2) ||
+          (mx > NF_X1c    && mx < NF_X1c    + NF_Wc     && my > 484 && my < 484 + NF_H2);
+        if (!inAny) this.state.activeTextField = '';
       }
     }
   }
@@ -23133,29 +23185,53 @@ private finishPlayoffGame(winner: NFLTeam) {
     // Space PAD → PAD+62 is reserved for the portrait; name starts at PAD+70.
     const dbPlayerEarly = ROSTER_DB_2026[p.abbr]?.players.find(pl => pl.num === p.num && pl.pos === p.pos);
     const portraitUrl = dbPlayerEarly?.portrait;
+    const pxP = PAD, pyP = 9, pwP = 62, phP = 55;
     if (portraitUrl) {
       const pImg = this._getPortraitImg(portraitUrl);
-      const px = PAD, py = 9, pw = 62, ph = 55;
       if (pImg) {
-        // Clip to rounded rect before drawing
         ctx.save();
-        ctx.beginPath(); ctx.roundRect(px, py, pw, ph, 6); ctx.clip();
-        ctx.drawImage(pImg, px, py, pw, ph);
+        ctx.beginPath(); ctx.roundRect(pxP, pyP, pwP, phP, 6); ctx.clip();
+        ctx.drawImage(pImg, pxP, pyP, pwP, phP);
         ctx.restore();
-        // Thin team-color border
         ctx.strokeStyle = secondary; ctx.lineWidth = 1.5;
-        ctx.beginPath(); ctx.roundRect(px, py, pw, ph, 6); ctx.stroke();
+        ctx.beginPath(); ctx.roundRect(pxP, pyP, pwP, phP, 6); ctx.stroke();
       } else {
-        // Placeholder while loading
         ctx.fillStyle = 'rgba(255,255,255,0.08)';
-        ctx.beginPath(); ctx.roundRect(px, py, pw, ph, 6); ctx.fill();
+        ctx.beginPath(); ctx.roundRect(pxP, pyP, pwP, phP, 6); ctx.fill();
         ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.font = '9px Arial'; ctx.textAlign = 'center';
-        ctx.fillText('Loading…', px + pw / 2, py + ph / 2 + 4);
+        ctx.fillText('Loading…', pxP + pwP / 2, pyP + phP / 2 + 4);
       }
+    } else {
+      // Procedural pixel-art portrait — uses explicit player data when set,
+      // otherwise derives a deterministic look from the player name hash so every
+      // player card has a portrait even without hand-authored data.
+      // To set specific appearance, add skinTone/faceIdx/hairIdx/hairColor to the
+      // player's entry in roster2026.ts (palettes documented in staffPortrait.ts).
+      let nameHash = 0;
+      for (let ci = 0; ci < p.name.length; ci++) nameHash = ((nameHash << 5) - nameHash) + p.name.charCodeAt(ci);
+      nameHash = Math.abs(nameHash);
+      const HAIR_DEFAULTS = ['black','brown','black','brown','black','auburn','gray','black'] as const;
+      const playerAp: import('./staffProfile').StaffAppearance = {
+        bodyType: 'average',
+        heightIn: dbPlayerEarly?.hight ?? 72,
+        weightLb: dbPlayerEarly?.weight ?? 215,
+        skinTone:  dbPlayerEarly?.skinTone  ?? (nameHash % 8),
+        faceIdx:   dbPlayerEarly?.faceIdx   ?? ((nameHash >> 3) % 8),
+        hairIdx:   dbPlayerEarly?.hairIdx   ?? ((nameHash >> 6) % 26),
+        facialHair: 'none',
+        hairColor: (dbPlayerEarly?.hairColor ?? HAIR_DEFAULTS[nameHash % 8]) as import('./staffProfile').HairColor,
+        clothing: 'sideline_suit',
+      };
+      ctx.save();
+      ctx.beginPath(); ctx.roundRect(pxP, pyP, pwP, phP, 6); ctx.clip();
+      drawPlayerPortrait(ctx, pxP, pyP, pwP, phP, playerAp, false);
+      ctx.restore();
+      ctx.strokeStyle = secondary; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.roundRect(pxP, pyP, pwP, phP, 6); ctx.stroke();
     }
 
     ctx.fillStyle = textColor; ctx.font = 'bold 22px "Arial Black"'; ctx.textAlign = "left";
-    const nameX = portraitUrl ? PAD + 70 : PAD + 76;
+    const nameX = PAD + 70;
     ctx.fillText(p.name, nameX, 40);
     ctx.fillStyle = "rgba(255,255,255,0.65)"; ctx.font = "bold 11px Arial";
     ctx.fillText(`${p.pos}  ·  ${td?.city ?? p.abbr}  ·  ${td?.name ?? ""}`, nameX, 58);

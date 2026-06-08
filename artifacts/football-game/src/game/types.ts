@@ -459,7 +459,7 @@ export type TextFieldId =
   | 'staffFirst' | 'staffLast' | 'staffDisplay' | 'staffNick' | 'staffHome' | 'staffAlma' 
   | 'cpe_first' | 'cpe_last'
   | 'cte_name' | 'cte_city' | 'cte_stadium_name'
-  | 'cce_name' | 'cce_age'
+  | 'cce_name' | 'cce_age' | 'cce_oc' | 'cce_dc' | 'cce_stc'
   | 'rsv_name'
   | 'cmp_first' | 'cmp_last' | 'cmp_jersey';
 
