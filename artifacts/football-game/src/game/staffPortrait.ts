@@ -147,10 +147,12 @@ export function drawStaffPortrait(
   // Collar accent (lighter band)
   fill(11, 31, 10, 1, darken(cloth, 1.3));
 
-  // ─── Neck ─────────────────────────────────────────────────────────────
+  // ─── Neck (wider — reference-quality proportions) ──────────────────────
   const skin = SKIN[a.skinTone] ?? SKIN[2]!;
-  fill(13, 28, 6, 5, skin);
-  fill(13, 32, 6, 1, darken(skin)); // shadow under chin
+  fill(11, 28, 10, 5, skin);                       // wider neck (10px, was 6px)
+  fill(12, 32,  8, 1, darken(skin));                // neck base shadow
+  fill(11, 30,  1, 3, darken(skin, 0.80));          // left neck shadow
+  fill(20, 30,  1, 3, darken(skin, 0.80));          // right neck shadow
 
   // Tattoos (visible neck/collar marks)
   if (a.tattoos === 'sleeve' || a.tattoos === 'heavy') {
@@ -160,64 +162,80 @@ export function drawStaffPortrait(
     fill(15, 31, 2, 1, '#1a1a1a'); fill(14, 33, 5, 1, '#1a1a1a');
   }
 
-  // ─── Head shape varies by faceIdx ────────────────────────────────────
-  // 0=Default, 1=Sharp, 2=Strong Jaw, 3=Round, 4=Veteran, 5=Athletic, 6=Fierce, 7=Classic
+  // ─── Head shape varies by faceIdx ─────────────────────────────────────
+  // All shapes now fill ~75% of card width (20px) to match reference proportions.
+  // 0=Default, 1=Sharp, 2=Strong Jaw (OL), 3=Round, 4=Veteran, 5=Athletic, 6=Fierce, 7=Classic
   switch (a.faceIdx) {
-    case 1: // Sharp — narrower, angular chin
-      fill(11,7,10,1,skin); fill(10,8,12,1,skin);
-      fill(9,9,14,16,skin); fill(10,25,12,2,skin); fill(12,27,8,1,skin);
-      fill(9,22,1,4,darken(skin)); fill(22,22,1,4,darken(skin)); break;
-    case 2: // Strong Jaw — wide prominent jaw
-      fill(10,7,12,1,skin); fill(9,8,14,1,skin);
-      fill(8,9,16,14,skin); fill(7,20,18,8,skin); fill(8,28,16,1,skin);
-      fill(8,22,1,4,darken(skin)); fill(23,22,1,4,darken(skin)); break;
-    case 3: // Round — wider, rounder face
-      fill(9,7,14,1,skin); fill(8,8,16,1,skin);
-      fill(7,9,18,19,skin); fill(8,28,16,1,skin);
-      fill(7,22,1,4,darken(skin)); fill(24,22,1,4,darken(skin)); break;
-    case 4: // Veteran — standard + age/character lines
-      fill(10,7,12,1,skin); fill(9,8,14,1,skin);
-      fill(8,9,16,19,skin); fill(11,28,10,1,skin);
-      fill(8,22,1,4,darken(skin)); fill(23,22,1,4,darken(skin));
-      fill(9,18,2,1,darken(skin,0.84)); fill(21,18,2,1,darken(skin,0.84));
-      fill(9,21,1,2,darken(skin,0.86)); fill(22,21,1,2,darken(skin,0.86));
-      fill(14,22,4,1,darken(skin,0.88)); break;
-    case 5: // Athletic — lean, defined cheekbones
-      fill(11,7,10,1,skin); fill(10,8,12,1,skin);
-      fill(9,9,14,18,skin); fill(10,27,12,1,skin);
-      fill(9,22,1,4,darken(skin)); fill(22,22,1,4,darken(skin));
-      fill(9,16,1,4,darken(skin,0.82)); fill(22,16,1,4,darken(skin,0.82)); break;
-    case 6: // Fierce — deep brow ridge, angular temples
-      fill(10,7,12,1,skin); fill(9,8,14,1,skin);
-      fill(8,9,16,19,skin); fill(11,28,10,1,skin);
-      fill(8,22,1,4,darken(skin)); fill(23,22,1,4,darken(skin));
-      fill(8,10,3,2,darken(skin,0.80)); fill(21,10,3,2,darken(skin,0.80)); break;
+    case 1: // Sharp — narrower/angular, QB-type
+      fill(13,5,6,1,skin);  fill(12,6,8,1,skin);  fill(11,7,10,1,skin);
+      fill(10,8,12,1,skin);
+      fill(9,9,14,16,skin);                         // main body
+      fill(10,25,12,2,skin); fill(12,27,8,1,skin); // taper to chin
+      fill(9,22,1,5,darken(skin));  fill(22,22,1,5,darken(skin));  break;
+    case 2: // Strong Jaw — widest, OL / power back body type
+      fill(11,5,10,1,skin);  fill(10,6,12,1,skin);  fill(9,7,14,1,skin);
+      fill(8,8,16,1,skin);
+      fill(7,9,18,13,skin);                          // wide upper face
+      fill(6,19,20,9,skin);                          // extra-wide jaw slab
+      fill(7,28,18,1,skin);  fill(9,29,14,1,skin);  // jaw taper
+      fill(6,21,1,6,darken(skin,0.72));  fill(25,21,1,6,darken(skin,0.72));  break;
+    case 3: // Round — wider, rounder (heavyset / fullback)
+      fill(11,5,10,1,skin);  fill(9,6,14,1,skin);  fill(8,7,16,1,skin);
+      fill(7,8,18,21,skin);                          // wide round body
+      fill(8,29,16,1,skin);  fill(10,30,12,1,skin);
+      fill(7,21,1,6,darken(skin));  fill(24,21,1,6,darken(skin));  break;
+    case 4: // Veteran — character lines, slight sag at jaw
+      fill(12,5,8,1,skin);  fill(11,6,10,1,skin);  fill(10,7,12,1,skin);
+      fill(8,8,16,1,skin);
+      fill(7,9,18,20,skin);                          // main body
+      fill(8,29,16,1,skin);  fill(10,30,12,1,skin);
+      fill(7,22,1,5,darken(skin));  fill(24,22,1,5,darken(skin));
+      // Age lines — crow's feet, nasolabial crease
+      fill(8,18,2,1,darken(skin,0.82));  fill(22,18,2,1,darken(skin,0.82));
+      fill(8,21,1,3,darken(skin,0.84));  fill(23,21,1,3,darken(skin,0.84));
+      fill(14,23,4,1,darken(skin,0.86));  break;
+    case 5: // Athletic — lean, prominent cheekbones, WR/CB type
+      fill(13,5,6,1,skin);  fill(12,6,8,1,skin);  fill(11,7,10,1,skin);
+      fill(9,8,14,1,skin);
+      fill(8,9,16,20,skin);                          // lean main body
+      fill(9,29,14,1,skin);  fill(11,30,10,1,skin);
+      fill(8,22,1,5,darken(skin));  fill(23,22,1,5,darken(skin));
+      // Hollow cheek insets — gives the defined look
+      fill(8,16,1,6,darken(skin,0.78));  fill(23,16,1,6,darken(skin,0.78));  break;
+    case 6: // Fierce — deep brow ridge, angular temples, defensive lineman
+      fill(12,5,8,1,skin);  fill(11,6,10,1,skin);  fill(10,7,12,1,skin);
+      fill(8,8,16,1,skin);
+      fill(7,9,18,21,skin);                          // main body
+      fill(8,30,16,1,skin);  fill(10,31,12,1,skin);
+      fill(7,22,1,6,darken(skin));  fill(24,22,1,6,darken(skin));
+      // Brow ridge overhang — deep forehead shadow
+      fill(7,10,4,2,darken(skin,0.76));  fill(21,10,4,2,darken(skin,0.76));  break;
     default: // 0=Default, 7=Classic — balanced standard face
-      fill(10,7,12,1,skin); fill(9,8,14,1,skin);
-      fill(8,9,16,19,skin);
-      fill(8,22,1,4,darken(skin)); fill(23,22,1,4,darken(skin));
-      fill(11,28,10,1,skin); break;
+      fill(12,5,8,1,skin);  fill(11,6,10,1,skin);  fill(10,7,12,1,skin);
+      fill(8,8,16,1,skin);
+      fill(7,9,18,20,skin);                          // main body — 18px wide (was 16px)
+      fill(8,29,16,1,skin);  fill(10,30,12,1,skin); // jaw taper
+      fill(7,22,1,5,darken(skin));  fill(24,22,1,5,darken(skin));  break;
   }
 
-  // ─── Skin depth pass (applied to all face shapes) ─────────────────────
-  // Forehead center highlight — bright spot catches the light
-  fill(13, 10, 6, 3, lighten(skin, 1.10));
-  // Nose bridge gleam — vertical bright column
-  fill(15, 13, 2, 6, lighten(skin, 1.06));
-  // Temple shadows — strong lateral depth
-  fill(9,  12, 2, 10, darken(skin, 0.74));
-  fill(21, 12, 2, 10, darken(skin, 0.74));
-  // Under-eye bag / orbital shadow
-  fill(11, 18, 3,  2, darken(skin, 0.82));
-  fill(18, 18, 3,  2, darken(skin, 0.82));
-  // Cheekbone shadow zone (wider + stronger contrast)
-  fill(9,  20, 3,  5, darken(skin, 0.77));
-  fill(20, 20, 3,  5, darken(skin, 0.77));
-  // Nasolabial folds — lines from nose corners to mouth corners
-  fill(12, 22, 1,  3, darken(skin, 0.73));
-  fill(19, 22, 1,  3, darken(skin, 0.73));
-  // Under-chin shadow (deep)
-  fill(12, 27, 8,  2, darken(skin, 0.70));
+  // ─── Skin depth pass — 4-level shading, broadcast-quality ──────────────
+  // Level 1 — Highlight: forehead center + nose bridge
+  fill(13,  9, 6, 3, lighten(skin, 1.12));          // forehead center bright
+  fill(15, 12, 2, 7, lighten(skin, 1.07));           // nose bridge gleam
+  // Level 2 — Mid-light: cheek centers (slight warm lift)
+  fill(10, 17, 3, 4, lighten(skin, 1.04));           // left cheek center
+  fill(19, 17, 3, 4, lighten(skin, 1.04));           // right cheek center
+  // Level 3 — Shadow: temples, under-eye, cheekbone edges
+  fill(7,  11, 3, 11, darken(skin, 0.73));           // left temple shadow (wider than before)
+  fill(22, 11, 3, 11, darken(skin, 0.73));           // right temple shadow
+  fill(10, 18, 3,  2, darken(skin, 0.82));           // left under-eye
+  fill(19, 18, 3,  2, darken(skin, 0.82));           // right under-eye
+  fill(7,  21, 4,  5, darken(skin, 0.76));           // left cheekbone zone
+  fill(21, 21, 4,  5, darken(skin, 0.76));           // right cheekbone zone
+  // Level 4 — Deep shadow: nasolabial, jaw sides, chin
+  fill(12, 23, 1,  3, darken(skin, 0.72));           // left nasolabial fold
+  fill(19, 23, 1,  3, darken(skin, 0.72));           // right nasolabial fold
+  fill(12, 27, 8,  2, darken(skin, 0.68));           // under-chin deep shadow
 
   // ─── Hair ─────────────────────────────────────────────────────────────
   const hairColor = HAIR[a.hairColor] ?? '#1a1612';
@@ -306,10 +324,18 @@ function drawHair(idx: number, fill: Fill, color: string): void {
   const i = ((idx % 26) + 26) % 26;
   const dk = (c: string, f = 0.72) => darken(c, f);
   switch (i) {
-    case 0: // Short Crew — full coverage cap, sideburn stubs
-      fill(9, 6, 14, 3, color);
-      fill(8, 7, 1, 4, color); fill(23, 7, 1, 4, color);   // sideburns
-      fill(9, 9, 2, 1, color); fill(21, 9, 2, 1, color);   // temple fade
+    case 0: // Short Crew — full coverage cap, reference-quality texture
+      fill(9,  4, 14, 1, color);                           // crown peak
+      fill(8,  5, 16, 4, color);                           // main cap (taller)
+      fill(7,  7,  2, 4, color);  fill(23, 7, 2, 4, color); // sideburns
+      fill(7,  9,  3, 1, color);  fill(22, 9, 3, 1, color); // temple fade row
+      // Texture — alternating darker stripes for hair detail
+      fill(10, 5,  2, 1, dk(color));  fill(14, 4, 2, 1, dk(color));
+      fill(18, 5,  2, 1, dk(color));  fill(22, 5, 2, 1, dk(color));
+      fill(9,  6,  2, 1, dk(color));  fill(13, 5, 2, 1, dk(color));
+      fill(17, 6,  2, 1, dk(color));  fill(21, 6, 2, 1, dk(color));
+      // Side shade — deeper tone on temple sides
+      fill(7,  7,  1, 4, dk(color, 0.65));  fill(24, 7, 1, 4, dk(color, 0.65));
       break;
     case 1: // Messy Spikes — crown + 5 forward spikes
       fill(9, 6, 14, 2, color);
@@ -335,10 +361,21 @@ function drawHair(idx: number, fill: Fill, color: string): void {
       fill(8, 18, 2, 4, color); fill(22, 18, 2, 4, color); // wave curl at ends
       fill(8, 9, 1, 8, dk(color)); fill(24, 9, 1, 8, dk(color)); // edge depth
       break;
-    case 5: // Buzz Cut — tight uniform stubble
-      fill(10, 7, 12, 2, color); fill(9, 8, 14, 1, color);
-      fill(8, 8, 1, 2, color); fill(23, 8, 1, 2, color);   // temple stubs
-      fill(10, 7, 3, 1, dk(color)); fill(19, 7, 3, 1, dk(color)); // texture
+    case 5: // Buzz Cut — uniform military stubble, reference-quality
+      // Main cap — wide to match new face proportions
+      fill(9,  6, 14, 3, color);  fill(8, 8,  16, 1, color);
+      fill(7,  8,  2, 3, color);  fill(23, 8,  2, 3, color); // temple sides
+      fill(7,  9,  4, 1, color);  fill(21, 9,  4, 1, color); // temple taper
+      // Dense stipple texture (buzz = very uniform tiny dots)
+      fill(10, 6,  1, 1, dk(color, 0.65));  fill(12, 6, 1, 1, dk(color, 0.65));
+      fill(14, 6,  1, 1, dk(color, 0.65));  fill(16, 6, 1, 1, dk(color, 0.65));
+      fill(18, 6,  1, 1, dk(color, 0.65));  fill(20, 6, 1, 1, dk(color, 0.65));
+      fill(9,  7,  1, 1, dk(color, 0.65));  fill(11, 7, 1, 1, dk(color, 0.65));
+      fill(13, 7,  1, 1, dk(color, 0.65));  fill(15, 7, 1, 1, dk(color, 0.65));
+      fill(17, 7,  1, 1, dk(color, 0.65));  fill(19, 7, 1, 1, dk(color, 0.65));
+      fill(21, 7,  1, 1, dk(color, 0.65));
+      // Side shade
+      fill(7,  8,  1, 3, dk(color, 0.58));  fill(24, 8, 1, 3, dk(color, 0.58));
       break;
     case 6: // Receding — temples only + wispy front hairline
       fill(8, 8, 3, 5, color); fill(21, 8, 3, 5, color);   // temple patches
@@ -510,19 +547,27 @@ function drawHair(idx: number, fill: Fill, color: string): void {
 }
 
 function drawBrows(style: string, fill: Fill, color: string): void {
+  // Brows repositioned for wider face — shifted 1px outward each side
   switch (style) {
     case 'thick':
-      fill(11, 14, 3, 2, color); fill(18, 14, 3, 2, color); break;
+      fill(10, 13, 5, 2, color); fill(17, 13, 5, 2, color);
+      fill(10, 13, 1, 1, darken(color, 0.75));  // left inner taper
+      fill(21, 13, 1, 1, darken(color, 0.75));  // right inner taper
+      break;
     case 'thin':
-      fill(11, 15, 3, 1, color); fill(18, 15, 3, 1, color); break;
+      fill(10, 14, 5, 1, color); fill(17, 14, 5, 1, color); break;
     case 'arched':
-      fill(11, 15, 1, 1, color); fill(12, 14, 2, 1, color);
-      fill(18, 14, 2, 1, color); fill(20, 15, 1, 1, color); break;
+      fill(10, 14, 1, 1, color);  fill(11, 13, 3, 1, color);  fill(14, 14, 1, 1, color);
+      fill(17, 14, 1, 1, color);  fill(18, 13, 3, 1, color);  fill(21, 14, 1, 1, color); break;
     case 'bushy':
-      fill(10, 14, 4, 2, color); fill(18, 14, 4, 2, color); break;
+      fill(9, 13, 6, 2, color);  fill(17, 13, 6, 2, color);
+      fill(9, 12, 2, 1, darken(color, 0.75));   // outer tufts
+      fill(21, 12, 2, 1, darken(color, 0.75));  break;
     case 'natural':
     default:
-      fill(11, 15, 3, 1, color); fill(18, 15, 3, 1, color);
+      fill(10, 14, 5, 1, color);  fill(17, 14, 5, 1, color);
+      fill(10, 13, 1, 1, darken(color, 0.80));   // inner end slightly lighter
+      fill(21, 13, 1, 1, darken(color, 0.80));
   }
 }
 
