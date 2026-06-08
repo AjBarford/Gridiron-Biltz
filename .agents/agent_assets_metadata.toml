@@ -1,0 +1,37 @@
+uploads = []
+
+[[generated]]
+id = "Dm6itWFGTaUKf9Q_1CaM3"
+uri = "file://attached_assets/headshot_v1_dark_navy.png"
+type = "image"
+title = "pixel art football player dark navy"
+
+[[generated]]
+id = "uf26aTIYSeLCc1S9fbSbR"
+uri = "file://attached_assets/headshot_v2_teal_bg.png"
+type = "image"
+title = "pixel art player teal background"
+
+[[generated]]
+id = "iSwPVxOt2ja722QjGt_2J"
+uri = "file://attached_assets/headshot_v3_green_bg.png"
+type = "image"
+title = "pixel art player green retro"
+
+[[outputs]]
+id = "Nf2jNt2-jmd3BNkLP9HJv"
+uri = "file://attached_assets/headshot_v1_dark_navy.png"
+type = "image"
+title = "V1 — Dark Navy (textured background, messy crop top)"
+
+[[outputs]]
+id = "8RxVDCrO8XAaQYfhom4Q7"
+uri = "file://attached_assets/headshot_v2_teal_bg.png"
+type = "image"
+title = "V2 — Teal/Slate (clean fade, sharp mustache, light skin)"
+
+[[outputs]]
+id = "_9pJHiROCh7InjTc8Infa"
+uri = "file://attached_assets/headshot_v3_green_bg.png"
+type = "image"
+title = "V3 — Forest Green (side-part hair, olive skin, retro arcade)"
