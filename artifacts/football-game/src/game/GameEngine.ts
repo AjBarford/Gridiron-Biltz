@@ -9647,24 +9647,50 @@ private finishPlayoffGame(winner: NFLTeam) {
     }
   }
 
+  // ─── Color utility (visual only, no gameplay) ────────
+  private shadeHex(hex: string, amt: number): string {
+    const m = /^#?([0-9a-f]{6})$/i.exec(hex);
+    if (!m) return hex;
+    const n = parseInt(m[1]!, 16);
+    const clamp = (v: number) => Math.max(0, Math.min(255, v));
+    const r = clamp(((n >> 16) & 0xff) + amt);
+    const g = clamp(((n >> 8)  & 0xff) + amt);
+    const b = clamp((n         & 0xff) + amt);
+    return '#' + ((r << 16) | (g << 8) | b).toString(16).padStart(6, '0');
+  }
+
   // ─── FIELD ───────────────────────────────────────────
   private rField() {
     const ctx = this.ctx,
       s = this.state;
-    ctx.fillStyle = "#2d7a2d";
+    // Base field fill (rich midfield green)
+    ctx.fillStyle = "#2a7226";
     ctx.fillRect(0, 0, FW, FH);
+    // Alternating mowed stripes — higher contrast for classic TV broadcast look
     for (let i = 0; i < 10; i++) {
-      ctx.fillStyle = i % 2 === 0 ? "#2d7a2d" : "#287228";
+      ctx.fillStyle = i % 2 === 0 ? "#2d7c2a" : "#246820";
       ctx.fillRect(PF_X0 + i * 100, 22, 100, FH - 44);
     }
-    ctx.fillStyle = "#235823";
+    // Sideline areas — darker turf strip (authentic stadium look)
+    ctx.fillStyle = "#1e5820";
     ctx.fillRect(0, 0, FW, 22);
     ctx.fillRect(0, FH - 22, FW, 22);
+    // Sideline edge trim (near-black stripe at very edge of stands)
+    ctx.fillStyle = "#141a14";
+    ctx.fillRect(0, 0, FW, 4);
+    ctx.fillRect(0, FH - 4, FW, 4);
     const oTeam = s.possession === "home" ? s.homeTeam : s.awayTeam;
     const dTeam = s.possession === "home" ? s.awayTeam : s.homeTeam;
-    ctx.fillStyle = oTeam.primary;
+    // End zones — gradient from back (darker) to front for depth
+    const ezGradL = ctx.createLinearGradient(0, 0, EZW, 0);
+    ezGradL.addColorStop(0, this.shadeHex(oTeam.primary, -28));
+    ezGradL.addColorStop(1, oTeam.primary);
+    ctx.fillStyle = ezGradL;
     ctx.fillRect(0, 0, EZW, FH);
-    ctx.fillStyle = dTeam.primary;
+    const ezGradR = ctx.createLinearGradient(PF_X1, 0, PF_X1 + EZW, 0);
+    ezGradR.addColorStop(0, dTeam.primary);
+    ezGradR.addColorStop(1, this.shadeHex(dTeam.primary, -28));
+    ctx.fillStyle = ezGradR;
     ctx.fillRect(PF_X1, 0, EZW, FH);
     ctx.save();
     ctx.font = 'bold 20px "Courier New",monospace';
@@ -15498,30 +15524,68 @@ private finishPlayoffGame(winner: NFLTeam) {
   private drawCrowd() {
     const ctx = this.ctx;
     const t = this.sidelineAnimT;
-    const fanCount = 60;
+    const s = this.state;
+    const homeCol = s.homeTeam?.primary ?? '#cc2222';
+    const awayCol = s.awayTeam?.primary ?? '#2244cc';
+
+    // Stadium concrete / upper-deck background rows
+    ctx.fillStyle = '#1a1820';
+    ctx.fillRect(0, 0, FW, 4);
+    ctx.fillRect(0, FH - 4, FW, 4);
+    ctx.fillStyle = '#222030';
+    ctx.fillRect(0, 4, FW, 4);
+    ctx.fillRect(0, FH - 8, FW, 4);
+
     const palette = [
       "#ffd24a", "#5cd8ff", "#ff7a7a", "#9affb0",
       "#c79bff", "#ffb04a", "#ffffff", "#7fc8ff",
     ];
+    const fanCount = 80;
+    ctx.lineWidth = 1;
+
     for (let i = 0; i < fanCount; i++) {
-      const fx = 8 + (i / (fanCount - 1)) * (FW - 16);
-      const wave = Math.sin(t * 5 + i * 0.7) * 3;
-      const col = palette[i % palette.length];
-      // Top stand
-      ctx.fillStyle = col;
-      ctx.fillRect(fx - 1.5, 8 + wave, 3, 4);
-      ctx.strokeStyle = i % 2 === 0 ? "#fff" : "#ffe0a0";
-      ctx.lineWidth = 1;
+      const fx = 4 + (i / (fanCount - 1)) * (FW - 8);
+      const wave = Math.sin(t * 5 + i * 0.7) * 2.5;
+      // Mix team colors into the crowd (60% home, 40% away + random)
+      const teamFan = i % 5 < 3;
+      const jerseyCol = teamFan
+        ? (i % 11 < 6 ? homeCol : palette[i % palette.length]!)
+        : (i % 11 < 5 ? awayCol : palette[i % palette.length]!);
+
+      // ── Top stand ──────────────────────────────────────────
+      // Back row (upper deck — smaller, darker)
+      ctx.fillStyle = jerseyCol + '66';
+      ctx.fillRect(fx - 1, 5 + wave * 0.4, 2, 3);
+
+      // Front row fan body
+      ctx.fillStyle = jerseyCol;
+      ctx.fillRect(fx - 1.5, 9 + wave, 3, 5);
+      // Fan head (skin dot)
+      ctx.fillStyle = '#d4a878';
+      ctx.fillRect(fx - 0.5, 8 + wave, 2, 2);
+      // Towel / arm wave
+      ctx.strokeStyle = i % 4 === 0 ? '#ffffff' : i % 4 === 1 ? homeCol : '#ffe0a0';
       ctx.beginPath();
       ctx.moveTo(fx, 8 + wave);
-      ctx.lineTo(fx + Math.sin(t * 7 + i) * 4, 2 + wave);
+      ctx.lineTo(fx + Math.sin(t * 7 + i) * 5, 2 + wave);
       ctx.stroke();
-      // Bottom stand
-      ctx.fillStyle = col;
-      ctx.fillRect(fx - 1.5, FH - 14 - wave, 3, 4);
+
+      // ── Bottom stand ───────────────────────────────────────
+      // Back row
+      ctx.fillStyle = jerseyCol + '66';
+      ctx.fillRect(fx - 1, FH - 9 - wave * 0.4, 2, 3);
+
+      // Front row fan body
+      ctx.fillStyle = jerseyCol;
+      ctx.fillRect(fx - 1.5, FH - 15 - wave, 3, 5);
+      // Fan head
+      ctx.fillStyle = '#d4a878';
+      ctx.fillRect(fx - 0.5, FH - 16 - wave, 2, 2);
+      // Towel wave
+      ctx.strokeStyle = i % 4 === 0 ? '#ffffff' : i % 4 === 1 ? awayCol : '#ffe0a0';
       ctx.beginPath();
-      ctx.moveTo(fx, FH - 10 - wave);
-      ctx.lineTo(fx + Math.sin(t * 7 + i + 1) * 4, FH - 4 - wave);
+      ctx.moveTo(fx, FH - 16 - wave);
+      ctx.lineTo(fx + Math.sin(t * 7 + i + 1) * 5, FH - 20 - wave);
       ctx.stroke();
     }
   }

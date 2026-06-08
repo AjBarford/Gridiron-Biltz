@@ -184,6 +184,16 @@ export function drawStaffPortrait(
       fill(11,28,10,1,skin); break;
   }
 
+  // ─── Skin depth pass (applied to all face shapes) ─────────────────────
+  // Temple shadows — add dimension to the sides of the face
+  fill(9,  13, 2, 8, darken(skin, 0.78));
+  fill(21, 13, 2, 8, darken(skin, 0.78));
+  // Cheekbone shadow zone (under eye level, above jaw)
+  fill(9,  20, 3, 4, darken(skin, 0.82));
+  fill(20, 20, 3, 4, darken(skin, 0.82));
+  // Under-chin shadow
+  fill(12, 27, 8, 2, darken(skin, 0.76));
+
   // ─── Hair ─────────────────────────────────────────────────────────────
   const hairColor = HAIR[a.hairColor] ?? '#1a1612';
   if (hairColor !== 'transparent') {
@@ -194,20 +204,50 @@ export function drawStaffPortrait(
   const browColor = hairColor === 'transparent' ? darken(skin, 0.6) : hairColor;
   drawBrows(a.eyebrowStyle, fill, browColor);
 
-  // ─── Eyes (whites at y=15-16, iris dot) ───────────────────────────────
+  // ─── Eyes ─────────────────────────────────────────────────────────────
   const eye = EYES[a.eyeColor] ?? '#4a2a10';
+  // Upper eyelid crease / lash line
+  fill(11, 15, 3, 1, darken(skin, 0.50));
+  fill(18, 15, 3, 1, darken(skin, 0.50));
+  // Eye whites (warm off-white, not pure white)
   fill(11, 16, 3, 2, '#f4f0e8');
   fill(18, 16, 3, 2, '#f4f0e8');
+  // Lower lid crease
+  fill(11, 18, 3, 1, darken(skin, 0.82));
+  fill(18, 18, 3, 1, darken(skin, 0.82));
+  // Iris (centered in white)
   fill(12, 16, 1, 2, eye);
   fill(19, 16, 1, 2, eye);
+  // Pupil — dark center gives life to the portrait
+  fill(12, 17, 1, 1, '#0c0808');
+  fill(19, 17, 1, 1, '#0c0808');
+  // Specular highlight — tiny bright dot (classic pixel-art eye technique)
+  fill(12, 16, 1, 1, 'rgba(255,255,255,0.72)');
+  fill(19, 16, 1, 1, 'rgba(255,255,255,0.72)');
 
   // ─── Nose ─────────────────────────────────────────────────────────────
-  fill(15, 19, 2, 3, darken(skin));
-  fill(15, 22, 2, 1, darken(skin, 0.85));
+  // Nose bridge (narrow, runs from brow to tip)
+  fill(15, 19, 2, 2, darken(skin, 0.82));
+  // Nose tip (wider base)
+  fill(14, 21, 4, 1, darken(skin, 0.88));
+  // Nostrils — two distinct dark dots
+  fill(14, 22, 1, 1, darken(skin, 0.55));
+  fill(17, 22, 1, 1, darken(skin, 0.55));
+  // Nose bridge gleam (1px lighter on bridge)
+  fill(16, 19, 1, 2, darken(skin, 0.94));
 
   // ─── Mouth ────────────────────────────────────────────────────────────
+  // Philtrum shadow (above lip line)
+  fill(14, 24, 4, 1, darken(skin, 0.72));
+  // Lip line (mouth crease)
   fill(13, 25, 6, 1, '#5a2418');
-  fill(14, 26, 4, 1, darken(skin, 0.85));
+  // Mouth corner shadows
+  fill(12, 25, 1, 1, darken(skin, 0.62));
+  fill(19, 25, 1, 1, darken(skin, 0.62));
+  // Lower lip (subtle volume)
+  fill(14, 26, 4, 1, darken(skin, 0.90));
+  // Chin shadow
+  fill(14, 27, 4, 1, darken(skin, 0.80));
 
   // ─── Facial hair ──────────────────────────────────────────────────────
   drawFacial(a.facialHair, fill, hairColor === 'transparent' ? '#3a2a1a' : hairColor);
