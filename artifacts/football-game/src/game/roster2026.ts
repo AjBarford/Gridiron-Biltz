@@ -153,6 +153,8 @@ export interface RatedPlayer {
   faceIdx?:  number;
   hairIdx?:  number;
   hairColor?: 'black' | 'brown' | 'blonde' | 'red' | 'auburn' | 'gray' | 'white' | 'bald';
+  /** Facial hair style — matches FacialHair type in staffProfile.ts */
+  facialHair?: 'none' | 'stubble' | 'light_stubble' | 'mustache' | 'pencil_stache' | 'goatee' | 'anchor_beard' | 'fu_manchu' | 'beard' | 'boxed_beard' | 'veteran_beard' | 'chinstrap';
 }
 
 // ─── DEVELOPER GUIDE: Adding player-specific data ───────────────────────────
@@ -413,7 +415,7 @@ export const ROSTER_DB_2026: Record<string, TeamRoster2026> = {
         spd: 88, agi: 82, str: 92, awr: 92, thp: 98, tha: 89,
         throwOnRun: 85, throwUnderPressure: 92, breakSack: 82, playAction: 88,
         // Portrait appearance — staffPortrait.ts palette refs in comments
-        skinTone: 3, faceIdx: 5, hairIdx: 0, hairColor: 'black', // tone 3=#b07a4f, face Athletic, Crew cut
+        skinTone: 0, faceIdx: 5, hairIdx: 4, hairColor: 'brown', facialHair: 'mustache', // tone 0=lightest/white, face Athletic, Long Flowing hair
         tend: ['aggressive_deep', "rpo_run", "escape_pressure"],
         awards: [
           { icon: "🏆", label: "NFL MVP", desc: "2024", year: 2024 },
@@ -1167,7 +1169,8 @@ export const ROSTER_DB_2026: Record<string, TeamRoster2026> = {
         spd:84, agi:90, str:96, awr:96, thp:96, tha:94,
         hight:74, weight:225,
         draftPick:10, draftRound:1, draftYear:2017, draftTeam:'KCC',
-        portrait:'/portraits/malone.png',
+        portrait:'/football-game/portraits/malone.png',
+        skinTone:6, faceIdx:5, hairIdx:24, hairColor:'black', facialHair:'anchor_beard',
         tend:['off_platform','escape_pressure','scramble_often','play_action','aggressive_deep'],
         tendencyDetail:{
           driveScramble:75, shotSelection:85, contestedShot:90,

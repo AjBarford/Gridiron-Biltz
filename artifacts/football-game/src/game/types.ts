@@ -380,7 +380,14 @@ export type GamePhase =
   /** Read-only depth chart for the career team (HS/College/Pro). */
   | 'career_depth_chart'
   // ── Scouting combine mini-game ──
-  | 'combine_menu';
+  | 'combine_menu'
+  // ── Career Road to Greatness / Draft Trajectory ──
+  | 'career_road_to_greatness'
+  // ── Hall of Fame viewer (career + franchise) ──
+  | 'career_hof'
+  | 'franchise_hof'
+  // ── Franchise Team Accomplishments ──
+  | 'franchise_accomplishments';
 
 // ── Per-player stat line tracked across the whole game ──
 export interface PlayerStatLine {
