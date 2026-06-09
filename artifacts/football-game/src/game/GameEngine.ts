@@ -727,6 +727,9 @@ export class GameEngine {
   private _ftWanting: number[]  = [];   // indices into target roster
   private _ftResult: 'accepted' | 'rejected' | null = null;
   private _ftResultTimer: number = 0;
+  // Box Scores sub-state
+  private _bsWeek: number = 1;
+  private _bsDetail: Matchup | null = null;
   private _ftOfferPicks: number[] = [];  // round numbers (1,2,3) user is offering
   private _ftWantPicks: number[]  = [];  // round numbers (1,2,3) user wants from target
   // Coach editor
@@ -18024,7 +18027,14 @@ private finishPlayoffGame(winner: NFLTeam) {
     if (id === 'roster')     { this._frTeamViewIdx = fr.userTeamIdx; this.state.phase = "franchise_roster";    return; }
     if (id === 'depthchart') { this._frTeamViewIdx = fr.userTeamIdx; this.state.phase = "franchise_depthchart"; return; }
     if (id === 'wheel')      { this._frTeamWheelOpen = true; return; }
-    if (id === 'boxscores')  { this.state.phase = "franchise_boxscores"; return; }
+    if (id === 'boxscores')  {
+      const frr = this.state.franchise;
+      const playedWks = frr ? frr.schedule.filter(m => m.played).map(m => m.week) : [];
+      this._bsWeek = playedWks.length > 0 ? Math.max(...playedWks) : (frr?.week ?? 1);
+      this._bsDetail = null;
+      this.state.phase = "franchise_boxscores";
+      return;
+    }
     if (id === 'coaching')   { this.state.phase = "franchise_coaching_carousel"; return; }
     if (id === 'draft') {
       // If post-SB and no order yet, build it now
@@ -22595,60 +22605,396 @@ private finishPlayoffGame(winner: NFLTeam) {
 
   // ── BOX SCORES ─────────────────────────────────────────────────────────────
 
+  // ── Box Scores helpers ───────────────────────────────────────────────────
+
+  /** Seeded LCG PRNG — returns [0,1) and advances seed. */
+  private _bsRng(s: number): [number, number] {
+    const ns = ((s * 1664525 + 1013904223) >>> 0);
+    return [ns / 0x100000000, ns];
+  }
+
+  /** Deterministic quarter scores summing to `total`. Seeded on game identity. */
+  private _bsQScores(total: number, seed: number): number[] {
+    const q = [0, 0, 0, 0];
+    let s = ((seed * 997 + 12345) >>> 0);
+    const rng = (): [number] => { const [r, ns] = this._bsRng(s); s = ns; return [r]; };
+    let rem = total;
+    while (rem > 0) {
+      const [r1] = rng(); const [r2] = rng();
+      const pts = rem >= 7 && r1 > 0.35 ? 7 : rem >= 3 ? 3 : rem;
+      q[Math.floor(r2 * 4)] += pts;
+      rem -= pts;
+    }
+    return q;
+  }
+
+  /** Deterministic estimated per-game stats for one team from final score. */
+  private _bsStats(abbr: string, score: number, oppScore: number, seedBase: number) {
+    let s = ((seedBase * 1664525 + 1013904223) >>> 0);
+    const rng = () => { const [r, ns] = this._bsRng(s); s = ns; return r; };
+    const db = ROSTER_DB_2026[abbr];
+    const qb = db?.players.find(p => p.pos === 'QB');
+    const rb = db?.players.find(p => p.pos === 'RB');
+    const wrs = db?.players.filter(p => p.pos === 'WR').slice(0, 2) ?? [];
+    const te  = db?.players.find(p => p.pos === 'TE');
+
+    const passYds = Math.max(80, Math.round(score * 12.5 + oppScore * 1.5 + (rng() - 0.5) * 80));
+    const rushYds = Math.max(20, Math.round(score * 3.2 + (rng() - 0.5) * 38));
+    const passTD  = Math.max(0, Math.min(5, Math.floor(score / 9 + rng() * 1.2)));
+    const rushTD  = score > passTD * 7 + 3 && rng() > 0.55 ? 1 : 0;
+    const passInt = rng() < 0.22 ? 1 : rng() < 0.05 ? 2 : 0;
+    const att     = Math.max(18, Math.round(passYds / 7.4 + rng() * 6));
+    const cmp     = Math.max(10, Math.round(att * (0.58 + rng() * 0.17)));
+    const carries = Math.max(8,  Math.round(rushYds / 4.0 + rng() * 4));
+    const recYds  = Math.max(15, Math.round(passYds * 0.27 + (rng() - 0.5) * 28));
+    const rec     = Math.max(2,  Math.round(recYds / 12 + rng() * 2));
+    const recTD   = passTD > 0 && rng() > 0.45 ? 1 : 0;
+    const wr2Yds  = Math.max(10, Math.round(passYds * 0.18 + (rng() - 0.5) * 20));
+    const wr2Rec  = Math.max(1,  Math.round(wr2Yds / 13 + rng() * 2));
+    const teYds   = Math.max(8,  Math.round(passYds * 0.14 + (rng() - 0.5) * 18));
+    const teRec   = Math.max(1,  Math.round(teYds / 11 + rng()));
+    const teTD    = passTD > recTD && rng() > 0.6 ? 1 : 0;
+    const sacks   = Math.max(0, Math.round(rng() * 3.2));
+    const pfirst  = wrs[0]?.name ?? `${abbr} WR1`;
+    const psecond = wrs[1]?.name ?? te?.name ?? `${abbr} WR2`;
+
+    return { qb: qb?.name ?? `${abbr} QB`, cmp, att, passYds, passTD, passInt,
+             rb: rb?.name ?? `${abbr} RB`, carries, rushYds, rushTD,
+             wr1: pfirst, rec, recYds, recTD,
+             wr2: psecond, wr2Rec, wr2Yds,
+             te: te?.name ?? `${abbr} TE`, teRec, teYds, teTD,
+             sacks, totalYds: passYds + rushYds };
+  }
+
+  private _bsWeekLabel(w: number): string {
+    if (w <= 17) return `Week ${w}`;
+    if (w === 18) return 'Wild Card';
+    if (w === 19) return 'Divisional';
+    if (w === 20) return 'Conf. Champ';
+    return 'Championship';
+  }
+
+  private _bsMatchupsForWeek(fr: NonNullable<typeof this.state.franchise>): Matchup[] {
+    const w = this._bsWeek;
+    const pool = w >= 18 ? fr.playoffs : fr.schedule;
+    return pool.filter(m => m.week === w);
+  }
+
+  // ── Box Scores LIST view ─────────────────────────────────────────────────
+
   private rFranchiseBoxScores() {
     const ctx = this.ctx, fr = this.state.franchise;
     if (!fr) return;
-    this._drawFranchiseBg('BOX SCORES', `Week 1 – ${fr.week <= 17 ? `Week ${fr.week}` : 'Playoffs'}`);
-    const abbr = TEAMS[fr.userTeamIdx]?.abbr ?? '';
-    // Collect all played games from schedule + playoffs
-    const played = [
-      ...fr.schedule.filter(m => m.played),
-      ...fr.playoffs.filter(m => m.played),
-    ];
-    if (played.length === 0) {
-      ctx.fillStyle = '#aaa'; ctx.font = '14px Arial'; ctx.textAlign = 'center';
-      ctx.fillText('No games played yet.', CW/2, CH/2);
+    if (this._bsDetail) { this._rBsDetail(fr, this._bsDetail); return; }
+
+    ctx.fillStyle = '#07111f'; ctx.fillRect(0, 0, CW, CH);
+
+    // ── BACK button ──────────────────────────────────────────────────────
+    ctx.fillStyle = '#1a2840';
+    ctx.beginPath(); ctx.roundRect(14, 10, 84, 36, 5); ctx.fill();
+    ctx.strokeStyle = 'rgba(212,175,55,0.45)'; ctx.lineWidth = 1;
+    ctx.strokeRect(14.5, 10.5, 83, 35);
+    ctx.fillStyle = '#aac8ff'; ctx.font = 'bold 13px Arial'; ctx.textAlign = 'left';
+    ctx.fillText('◄ BACK', 28, 33);
+
+    // ── Week nav ─────────────────────────────────────────────────────────
+    const maxWk = fr.champion !== null ? 21 : Math.max(fr.week, 1);
+    const lx = CW / 2 - 130, rx = CW / 2 + 90;
+    const arrowY = 10, arrowH = 36;
+    // Left arrow
+    const canLeft = this._bsWeek > 1;
+    ctx.fillStyle = canLeft ? '#d4af37' : 'rgba(255,255,255,0.2)';
+    ctx.font = 'bold 22px Arial'; ctx.textAlign = 'center';
+    ctx.fillText('◄', lx + 22, arrowY + 26);
+    // Week label
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 16px sans-serif';
+    ctx.fillText(this._bsWeekLabel(this._bsWeek), CW / 2 - 20, arrowY + 26);
+    // Right arrow
+    const canRight = this._bsWeek < maxWk;
+    ctx.fillStyle = canRight ? '#d4af37' : 'rgba(255,255,255,0.2)';
+    ctx.fillText('►', rx + 22, arrowY + 26);
+
+    // ── Game cards grid ───────────────────────────────────────────────────
+    const matchups = this._bsMatchupsForWeek(fr);
+    const userAbbr = TEAMS[fr.userTeamIdx]?.abbr ?? '';
+    if (matchups.length === 0) {
+      ctx.fillStyle = 'rgba(255,255,255,0.5)'; ctx.font = '15px Arial'; ctx.textAlign = 'center';
+      ctx.fillText('No matchups scheduled for this week.', CW / 2, CH / 2);
       ctx.textAlign = 'left';
       return;
     }
-    // Two-column layout of score cards
-    const colW = (CW - 50) / 2, cardH = 46, gapY = 6;
-    const maxCards = Math.floor((CH - 72) / (cardH + gapY));
-    played.slice(-maxCards * 2).forEach((m, i) => {
+    const colW = (CW - 30) / 2, cardH = 54, gap = 5;
+    matchups.forEach((m, i) => {
       const col = i % 2, row = Math.floor(i / 2);
-      const cx2 = 20 + col * (colW + 10);
-      const cy2 = 68 + row * (cardH + gapY);
-      const hAbbr = TEAMS[m.homeIdx]?.abbr ?? '?';
-      const aAbbr = TEAMS[m.awayIdx]?.abbr ?? '?';
-      const userInGame = hAbbr === abbr || aAbbr === abbr;
-      const hWon = (m.homeScore ?? 0) > (m.awayScore ?? 0);
-      ctx.fillStyle = userInGame ? 'rgba(255,220,50,0.10)' : 'rgba(255,255,255,0.04)';
-      ctx.strokeStyle = userInGame ? 'rgba(255,220,50,0.35)' : 'rgba(255,255,255,0.1)';
+      const cx2 = 15 + col * (colW + 10);
+      const cy2 = 58 + row * (cardH + gap);
+      const hT = TEAMS[m.homeIdx]!, aT = TEAMS[m.awayIdx]!;
+      const userIn = hT.abbr === userAbbr || aT.abbr === userAbbr;
+      const hWon = m.played && (m.homeScore ?? 0) > (m.awayScore ?? 0);
+      const aWon = m.played && (m.awayScore ?? 0) > (m.homeScore ?? 0);
+      // Card background
+      ctx.fillStyle = userIn ? 'rgba(212,175,55,0.10)' : 'rgba(255,255,255,0.04)';
+      ctx.beginPath(); ctx.roundRect(cx2, cy2, colW, cardH, 6); ctx.fill();
+      ctx.strokeStyle = userIn ? 'rgba(212,175,55,0.45)' : 'rgba(255,255,255,0.12)';
       ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.roundRect(cx2, cy2, colW, cardH, 6); ctx.fill(); ctx.stroke();
-      // AWAY row
-      ctx.font = 'bold 12px "Arial Black"';
-      ctx.fillStyle = !hWon ? '#7ef0a0' : 'rgba(255,255,255,0.7)';
-      ctx.textAlign = 'left'; ctx.fillText(aAbbr, cx2 + 10, cy2 + 18);
-      ctx.textAlign = 'right'; ctx.fillText(String(m.awayScore ?? 0), cx2 + colW - 10, cy2 + 18);
-      // HOME row
-      ctx.fillStyle = hWon ? '#7ef0a0' : 'rgba(255,255,255,0.7)';
-      ctx.textAlign = 'left'; ctx.fillText(hAbbr, cx2 + 10, cy2 + 36);
-      ctx.textAlign = 'right'; ctx.fillText(String(m.homeScore ?? 0), cx2 + colW - 10, cy2 + 36);
-      // Week label
-      ctx.font = '9px Arial'; ctx.fillStyle = 'rgba(255,255,255,0.35)';
-      ctx.textAlign = 'center';
-      const wk = m.week <= 17 ? `Wk ${m.week}` : m.week === 18 ? 'WC' : m.week === 19 ? 'DIV' : m.week === 20 ? 'CONF' : 'SB';
-      ctx.fillText(wk, cx2 + colW / 2, cy2 + 43);
+      ctx.strokeRect(cx2 + 0.5, cy2 + 0.5, colW - 1, cardH - 1);
+      if (m.played) {
+        // Scores
+        ctx.font = 'bold 13px "Arial"'; ctx.textAlign = 'left';
+        ctx.fillStyle = aWon ? '#7ef0a0' : 'rgba(255,255,255,0.75)';
+        ctx.fillText(aT.abbr, cx2 + 12, cy2 + 20);
+        ctx.textAlign = 'right';
+        ctx.fillText(String(m.awayScore ?? 0), cx2 + colW - 12, cy2 + 20);
+        ctx.textAlign = 'left';
+        ctx.fillStyle = hWon ? '#7ef0a0' : 'rgba(255,255,255,0.75)';
+        ctx.fillText(hT.abbr, cx2 + 12, cy2 + 38);
+        ctx.textAlign = 'right';
+        ctx.fillText(String(m.homeScore ?? 0), cx2 + colW - 12, cy2 + 38);
+        // "Tap" hint subtle
+        ctx.fillStyle = 'rgba(170,200,255,0.45)'; ctx.font = '9px Arial';
+        ctx.textAlign = 'center';
+        ctx.fillText('tap for details', cx2 + colW / 2, cy2 + 51);
+      } else {
+        // Upcoming — show teams + TBD
+        ctx.font = 'bold 12px Arial'; ctx.textAlign = 'left';
+        ctx.fillStyle = 'rgba(255,255,255,0.75)';
+        ctx.fillText(`${aT.abbr}  @  ${hT.abbr}`, cx2 + 12, cy2 + 22);
+        ctx.fillStyle = 'rgba(212,175,55,0.7)'; ctx.font = '11px sans-serif';
+        const wp = computeWinProbability(m.homeIdx, m.awayIdx, fr);
+        const uHome = m.homeIdx === fr.userTeamIdx;
+        const uAway = m.awayIdx === fr.userTeamIdx;
+        const wpStr = uHome ? `HOME WIN ${wp.homeWinPct}%` : uAway ? `AWAY WIN ${wp.awayWinPct}%` : `O/U ${wp.overUnder}`;
+        ctx.fillText(wpStr, cx2 + 12, cy2 + 40);
+        ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.font = '9px Arial';
+        ctx.textAlign = 'center';
+        ctx.fillText('upcoming', cx2 + colW / 2, cy2 + 51);
+      }
       ctx.textAlign = 'left';
     });
-    ctx.fillStyle = 'rgba(255,255,255,0.4)'; ctx.font = '11px Arial'; ctx.textAlign = 'center';
-    ctx.fillText('Click anywhere to go back', CW/2, CH - 10);
-    ctx.textAlign = 'left';
   }
 
-  private checkFranchiseBoxScoresClick(_mx: number, _my: number) {
-    this.state.phase = 'franchise_hub';
+  // ── Box Scores DETAIL view ────────────────────────────────────────────────
+
+  private _rBsDetail(fr: NonNullable<typeof this.state.franchise>, m: Matchup) {
+    const ctx = this.ctx;
+    ctx.fillStyle = '#07111f'; ctx.fillRect(0, 0, CW, CH);
+
+    // ── BACK button ──────────────────────────────────────────────────────
+    ctx.fillStyle = '#1a2840';
+    ctx.beginPath(); ctx.roundRect(14, 10, 84, 36, 5); ctx.fill();
+    ctx.strokeStyle = 'rgba(212,175,55,0.45)'; ctx.lineWidth = 1;
+    ctx.strokeRect(14.5, 10.5, 83, 35);
+    ctx.fillStyle = '#aac8ff'; ctx.font = 'bold 13px Arial'; ctx.textAlign = 'left';
+    ctx.fillText('◄ BACK', 28, 33);
+
+    const aT = TEAMS[m.awayIdx]!, hT = TEAMS[m.homeIdx]!;
+    const wkLbl = m.week <= 17 ? `WEEK ${m.week}` : m.week === 18 ? 'WILD CARD' : m.week === 19 ? 'DIVISIONAL' : m.week === 20 ? 'CONF. CHAMP' : 'CHAMPIONSHIP';
+
+    if (!m.played) {
+      // ── UPCOMING game detail ────────────────────────────────────────
+      ctx.fillStyle = '#fff'; ctx.font = 'bold 15px sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText(`${wkLbl} — ${aT.abbr} @ ${hT.abbr}`, CW / 2, 32);
+      ctx.fillStyle = 'rgba(255,255,255,0.5)'; ctx.font = '13px sans-serif';
+      ctx.fillText('Game has not been played yet', CW / 2, 62);
+      const wp = computeWinProbability(m.homeIdx, m.awayIdx, fr);
+      const barW = 400, barX = (CW - barW) / 2, barY = 90;
+      // Win prob bar
+      ctx.fillStyle = 'rgba(255,60,60,0.4)';
+      ctx.beginPath(); ctx.roundRect(barX, barY, barW, 20, 10); ctx.fill();
+      ctx.fillStyle = '#4cff88';
+      ctx.beginPath(); ctx.roundRect(barX, barY, Math.round(barW * wp.homeWinPct / 100), 20, 10); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.font = 'bold 12px sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText(`${aT.abbr} ${wp.awayWinPct}%`, barX, barY + 38);
+      ctx.textAlign = 'right';
+      ctx.fillText(`${hT.abbr} ${wp.homeWinPct}%`, barX + barW, barY + 38);
+      ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(212,175,55,0.8)'; ctx.font = '12px sans-serif';
+      ctx.fillText(`Spread: ${wp.spread > 0 ? hT.abbr + ' -' + wp.spread : aT.abbr + ' -' + Math.abs(wp.spread)}  ·  O/U ${wp.overUnder}`, CW / 2, barY + 56);
+      return;
+    }
+
+    // ── PLAYED game detail ──────────────────────────────────────────────
+    const aScore = m.awayScore ?? 0, hScore = m.homeScore ?? 0;
+    const seed = (m.homeIdx * 997 + m.awayIdx * 31 + m.week * 7) | 0;
+    const aQ = this._bsQScores(aScore, seed);
+    const hQ = this._bsQScores(hScore, seed + 1);
+    const aStats = this._bsStats(aT.abbr, aScore, hScore, seed + 2);
+    const hStats = this._bsStats(hT.abbr, hScore, aScore, seed + 3);
+    const aWon = aScore > hScore;
+
+    // ── Header ──────────────────────────────────────────────────────────
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.font = '11px sans-serif';
+    ctx.fillText(wkLbl, CW / 2, 28);
+
+    // Score banner
+    const bY = 36, bH = 44;
+    ctx.fillStyle = '#0e1f38';
+    ctx.beginPath(); ctx.roundRect(14, bY, CW - 28, bH, 6); ctx.fill();
+    // Away team
+    ctx.fillStyle = aWon ? '#7ef0a0' : 'rgba(255,255,255,0.7)';
+    ctx.font = 'bold 18px sans-serif'; ctx.textAlign = 'left';
+    ctx.fillText(aT.abbr, 30, bY + 29);
+    ctx.font = 'bold 24px sans-serif'; ctx.textAlign = 'left';
+    ctx.fillText(String(aScore), 110, bY + 31);
+    // VS divider
+    ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.font = '11px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('FINAL', CW / 2, bY + 28);
+    // Home team
+    ctx.fillStyle = !aWon ? '#7ef0a0' : 'rgba(255,255,255,0.7)';
+    ctx.font = 'bold 18px sans-serif'; ctx.textAlign = 'right';
+    ctx.fillText(hT.abbr, CW - 30, bY + 29);
+    ctx.font = 'bold 24px sans-serif';
+    ctx.fillText(String(hScore), CW - 110, bY + 31);
+
+    // ── Quarter Table ────────────────────────────────────────────────────
+    const tblY = 92, rowH = 20, colWidth = 80;
+    const headers = ['', 'Q1', 'Q2', 'Q3', 'Q4', 'F'];
+    const startX = 60;
+    // Header row
+    ctx.fillStyle = 'rgba(212,175,55,0.7)'; ctx.font = 'bold 11px monospace';
+    headers.forEach((h, i) => {
+      ctx.textAlign = i === 0 ? 'left' : 'center';
+      ctx.fillText(h, i === 0 ? startX : startX + i * colWidth, tblY);
+    });
+    // Away row
+    [[aT.abbr, ...aQ, aScore], [hT.abbr, ...hQ, hScore]].forEach((row, ri) => {
+      const ry = tblY + (ri + 1) * rowH;
+      row.forEach((cell, ci) => {
+        const isWinner = ri === 0 ? aWon : !aWon;
+        ctx.fillStyle = ci === 0 ? (isWinner ? '#7ef0a0' : 'rgba(255,255,255,0.8)') :
+                        ci === 5 ? (isWinner ? '#7ef0a0' : 'rgba(255,255,255,0.8)') :
+                        'rgba(255,255,255,0.7)';
+        ctx.font = ci === 0 ? 'bold 12px monospace' : ci === 5 ? 'bold 12px monospace' : '12px monospace';
+        ctx.textAlign = ci === 0 ? 'left' : 'center';
+        ctx.fillText(String(cell), ci === 0 ? startX : startX + ci * colWidth, ry);
+      });
+    });
+
+    // ── Stats sections (two columns: away left, home right) ───────────────
+    const sY = tblY + 3 * rowH + 14;   // stats start Y
+    const LC = 26, RC = CW / 2 + 10;    // left/right col X
+    const CW2 = CW / 2 - 36;           // column width
+    const sh = 18;                       // row height
+
+    const drawSection = (label: string, y: number) => {
+      ctx.fillStyle = '#d4af37'; ctx.font = 'bold 10px sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText(`── ${label} ──────────────────────`, LC, y);
+      ctx.fillText(`── ${label} ──────────────────────`, RC, y);
+    };
+    const drawStatLine = (x: number, y: number, cols: string[], highlights: boolean[]) => {
+      let xOff = 0;
+      cols.forEach((c, i) => {
+        ctx.fillStyle = highlights[i] ? '#fff' : 'rgba(255,255,255,0.55)';
+        ctx.font = highlights[i] ? 'bold 11px monospace' : '11px monospace';
+        ctx.textAlign = 'left';
+        ctx.fillText(c, x + xOff, y);
+        xOff += ctx.measureText(c).width + 8;
+      });
+    };
+    const shortName = (n: string) => { const parts = n.split(' '); return parts.length > 1 ? `${parts[0][0]}. ${parts.slice(1).join(' ')}` : n; };
+
+    // PASSING
+    drawSection('PASSING', sY);
+    [[aStats, LC], [hStats, RC]].forEach(([st, x]) => {
+      const s = st as ReturnType<typeof this._bsStats>;
+      const xn = x as number;
+      drawStatLine(xn, sY + sh,
+        [shortName(s.qb).padEnd(14), `${s.cmp}/${s.att}`, `${s.passYds}YD`, `${s.passTD}TD`, `${s.passInt}INT`],
+        [true, false, true, true, s.passInt > 0]);
+    });
+
+    // RUSHING
+    drawSection('RUSHING', sY + sh * 2 + 6);
+    [[aStats, LC], [hStats, RC]].forEach(([st, x]) => {
+      const s = st as ReturnType<typeof this._bsStats>;
+      const xn = x as number;
+      drawStatLine(xn, sY + sh * 3 + 6,
+        [shortName(s.rb).padEnd(14), `${s.carries}CAR`, `${s.rushYds}YD`, `${s.rushTD}TD`],
+        [true, false, true, s.rushTD > 0]);
+    });
+
+    // RECEIVING
+    drawSection('RECEIVING', sY + sh * 4 + 12);
+    [[aStats, LC], [hStats, RC]].forEach(([st, x]) => {
+      const s = st as ReturnType<typeof this._bsStats>;
+      const xn = x as number;
+      drawStatLine(xn, sY + sh * 5 + 12,
+        [shortName(s.wr1).padEnd(14), `${s.rec}REC`, `${s.recYds}YD`, `${s.recTD}TD`],
+        [true, false, true, s.recTD > 0]);
+      drawStatLine(xn, sY + sh * 6 + 12,
+        [shortName(s.wr2).padEnd(12), `${s.wr2Rec}REC`, `${s.wr2Yds}YD`],
+        [true, false, false]);
+    });
+
+    // TEAM STATS
+    const tsY = sY + sh * 7 + 18;
+    ctx.fillStyle = '#d4af37'; ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'left';
+    ctx.fillText('── TEAM STATS', LC, tsY);
+    ctx.fillStyle = 'rgba(255,255,255,0.5)'; ctx.font = '10px monospace';
+    ctx.fillText(`${aT.abbr}`, LC + CW2 - 60, tsY);
+    ctx.fillText(`${hT.abbr}`, LC + CW2 + 20, tsY);
+    const tsRows: [string, string, string][] = [
+      ['Total Yds', String(aStats.totalYds), String(hStats.totalYds)],
+      ['Pass Yds',  String(aStats.passYds),  String(hStats.passYds)],
+      ['Rush Yds',  String(aStats.rushYds),  String(hStats.rushYds)],
+      ['Sacks',     String(hStats.sacks),     String(aStats.sacks)],
+    ];
+    tsRows.forEach(([lbl, av, hv], ri) => {
+      const ry = tsY + (ri + 1) * 16;
+      ctx.fillStyle = 'rgba(255,255,255,0.65)'; ctx.font = '11px monospace'; ctx.textAlign = 'left';
+      ctx.fillText(lbl.padEnd(12), LC, ry);
+      ctx.fillStyle = '#fff'; ctx.textAlign = 'right';
+      ctx.fillText(av, LC + CW2 - 28, ry);
+      ctx.fillText(hv, LC + CW2 + 52, ry);
+    });
+  }
+
+  private checkFranchiseBoxScoresClick(mx: number, my: number) {
+    const fr = this.state.franchise;
+    if (!fr) { this.state.phase = 'franchise_hub'; return; }
+
+    // Detail view — only BACK button active
+    if (this._bsDetail) {
+      if (mx >= 14 && mx <= 98 && my >= 10 && my <= 46) {
+        this._bsDetail = null;  // back to list
+      }
+      return;
+    }
+
+    // ── List view click handling ──────────────────────────────────────────
+    // BACK → hub
+    if (mx >= 14 && mx <= 98 && my >= 10 && my <= 46) {
+      this.state.phase = 'franchise_hub';
+      return;
+    }
+
+    const maxWk = fr.champion !== null ? 21 : Math.max(fr.week, 1);
+
+    // LEFT arrow (◄ at ~CW/2-130 to CW/2-86)
+    if (mx >= CW / 2 - 140 && mx <= CW / 2 - 86 && my >= 10 && my <= 46) {
+      if (this._bsWeek > 1) this._bsWeek--;
+      return;
+    }
+    // RIGHT arrow (► at ~CW/2+90 to CW/2+134)
+    if (mx >= CW / 2 + 86 && mx <= CW / 2 + 140 && my >= 10 && my <= 46) {
+      if (this._bsWeek < maxWk) this._bsWeek++;
+      return;
+    }
+
+    // Game card taps
+    const matchups = this._bsMatchupsForWeek(fr);
+    const colW = (CW - 30) / 2, cardH = 54, gap = 5;
+    matchups.forEach((m, i) => {
+      const col = i % 2, row = Math.floor(i / 2);
+      const cx2 = 15 + col * (colW + 10);
+      const cy2 = 58 + row * (cardH + gap);
+      if (mx >= cx2 && mx <= cx2 + colW && my >= cy2 && my <= cy2 + cardH) {
+        this._bsDetail = m;
+      }
+    });
   }
 
   // ── COACHING CAROUSEL ─────────────────────────────────────────────────────
