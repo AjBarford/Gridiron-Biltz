@@ -18268,9 +18268,9 @@ private finishPlayoffGame(winner: NFLTeam) {
     // Matchup card
     const matchup = this.getUserCurrentMatchup();
     ctx.fillStyle = "#131f32";
-    ctx.beginPath(); ctx.roundRect(LP, 154, LW, 98, 6); ctx.fill();
+    ctx.beginPath(); ctx.roundRect(LP, 154, LW, 122, 6); ctx.fill();
     ctx.strokeStyle = "rgba(212,175,55,0.25)"; ctx.lineWidth = 1;
-    ctx.strokeRect(LP + 0.5, 154.5, LW - 1, 97);
+    ctx.strokeRect(LP + 0.5, 154.5, LW - 1, 121);
     ctx.fillStyle = "#d4af37";
     ctx.font = "bold 10px sans-serif";
     ctx.textAlign = "left";
@@ -18300,6 +18300,31 @@ private finishPlayoffGame(winner: NFLTeam) {
         ctx.font = "11px sans-serif";
         ctx.fillText(`Opp: ${rStr}`, LP + LW - 14, 219);
       }
+      // Win probability panel
+      const wp = computeWinProbability(matchup.homeIdx, matchup.awayIdx, fr);
+      const userWinPct = userIsHome ? wp.homeWinPct : wp.awayWinPct;
+      const spreadStr = userIsHome
+        ? (wp.spread >= 0 ? `-${wp.spread.toFixed(1)}` : `+${Math.abs(wp.spread).toFixed(1)}`)
+        : (wp.spread >= 0 ? `+${wp.spread.toFixed(1)}` : `-${Math.abs(wp.spread).toFixed(1)}`);
+      const barW = LW - 28;
+      const barX = LP + 14;
+      const barY = 232;
+      // Bar background
+      ctx.fillStyle = "rgba(255,80,80,0.35)";
+      ctx.beginPath(); ctx.roundRect(barX, barY, barW, 10, 5); ctx.fill();
+      // Win-pct fill
+      const fillW = Math.round(barW * userWinPct / 100);
+      const barColor = userWinPct >= 60 ? "#4cff88" : userWinPct <= 40 ? "#ff5555" : "#ffd700";
+      ctx.fillStyle = barColor;
+      ctx.beginPath(); ctx.roundRect(barX, barY, fillW, 10, 5); ctx.fill();
+      // Labels
+      ctx.textAlign = "left";
+      ctx.fillStyle = barColor;
+      ctx.font = "bold 11px sans-serif";
+      ctx.fillText(`WIN  ${userWinPct}%`, barX, barY + 23);
+      ctx.fillStyle = "rgba(255,255,255,0.5)";
+      ctx.font = "10px sans-serif";
+      ctx.fillText(`SPR ${spreadStr}  ·  O/U ${wp.overUnder}`, barX + 68, barY + 23);
     } else if (fr.champion !== null) {
       ctx.fillStyle = "#ffd700";
       ctx.font = "bold 16px sans-serif";
@@ -18318,16 +18343,16 @@ private finishPlayoffGame(winner: NFLTeam) {
     const champTeam = TEAMS.find(t => t.abbr === champAbbr);
     if (champTeam) {
       ctx.fillStyle = "#100e08";
-      ctx.beginPath(); ctx.roundRect(LP, 260, LW, 46, 6); ctx.fill();
+      ctx.beginPath(); ctx.roundRect(LP, 284, LW, 46, 6); ctx.fill();
       ctx.fillStyle = champTeam.primary;
-      ctx.beginPath(); ctx.roundRect(LP, 260, 5, 46, [6, 0, 0, 6]); ctx.fill();
+      ctx.beginPath(); ctx.roundRect(LP, 284, 5, 46, [6, 0, 0, 6]); ctx.fill();
       ctx.fillStyle = "#d4af37";
       ctx.font = "bold 10px sans-serif";
       ctx.textAlign = "left";
-      ctx.fillText(`👑  DEFENDING CHAMPION  ·  ${fr.season - 1}`, LP + 16, 279);
+      ctx.fillText(`👑  DEFENDING CHAMPION  ·  ${fr.season - 1}`, LP + 16, 303);
       ctx.fillStyle = "#fff";
       ctx.font = "bold 15px sans-serif";
-      ctx.fillText(champTeam.city, LP + 16, 298);
+      ctx.fillText(champTeam.city, LP + 16, 322);
     }
 
     // News ticker
@@ -18355,7 +18380,7 @@ private finishPlayoffGame(winner: NFLTeam) {
     }
 
     // ── LEFT COLUMN — quick-info panel (below defending champ strip) ──
-    const infoY = champTeam ? 316 : 270;
+    const infoY = champTeam ? 340 : 294;
     const injuries = (fr.injuries ?? []).filter(inj => {
       const parts = inj.playerKey.split('|');
       return parts[0] === TEAMS[fr.userTeamIdx]?.abbr;
