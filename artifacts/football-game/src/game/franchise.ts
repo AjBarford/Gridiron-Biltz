@@ -319,6 +319,11 @@ export interface TeamStanding {
   pa: number;             // points against
   divWins: number; divLosses: number; divTies: number;
   confWins: number; confLosses: number; confTies: number;
+  // Part 25 — enhanced standings columns
+  homeWins: number; homeLosses: number; homeTies: number;
+  awayWins: number; awayLosses: number; awayTies: number;
+  /** Last 5 game results: 1=W, 0=T, -1=L, newest first. */
+  last5: number[];
 }
 
 // ── Schedule generation ─────────────────────────────────────────────────────
@@ -612,9 +617,9 @@ export function creditOffense(
       ['Air Raid',        ['Field General', 'Gunslinger'],          1.10],
       ['West Coast',      ['Field General', 'Mobile Passer'],       1.07],
       ['Vertical Attack', ['Gunslinger'],                           1.09],
-      ['Run Heavy',       ['Mobile Passer', 'Scrambler'],           1.07],
-      ['RPO-focused',     ['Mobile Passer', 'Scrambler'],           1.10],
-      ['Balanced',        ['Field General','Gunslinger','Mobile Passer','Scrambler'], 1.04],
+      ['Run Heavy',       ['Mobile Passer', 'Scrambler', 'Dual Threat'],                    1.07],
+      ['RPO-focused',     ['Mobile Passer', 'Scrambler', 'Dual Threat'],                    1.10],
+      ['Balanced',        ['Field General','Gunslinger','Mobile Passer','Scrambler','Dual Threat'], 1.04],
     ];
     for (const [scheme, archs, bonus] of FITS) {
       if (dbOff === scheme && archs.includes(qbArch0)) { schemeFit = bonus; break; }
@@ -661,7 +666,8 @@ export function creditOffense(
     if (qbSpd >= 85)              rawQBRush += rnd(10, 20);
     else if (qbSpd >= 80)         rawQBRush += rnd(5, 14);
     else if (qbSpd >= 75)         rawQBRush += rnd(0, 8);
-    if (qbArch === 'Scrambler')         rawQBRush += rnd(8, 18);
+    if (qbArch === 'Scrambler')          rawQBRush += rnd(8, 18);
+    else if (qbArch === 'Dual Threat')   rawQBRush += rnd(6, 15);
     else if (qbArch === 'Mobile Passer') rawQBRush += rnd(4, 12);
     const qbRushYds = Math.round(rawQBRush * gs * ratingMult(qb.ovr));
     const qbRushTD  = qbRushYds > 45 && Math.random() < 0.22 ? 1 : 0;
@@ -1422,6 +1428,50 @@ export function teamDefRating(teamIdx: number, fr?: FranchiseState | null): numb
   );
 }
 
+// ── QB Tier System (Part 19) ─────────────────────────────────────────────────
+// OVR → tier → collapse/bigGame probability windows.
+// Below-avg QBs collapse more often (bad game multiplier); elite QBs are more
+// consistent but still occasionally have off days. Applied in simGame as a
+// per-QB multiplier on top of the AWR IQ modifier.
+type QBTier = 'ELITE' | 'ABOVE_AVG' | 'AVERAGE' | 'BELOW_AVG' | 'BACKUP';
+function getQBTier(ovr: number): QBTier {
+  if (ovr >= 90) return 'ELITE';
+  if (ovr >= 83) return 'ABOVE_AVG';
+  if (ovr >= 75) return 'AVERAGE';
+  if (ovr >= 67) return 'BELOW_AVG';
+  return 'BACKUP';
+}
+const QB_TIER_PROFILE: Record<QBTier, {
+  collapseChance: number; bigGameChance: number;
+  collapseMult: number;   bigMult: number;
+}> = {
+  ELITE:     { collapseChance: 0.06, bigGameChance: 0.18, collapseMult: 0.82, bigMult: 1.16 },
+  ABOVE_AVG: { collapseChance: 0.12, bigGameChance: 0.10, collapseMult: 0.78, bigMult: 1.12 },
+  AVERAGE:   { collapseChance: 0.20, bigGameChance: 0.06, collapseMult: 0.72, bigMult: 1.10 },
+  BELOW_AVG: { collapseChance: 0.30, bigGameChance: 0.04, collapseMult: 0.65, bigMult: 1.08 },
+  BACKUP:    { collapseChance: 0.40, bigGameChance: 0.02, collapseMult: 0.58, bigMult: 1.07 },
+};
+/**
+ * Roll a QB tier performance multiplier.
+ * ELITE QBs: rare collapse (6%), occasional explosion (18%), usually consistent.
+ * BACKUP QBs: frequent collapse (40%), almost never explode (2%).
+ */
+function rollQBTierMult(ovr: number): number {
+  const prof = QB_TIER_PROFILE[getQBTier(ovr)];
+  const roll = Math.random();
+  if (roll < prof.collapseChance)        return prof.collapseMult;
+  if (roll > 1 - prof.bigGameChance)     return prof.bigMult;
+  return 1.0;
+}
+/** Exported for player card display — returns human-readable tier label. */
+export function getQBTierLabel(ovr: number): string {
+  const map: Record<QBTier, string> = {
+    ELITE: 'Elite', ABOVE_AVG: 'Above Average', AVERAGE: 'Average',
+    BELOW_AVG: 'Below Average', BACKUP: 'Backup',
+  };
+  return map[getQBTier(ovr)];
+}
+
 /**
  * NFL 2K5-style variance system — controlled chaos.
  *  5%  blowout: team goes off (+0 to +18 pts on top of base).
@@ -1488,8 +1538,11 @@ export function simGame(
   const awayQB = awayAbbr ? getStarter(awayAbbr, 'QB', injSet) : null;
   const homeAWR = (homeQB as any)?.awr ?? 72;
   const awayAWR = (awayQB as any)?.awr ?? 72;
-  const homeIQ  = 0.93 + Math.max(0, homeAWR - 50) * (0.13 / 49);
-  const awayIQ  = 0.93 + Math.max(0, awayAWR - 50) * (0.13 / 49);
+  const homeQBOvr = (homeQB as any)?.ovr ?? 72;
+  const awayQBOvr = (awayQB as any)?.ovr ?? 72;
+  // QB tier multiplier (Part 19) — BACKUP QBs collapse often; ELITE rarely.
+  const homeIQ  = (0.93 + Math.max(0, homeAWR - 50) * (0.13 / 49)) * rollQBTierMult(homeQBOvr);
+  const awayIQ  = (0.93 + Math.max(0, awayAWR - 50) * (0.13 / 49)) * rollQBTierMult(awayQBOvr);
 
   // ── 3. Base expected scores (OFF vs opposing DEF) ─────────────────────
   const HFA = 3.5;
@@ -1713,28 +1766,42 @@ export function computeStandings(fr: FranchiseState): TeamStanding[] {
     teamIdx: i, wins: 0, losses: 0, ties: 0, pf: 0, pa: 0,
     divWins: 0, divLosses: 0, divTies: 0,
     confWins: 0, confLosses: 0, confTies: 0,
+    homeWins: 0, homeLosses: 0, homeTies: 0,
+    awayWins: 0, awayLosses: 0, awayTies: 0,
+    last5: [],
   });
   const standings: TeamStanding[] = [];
   for (let i = 0; i < 32; i++) standings.push(init(i));
-  for (const m of fr.schedule) {
-    if (!m.played || m.homeScore === null || m.awayScore === null) continue;
+  // Collect games in chronological order so last5 is accurate
+  const played = fr.schedule.filter(m => m.played && m.homeScore !== null && m.awayScore !== null);
+  played.sort((a, b) => a.week - b.week);
+  for (const m of played) {
     const h = standings[m.homeIdx]!, a = standings[m.awayIdx]!;
-    h.pf += m.homeScore; h.pa += m.awayScore;
-    a.pf += m.awayScore; a.pa += m.homeScore;
+    h.pf += m.homeScore!; h.pa += m.awayScore!;
+    a.pf += m.awayScore!; a.pa += m.homeScore!;
     const sameDiv  = divIdxOf(m.homeIdx)  === divIdxOf(m.awayIdx);
     const sameConf = confIdxOf(m.homeIdx) === confIdxOf(m.awayIdx);
-    if (m.homeScore > m.awayScore) {
+    if (m.homeScore! > m.awayScore!) {
       h.wins++; a.losses++;
+      h.homeWins++; a.awayLosses++;
       if (sameDiv)  { h.divWins++;  a.divLosses++; }
       if (sameConf) { h.confWins++; a.confLosses++; }
-    } else if (m.homeScore < m.awayScore) {
+      h.last5 = [1,  ...h.last5].slice(0, 5);
+      a.last5 = [-1, ...a.last5].slice(0, 5);
+    } else if (m.homeScore! < m.awayScore!) {
       a.wins++; h.losses++;
+      a.awayWins++; h.homeLosses++;
       if (sameDiv)  { a.divWins++;  h.divLosses++; }
       if (sameConf) { a.confWins++; h.confLosses++; }
+      a.last5 = [1,  ...a.last5].slice(0, 5);
+      h.last5 = [-1, ...h.last5].slice(0, 5);
     } else {
       h.ties++; a.ties++;
+      h.homeTies++; a.awayTies++;
       if (sameDiv)  { h.divTies++;  a.divTies++; }
       if (sameConf) { h.confTies++; a.confTies++; }
+      h.last5 = [0, ...h.last5].slice(0, 5);
+      a.last5 = [0, ...a.last5].slice(0, 5);
     }
   }
   return standings;
@@ -1743,6 +1810,55 @@ export function computeStandings(fr: FranchiseState): TeamStanding[] {
 export function winPct(s: TeamStanding): number {
   const g = s.wins + s.losses + s.ties;
   return g === 0 ? 0 : (s.wins + s.ties * 0.5) / g;
+}
+
+/**
+ * Pre-game win probability preview (Part 20).
+ * Returns home/away win percentages (sum to 100), Vegas-style spread, and over/under.
+ * This is a forecast, not a predetermined result — variance still applies.
+ */
+export function computeWinProbability(
+  homeIdx: number,
+  awayIdx: number,
+  fr?: FranchiseState | null,
+): { homeWinPct: number; awayWinPct: number; spread: number; overUnder: number } {
+  const homeOff = teamOffRating(homeIdx, fr);
+  const homeDef = teamDefRating(homeIdx, fr);
+  const awayOff = teamOffRating(awayIdx, fr);
+  const awayDef = teamDefRating(awayIdx, fr);
+  const baseHome = (homeOff - awayDef) * 0.45 + 18 + 3.5; // HFA included
+  const baseAway = (awayOff - homeDef) * 0.45 + 18;
+  // Logistic-style conversion: each expected-point advantage ≈ 2.5% win probability
+  const diff = baseHome - baseAway;
+  const homeWinPct = Math.round(Math.min(95, Math.max(5, 50 + diff * 2.5)));
+  const spread     = Math.round(diff * 10) / 10; // positive = home favored
+  const overUnder  = Math.round((baseHome + baseAway) * 10) / 10;
+  return { homeWinPct, awayWinPct: 100 - homeWinPct, spread, overUnder };
+}
+
+/**
+ * Return top-N players by a SeasonStat key across all teams (Part 12 — League Leaders).
+ * Useful for standings display and franchise hub stat panels.
+ */
+export function getLeagueLeaders(
+  fr: FranchiseState,
+  stat: keyof SeasonStat,
+  n = 5,
+): Array<{ name: string; abbr: string; pos: string; value: number }> {
+  const out: Array<{ name: string; abbr: string; pos: string; value: number }> = [];
+  for (const [key, s] of Object.entries(fr.seasonStats)) {
+    const val = s[stat] as number | undefined;
+    if (!val || val <= 0) continue;
+    const parts = key.split('|');
+    const abbr = parts[0] ?? '';
+    const numStr = parts[1] ?? '';
+    const pos = parts[2] ?? '';
+    const db = abbr ? ROSTER_DB_2026[abbr] : null;
+    const player = db?.players.find(p => String(p.num) === numStr && p.pos === pos);
+    if (!player) continue;
+    out.push({ name: player.name, abbr, pos, value: val });
+  }
+  return out.sort((a, b) => b.value - a.value).slice(0, n);
 }
 
 /** Sort by Win% → division W% → conference W% → point differential.

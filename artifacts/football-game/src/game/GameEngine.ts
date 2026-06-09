@@ -135,6 +135,9 @@ import {
   type LeaderRow,
   type DraftPickObligation,
   advanceToNewSeason,
+  computeWinProbability,
+  getQBTierLabel,
+  getLeagueLeaders,
 } from "./franchise";
 import { ERAS, getEra, eraTeamLabel, type EraId } from "./eras";
 import { loadSlots, saveSlot, deleteSlot, getDeviceId, type SaveSlotInfo } from "./saveSlots";
@@ -18791,37 +18794,85 @@ private finishPlayoffGame(winner: NFLTeam) {
     ctx.fillStyle = "#d4af37";
     ctx.font = "bold 18px sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText(`STANDINGS — ${franchisePhaseLabel(fr.week)}`, CW / 2, 28);
+    ctx.fillText(`STANDINGS — ${franchisePhaseLabel(fr.week)}`, CW / 2, 22);
     const all = computeStandings(fr);
-    const colW = (CW - 40) / 4, colH = (CH - 60) / 2;
+    const colW = (CW - 32) / 4, colH = (CH - 52) / 2;
     const divNames = ['AFC East','AFC North','AFC South','AFC West',
                       'NFC East','NFC North','NFC South','NFC West'];
     for (let d = 0; d < 8; d++) {
       const col = d % 4, row = Math.floor(d / 4);
-      const x = 20 + col * colW, y = 50 + row * colH;
-      ctx.fillStyle = "#16243a";
-      ctx.fillRect(x, y, colW - 6, colH - 6);
+      const x = 16 + col * colW, y = 34 + row * colH;
+      // Panel bg
+      ctx.fillStyle = "#0f1d30";
+      ctx.fillRect(x, y, colW - 5, colH - 4);
+      ctx.strokeStyle = "rgba(212,175,55,0.25)";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x + 0.5, y + 0.5, colW - 6, colH - 5);
+      // Div header
       ctx.fillStyle = "#d4af37";
-      ctx.font = "bold 12px sans-serif";
+      ctx.font = "bold 10px sans-serif";
       ctx.textAlign = "left";
-      ctx.fillText(divNames[d]!, x + 8, y + 16);
-      const teams = sortByStandings(all.filter(s =>
-        Math.floor(s.teamIdx / 4) === d));
-      ctx.font = "11px monospace";
+      ctx.fillText(divNames[d]!, x + 5, y + 11);
+      // Column header
+      ctx.fillStyle = "rgba(200,200,220,0.55)";
+      ctx.font = "9px monospace";
+      const hx = x + 5;
+      ctx.fillText("TEAM   W-L    HOME   AWAY  STRK  L5", hx, y + 21);
+      // Team rows
+      const teams = sortByStandings(all.filter(s => Math.floor(s.teamIdx / 4) === d));
+      ctx.font = "10px monospace";
       for (let i = 0; i < teams.length; i++) {
         const s = teams[i]!;
         const t = TEAMS[s.teamIdx]!;
         const isUser = s.teamIdx === fr.userTeamIdx;
-        ctx.fillStyle = isUser ? "#ffd700" : "#fff";
-        const recStr = s.ties > 0 ? `${s.wins}-${s.losses}-${s.ties}` : `${s.wins}-${s.losses}`;
-        ctx.fillText(`${(t.abbr+'  ').slice(0,4)} ${recStr.padStart(6)}  PD ${(s.pf-s.pa>=0?'+':'')+(s.pf-s.pa)}`,
-          x + 8, y + 36 + i * 16);
+        if (isUser) {
+          ctx.fillStyle = "rgba(255,215,0,0.08)";
+          ctx.fillRect(x + 3, y + 25 + i * 18, colW - 12, 17);
+        }
+        ctx.fillStyle = isUser ? "#ffd700" : "#e8eaf6";
+        const rec   = `${s.wins}-${s.losses}`;
+        const home  = `${s.homeWins}-${s.homeLosses}`;
+        const away  = `${s.awayWins}-${s.awayLosses}`;
+        const streak = fr.teamStreaks?.[String(s.teamIdx)] ?? 0;
+        const strkStr = streak > 0 ? `W${streak}` : streak < 0 ? `L${Math.abs(streak)}` : `-`;
+        const strkCol = streak >= 3 ? "#7fff7f" : streak <= -3 ? "#ff8080" : isUser ? "#ffd700" : "#e8eaf6";
+        const l5Str = s.last5.length
+          ? s.last5.map(r => r === 1 ? 'W' : r === -1 ? 'L' : 'T').join('')
+          : '—';
+        ctx.fillStyle = isUser ? "#ffd700" : "#e8eaf6";
+        ctx.fillText(
+          `${(t.abbr+'   ').slice(0,4)} ${rec.padEnd(5)} ${home.padEnd(5)} ${away.padEnd(5)}`,
+          hx, y + 37 + i * 18,
+        );
+        // Streak (colored)
+        const baseStrX = hx + 148;
+        ctx.fillStyle = strkCol;
+        ctx.fillText(strkStr.padEnd(4), baseStrX, y + 37 + i * 18);
+        // L5
+        ctx.fillStyle = isUser ? "#ffd700" : "#aac8ff";
+        ctx.fillText(l5Str, baseStrX + 32, y + 37 + i * 18);
       }
     }
-    ctx.fillStyle = "rgba(255,255,255,0.6)";
-    ctx.font = "12px sans-serif";
+    // League leaders strip at bottom
+    const leaders = getLeagueLeaders(fr, 'passYds', 3);
+    if (leaders.length) {
+      const ly = CH - 18;
+      ctx.fillStyle = "rgba(0,0,0,0.5)";
+      ctx.fillRect(0, ly - 12, CW, 18);
+      ctx.fillStyle = "#d4af37";
+      ctx.font = "bold 9px sans-serif";
+      ctx.textAlign = "left";
+      ctx.fillText("PASS YDS:", 12, ly);
+      ctx.fillStyle = "#aac8ff";
+      ctx.font = "9px monospace";
+      leaders.forEach((l, i) => {
+        ctx.fillText(`${l.name.split(' ').pop()} ${l.value}`, 78 + i * 130, ly);
+      });
+    }
+    ctx.fillStyle = "rgba(255,255,255,0.4)";
+    ctx.font = "10px sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText("Click anywhere to return", CW / 2, CH - 8);
+    ctx.fillText("Click anywhere to return", CW / 2, CH - 1);
   }
   
 
@@ -18856,11 +18907,26 @@ private finishPlayoffGame(winner: NFLTeam) {
         const won = us > op, tied = us === op;
         ctx.fillStyle = won ? "#7fff7f" : tied ? "#ffd700" : "#ff7f7f";
         line += ` ${won ? 'W' : tied ? 'T' : 'L'} ${us}-${op}`;
+        ctx.fillText(line, x, y);
       } else {
-        ctx.fillStyle = m.week === fr.week ? "#ffd700" : "rgba(255,255,255,0.85)";
+        const isCurrent = m.week === fr.week;
+        ctx.fillStyle = isCurrent ? "#ffd700" : "rgba(255,255,255,0.85)";
         line += `  —`;
+        ctx.fillText(line, x, y);
+        // Win probability preview for upcoming game (Part 20)
+        if (isCurrent) {
+          const homeIdx2 = m.homeIdx, awayIdx2 = m.awayIdx;
+          const wp = computeWinProbability(homeIdx2, awayIdx2, fr);
+          const userWinPct = userHome ? wp.homeWinPct : wp.awayWinPct;
+          const spreadStr = userHome
+            ? (wp.spread >= 0 ? `-${wp.spread.toFixed(1)}` : `+${Math.abs(wp.spread).toFixed(1)}`)
+            : (wp.spread >= 0 ? `+${wp.spread.toFixed(1)}` : `-${Math.abs(wp.spread).toFixed(1)}`);
+          ctx.fillStyle = userWinPct >= 60 ? "#7fff7f" : userWinPct <= 40 ? "#ff8080" : "#ffd700";
+          ctx.font = "11px sans-serif";
+          ctx.fillText(`WIN ${userWinPct}%  SPR ${spreadStr}  O/U ${wp.overUnder}`, x, y + 13);
+          ctx.font = "13px monospace";
+        }
       }
-      ctx.fillText(line, x, y);
     }
     ctx.fillStyle = "rgba(255,255,255,0.6)";
     ctx.font = "12px sans-serif";
