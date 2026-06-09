@@ -5,7 +5,7 @@
 // auto-substitution, and AI coaching/play-call tendencies.
 //
 // Custom canon overrides honored (not real-world 2026 rosters):
-//   • NYG     QB1 Jaxson Dart, RB1 Cam Skattebo
+//   • NYG     QB1 Jason Dart, RB1 Cam Skattebo
 //   • TEN     QB1 Cam Ward, WRs Wan'Dale Robinson + Carnell Tate
 //   • LVR     QB1 Fernando Mendoza, QB2 Kirk Cousins
 //   • LAR     WR Davante Adams
@@ -872,9 +872,9 @@ export const ROSTER_DB_2026: Record<string, TeamRoster2026> = {
   // ════════════════════════ AFC NORTH ════════════════════════
   BAL: {
     abbr: 'BAL', team: 'Baltimore R',
-    coaching: { hc: 'Jesse Minter', off: 'Run Heavy', def: 'Blitz Heavy', fourthDownAggression: 80, tempo: 'Average', notes: 'Aggressive blitzing + Lamar-led RPO/zone read offense' },
+    coaching: { hc: 'Jesse Minter', off: 'Run Heavy', def: 'Blitz Heavy', fourthDownAggression: 80, tempo: 'Average', notes: 'Aggressive blitzing + Logan-led RPO/zone read offense' },
     players: [
-      { num: 8, name:'L. Jackson',     pos:'QB',  ovr:96, age: 31, experience_years: 9, arch:'Scrambler', draftPick:32, draftRound: 1, draftYear: 2018, draftTeam: 'BAL',      spd:96, acc:96, agi:96, str:84, awr:90, thp:92, tha:88, sta:94, inj:84, tend:['scramble_often','escape_pressure','rpo_run','off_platform'] },
+      { num: 8, name:'Logan Jones',    pos:'QB',  ovr:96, age: 31, experience_years: 9, arch:'Mobile Passer', draftPick:32, draftRound: 1, draftYear: 2018, draftTeam: 'BAL', spd:96, acc:96, agi:96, str:84, awr:90, thp:92, tha:88, sta:94, inj:84, tend:['scramble_often','escape_pressure','off_platform'] },
       { num: 5, name:'T. Huntley',     pos:'QB',  ovr:72, age: 26, experience_years: 4, arch:'Mobile Passer',  spd:88, awr:74, thp:78, tha:78, tend:['scramble_often'] },
       { num:33, name:'T. Hill',   pos:'RB',  ovr:76, age: 22, experience_years: 1, arch:'Power',          spd:80, acc:80, agi:80, str:84, cat:74, awr:80, sta:86, inj:84, tend:['break_tackles','patient_runner'] },
       { num:22, name:'D. Henry',       pos:'RB',  ovr:90, age: 29, experience_years: 7, arch:'Power',draftPick:45, draftRound: 2, draftYear: 2016, draftTeam: 'TEN',          spd:88, acc:84, str:96, cat:70, awr:84, sta:88, inj:88, tend:['break_tackles','home_run_hitter'] },
@@ -1325,7 +1325,7 @@ export const ROSTER_DB_2026: Record<string, TeamRoster2026> = {
     abbr: 'NYG', team: 'New York G',
     coaching: { hc: 'John Harbaugh', off: 'Vertical Attack', def: 'Hybrid', fourthDownAggression: 84, tempo: 'Fast', notes: 'Dart-led RPO + Skattebo power; aggressive on 4th down' },
     players: [
-      { num: 6, name:'J. Dart',        pos:'QB',  ovr:85, age: 29, experience_years: 7, arch:'Scrambler',      spd:92, agi:90, str:86, awr:81, thp:88, tha:80, sta:90, inj:88, skinTone:2, faceIdx:1, hairIdx:2, hairColor:'brown', tend:['scramble_often','rpo_run','aggressive_deep','escape_pressure'] },
+      { num: 6, name:'Jason Dart',     pos:'QB',  ovr:85, age: 29, experience_years: 7, arch:'Scrambler',      spd:92, agi:90, str:86, awr:81, thp:88, tha:80, sta:90, inj:88, skinTone:2, faceIdx:1, hairIdx:2, hairColor:'brown', tend:['scramble_often','rpo_run','aggressive_deep','escape_pressure'] },
       { num: 19, name:'J. Winston',        pos:'QB',  ovr:74, age: 25, experience_years: 3, arch:'Mobile Passer',  spd:80, awr:76, thp:84, tha:81 },
       { num:44, name:'C. Skattebo',    pos:'RB',  ovr:84, age: 27, experience_years: 5, arch:'Power',          spd:84, acc:86, str:94, cat:78, awr:80, sta:88, inj:84, skinTone:4, faceIdx:2, hairIdx:0, hairColor:'black', tend:['break_tackles','patient_runner'] },
       { num:26, name:'T. Tracy',       pos:'RB',  ovr:76, age: 24, experience_years: 2, arch:'Power',          spd:84, str:86, awr:76, tend:['break_tackles'] },

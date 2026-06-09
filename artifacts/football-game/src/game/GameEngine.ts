@@ -333,7 +333,7 @@ const DEF_STYLE_BY_ROLE: Record<string, PlayerStyle> = {
 const NAMES: Record<string, string[]> = {
   QB: [
     "J. Allen",
-    "L. Jackson",
+    "Logan Jones",
     "P. Mahomes",
     "D. Prescott",
     "J. Burrow",
@@ -7171,7 +7171,7 @@ private finishPlayoffGame(winner: NFLTeam) {
       cel_rakai: 'Rakai Dance', cel_backflip: 'Backflip Surf',
       cel_zombie: 'Zombieland', cel_spike: 'Generic', cel_generic: 'Generic',
     };
-    if (cname.includes("J. Dart"))           s.celebrationName = "Rakai Dance";
+    if (cname.includes("Jason Dart"))        s.celebrationName = "Rakai Dance";
     else if (cname.includes("C. Skattebo"))  s.celebrationName = "Backflip Surf";
     else if (_equipped && s.careerGameActive) s.celebrationName = (_celMap[_equipped] ?? 'Generic') as typeof s.celebrationName;
     else                                      s.celebrationName = "Generic";
@@ -17518,7 +17518,7 @@ private finishPlayoffGame(winner: NFLTeam) {
     ctx.globalAlpha = a;
 
     if (s.celebrationName === "Rakai Dance") {
-      // Jaxson Dart's "Rakai Dance" — figure rocking side-to-side, arms up
+      // Jason Dart's "Rakai Dance" — figure rocking side-to-side, arms up
       const sway = Math.sin(t * 8) * 14;
       ctx.translate(cx + sway, cy);
       // Body
