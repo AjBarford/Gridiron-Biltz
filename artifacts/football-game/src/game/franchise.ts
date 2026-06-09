@@ -68,6 +68,8 @@ export interface SeasonStat {
   // ── Extended (optional, populated where tracked) ──────────────────────
   passAtt?: number; passCmp?: number; rushAtt?: number; recTgt?: number;
   tfl?: number; pbu?: number; ff?: number;
+  xpMade?: number; xpAtt?: number; fgLong?: number;
+  fumbles?: number; fumLost?: number;
 }
 
 /** One season's stat line stored in history (includes which season + team). */
@@ -113,7 +115,10 @@ export type AwardName =
   | 'Defensive Player of the Year'
   | 'Offensive Rookie of the Year'
   | 'Defensive Rookie of the Year'
-  | 'Big Game MVP';
+  | 'Big Game MVP'
+  | 'Offensive Rookie of the Year'
+  | 'Defensive Rookie of the Year'
+  | 'Coach of the Year';
 
 /** A single seasonal award — stored in fr.awards[] and surfaced on player cards. */
 export interface AwardEntry {
@@ -263,6 +268,8 @@ export interface FranchiseState {
   awards?: AwardEntry[];
   /** Per-team morale (0-100). Affects sim output by up to ±2 pts. Default 70. */
   teamMorale?: Record<string, number>;
+  /** Win/loss streak per team. Key = teamIdx as string. +N = win streak, -N = loss streak. */
+  teamStreaks?: Record<string, number>;
   /** Per-team chemistry (0-100). Affects depth/bench performance. Default 70. */
   teamChemistry?: Record<string, number>;
   /** Draft picks owed in pending/future trades. */
@@ -658,6 +665,11 @@ export function creditOffense(
     else if (qbArch === 'Mobile Passer') rawQBRush += rnd(4, 12);
     const qbRushYds = Math.round(rawQBRush * gs * ratingMult(qb.ovr));
     const qbRushTD  = qbRushYds > 45 && Math.random() < 0.22 ? 1 : 0;
+    // Completion % and attempts derived from accuracy rating
+    const cmpPct = Math.min(0.74, Math.max(0.52, 0.58 + Math.max(0, tha - 65) * 0.0048));
+    const ypa    = Math.max(5.5, 6.5 + Math.max(0, tha - 65) * 0.025);
+    const pgAtt  = Math.max(15, Math.round(rawPass / ypa));
+    const pgCmp  = Math.round(pgAtt * cmpPct);
     addStat(fr, abbr, qb, {
       games: 1,
       passYds: capAdd(getCurrentStat(fr, abbr, qb).passYds, Math.round(rawPass), PG_CAP.passYds, SEASON_CAP.passYds),
@@ -665,6 +677,8 @@ export function creditOffense(
       passInt: capAdd(getCurrentStat(fr, abbr, qb).passInt, rawInt,              PG_CAP.passInt, SEASON_CAP.passInt),
       rushYds: capAdd(getCurrentStat(fr, abbr, qb).rushYds, qbRushYds,           70,             900),
       rushTD:  capAdd(getCurrentStat(fr, abbr, qb).rushTD,  qbRushTD,            1,              12),
+      passAtt: capAdd(getCurrentStat(fr, abbr, qb).passAtt ?? 0, pgAtt,  48, 650),
+      passCmp: capAdd(getCurrentStat(fr, abbr, qb).passCmp ?? 0, pgCmp,  34, 460),
     });
   }
 
@@ -683,12 +697,15 @@ export function creditOffense(
     const recMult = rbArch === 'Receiving' ? 1.35 : rbArch === 'Elusive' ? 1.10 : 0.90;
     const rawRBRecYds = Math.max(0, basePass * 0.08 * ratingMult(rbCat) * gs * recMult);
     const rawRBRec    = Math.max(0, Math.round(rawRBRecYds / 10) + ri(-1, 2));
+    const ypc     = Math.max(3.0, 3.8 + rnd(-0.5, 1.2));
+    const pgRushA = Math.max(8, Math.round(rawRush / ypc));
     addStat(fr, abbr, rb, {
       games: 1,
       rushYds: capAdd(getCurrentStat(fr, abbr, rb).rushYds, Math.round(rawRush),    PG_CAP.rushYds, SEASON_CAP.rushYds),
       rushTD:  capAdd(getCurrentStat(fr, abbr, rb).rushTD,  rushTDBudg,             PG_CAP.rushTD,  SEASON_CAP.rushTD),
       rec:     capAdd(getCurrentStat(fr, abbr, rb).rec,     Math.max(0, rawRBRec),  6,              80),
       recYds:  capAdd(getCurrentStat(fr, abbr, rb).recYds,  Math.round(rawRBRecYds), 60,            700),
+      rushAtt: capAdd(getCurrentStat(fr, abbr, rb).rushAtt ?? 0, pgRushA, 30, 400),
     });
   }
 
@@ -707,11 +724,13 @@ export function creditOffense(
     const spdYAC      = 1.00 + Math.max(0, wrSpd - 80) * 0.004;
     const rawRecYds = Math.max(6, basePass * wrSplits[i]! * rm * gs * routeFactor * catchFactor * spdYAC);
     const rawRec    = Math.max(0, Math.round(rawRecYds / 14) + ri(-1, 2));
+    const wrTgt = rawRec + ri(0, 4);
     addStat(fr, abbr, wr, {
       games: 1,
       rec:    capAdd(getCurrentStat(fr, abbr, wr).rec,    rawRec,                PG_CAP.rec,    400),
       recYds: capAdd(getCurrentStat(fr, abbr, wr).recYds, Math.round(rawRecYds), PG_CAP.recYds, SEASON_CAP.recYds),
       recTD:  capAdd(getCurrentStat(fr, abbr, wr).recTD,  wrTDBySlot[i] ?? 0,   PG_CAP.recTD,  SEASON_CAP.recTD),
+      recTgt: capAdd(getCurrentStat(fr, abbr, wr).recTgt ?? 0, wrTgt, 16, 180),
     });
   }
 
@@ -731,6 +750,7 @@ export function creditOffense(
       rec:    capAdd(getCurrentStat(fr, abbr, te).rec,    rawRec,                PG_CAP.rec,    220),
       recYds: capAdd(getCurrentStat(fr, abbr, te).recYds, Math.round(rawRecYds), PG_CAP.recYds, 1600),
       recTD:  capAdd(getCurrentStat(fr, abbr, te).recTD,  teTDBudg,             PG_CAP.recTD,  14),
+      recTgt: capAdd(getCurrentStat(fr, abbr, te).recTgt ?? 0, rawRec + ri(0, 3), 12, 140),
     });
   }
 }
@@ -782,10 +802,12 @@ export function creditDefense(
     const psrBoost = 0.80 + Math.max(0, psr - 60) * 0.005;  // 60→0.80, 90→0.95
     const sackBase = ri(0, 1) + (Math.random() < 0.40 * defMult * passRushBonus * rm * psrBoost ? 1 : 0);
     const tfl      = Math.random() < 0.30 * defMult * rm * psrBoost ? 1 : 0;
+    const ffRoll = Math.random() < 0.12 * defMult * rm * psrBoost ? 1 : 0;
     addStat(fr, abbr, p, {
       games: 1,
       sacks: capAdd(getCurrentStat(fr, abbr, p).sacks,      Math.round(sackBase), 4, 28),
       tfl:   capAdd(getCurrentStat(fr, abbr, p).tfl ?? 0,   tfl,                  4, 28),
+      ff:    capAdd(getCurrentStat(fr, abbr, p).ff  ?? 0,   ffRoll,               2, 14),
     });
   }
 
@@ -877,6 +899,9 @@ export function creditKicking(
     games: 1,
     fgMade: capAdd(getCurrentStat(fr, abbr, kicker).fgMade, fgMade, 7, 55),
     fgAtt:  capAdd(getCurrentStat(fr, abbr, kicker).fgAtt,  fgAtt,  8, 60),
+    xpMade: capAdd(getCurrentStat(fr, abbr, kicker).xpMade ?? 0, xpMade, 8, 55),
+    xpAtt:  capAdd(getCurrentStat(fr, abbr, kicker).xpAtt  ?? 0, xpAtt,  8, 56),
+    fgLong: Math.max(getCurrentStat(fr, abbr, kicker).fgLong ?? 0, fgMade > 0 ? ri(35, 55) : 0),
   });
 
   // Optional: Credit punter if you have one in roster
@@ -1180,6 +1205,49 @@ export function awardSeasonAwards(fr: FranchiseState): AwardEntry[] {
     }
   }
 
+  // ── Offensive Rookie of the Year (low-OVR skill players with high production) ─
+  // Proxy for "rookie": OVR ≤ 82 in the base roster (young/developing players).
+  const rookieOffCands = leaderRows(fr)
+    .filter(r => ['QB','RB','WR','TE'].includes(r.pos))
+    .map(r => {
+      const db  = ROSTER_DB_2026[r.abbr];
+      const p   = db?.players.find(pp => pp.num === r.num && pp.pos === r.pos);
+      const ovr = p?.ovr ?? 99;
+      if (ovr > 83) return { ...r, value: -1 };
+      const s = r.stat;
+      let v = 0;
+      if (r.pos === 'QB')      v = s.passYds * 0.04 + s.passTD * 8 - s.passInt * 4;
+      else if (r.pos === 'RB') v = s.rushYds * 0.07 + s.rushTD * 7;
+      else                     v = s.recYds * 0.06 + s.recTD * 7 + s.rec * 0.5;
+      return { ...r, value: Math.round(v) };
+    })
+    .filter(r => r.value > 0)
+    .sort((a, b) => b.value - a.value);
+  const rookieOff = rookieOffCands[0];
+  if (rookieOff && (!mvp || rookieOff.name !== mvp.name)) {
+    const line = rookieOff.pos === 'QB' ? fmtQB(rookieOff.stat) : fmtSkl(rookieOff.stat, rookieOff.pos);
+    add('Offensive Rookie of the Year', rookieOff, line);
+  }
+
+  // ── Defensive Rookie of the Year ──────────────────────────────────────────
+  const rookieDefCands = leaderRows(fr)
+    .filter(r => ['LE','RE','DT','MLB','OLB','CB','FS','SS'].includes(r.pos))
+    .map(r => {
+      const db  = ROSTER_DB_2026[r.abbr];
+      const p   = db?.players.find(pp => pp.num === r.num && pp.pos === r.pos);
+      const ovr = p?.ovr ?? 99;
+      if (ovr > 82) return { ...r, value: -1 };
+      const s = r.stat;
+      const v = (s.sacks ?? 0) * 6 + (s.ints ?? 0) * 7 + s.tackles * 0.35 + (s.tfl ?? 0) * 1.5;
+      return { ...r, value: Math.round(v) };
+    })
+    .filter(r => r.value > 0)
+    .sort((a, b) => b.value - a.value);
+  const rookieDef = rookieDefCands[0];
+  if (rookieDef) {
+    add('Defensive Rookie of the Year', rookieDef, fmtDef(rookieDef.stat));
+  }
+
   return awarded;
 }
 
@@ -1266,41 +1334,278 @@ export function updateSeasonRecords(fr: FranchiseState): void {
   }
 }
 
-/** Simulate a single game. Pure function (uses Math.random internally).
- *  Returns realistic scores in the 7-42 typical NFL range. */
-export function simGame(homeIdx: number, awayIdx: number, fr?: FranchiseState | null): { homeScore: number; awayScore: number } {
-  const homeAbbr = TEAMS[homeIdx]?.abbr;
-  const awayAbbr = TEAMS[awayIdx]?.abbr;
+// ── NFL 2K5-style Simulation Engine ─────────────────────────────────────────
+// Separate OFF/DEF composites, controlled variance, modifiers, random events.
+// ─────────────────────────────────────────────────────────────────────────────
 
-  const homeR = teamRating(homeIdx, fr) + 2.5; // home-field bump (~2.5 pts)
-  const awayR = teamRating(awayIdx, fr);
-  const diff = homeR - awayR;              // typically -25..+25
-  // Base expected points around 22 each, modulated by rating diff
-  const baseHome = 22 + diff * 0.45;
-  const baseAway = 22 - diff * 0.45;
+/** Dome stadiums — no weather penalty for home games. */
+const DOME_TEAMS = new Set([
+  'NOS', 'ATL', 'DAL', 'DET', 'HOU', 'IND', 'LVR', 'LAR', 'MIN', 'ARI', 'LAC', 'SF',
+]);
 
-  // ── Football IQ — QB Awareness drives game management quality ────────────
-  // High AWR → more consistent scoring, better late-game decisions, fewer 3-and-outs.
-  // Scale: AWR 50 → 0.93× scoring + more variance; AWR 99 → 1.06× + tighter variance.
-  const homeQBraw = homeAbbr ? getStarter(homeAbbr, 'QB', new Set()) : null;
-  const awayQBraw = awayAbbr ? getStarter(awayAbbr, 'QB', new Set()) : null;
-  const homeAWR   = (homeQBraw as any)?.awr ?? 72;
-  const awayAWR   = (awayQBraw as any)?.awr ?? 72;
-  const homeIQ    = 0.93 + Math.max(0, homeAWR - 50) * (0.13 / 49);
-  const awayIQ    = 0.93 + Math.max(0, awayAWR - 50) * (0.13 / 49);
-  // Variance inversely proportional to IQ — elite QBs are more clock-consistent
-  const homeVar   = 26 / Math.max(0.92, homeIQ);
-  const awayVar   = 26 / Math.max(0.92, awayIQ);
-  const homeScore = Math.max(0, Math.round(baseHome * homeIQ + (Math.random() - 0.5) * homeVar));
-  const awayScore = Math.max(0, Math.round(baseAway * awayIQ + (Math.random() - 0.5) * awayVar));
+/** Classic NFL rivalry pairs — generate extra variance (±8 pts) when matched. */
+const RIVALRY_PAIRS = new Set([
+  'NE|NYJ','NYJ|NE','NE|MIA','MIA|NE','NE|BUF','BUF|NE',
+  'BAL|PIT','PIT|BAL','CLE|PIT','PIT|CLE','CIN|BAL','BAL|CIN',
+  'KC|LVR','LVR|KC','KC|LAC','LAC|KC','LVR|LAC','LAC|LVR',
+  'PHI|DAL','DAL|PHI','NYG|DAL','DAL|NYG','PHI|NYG','NYG|PHI',
+  'GB|CHI','CHI|GB','GB|MIN','MIN|GB','CHI|MIN','MIN|CHI',
+  'SF|SEA','SEA|SF','LAR|SF','SF|LAR','SEA|LAR','LAR|SEA',
+]);
 
-  // ── Sim Injury Rolls ──────────────────────────────────────────────────────
-  // Each game, starters at contact positions have a small chance of injury.
-  // Risk = position base rate × (1 – durability modifier from inj rating).
-  // Three severity tiers:  minor = 1 wk · moderate = 2–5 wks · serious = 6–12 wks.
+function isRivalGame(homeAbbr: string, awayAbbr: string): boolean {
+  return RIVALRY_PAIRS.has(`${homeAbbr}|${awayAbbr}`);
+}
+
+/**
+ * Offensive composite rating.
+ * QB 28% + OL 20% + WR corps 18% + RB 16% + TE 10% + coaching IQ 8%.
+ * Weights sum to 1.0 → output stays in same 72–88 range as player ratings.
+ */
+export function teamOffRating(teamIdx: number, fr?: FranchiseState | null): number {
+  const team = TEAMS[teamIdx];
+  if (!team) return 72;
+  const db = ROSTER_DB_2026[team.abbr];
+  if (!db) return 72;
+  const roster = db.players.slice();
+  if (fr) for (const p of (fr.signings[team.abbr] ?? [])) roster.push(p);
+  const injKeys = new Set([
+    ...(fr?.injuries ?? []).map(i => i.playerKey),
+    ...(fr?.irSlots   ?? []).map(s => s.playerKey),
+  ]);
+  const avail = roster.filter(p => !injKeys.has(`${team.abbr}|${p.num}|${p.pos}`));
+  const grp = (pos: string[], n: number, fb = 72) => {
+    const ms = avail.filter(p => pos.includes(p.pos)).sort((a, b) => b.ovr - a.ovr).slice(0, n);
+    return ms.length ? ms.reduce((s, p) => s + p.ovr, 0) / ms.length : fb;
+  };
+  const c = db.coaching;
+  return (
+    grp(['QB'], 1) * 0.28 +
+    grp(['LT','LG','C','RG','RT'], 5) * 0.20 +
+    grp(['WR'], 3) * 0.18 +
+    grp(['RB'], 1) * 0.16 +
+    grp(['TE'], 1) * 0.10 +
+    (c.gameAdjustment ?? 75) * 0.08
+  );
+}
+
+/**
+ * Defensive composite rating.
+ * CB 22% + DL 22% + LB 20% + S 16% + HC aggressiveness 12% + scheme 8%.
+ * Weights sum to 1.0.
+ */
+export function teamDefRating(teamIdx: number, fr?: FranchiseState | null): number {
+  const team = TEAMS[teamIdx];
+  if (!team) return 72;
+  const db = ROSTER_DB_2026[team.abbr];
+  if (!db) return 72;
+  const roster = db.players.slice();
+  if (fr) for (const p of (fr.signings[team.abbr] ?? [])) roster.push(p);
+  const injKeys = new Set([
+    ...(fr?.injuries ?? []).map(i => i.playerKey),
+    ...(fr?.irSlots   ?? []).map(s => s.playerKey),
+  ]);
+  const avail = roster.filter(p => !injKeys.has(`${team.abbr}|${p.num}|${p.pos}`));
+  const grp = (pos: string[], n: number, fb = 72) => {
+    const ms = avail.filter(p => pos.includes(p.pos)).sort((a, b) => b.ovr - a.ovr).slice(0, n);
+    return ms.length ? ms.reduce((s, p) => s + p.ovr, 0) / ms.length : fb;
+  };
+  const c = db.coaching;
+  const schemePts = c.def === 'Blitz Heavy' ? 78 : (c.def === 'Zone Coverage' || c.def === 'Man Coverage') ? 76 : 74;
+  return (
+    grp(['CB'], 3) * 0.22 +
+    grp(['LE','RE','DT'], 4) * 0.22 +
+    grp(['MLB','OLB'], 3) * 0.20 +
+    grp(['FS','SS'], 2) * 0.16 +
+    (c.hcAggressiveness ?? 75) * 0.12 +
+    schemePts * 0.08
+  );
+}
+
+/**
+ * NFL 2K5-style variance system — controlled chaos.
+ *  5%  blowout: team goes off (+0 to +18 pts on top of base).
+ *  5%  collapse: catastrophic day (-0 to -14 pts on top of base).
+ * 12%  upset window: underdog fires up (+0 to +8 extra).
+ * 78%  normal: base ±5 pts noise.
+ */
+function rollVariance(_offR: number): number {
+  const base = (Math.random() - 0.5) * 10;
+  const roll = Math.random();
+  if (roll > 0.95) return base + Math.random() * 18;  // 5% blowout
+  if (roll < 0.05) return base - Math.random() * 14;  // 5% collapse
+  if (roll > 0.88) return base + Math.random() * 8;   // 12% upset
+  return base;
+}
+
+/** Current win/loss streak for a team. +N = win streak, -N = loss streak. */
+function getStreak(fr: FranchiseState | null | undefined, teamIdx: number): number {
+  if (!fr) return 0;
+  return fr.teamStreaks?.[String(teamIdx)] ?? 0;
+}
+
+/** Update team streak records after a completed matchup. */
+function updateStreaks(fr: FranchiseState, homeIdx: number, awayIdx: number, homeScore: number, awayScore: number): void {
+  if (!fr.teamStreaks) fr.teamStreaks = {};
+  const homeWon = homeScore > awayScore;
+  const hk = String(homeIdx), ak = String(awayIdx);
+  const hc = fr.teamStreaks[hk] ?? 0, ac = fr.teamStreaks[ak] ?? 0;
+  fr.teamStreaks[hk] = homeWon ? (hc >= 0 ? hc + 1 : 1) : (hc <= 0 ? hc - 1 : -1);
+  fr.teamStreaks[ak] = !homeWon ? (ac >= 0 ? ac + 1 : 1) : (ac <= 0 ? ac - 1 : -1);
+}
+
+/**
+ * Simulate a single game — NFL 2K5-style upgraded engine.
+ *
+ * Architecture:
+ *  1. Split OFF/DEF composite ratings (offense vs opposing defense matchup).
+ *  2. QB AWR IQ modifier (smarter QBs = more consistent scoring).
+ *  3. Eight sim modifiers: HFA 3.5 pts · rivalry ±8 variance · hot/cold streak
+ *     ±4% · weather (rain/snow/wind) · dome bypass · playoff defense +5% ·
+ *     Super Bowl +8% · underdog 7+ pts +5% upset bonus.
+ *  4. NFL 2K5 variance: 5% blowout · 5% collapse · 12% upset window.
+ *  5. Random events: overtime · ejection · flag storm · walk-off FG · historic.
+ *  6. Full sim injury rolls (preserved from v1).
+ *  7. Validation: no negatives, no ties.
+ */
+export function simGame(
+  homeIdx: number,
+  awayIdx: number,
+  fr?: FranchiseState | null,
+): { homeScore: number; awayScore: number } {
+  const homeAbbr = TEAMS[homeIdx]?.abbr ?? '';
+  const awayAbbr = TEAMS[awayIdx]?.abbr ?? '';
+
+  // ── 1. Split OFF / DEF composites ─────────────────────────────────────
+  const homeOff = teamOffRating(homeIdx, fr);
+  const homeDef = teamDefRating(homeIdx, fr);
+  const awayOff = teamOffRating(awayIdx, fr);
+  const awayDef = teamDefRating(awayIdx, fr);
+
+  // ── 2. QB game-management IQ (AWR attribute) ──────────────────────────
+  const injSet = new Set<string>();
+  const homeQB = homeAbbr ? getStarter(homeAbbr, 'QB', injSet) : null;
+  const awayQB = awayAbbr ? getStarter(awayAbbr, 'QB', injSet) : null;
+  const homeAWR = (homeQB as any)?.awr ?? 72;
+  const awayAWR = (awayQB as any)?.awr ?? 72;
+  const homeIQ  = 0.93 + Math.max(0, homeAWR - 50) * (0.13 / 49);
+  const awayIQ  = 0.93 + Math.max(0, awayAWR - 50) * (0.13 / 49);
+
+  // ── 3. Base expected scores (OFF vs opposing DEF) ─────────────────────
+  const HFA = 3.5;
+  const baseHome = (homeOff - awayDef) * 0.45 + 18 + HFA;
+  const baseAway = (awayOff - homeDef) * 0.45 + 18;
+
+  // ── Sim modifiers ─────────────────────────────────────────────────────
+  // Hot / cold streak (±4% scoring confidence)
+  const homeStreak = getStreak(fr, homeIdx);
+  const awayStreak = getStreak(fr, awayIdx);
+  const homeStreakMod = homeStreak >= 3 ? 1.04 : homeStreak <= -3 ? 0.96 : 1.0;
+  const awayStreakMod = awayStreak >= 3 ? 1.04 : awayStreak <= -3 ? 0.96 : 1.0;
+
+  // Weather — dome teams are shielded
+  const homeIsDome = DOME_TEAMS.has(homeAbbr);
+  let homePassW = 1.0, awayPassW = 1.0;
+  let homeRushW = 1.0, awayRushW = 1.0;
+  let weatherTag = '';
+  if (!homeIsDome) {
+    const wr = Math.random();
+    if (wr < 0.10)      { homePassW = awayPassW = 0.88; homeRushW = awayRushW = 1.06; weatherTag = '🌧️'; }  // rain  −12% pass, +6% run
+    else if (wr < 0.18) { homePassW = awayPassW = 0.84; homeRushW = awayRushW = 1.06; weatherTag = '❄️'; }  // snow  −16% pass, +6% run
+    else if (wr < 0.24) { homePassW = awayPassW = 0.80; weatherTag = '💨'; }                                   // wind  −20% pass/kick
+  }
+
+  // Playoffs: defenses tighten → scoring ~4% lower
+  const isPlayoff = fr ? fr.week >= 18 : false;
+  const isSB      = fr ? fr.week === 21 : false;
+  const playoffMod = isPlayoff ? 0.96 : 1.0;
+  const sbMod      = isSB     ? 1.08 : 1.0;  // both teams elevated +8%
+
+  // Rivalry: extra ±8 pts variance
+  const rivalry = isRivalGame(homeAbbr, awayAbbr);
+
+  // Underdog (7+ pt disadvantage): +5% upset bonus variance
+  const ratingGap   = baseHome - baseAway;
+  const homeUnderdogBonus = ratingGap <= -7 && Math.random() < 0.05 ? Math.random() * 10 : 0;
+  const awayUnderdogBonus = ratingGap >=  7 && Math.random() < 0.05 ? Math.random() * 10 : 0;
+
+  // ── 4. NFL 2K5 variance system ────────────────────────────────────────
+  let hVar = rollVariance(homeOff) * homeRushW;
+  let aVar = rollVariance(awayOff) * awayRushW;
+  if (rivalry) { hVar += (Math.random() - 0.5) * 16; aVar += (Math.random() - 0.5) * 16; }
+  hVar += homeUnderdogBonus;
+  aVar += awayUnderdogBonus;
+
+  // ── Final raw scores ───────────────────────────────────────────────────
+  let homeScore = Math.max(0, Math.round(
+    baseHome * homeIQ * homeStreakMod * homePassW * playoffMod * sbMod + hVar,
+  ));
+  let awayScore = Math.max(0, Math.round(
+    baseAway * awayIQ * awayStreakMod * awayPassW * playoffMod * sbMod + aVar,
+  ));
+
+  // ── 5. Random events ──────────────────────────────────────────────────
+  if (fr) {
+    // Overtime — ~11% of close contests
+    if (homeScore === awayScore || (Math.abs(homeScore - awayScore) <= 3 && Math.random() < 0.28)) {
+      if (homeScore === awayScore) {
+        // True tie → OT winner scores
+        const otHome = Math.random() < 0.52;
+        const otPts  = Math.random() < 0.60 ? 3 : 6;
+        if (otHome) homeScore += otPts; else awayScore += otPts;
+        const winN = TEAMS[otHome ? homeIdx : awayIdx]?.abbr ?? '';
+        pushFeed(fr, `⏱️ OT — ${winN} wins ${homeScore}-${awayScore}`);
+      }
+    }
+
+    // Ejection / 1-game suspension (0.8%)
+    if (Math.random() < 0.008) {
+      const ejAbbr = Math.random() < 0.5 ? homeAbbr : awayAbbr;
+      const ejDb   = ROSTER_DB_2026[ejAbbr];
+      if (ejDb) {
+        const cands = ejDb.players.filter(p =>
+          (['LE','RE','DT','OLB','MLB','CB'] as string[]).includes(p.pos));
+        const ejP = cands.length ? cands[Math.floor(Math.random() * cands.length)] : null;
+        if (ejP) {
+          const ejKey = `${ejAbbr}|${ejP.num}|${ejP.pos}`;
+          if (!fr.injuries) fr.injuries = [];
+          if (!fr.injuries.some(i => i.playerKey === ejKey)) {
+            fr.injuries.push({ playerKey: ejKey, weeksOut: 1, severity: 'minor' });
+            pushFeed(fr, `🟥 EJECTED: ${ejP.name} (${ejP.pos}, ${ejAbbr}) — 1-game suspension`);
+          }
+        }
+      }
+    }
+
+    // Flag storm (8%) — narrative only
+    if (Math.random() < 0.08) {
+      pushFeed(fr, `🚩 FLAG STORM — ${homeAbbr} vs ${awayAbbr}: 18+ penalties called`);
+    }
+
+    // Walk-off FG (6% chance on a 3-pt finish)
+    if (Math.abs(homeScore - awayScore) === 3 && Math.random() < 0.06) {
+      const wN = homeScore > awayScore ? homeAbbr : awayAbbr;
+      pushFeed(fr, `🎯 WALK-OFF FG — ${wN} kicks the winner as time expires!`);
+    }
+
+    // Historic performance (0.5%)
+    if (Math.random() < 0.005) {
+      const hN = Math.random() < 0.5 ? homeAbbr : awayAbbr;
+      pushFeed(fr, `📜 HISTORIC PERFORMANCE by ${hN} — record-setting game`);
+    }
+
+    // Weather notice (if significant)
+    if (weatherTag) {
+      // Only push occasionally (20%) to avoid feed spam
+      if (Math.random() < 0.20) {
+        pushFeed(fr, `${weatherTag} WEATHER — ${homeAbbr} vs ${awayAbbr} affected by conditions`);
+      }
+    }
+  }
+
+  // ── 6. Injury rolls (fully preserved from v1) ─────────────────────────
   if (fr) {
     if (!fr.injuries) fr.injuries = [];
-    // Per-position base injury chance per game (NFL-ish career rates scaled down)
     const POS_RISK: Partial<Record<Position, number>> = {
       QB: 0.016, RB: 0.048, WR: 0.026, TE: 0.022,
       LT: 0.019, LG: 0.017, C: 0.016, RG: 0.017, RT: 0.019,
@@ -1314,30 +1619,29 @@ export function simGame(homeIdx: number, awayIdx: number, fr?: FranchiseState | 
         const starter = getStarter(abbr, pos, injuredKeys);
         if (!starter) continue;
         const baseRisk = POS_RISK[pos] ?? 0.020;
-        // Higher inj rating = more durable; 99 = 40% risk reduction, 50 = +25% risk
-        const injR = starter.inj ?? 70;
-        const durabilityMult = Math.max(0.55, 1.30 - injR / 90);
-        if (Math.random() >= baseRisk * durabilityMult) continue;
-        const playerKey = `${abbr}|${starter.num}|${starter.pos}`;
-        if (injuredKeys.has(playerKey)) continue;
+        const injR = (starter as any).inj ?? 70;
+        const durMult = Math.max(0.55, 1.30 - injR / 90);
+        if (Math.random() >= baseRisk * durMult) continue;
+        const pk = `${abbr}|${starter.num}|${starter.pos}`;
+        if (injuredKeys.has(pk)) continue;
         const roll = Math.random();
         const severity: 'minor' | 'major' = roll < 0.62 ? 'minor' : 'major';
-        const weeksOut = roll < 0.62
-          ? 1
-          : roll < 0.90
-            ? 2 + Math.floor(Math.random() * 4)   // 2–5 weeks (moderate)
-            : 6 + Math.floor(Math.random() * 7);  // 6–12 weeks (serious)
-        fr.injuries!.push({ playerKey, weeksOut, severity });
-        injuredKeys.add(playerKey);
+        const weeksOut = roll < 0.62 ? 1 : roll < 0.90 ? 2 + Math.floor(Math.random() * 4) : 6 + Math.floor(Math.random() * 7);
+        fr.injuries!.push({ playerKey: pk, weeksOut, severity });
+        injuredKeys.add(pk);
       }
     };
     if (homeAbbr) checkTeam(homeAbbr);
     if (awayAbbr) checkTeam(awayAbbr);
   }
 
-  // Avoid ties most of the time — bump the higher-rated team by a FG
+  // ── 7. Validation ─────────────────────────────────────────────────────
+  homeScore = Math.max(0, homeScore);
+  awayScore = Math.max(0, awayScore);
+
+  // Avoid ties (prefer rating-favorite wins by FG)
   if (homeScore === awayScore && Math.random() < 0.85) {
-    return diff >= 0
+    return (homeOff - awayOff) >= 0
       ? { homeScore: homeScore + 3, awayScore }
       : { homeScore, awayScore: awayScore + 3 };
   }
@@ -1366,6 +1670,7 @@ export function simWeek(
     m.awayScore = awayScore;
     m.played = true;
     creditGameStats(fr, m);
+    updateStreaks(fr, m.homeIdx, m.awayIdx, homeScore, awayScore);
     played.push(m);
   }
   return played;
@@ -1390,6 +1695,7 @@ export function recordUserResult(
   m.played = true;
   // User-played games count toward MVP race + league leaders too.
   creditGameStats(fr, m);
+  updateStreaks(fr, m.homeIdx, m.awayIdx, m.homeScore!, m.awayScore!);
   return m;
 }
 
@@ -1602,6 +1908,7 @@ export function simPlayoffWeek(fr: FranchiseState, week: number, skipUserTeamIdx
     }
     m.homeScore = homeScore; m.awayScore = awayScore; m.played = true;
     creditGameStats(fr, m);
+    updateStreaks(fr, m.homeIdx, m.awayIdx, homeScore, awayScore);
     played.push(m);
   }
   return played;
