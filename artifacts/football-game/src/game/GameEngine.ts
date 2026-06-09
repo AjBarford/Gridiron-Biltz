@@ -27046,7 +27046,16 @@ private finishPlayoffGame(winner: NFLTeam) {
   //
   /** Convert CareerSaveSlot.appearance (AppearanceData) to StaffAppearance for drawPlayerPortrait. */
   private _careerAppearanceToStaff(career: import('./career').CareerSaveSlot): import('./staffProfile').StaffAppearance {
-    const a = career.appearance ?? defaultAppearance(career.position, career.playerName);
+    // Load stored appearance; auto-migrate WR saves that still have the old defaults
+    // (style 2 Low Fade / tone 4 / facialHair 1 Stubble) to the V2 Nathan Brooks look.
+    let a = career.appearance ?? defaultAppearance(career.position, career.playerName);
+    if (career.position === 'WR' && a.hair.style === 2 && a.skin.tone === 4 && a.facialHair.style === 1) {
+      a = { ...a,
+        hair:       { ...a.hair,       style: 17 },
+        skin:       { ...a.skin,       tone: 2 },
+        facialHair: { ...a.facialHair, style: 2 },
+      };
+    }
     // career HAIR_STYLES index → portrait hairIdx (staffPortrait.ts HSN_r order)
     const HAIR_MAP: readonly number[] = [
       5,  // 0 Buzz Cut      → Buzz
