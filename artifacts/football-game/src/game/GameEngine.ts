@@ -727,6 +727,8 @@ export class GameEngine {
   private _ftWanting: number[]  = [];   // indices into target roster
   private _ftResult: 'accepted' | 'rejected' | null = null;
   private _ftResultTimer: number = 0;
+  // Penalty cinematic timer (counts up; advances to penalty choice after 2.5s)
+  private _penaltyAnimTimer: number = 0;
   // Box Scores sub-state
   private _bsWeek: number = 1;
   private _bsDetail: Matchup | null = null;
@@ -974,6 +976,8 @@ export class GameEngine {
             "customization_saves",
             "customization_roster_select",
             "settings_menu",
+            "penalty",
+            "penalty_anim",
             "practice_setup",
             "practice_eval",
             "minigames_menu",
@@ -1206,6 +1210,8 @@ export class GameEngine {
           "career_fa",
           "career_roster_view",
           "career_depth_chart",
+          "penalty",
+          "penalty_anim",
         ].includes(ph)
       ) {
         this.togglePause();
@@ -1427,6 +1433,7 @@ export class GameEngine {
     if (ph === "franchise_gameplan")    { this.checkGameplanClick(x, y); return; }
     if (ph === "franchise_roster")      { this.checkFranchiseRosterViewClick(x, y); return; }
     if (ph === "franchise_boxscores")   { this.checkFranchiseBoxScoresClick(x, y); return; }
+    if (ph === "penalty")               { this.checkPenaltyChoiceClick(x, y); return; }
     if (ph === "franchise_depthchart")  { this.checkFranchiseDepthChartClick(x, y); return; }
     if (ph === "franchise_coaching_carousel") { this.checkFranchiseCoachingCarouselClick(x, y); return; }
     if (ph === "franchise_trade")       { this.checkFranchiseTradeClick(x, y); return; }
@@ -2104,6 +2111,7 @@ export class GameEngine {
         quarterLength: 5,
         playStyle: 'full',
         autoSnap: false,
+        penaltiesEnabled: true,
       },
       homeJersey: "Home",
       awayJersey: "Away",
@@ -2136,6 +2144,7 @@ export class GameEngine {
       kickMeterAccuracy: 50,
       kickMeterPower: 0,
       penaltyFlag: false,
+      pendingPenalty: null,
       hotRoutes: new Map(),
       preSnapAdjustments: new Map(),
       lineOfScrimmage: 480,   // default mid-field; overwritten by setupPlay()
@@ -3065,6 +3074,18 @@ export class GameEngine {
         break;
       case "kick_meter":
         this.doKickMeter(dt);
+        break;
+      case "penalty_anim":
+        this._penaltyAnimTimer += dt;
+        if (this._penaltyAnimTimer >= 2.5) {
+          // Transition: if user gets a choice show the choice screen; else auto-apply
+          const pp = this.state.pendingPenalty;
+          if (pp?.userGetsChoice) {
+            this.state.phase = 'penalty';
+          } else {
+            this._applyPenaltyEffect(true); // auto-accept on behalf of CPU
+          }
+        }
         break;
       case "pause":
       case "game_over":
@@ -4340,9 +4361,9 @@ private finishPlayoffGame(winner: NFLTeam) {
       ctx.arc(act ? ppx + ppw - 9 : ppx + 9, ppy + 9, 7, 0, Math.PI * 2); ctx.fill();
     }
 
-    // ── Left column: Auto Snap toggle (y=480..512) ──
+    // ── Left column: Auto Snap toggle (y=440..472) ──
     {
-      const ty = 480, tw = PW, act = s.sliders.autoSnap ?? false;
+      const ty = 440, tw = PW, act = s.sliders.autoSnap ?? false;
       ctx.fillStyle = act ? "rgba(80,160,255,0.18)" : "rgba(255,255,255,0.06)";
       ctx.beginPath(); ctx.roundRect(LX, ty, tw, 32, 6); ctx.fill();
       ctx.strokeStyle = act ? "rgba(80,160,255,0.50)" : "rgba(255,255,255,0.10)";
@@ -4353,6 +4374,24 @@ private finishPlayoffGame(winner: NFLTeam) {
       ctx.fillText("Ball snaps automatically \u00b7 no manual hike needed", LX + 10, ty + 26);
       const ppw = 38, pph = 18, ppy = ty + 7, ppx = LX + tw - 48;
       ctx.fillStyle = act ? "#3080ff" : "rgba(255,255,255,0.15)"; ctx.beginPath();
+      ctx.roundRect(ppx, ppy, ppw, pph, 9); ctx.fill();
+      ctx.fillStyle = "#fff"; ctx.beginPath();
+      ctx.arc(act ? ppx + ppw - 9 : ppx + 9, ppy + 9, 7, 0, Math.PI * 2); ctx.fill();
+    }
+
+    // ── Left column: Penalties toggle (y=480..512) ──
+    {
+      const ty = 480, tw = PW, act = s.sliders.penaltiesEnabled ?? true;
+      ctx.fillStyle = act ? "rgba(255,190,0,0.15)" : "rgba(255,255,255,0.06)";
+      ctx.beginPath(); ctx.roundRect(LX, ty, tw, 32, 6); ctx.fill();
+      ctx.strokeStyle = act ? "rgba(255,190,0,0.55)" : "rgba(255,255,255,0.10)";
+      ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = "rgba(255,255,255,0.80)"; ctx.font = 'bold 11px Arial'; ctx.textAlign = "left";
+      ctx.fillText("🟡  Penalties", LX + 10, ty + 14);
+      ctx.font = "10px Arial"; ctx.fillStyle = "rgba(255,255,255,0.40)";
+      ctx.fillText(act ? "Flag calls · referee cinematic · accept/decline" : "No flags \u00b7 game flows continuously", LX + 10, ty + 26);
+      const ppw = 38, pph = 18, ppy = ty + 7, ppx = LX + tw - 48;
+      ctx.fillStyle = act ? "#c89000" : "rgba(255,255,255,0.15)"; ctx.beginPath();
       ctx.roundRect(ppx, ppy, ppw, pph, 9); ctx.fill();
       ctx.fillStyle = "#fff"; ctx.beginPath();
       ctx.arc(act ? ppx + ppw - 9 : ppx + 9, ppy + 9, 7, 0, Math.PI * 2); ctx.fill();
@@ -4455,9 +4494,14 @@ private finishPlayoffGame(winner: NFLTeam) {
       }
       return;
     }
-    // Auto Snap toggle (left, y=480..512)
-    if (my > 480 && my < 512 && mx >= LX && mx <= LX + PW) {
+    // Auto Snap toggle (left, y=440..472)
+    if (my > 440 && my < 472 && mx >= LX && mx <= LX + PW) {
       s.sliders.autoSnap = !s.sliders.autoSnap;
+      return;
+    }
+    // Penalties toggle (left, y=480..512)
+    if (my > 480 && my < 512 && mx >= LX && mx <= LX + PW) {
+      s.sliders.penaltiesEnabled = !(s.sliders.penaltiesEnabled ?? true);
       return;
     }
   }
@@ -5334,34 +5378,463 @@ private finishPlayoffGame(winner: NFLTeam) {
 
   private triggerDelayOfGamePenalty() {
     const s = this.state;
-    s.delayOfGameFlag = true; 
-    s.penaltyFlag = true; 
-    this.throwFlagFromNearestRef(); 
-    AudioManager.play("referee_whistle"); 
-    AudioManager.play("ref_penalty_call"); 
-    this.showCommentary("🟡 DELAY OF GAME — 5 yard penalty"); 
-    s.distance += 5; 
-    s.playClock = 25; 
-    this.resetToPreSnap(); // optional safety
+    s.delayOfGameFlag = true;
+    AudioManager.play("referee_whistle");
+    const num = this.players.find(p => p.isOffense && p.role === 'QB')?.number ?? 99;
+    this._triggerPenaltyFlow('DELAY OF GAME', 5, true, false, false, num);
   }
 
   private triggerFalseStart() {
+    AudioManager.play("referee_whistle");
     const s = this.state;
-    AudioManager.play("referee_whistle"); 
-    AudioManager.play("ref_penalty_call"); 
-    this.showCommentary("🟡 FALSE START — 5 yard penalty"); 
-    s.distance += 5; 
+    const ol = this.players.find(p => p.isOffense && ['OL','LT','LG','C','RG','RT'].includes(p.role));
+    const num = ol?.number ?? Math.floor(Math.random() * 30 + 60);
+    this._triggerPenaltyFlow('FALSE START', 5, true, false, false, num);
+  }
+
+  private triggerOffsidePenalty() {
+    AudioManager.play("referee_whistle");
+    const s = this.state;
+    const dl = this.players.find(p => !p.isOffense && ['DL','DT','DE'].includes(p.role));
+    const num = dl?.number ?? Math.floor(Math.random() * 20 + 90);
+    // Offside is on DEFENSE — offense (non-offending team) gets to choose
+    this._triggerPenaltyFlow('OFFSIDE', 5, false, false, false, num);
+  }
+
+  /**
+   * Central penalty trigger. Respects the penaltiesEnabled slider:
+   *  - OFF → apply yards immediately, reset to pre-snap
+   *  - ON  → store PendingPenalty and show the cinematic referee screen
+   *
+   * @param name       Short penalty name ("OFFSIDE", "HOLDING", etc.)
+   * @param yards      Yards moved (always positive — direction is from onOffense)
+   * @param onOffense  True if the fouling player is on offense
+   * @param autoFirstDown  True for automatic first down (DPI, Face Mask 15yd)
+   * @param fromPlay   True if called AFTER the play ended (holding, PI) — decline = play stands
+   * @param playerNum  Jersey number of the flagged player
+   */
+  private _triggerPenaltyFlow(
+    name: string, yards: number, onOffense: boolean,
+    autoFirstDown: boolean, fromPlay: boolean, playerNum: number,
+  ) {
+    const s = this.state;
+    const userIsOffense = s.possession === s.controlledTeam;
+
+    // If penaltiesEnabled is off, apply immediately with no screen
+    if (!(s.sliders.penaltiesEnabled ?? true)) {
+      this._applyPenaltyImmediate(name, yards, onOffense, autoFirstDown);
+      return;
+    }
+
+    // Snapshot pre-penalty state
+    const preFP   = s.fieldPosition;
+    const preDown = s.down;
+    const preDist = s.distance;
+    const preLOS  = s.lineOfScrimmage;
+
+    // Compute post-penalty state for preview text
+    const side = onOffense ? 'Offense' : 'Defense';
+    const ydStr = yards === 0 ? 'Automatic 1st Down' : `${yards} Yard Penalty`;
+    const fullLabel = `${side} #${playerNum} — ${ydStr}`;
+
+    const fpAfter = onOffense
+      ? Math.max(5, preFP - yards)   // offense pushed back
+      : Math.min(99, preFP + yards); // defense pushed back (offense gains)
+    const distAfter = autoFirstDown ? 10 : (onOffense ? preDist + yards : Math.max(1, preDist - yards));
+    const downAfter = autoFirstDown ? 1 : preDown;
+    const side50 = fpAfter > 50 ? `OPP ${100 - fpAfter}` : `OWN ${fpAfter}`;
+    const acceptPreview = `${downAfter}${['st','nd','rd'][downAfter - 1] ?? 'th'} & ${distAfter} at ${side50}`;
+    const declinePreview = fromPlay ? 'Play result stands' : 'Replay the down';
+
+    // Non-offending team gets the choice. For dead-ball fouls on offense (false start,
+    // delay) the CPU auto-accepts — no user choice needed.
+    const nonOffendingIsUser = onOffense ? !userIsOffense : userIsOffense;
+    const userGetsChoice = fromPlay ? nonOffendingIsUser : (onOffense ? false : nonOffendingIsUser);
+
+    s.pendingPenalty = {
+      name, fullLabel, yards, autoFirstDown, onOffense,
+      userIsOffense, userGetsChoice, playerNum,
+      preFP, preDown, preDist, preLOS,
+      acceptPreview, declinePreview,
+    };
+    s.penaltyFlag = true;
+    this._penaltyAnimTimer = 0;
+    this.throwFlagFromNearestRef();
+    AudioManager.play("ref_penalty_call");
+    this.showCommentary(`🟡 ${name} — ${fullLabel}`);
+    s.phase = 'penalty_anim';
+  }
+
+  /** Quick apply for when penaltiesEnabled=false — no screen, just move the chains. */
+  private _applyPenaltyImmediate(name: string, yards: number, onOffense: boolean, autoFirstDown: boolean) {
+    const s = this.state;
+    this.throwFlagFromNearestRef();
+    AudioManager.play("ref_penalty_call");
+    if (onOffense) {
+      s.fieldPosition = Math.max(5, s.fieldPosition - yards);
+      s.distance      = Math.min(s.distance + yards, 40);
+    } else {
+      s.fieldPosition = Math.min(99, s.fieldPosition + yards);
+      s.distance      = Math.max(1, s.distance - yards);
+    }
+    if (autoFirstDown) { s.down = 1; s.distance = 10; }
+    s.firstDownMarker = Math.min(100, s.fieldPosition + s.distance);
+    this.showCommentary(`🟡 ${name} — penalty applied`);
+    s.penaltyFlag = false;
+    s.pendingPenalty = null;
+    s.playClock = 25;
+    s.delayOfGameFlag = false;
+    this.resetToPreSnap();
+  }
+
+  /** Apply the pending penalty (accept=true) or restore pre-snap state (accept=false). */
+  private _applyPenaltyEffect(accept: boolean) {
+    const s = this.state;
+    const pp = s.pendingPenalty;
+    if (!pp) { this.resetToPreSnap(); return; }
+
+    if (accept) {
+      if (pp.onOffense) {
+        s.fieldPosition = Math.max(5, pp.preFP - pp.yards);
+        s.distance      = Math.min(pp.preDist + pp.yards, 40);
+      } else {
+        s.fieldPosition = Math.min(99, pp.preFP + pp.yards);
+        s.distance      = Math.max(1, pp.preDist - pp.yards);
+      }
+      if (pp.autoFirstDown) { s.down = 1; s.distance = 10; }
+      s.firstDownMarker = Math.min(100, s.fieldPosition + s.distance);
+    } else {
+      // Decline — restore snapshot (play stands)
+      s.fieldPosition   = pp.preFP;
+      s.down            = pp.preDown;
+      s.distance        = pp.preDist;
+      s.lineOfScrimmage = pp.preLOS;
+      s.firstDownMarker = Math.min(100, s.fieldPosition + s.distance);
+    }
+
+    s.penaltyFlag    = false;
+    s.pendingPenalty = null;
+    s.delayOfGameFlag = false;
     s.playClock = 25;
     this.resetToPreSnap();
   }
 
-  private triggerOffsidePenalty() {
-    const s = this.state;
-    AudioManager.play("referee_whistle"); 
-    AudioManager.play("ref_penalty_call"); 
-    this.showCommentary("🟡 OFFSIDE — 5 yard penalty");
-    s.distance -= 5; // benefits offense
-    this.resetToPreSnap();
+  // ── PENALTY CINEMATIC — referee announcement ──────────────────────────────
+
+  private rPenaltyAnim() {
+    const ctx = this.ctx, s = this.state;
+    const pp = s.pendingPenalty;
+
+    // Dark stadium background
+    const grd = ctx.createLinearGradient(0, 0, 0, CH);
+    grd.addColorStop(0, '#080e1a'); grd.addColorStop(1, '#0c1820');
+    ctx.fillStyle = grd; ctx.fillRect(0, 0, CW, CH);
+
+    // Pixel-art field strip at bottom
+    ctx.fillStyle = '#1a4a28';
+    ctx.fillRect(0, CH - 80, CW, 80);
+    ctx.fillStyle = '#1d5430';
+    for (let i = 0; i < 20; i++) ctx.fillRect(i * 48, CH - 80, 24, 80);
+    // Field lines
+    ctx.fillStyle = 'rgba(255,255,255,0.15)';
+    for (let i = 0; i <= 10; i++) ctx.fillRect(i * 96, CH - 80, 2, 80);
+
+    // Stadium lights glow
+    [[80, 60], [880, 60]].forEach(([lx, ly]) => {
+      const rad = ctx.createRadialGradient(lx, ly, 0, lx, ly, 120);
+      rad.addColorStop(0, 'rgba(255,255,200,0.35)');
+      rad.addColorStop(1, 'rgba(255,255,200,0)');
+      ctx.fillStyle = rad; ctx.fillRect(lx - 120, ly - 60, 240, 180);
+    });
+
+    // Pixel crowd dots
+    for (let row = 0; row < 3; row++) {
+      for (let col = 0; col < 48; col++) {
+        const hue = (col * 37 + row * 71) % 360;
+        ctx.fillStyle = `hsla(${hue},60%,45%,0.55)`;
+        ctx.fillRect(col * 20 + (row % 2) * 10, row * 18 + 8, 14, 13);
+      }
+    }
+
+    // ── PIXEL-ART REFEREE (left ~40% of screen) ──────────────────────────
+    this._drawPixelRef(150, 65, this._penaltyAnimTimer);
+
+    // ── PENALTY BANNER TEXT (right 55%) ──────────────────────────────────
+    const tx = 380;
+
+    // Yellow flag icon (large)
+    const flagProgress = Math.min(1, this._penaltyAnimTimer / 0.4);
+    const flagY = 80 - 20 * (1 - flagProgress);
+    ctx.fillStyle = '#e8a000';
+    ctx.fillRect(tx + 20, flagY, 48, 44);
+    ctx.fillStyle = '#c07000';
+    ctx.fillRect(tx + 20, flagY, 48, 6);
+    ctx.fillRect(tx + 20, flagY, 6, 44);
+    // Flag X mark
+    ctx.fillStyle = '#000'; ctx.lineWidth = 3; ctx.strokeStyle = '#000';
+    ctx.beginPath();
+    ctx.moveTo(tx + 30, flagY + 14); ctx.lineTo(tx + 58, flagY + 40);
+    ctx.moveTo(tx + 58, flagY + 14); ctx.lineTo(tx + 30, flagY + 40);
+    ctx.stroke();
+
+    // "FLAG ON THE PLAY"
+    const flashOn = Math.floor(this._penaltyAnimTimer * 4) % 2 === 0;
+    ctx.fillStyle = flashOn ? '#FFE500' : 'rgba(255,229,0,0.6)';
+    ctx.font = 'bold 22px "Arial Black",sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText('FLAG ON THE PLAY!', tx + 90, flagY + 34);
+
+    // Penalty name (large)
+    const slideX = Math.max(0, tx - 40 * (1 - Math.min(1, this._penaltyAnimTimer / 0.5)));
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 38px "Arial Black",sans-serif';
+    ctx.fillText(pp?.name ?? 'PENALTY', slideX, 180);
+
+    // Full label
+    ctx.fillStyle = 'rgba(255,255,255,0.75)';
+    ctx.font = 'bold 16px sans-serif';
+    ctx.fillText(pp?.fullLabel ?? '', tx, 210);
+
+    // Yard effect line
+    const ydLine = pp ? (pp.onOffense
+      ? `${pp.yards} yards back — Offense`
+      : `${pp.yards} yards — Defense`) : '';
+    ctx.fillStyle = pp?.onOffense ? '#ff6060' : '#7ef0a0';
+    ctx.font = 'bold 15px sans-serif';
+    ctx.fillText(ydLine, tx, 238);
+
+    if (pp?.userGetsChoice) {
+      ctx.fillStyle = 'rgba(255,255,255,0.45)';
+      ctx.font = '13px sans-serif';
+      ctx.fillText('Presenting accept / decline options...', tx, 270);
+    }
+
+    // Auto-advance progress bar
+    const prog = Math.min(1, this._penaltyAnimTimer / 2.5);
+    ctx.fillStyle = 'rgba(255,255,255,0.08)';
+    ctx.beginPath(); ctx.roundRect(tx, CH - 50, CW - tx - 20, 6, 3); ctx.fill();
+    ctx.fillStyle = '#d4af37';
+    ctx.beginPath(); ctx.roundRect(tx, CH - 50, (CW - tx - 20) * prog, 6, 3); ctx.fill();
+
+    ctx.textAlign = 'left';
+  }
+
+  /** Draw a pixel-art referee figure at (x, y = top of hat). */
+  private _drawPixelRef(cx: number, y: number, t: number) {
+    const ctx = this.ctx;
+    const px = 4; // pixel size
+
+    // Hat
+    ctx.fillStyle = '#111';
+    ctx.fillRect(cx - 7*px, y,          14*px, 4*px); // crown
+    ctx.fillRect(cx - 9*px, y + 4*px,   18*px, 2*px); // brim
+    // White band
+    ctx.fillStyle = '#ddd';
+    ctx.fillRect(cx - 7*px, y + 3*px,   14*px, 1*px);
+
+    // Head (skin)
+    ctx.fillStyle = '#c8845a';
+    ctx.fillRect(cx - 5*px, y + 6*px,   10*px, 8*px);
+    // Mouth open
+    ctx.fillStyle = '#600';
+    ctx.fillRect(cx - 2*px, y + 11*px,   4*px, 2*px);
+    // Eyes
+    ctx.fillStyle = '#222';
+    ctx.fillRect(cx - 4*px, y + 8*px,    2*px, 2*px);
+    ctx.fillRect(cx + 2*px, y + 8*px,    2*px, 2*px);
+
+    // Neck
+    ctx.fillStyle = '#c8845a';
+    ctx.fillRect(cx - 2*px, y + 14*px,   4*px, 3*px);
+
+    // Shirt (black/white stripes, 8 stripes × 2px wide)
+    for (let i = 0; i < 8; i++) {
+      ctx.fillStyle = i % 2 === 0 ? '#111' : '#eee';
+      ctx.fillRect(cx - 8*px + i*2*px, y + 17*px, 2*px, 14*px);
+    }
+
+    // Left arm (down at side)
+    ctx.fillStyle = '#111';
+    ctx.fillRect(cx - 10*px, y + 17*px, 2*px, 10*px);
+
+    // Right arm (raised holding yellow flag) — oscillate slightly with t
+    const armWave = Math.sin(t * 3) * px * 0.5;
+    ctx.fillStyle = '#111';
+    // Upper arm going up-right
+    ctx.save();
+    ctx.translate(cx + 8*px, y + 20*px);
+    ctx.rotate(-1.1 + armWave * 0.05);
+    ctx.fillRect(0, 0, 2*px, 10*px);
+    // Forearm
+    ctx.translate(0, 10*px);
+    ctx.rotate(-0.3);
+    ctx.fillRect(0, 0, 2*px, 8*px);
+    // Yellow flag at end
+    ctx.fillStyle = '#FFE500';
+    ctx.fillRect(0, 8*px, 8*px, 7*px);
+    ctx.fillStyle = '#222';
+    ctx.beginPath();
+    ctx.moveTo(2*px, 8*px + 2); ctx.lineTo(6*px, 12*px);
+    ctx.moveTo(6*px, 8*px + 2); ctx.lineTo(2*px, 12*px);
+    ctx.lineWidth = 2; ctx.strokeStyle = '#222'; ctx.stroke();
+    ctx.restore();
+
+    // Pants (black)
+    ctx.fillStyle = '#111';
+    ctx.fillRect(cx - 8*px, y + 31*px, 16*px, 8*px);
+
+    // Legs
+    ctx.fillStyle = '#111';
+    ctx.fillRect(cx - 7*px, y + 39*px, 5*px, 12*px);
+    ctx.fillRect(cx + 2*px, y + 39*px, 5*px, 12*px);
+    // Shoes
+    ctx.fillStyle = '#000';
+    ctx.fillRect(cx - 8*px, y + 51*px, 7*px, 3*px);
+    ctx.fillRect(cx + 1*px, y + 51*px, 7*px, 3*px);
+  }
+
+  // ── PENALTY CHOICE SCREEN ─────────────────────────────────────────────────
+
+  private rPenaltyChoice() {
+    const ctx = this.ctx, s = this.state;
+    const pp = s.pendingPenalty;
+    if (!pp) { this.resetToPreSnap(); return; }
+
+    // Background
+    const grd = ctx.createLinearGradient(0, 0, 0, CH);
+    grd.addColorStop(0, '#060c18'); grd.addColorStop(1, '#0c1828');
+    ctx.fillStyle = grd; ctx.fillRect(0, 0, CW, CH);
+
+    // Field strip at bottom
+    ctx.fillStyle = '#1a4228'; ctx.fillRect(0, CH - 60, CW, 60);
+    for (let i = 0; i < 20; i++) { ctx.fillStyle = i%2===0?'#1a4228':'#1d5430'; ctx.fillRect(i*48, CH-60, 24, 60); }
+
+    // Center yellow flag icon
+    const fcx = CW / 2, fcy = 130;
+    ctx.fillStyle = '#1a2e50'; ctx.beginPath(); ctx.arc(fcx, fcy, 58, 0, Math.PI*2); ctx.fill();
+    ctx.strokeStyle = '#d4af37'; ctx.lineWidth = 2; ctx.stroke();
+    // Flag pole
+    ctx.fillStyle = '#888'; ctx.fillRect(fcx - 2, fcy - 42, 4, 56);
+    // Flag cloth
+    ctx.fillStyle = '#FFE500';
+    ctx.beginPath();
+    ctx.moveTo(fcx + 2, fcy - 42);
+    ctx.lineTo(fcx + 42, fcy - 30);
+    ctx.lineTo(fcx + 2, fcy - 18);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#000'; ctx.lineWidth = 2; ctx.strokeStyle = '#000';
+    ctx.beginPath();
+    ctx.moveTo(fcx + 10, fcy - 36); ctx.lineTo(fcx + 30, fcy - 24);
+    ctx.moveTo(fcx + 30, fcy - 36); ctx.lineTo(fcx + 10, fcy - 24);
+    ctx.stroke();
+
+    // Penalty name above buttons
+    ctx.fillStyle = '#FFE500'; ctx.font = 'bold 28px "Arial Black",sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText(pp.name, fcx, 210);
+    ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.font = 'bold 13px sans-serif';
+    ctx.fillText(pp.fullLabel, fcx, 232);
+
+    // ── Left panel — ACCEPT ──────────────────────────────────────────────
+    const btnW = 370, btnH = 110, btnY = 280;
+    const acceptX = 20, declineX = CW - 20 - btnW;
+
+    // Accept button (green)
+    ctx.fillStyle = 'rgba(0,180,80,0.22)';
+    ctx.beginPath(); ctx.roundRect(acceptX, btnY, btnW, btnH, 10); ctx.fill();
+    ctx.strokeStyle = 'rgba(0,220,100,0.8)'; ctx.lineWidth = 2;
+    ctx.strokeRect(acceptX + 1, btnY + 1, btnW - 2, btnH - 2);
+    ctx.fillStyle = '#00e060'; ctx.font = 'bold 22px "Arial Black",sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('ACCEPT PENALTY', acceptX + btnW / 2, btnY + 40);
+    ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.font = '13px sans-serif';
+    ctx.fillText(`(${pp.yards} yards${pp.autoFirstDown ? ', automatic 1st down' : ', replay the down'})`, acceptX + btnW / 2, btnY + 62);
+    ctx.fillStyle = '#7ef0a0'; ctx.font = 'bold 12px monospace';
+    ctx.fillText(`→ ${pp.acceptPreview}`, acceptX + btnW / 2, btnY + 84);
+    // Outcome teaser
+    ctx.fillStyle = 'rgba(255,255,255,0.4)'; ctx.font = '11px sans-serif';
+    ctx.fillText('Take the yards', acceptX + btnW / 2, btnY + 102);
+
+    // Decline button (red/gray)
+    ctx.fillStyle = 'rgba(200,50,50,0.18)';
+    ctx.beginPath(); ctx.roundRect(declineX, btnY, btnW, btnH, 10); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,80,80,0.6)'; ctx.lineWidth = 2;
+    ctx.strokeRect(declineX + 1, btnY + 1, btnW - 2, btnH - 2);
+    ctx.fillStyle = '#ff6060'; ctx.font = 'bold 22px "Arial Black",sans-serif';
+    ctx.fillText('DECLINE PENALTY', declineX + btnW / 2, btnY + 40);
+    ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.font = '13px sans-serif';
+    ctx.fillText('(play stands)', declineX + btnW / 2, btnY + 62);
+    ctx.fillStyle = 'rgba(255,140,140,0.85)'; ctx.font = 'bold 12px monospace';
+    ctx.fillText(`→ ${pp.declinePreview}`, declineX + btnW / 2, btnY + 84);
+    ctx.fillStyle = 'rgba(255,255,255,0.4)'; ctx.font = '11px sans-serif';
+    ctx.fillText('Keep the play result', declineX + btnW / 2, btnY + 102);
+
+    // Player reaction portraits (simple pixel faces)
+    // Left (offending team) — angry expression
+    const leftTeam  = pp.onOffense ? s.possession : (s.possession === 'home' ? 'away' : 'home');
+    const rightTeam = pp.onOffense ? (s.possession === 'home' ? 'away' : 'home') : s.possession;
+    const leftAbbr  = leftTeam  === 'home' ? s.homeTeam.abbr : s.awayTeam.abbr;
+    const rightAbbr = rightTeam === 'home' ? s.homeTeam.abbr : s.awayTeam.abbr;
+    const leftColor  = leftTeam  === 'home' ? s.homeTeam.primary : s.awayTeam.primary;
+    const rightColor = rightTeam === 'home' ? s.homeTeam.primary : s.awayTeam.primary;
+
+    // Left portrait (angry/frustrated — committed the foul)
+    this._drawPenaltyPortrait(acceptX, 60, leftAbbr, leftColor, 'angry');
+    ctx.fillStyle = 'rgba(255,100,100,0.7)'; ctx.font = 'bold 10px monospace'; ctx.textAlign = 'center';
+    ctx.fillText('FOUL', acceptX + 80, 202);
+
+    // Right portrait (happy/protesting — non-offending team)
+    this._drawPenaltyPortrait(declineX + btnW - 160, 60, rightAbbr, rightColor, 'happy');
+    ctx.fillStyle = 'rgba(100,255,150,0.7)'; ctx.font = 'bold 10px monospace'; ctx.textAlign = 'center';
+    ctx.fillText(pp.userGetsChoice ? 'YOUR CHOICE' : 'NON-OFFENDING', declineX + btnW - 80, 202);
+    ctx.textAlign = 'left';
+  }
+
+  /** Draw a simple pixel-art player portrait (face + jersey). */
+  private _drawPenaltyPortrait(x: number, y: number, abbr: string, color: string, mood: 'angry' | 'happy') {
+    const ctx = this.ctx;
+    const px = 3;
+    const cx = x + 80;
+    // Jersey body
+    ctx.fillStyle = color;
+    ctx.beginPath(); ctx.roundRect(cx - 10*px, y + 14*px, 20*px, 18*px, 4); ctx.fill();
+    // Helmet
+    ctx.fillStyle = color;
+    ctx.beginPath(); ctx.arc(cx, y + 8*px, 9*px, Math.PI, 0); ctx.fill();
+    ctx.fillRect(cx - 9*px, y + 8*px, 18*px, 6*px);
+    // Face mask
+    ctx.fillStyle = 'rgba(200,220,255,0.7)';
+    ctx.fillRect(cx - 7*px, y + 9*px, 14*px, 4*px);
+    // Visor
+    ctx.fillStyle = 'rgba(100,140,200,0.45)';
+    ctx.fillRect(cx - 6*px, y + 9*px, 12*px, 3*px);
+    // Jersey number
+    ctx.fillStyle = '#fff'; ctx.font = `bold ${px*4}px monospace`; ctx.textAlign = 'center';
+    ctx.fillText(abbr.slice(0, 3), cx, y + 26*px);
+    // Emotion dots
+    if (mood === 'angry') {
+      ctx.fillStyle = '#ff4444';
+      ctx.fillRect(cx - 12*px, y + 4*px, 4*px, 3*px);
+      ctx.fillRect(cx + 8*px,  y + 4*px, 4*px, 3*px);
+    } else {
+      ctx.fillStyle = '#88ff88';
+      ctx.fillRect(cx - 8*px, y + 4*px, 4*px, 4*px);
+      ctx.fillRect(cx + 4*px, y + 4*px, 4*px, 4*px);
+    }
+  }
+
+  private checkPenaltyChoiceClick(mx: number, my: number) {
+    const pp = this.state.pendingPenalty;
+    if (!pp) { this.resetToPreSnap(); return; }
+    if (!pp.userGetsChoice) { this._applyPenaltyEffect(true); return; }
+    const btnW = 370, btnH = 110, btnY = 280;
+    const acceptX = 20, declineX = CW - 20 - btnW;
+    // ACCEPT
+    if (mx >= acceptX && mx <= acceptX + btnW && my >= btnY && my <= btnY + btnH) {
+      this._applyPenaltyEffect(true);
+    }
+    // DECLINE
+    if (mx >= declineX && mx <= declineX + btnW && my >= btnY && my <= btnY + btnH) {
+      this._applyPenaltyEffect(false);
+    }
   }
 
   /** Reset the play state back to pre-snap after a penalty. */
@@ -9583,6 +10056,8 @@ private finishPlayoffGame(winner: NFLTeam) {
     else if (ph === "game_over") this.rGameOver();
     else if (ph === "highlight_reel") this.rHighlightReel();
     else if (ph === "halftime_show") this.rHalftimeShow();
+    else if (ph === "penalty_anim") this.rPenaltyAnim();
+    else if (ph === "penalty")      this.rPenaltyChoice();
     else if (ph === "franchise_hub") this.rFranchiseHub();
     else if (ph === "franchise_standings") this.rFranchiseStandings();
     else if (ph === "franchise_schedule") this.rFranchiseSchedule();
@@ -15373,19 +15848,18 @@ private finishPlayoffGame(winner: NFLTeam) {
     const s = this.state;
     // Holding: random low chance when OL was engaged and gain was big
     if (this.hadEngagedBlock && gainYds >= 15 && Math.random() < 0.06) {
-      // Holding on offense: 10 yds back from original LOS, replay same down
-      s.fieldPosition = clamp(s.snapFieldPosition - 10, 5, 95);
-      s.distance += 10;
+      const ol = this.players.find(p => p.isOffense && ['OL','LT','LG','C','RG','RT'].includes(p.role));
+      const num = ol?.number ?? Math.floor(Math.random() * 30 + 60);
+      // Snapshot state for decline (play result stands)
+      this._triggerPenaltyFlow('HOLDING', 10, true, false, true, num);
       return "HOLDING — Offense — 10 yds";
     }
     // Pass Interference: random chance on an incomplete pass play
     if (!s.selectedPlay?.isRun && gainYds === 0 && Math.random() < 0.05) {
-      // DPI: ball spotted at approximate spot, automatic first down
-      s.fieldPosition = clamp(s.snapFieldPosition + 15, 5, 99);
-      s.down = 1;
-      s.distance = 10;
-      s.firstDownMarker = Math.min(100, s.fieldPosition + 10);
-      this._signalRefs('first_down', 1.6);
+      const cb = this.players.find(p => !p.isOffense && p.role === 'CB');
+      const num = cb?.number ?? Math.floor(Math.random() * 20 + 20);
+      // DPI: auto first down, on defense; offense is non-offending (gets choice)
+      this._triggerPenaltyFlow('PASS INTERFERENCE', 15, false, true, true, num);
       return "PASS INTERFERENCE — Defense — Auto 1st Down";
     }
     return null;

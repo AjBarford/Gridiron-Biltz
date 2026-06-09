@@ -457,6 +457,29 @@ export interface GameSliders {
    * short realistic delay, so the user doesn't have to press SNAP manually.
    */
   autoSnap: boolean;
+  /**
+   * Penalties toggle. When ON, flag calls trigger the cinematic referee
+   * announcement + Accept/Decline choice screen. When OFF, penalties are
+   * silently skipped — game flows continuously.
+   */
+  penaltiesEnabled: boolean;
+}
+
+/** Data describing a pending flag call waiting for the accept/decline screen. */
+export interface PendingPenalty {
+  name: string;           // "OFFSIDE" | "HOLDING" | "PASS INTERFERENCE" | etc.
+  fullLabel: string;      // "Defense #55 — 5 Yard Penalty"
+  yards: number;          // yards moved (positive = benefit to non-offending team)
+  autoFirstDown: boolean; // automatic first down (e.g. DPI)
+  onOffense: boolean;     // true if the foul is committed by the offense
+  userIsOffense: boolean; // true when user controls the offensive team this play
+  userGetsChoice: boolean;// true when non-offending team == user → show accept/decline
+  playerNum: number;      // jersey # of the flagged player
+  // Pre-penalty state snapshot (for decline / play stands)
+  preFP: number; preDown: number; preDist: number; preLOS: number;
+  // Preview text under accept/decline buttons
+  acceptPreview: string;  // e.g. "1st & 10 at OPP 42"
+  declinePreview: string; // e.g. "3rd & 5 at OWN 38"
 }
 
 /** Universal text-input field IDs (Career Mode name entry, etc.) */
@@ -584,6 +607,7 @@ export interface GameState {
   kickMeterPower: number;
   // Penalty
   penaltyFlag: boolean;
+  pendingPenalty: PendingPenalty | null;
   // Pre-snap adjustment maps (cleared on snap)
   hotRoutes: Map<string, string>;          // playerId → route name
   preSnapAdjustments: Map<string, number>; // playerId → motion offset

@@ -1,0 +1,27 @@
+Create clean, vibrant retro pixel art in the exact style of Hoop Land, Legend Bowl, and Techno Bowl. Use 32x32 or 34x34 pixel character sprites with bold outlines, smooth shading, and saturated colors on a dark stadium background. No 8-bit chunky look — modern retro pixel style with good readability like Legend Bowl.
+Scene 1: Referee Close-Up Announcement
+Close cinematic portrait view of a stern football referee in black-and-white striped shirt and cap, holding a yellow penalty flag high. Serious expression, mouth open announcing the call. Big clear text overlay: ‘OFFSIDE DEFENSE #96 - 5 YARD PENALTY’. Stadium lights and field in background. High detail on face and uniform, 32x32 style consistency.
+Scene 2: Player Reaction Shot
+Angry/frustrated football player in [your team colors] uniform, helmet in one hand, other hand raised in protest or slamming helmet. Expressive face showing disappointment. Referee visible in distant background. Dramatic reaction pose, vibrant retro pixel art matching Legend Bowl style.
+Scene 3: Penalty Decision Screen
+Full UI screen showing the choice. Center: Yellow flag icon. Left side: Portrait of opposing team player/coach looking happy. Right side: Portrait of your team player looking upset. Big clean buttons below:
+•  Green ‘ACCEPT PENALTY (5 yards, replay the down)’
+•  Red ‘DECLINE PENALTY (play stands)’
+Only show the Accept/Decline choice when the penalty is called on the opposing team. When penalty is on the player’s own team, the opposing team gets the choice instead. Clean retro UI with stadium background, pixel font, 32x32 style.
+Additional variations: Same style for other common penalties (holding, false start, etc.). Include small outcome preview text under each button.”
+
+Settings Menu Additions (Prompt / Spec)
+Add this to your Settings screen description:
+Settings → Gameplay
+•  Penalties: Toggle ON / OFF
+	•  When ON: Full penalty system with referee close-up, player reaction, and Accept/Decline choice (only the non-offending team chooses). Realistic NFL-style enforcement (offsides = 5 yards, replay down). Fixes freeze loops by locking penalty state until resolved.
+	•  When OFF: No flags, no whistles, no penalties — game flows continuously.
+•  Favorite Team: Dropdown or selector to choose your preferred team (affects uniforms, home/away, crowd colors, etc.). Save preference across sessions.
+Implementation Notes to Make It Actually Work:
+•  Use a central PenaltyManager script/class.
+•  On flag trigger: Check which team committed the foul.
+	•  If opponent’s foul → Player gets Accept/Decline UI.
+	•  If player’s foul → AI (opponent) automatically or randomly chooses (or simple AI logic: accept if beneficial).
+•  if (penaltiesEnabled == false) { skip all penalty detection and audio; }
+•  Single isPenaltyActive boolean to prevent loops/freeze-offs.
+•  After choice: Apply yards/down changes per real rules, then resume play.

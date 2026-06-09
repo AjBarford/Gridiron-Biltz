@@ -70,11 +70,11 @@ const HS_LAST = ['Williams','Johnson','Davis','Brown','Wilson','Moore','Taylor',
   'Hill','Scott','Green','Adams','Baker','Gonzalez','Nelson','Carter','Mitchell','Perez',
   'Roberts','Turner','Phillips','Campbell','Parker','Evans','Edwards','Collins','Stewart',
   'Sanchez','Morris','Reed','Cook'];
-const COL_FIRST = [...HS_FIRST,'Rashad','Terrell','Dominic','Armani','Kieran','Braylen',
-  'Jaxon','Dalton','Colton','Peyton','Demarco','Tavion','Quentin','Broderick','Laquan'];
-const COL_LAST = [...HS_LAST,'Washington','Jefferson','Hamilton','Armstrong','Bennett',
-  'Crawford','Dixon','Fitzgerald','Graham','Harrison','Jennings','Lancaster','Monroe',
-  'Norwood','Pennington','Quinlan','Rutherford','Singleton','Townsend','Underwood'];
+const COL_FIRST = [...HS_FIRST,'Rashad','Terrell','Dominic','Armani','Kieran','Braylen','Tom','Ryan','Joey','Kyle','Matt','Matthew','Patrick','Daniel','George','Trey',
+  'Jaxon','Dalton','Colton','Peyton','Demarco','Tavion','Noah','Eil','Pete','Francisco','Jose','Ken','Caleb','Zach','Devon','Quentin','Broderick','Laquan'];
+const COL_LAST = [...HS_LAST,'Washington','Jefferson','Hamilton','Armstrong','Bennett','Allen',
+  'Crawford','Dixon','Fitzgerald','Graham','Harrison','Jennings','Lancaster','Monroe','Downs','Johnson','Smith',
+  'Norwood','Pennington','Quinlan','Rutherford','Tompson','Singleton','Townsend','Underwood'];
 
 function rngName(rng: () => number, first: string[], last: string[]): string {
   const f = first[Math.floor(rng() * first.length)]!;

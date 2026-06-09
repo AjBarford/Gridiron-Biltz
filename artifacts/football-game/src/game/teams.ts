@@ -18,7 +18,7 @@ export const TEAMS: NFLTeam[] = [
     roster: {
       QB:[{num:7,name:'Gino Smith',style:'Scrambler'}],
       RB:[{num:32,name:'B. Hall'}],
-      WR:[{num:17,name:'Garret Wilson'}],
+      WR:[{num:5,name:'Garret Wilson'}],
       LB:[{num:56,name:'D. Davis'}],
       S: [{num:29, name:'Minkah Fitzpatrick',style:'Tank'}],
     } },
