@@ -706,6 +706,7 @@ export class GameEngine {
   private _dcSelectedKey: string | null = null;
   // Active tab in the player profile overlay: 0=PROFILE, 1=HISTORY, 2=CONTRACT & AWARDS
   private _profileTab = 0;
+  private _appearanceOverrides = new Map<string, { skinTone?: number; faceIdx?: number; hairIdx?: number; hairColor?: string; facialHair?: string }>();
   // Portrait image cache — maps URL path → loaded HTMLImageElement (or sentinel)
   private _portraitCache = new Map<string, HTMLImageElement | 'loading' | 'error'>();
   /** Load and cache a portrait image; returns the element when ready, null otherwise. */
@@ -892,6 +893,16 @@ export class GameEngine {
     this.initState();
     this.loadPlaybookPrefs();
     this.setupListeners();
+    // Load appearance overrides from localStorage
+    try {
+      const raw = localStorage.getItem('gridiron_appearance_v1');
+      if (raw) {
+        const obj = JSON.parse(raw) as Record<string, unknown>;
+        for (const [k, v] of Object.entries(obj)) {
+          if (v && typeof v === 'object') this._appearanceOverrides.set(k, v as { skinTone?: number; faceIdx?: number; hairIdx?: number; hairColor?: string; facialHair?: string });
+        }
+      }
+    } catch { /* ignore */ }
   }
 
   destroy() {
@@ -4256,21 +4267,55 @@ private finishPlayoffGame(winner: NFLTeam) {
     });
     ctx.textAlign = "left";
 
-    // Controls reference box (y=222..352)
+    // Controls reference box (y=222..470, expanded to show all moves)
     ctx.fillStyle = "#e8d06a"; ctx.font = 'bold 11px "Arial Black"';
     ctx.fillText("CONTROLS REFERENCE", RX, 222);
     ctx.fillStyle = "rgba(255,255,255,0.05)"; ctx.beginPath();
-    ctx.roundRect(RX, 230, PW, 130, 8); ctx.fill();
+    ctx.roundRect(RX, 230, PW, 240, 8); ctx.fill();
     ctx.strokeStyle = "rgba(255,255,255,0.08)"; ctx.lineWidth = 1; ctx.stroke();
-    const hints = [
-      "B key \u2014 Box Score overlay during game",
-      "Tab \u2014 Switch controlled player",
-      "Shift \u2014 Sprint mode",
-      "Esc \u2014 Pause game",
-      "Mouse LMB \u2014 Pass aiming arc",
-    ];
-    ctx.font = "11px Arial"; ctx.fillStyle = "rgba(255,255,255,0.55)";
-    hints.forEach((h, i) => ctx.fillText("\u2022 " + h, RX + 12, 250 + i * 20));
+    {
+      const hy0 = 248, hsp = 17;
+      const sec = (txt: string, row: number) => {
+        ctx.fillStyle = "#e8d06a"; ctx.font = 'bold 9px "Arial Black"';
+        ctx.fillText(txt, RX + 10, hy0 + row * hsp);
+      };
+      const row = (txt: string, rowN: number) => {
+        ctx.fillStyle = "rgba(255,255,255,0.55)"; ctx.font = "10px Arial";
+        ctx.fillText("\u2022 " + txt, RX + 14, hy0 + rowN * hsp);
+      };
+      sec("\u2500\u2500 OFFENSE / BALL CARRIER \u2500\u2500", 0);
+      row("Arrow Keys / WASD \u2014 Move carrier",             1);
+      row("Shift \u2014 Sprint  \u00b7  R \u2014 Power Burst", 2);
+      row("J \u2014 Juke Left  \u00b7  L \u2014 Juke Right",  3);
+      row("Space \u2014 Hurdle (tackle immunity 0.5s)",        4);
+      row("E \u2014 Stiff Arm  \u00b7  Q \u2014 Spin Move",   5);
+      sec("\u2500\u2500 DEFENSE \u2500\u2500", 6);
+      row("Arrow Keys / WASD \u2014 Move defender",            7);
+      row("Tab \u2014 Switch to nearest defender",             8);
+      row("Space \u2014 Hit Stick (within 38px of carrier)",   9);
+      row("Space near OL \u2014 Block Shed attempt",           10);
+      sec("\u2500\u2500 GENERAL \u2500\u2500", 11);
+      row("B \u2014 Box Score  \u00b7  Esc \u2014 Pause",     12);
+      row("LMB \u2014 Click to aim pass / select receiver",    13);
+    }
+
+    // ── Right column: Penalties toggle (y=478..510) ──
+    {
+      const ty = 478, tw = PW, act = s.sliders.penaltiesEnabled ?? true;
+      ctx.fillStyle = act ? "rgba(255,190,0,0.15)" : "rgba(255,255,255,0.06)";
+      ctx.beginPath(); ctx.roundRect(RX, ty, tw, 32, 6); ctx.fill();
+      ctx.strokeStyle = act ? "rgba(255,190,0,0.55)" : "rgba(255,255,255,0.10)";
+      ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = "rgba(255,255,255,0.80)"; ctx.font = 'bold 11px Arial'; ctx.textAlign = "left";
+      ctx.fillText("\ud83d\udfe1  Penalties", RX + 10, ty + 14);
+      ctx.font = "10px Arial"; ctx.fillStyle = "rgba(255,255,255,0.40)";
+      ctx.fillText(act ? "Flag calls \u00b7 cinematic \u00b7 accept/decline" : "No flags \u00b7 plays flow uninterrupted", RX + 10, ty + 26);
+      const ppw = 38, pph = 18, ppy = ty + 7, ppx = RX + tw - 48;
+      ctx.fillStyle = act ? "#c89000" : "rgba(255,255,255,0.15)"; ctx.beginPath();
+      ctx.roundRect(ppx, ppy, ppw, pph, 9); ctx.fill();
+      ctx.fillStyle = "#fff"; ctx.beginPath();
+      ctx.arc(act ? ppx + ppw - 9 : ppx + 9, ppy + 9, 7, 0, Math.PI * 2); ctx.fill();
+    }
 
     // ── Left column: On-Screen Keyboard mode (y=320..352) ──
     {
@@ -4361,40 +4406,22 @@ private finishPlayoffGame(winner: NFLTeam) {
       ctx.arc(act ? ppx + ppw - 9 : ppx + 9, ppy + 9, 7, 0, Math.PI * 2); ctx.fill();
     }
 
-    // ── Left column: Auto Snap toggle (y=440..472) ──
+    // ── Left column: Auto Snap toggle (y=480..512) ──
     {
-      const ty = 440, tw = PW, act = s.sliders.autoSnap ?? false;
+      const ty = 480, tw = PW, act = s.sliders.autoSnap ?? false;
       ctx.fillStyle = act ? "rgba(80,160,255,0.18)" : "rgba(255,255,255,0.06)";
       ctx.beginPath(); ctx.roundRect(LX, ty, tw, 32, 6); ctx.fill();
       ctx.strokeStyle = act ? "rgba(80,160,255,0.50)" : "rgba(255,255,255,0.10)";
       ctx.lineWidth = 1; ctx.stroke();
-      ctx.fillStyle = "rgba(255,255,255,0.80)"; ctx.font = 'bold 11px Arial'; ctx.textAlign = "left";
-      ctx.fillText("Auto Snap (Offense)", LX + 10, ty + 14);
-      ctx.font = "10px Arial"; ctx.fillStyle = "rgba(255,255,255,0.40)";
-      ctx.fillText("Ball snaps automatically \u00b7 no manual hike needed", LX + 10, ty + 26);
-      const ppw = 38, pph = 18, ppy = ty + 7, ppx = LX + tw - 48;
-      ctx.fillStyle = act ? "#3080ff" : "rgba(255,255,255,0.15)"; ctx.beginPath();
-      ctx.roundRect(ppx, ppy, ppw, pph, 9); ctx.fill();
+      const ppw2 = 38, pph2 = 18, ppy2 = ty + 7, ppx2 = LX + tw - 48;
+      ctx.fillStyle = act ? "#3080ff" : "rgba(255,255,255,0.15)";
+      ctx.beginPath(); ctx.roundRect(ppx2, ppy2, ppw2, pph2, 9); ctx.fill();
       ctx.fillStyle = "#fff"; ctx.beginPath();
-      ctx.arc(act ? ppx + ppw - 9 : ppx + 9, ppy + 9, 7, 0, Math.PI * 2); ctx.fill();
-    }
-
-    // ── Left column: Penalties toggle (y=480..512) ──
-    {
-      const ty = 480, tw = PW, act = s.sliders.penaltiesEnabled ?? true;
-      ctx.fillStyle = act ? "rgba(255,190,0,0.15)" : "rgba(255,255,255,0.06)";
-      ctx.beginPath(); ctx.roundRect(LX, ty, tw, 32, 6); ctx.fill();
-      ctx.strokeStyle = act ? "rgba(255,190,0,0.55)" : "rgba(255,255,255,0.10)";
-      ctx.lineWidth = 1; ctx.stroke();
-      ctx.fillStyle = "rgba(255,255,255,0.80)"; ctx.font = 'bold 11px Arial'; ctx.textAlign = "left";
-      ctx.fillText("🟡  Penalties", LX + 10, ty + 14);
-      ctx.font = "10px Arial"; ctx.fillStyle = "rgba(255,255,255,0.40)";
-      ctx.fillText(act ? "Flag calls · referee cinematic · accept/decline" : "No flags \u00b7 game flows continuously", LX + 10, ty + 26);
-      const ppw = 38, pph = 18, ppy = ty + 7, ppx = LX + tw - 48;
-      ctx.fillStyle = act ? "#c89000" : "rgba(255,255,255,0.15)"; ctx.beginPath();
-      ctx.roundRect(ppx, ppy, ppw, pph, 9); ctx.fill();
-      ctx.fillStyle = "#fff"; ctx.beginPath();
-      ctx.arc(act ? ppx + ppw - 9 : ppx + 9, ppy + 9, 7, 0, Math.PI * 2); ctx.fill();
+      ctx.arc(act ? ppx2 + ppw2 - 9 : ppx2 + 9, ppy2 + 9, 7, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "rgba(255,255,255,0.85)"; ctx.font = 'bold 11px Arial'; ctx.textAlign = "left";
+      ctx.fillText("Auto Snap", LX + 10, ty + 14);
+      ctx.font = "10px Arial"; ctx.fillStyle = "rgba(255,255,255,0.45)";
+      ctx.fillText(act ? "Ball auto-snaps \u00b7 no hike button" : "Press hike manually to snap ball", LX + 10, ty + 26);
     }
 
     ctx.font = "11px Arial"; ctx.fillStyle = "rgba(255,255,255,0.22)";
@@ -4494,13 +4521,13 @@ private finishPlayoffGame(winner: NFLTeam) {
       }
       return;
     }
-    // Auto Snap toggle (left, y=440..472)
-    if (my > 440 && my < 472 && mx >= LX && mx <= LX + PW) {
+    // Auto Snap toggle (left, y=480..512)
+    if (my > 480 && my < 512 && mx >= LX && mx <= LX + PW) {
       s.sliders.autoSnap = !s.sliders.autoSnap;
       return;
     }
-    // Penalties toggle (left, y=480..512)
-    if (my > 480 && my < 512 && mx >= LX && mx <= LX + PW) {
+    // Penalties toggle (RIGHT column, y=478..510)
+    if (my > 478 && my < 510 && mx >= RX && mx <= RX + PW) {
       s.sliders.penaltiesEnabled = !(s.sliders.penaltiesEnabled ?? true);
       return;
     }
@@ -7836,12 +7863,12 @@ private finishPlayoffGame(winner: NFLTeam) {
     if (this.keys.has("d") || this.keys.has("ArrowRight")) ax += ACCEL;
     if (this.keys.has("w") || this.keys.has("ArrowUp")) ay -= ACCEL;
     if (this.keys.has("s") || this.keys.has("ArrowDown")) ay += ACCEL;
-    // ── Quick stop: no input → kill drift immediately so player doesn't slide ──
-    // This gives responsive "sticky" stopping when joystick/keys are released.
-    if (ax === 0 && ay === 0) {
-      p.vx *= 0.06;
-      p.vy *= 0.06;
-    }
+    // Per-axis friction: each axis bleeds off independently.
+    // Pressing ONLY up (ay≠0, ax=0) now kills horizontal drift so the player
+    // actually moves up rather than continuing straight. Pressing only right
+    // kills vertical wobble. Full dead-stick still stops instantly.
+    if (ax === 0) p.vx *= 0.06;
+    if (ay === 0) p.vy *= 0.06;
     const isSprinting =
       (this.keys.has("Shift") ||
         this.keys.has("ShiftLeft") ||
@@ -9494,7 +9521,9 @@ private finishPlayoffGame(winner: NFLTeam) {
         p => _olBlockRoles.has(p.role) && p.isOffense && !p.isTackled &&
              p.blockTarget === def.id && d2(def.x, def.y, p.x, p.y) < _blockEngageR
       );
-      if (isHeldByBlocker) continue;
+      // OL is engaged — defender can still fight through to make tackle ~35% of the time.
+      // This simulates the defender battling through the block rather than being completely stopped.
+      if (isHeldByBlocker && Math.random() > 0.35) continue;
       // ── Physics-first tackle: closing speed + impact angle ──────────────────
       // Project defender relative-velocity onto the approach vector to carrier.
       // Head-on hits carry full force; trailing / glancing defenders barely register.
@@ -24189,21 +24218,22 @@ private finishPlayoffGame(winner: NFLTeam) {
       // Procedural pixel-art portrait — uses explicit player data when set,
       // otherwise derives a deterministic look from the player name hash so every
       // player card has a portrait even without hand-authored data.
-      // To set specific appearance, add skinTone/faceIdx/hairIdx/hairColor to the
-      // player's entry in roster2026.ts (palettes documented in staffPortrait.ts).
+      // Appearance overrides from the LOOK tab take highest priority.
       let nameHash = 0;
       for (let ci = 0; ci < p.name.length; ci++) nameHash = ((nameHash << 5) - nameHash) + p.name.charCodeAt(ci);
       nameHash = Math.abs(nameHash);
       const HAIR_DEFAULTS = ['black','brown','black','brown','black','auburn','gray','black'] as const;
+      const _appKey = `${p.abbr}|${p.num}|${p.pos}`;
+      const _appOvr = this._appearanceOverrides.get(_appKey) ?? {};
       const playerAp: import('./staffProfile').StaffAppearance = {
         bodyType: 'average',
         heightIn: dbPlayerEarly?.hight ?? 72,
         weightLb: dbPlayerEarly?.weight ?? 215,
-        skinTone:  dbPlayerEarly?.skinTone  ?? (nameHash % 8),
-        faceIdx:   dbPlayerEarly?.faceIdx   ?? ((nameHash >> 3) % 8),
-        hairIdx:   dbPlayerEarly?.hairIdx   ?? ((nameHash >> 6) % 26),
-        facialHair: (dbPlayerEarly?.facialHair ?? 'none') as import('./staffProfile').FacialHair,
-        hairColor: (dbPlayerEarly?.hairColor ?? HAIR_DEFAULTS[nameHash % 8]) as import('./staffProfile').HairColor,
+        skinTone:  _appOvr.skinTone  ?? dbPlayerEarly?.skinTone  ?? (nameHash % 8),
+        faceIdx:   _appOvr.faceIdx   ?? dbPlayerEarly?.faceIdx   ?? ((nameHash >> 3) % 8),
+        hairIdx:   _appOvr.hairIdx   ?? dbPlayerEarly?.hairIdx   ?? ((nameHash >> 6) % 26),
+        facialHair: ((_appOvr.facialHair ?? dbPlayerEarly?.facialHair ?? 'none') as import('./staffProfile').FacialHair),
+        hairColor: ((_appOvr.hairColor  ?? dbPlayerEarly?.hairColor ?? HAIR_DEFAULTS[nameHash % 8]) as import('./staffProfile').HairColor),
         clothing: 'sideline_suit',
       };
       ctx.save();
@@ -24270,17 +24300,44 @@ private finishPlayoffGame(winner: NFLTeam) {
     ctx.fillStyle = "rgba(255,255,255,0.45)"; ctx.font = "9px Arial";
     ctx.fillText(expYrs !== undefined ? `${expYrs} yr${expYrs !== 1 ? "s" : ""} experience` : "Rookie", draftX + 10, ID_Y + 42);
 
+    // ── Secondary info bar: Age · Height · Weight ──
+    {
+      const INFO2_Y = ID_Y + ID_H + 4, INFO2_H = 26;
+      const age2    = dbPlayer?.age    ?? undefined;
+      const hight2  = dbPlayer?.hight  ?? undefined;   // inches (field misspelled in roster)
+      const weight2 = dbPlayer?.weight ?? undefined;   // lbs
+      const htStr   = hight2  ? `${Math.floor(hight2/12)}′ ${hight2%12}″` : '\u2014';
+      const wtStr   = weight2 ? `${weight2} lbs`  : '\u2014';
+      const ageStr2 = age2    ? `${age2} yrs`     : '\u2014';
+      const chips2  = [
+        { lbl: 'AGE',    val: ageStr2 },
+        { lbl: 'HEIGHT', val: htStr   },
+        { lbl: 'WEIGHT', val: wtStr   },
+      ];
+      const chipW2 = Math.floor((CW - PAD * 2 - 8) / 3);
+      chips2.forEach(({ lbl, val }, i2) => {
+        const cx2 = PAD + i2 * (chipW2 + 4);
+        ctx.fillStyle = 'rgba(255,255,255,0.04)';
+        ctx.beginPath(); ctx.roundRect(cx2, INFO2_Y, chipW2, INFO2_H, 4); ctx.fill();
+        ctx.textAlign = 'left';
+        ctx.fillStyle = secondary; ctx.font = 'bold 7px Arial';
+        ctx.fillText(lbl, cx2 + 8, INFO2_Y + 10);
+        ctx.fillStyle = '#fff'; ctx.font = 'bold 11px Arial';
+        ctx.fillText(val, cx2 + 8, INFO2_Y + 22);
+      });
+    }
+
     // ── Tab bar
-    const TAB_Y = ID_Y + ID_H + 6, TAB_H = 28;
-    const TABS = ['📊  PROFILE', '📅  HISTORY', '📋  CONTRACT'];
-    const tabW = Math.floor((CW - PAD * 2 - 4) / 3);
+    const TAB_Y = ID_Y + ID_H + 34, TAB_H = 28;
+    const TABS = ['📊  PROFILE', '📅  HISTORY', '📋  CONTRACT', '✏️  LOOK'];
+    const tabW = Math.floor((CW - PAD * 2 - 6) / 4);
     TABS.forEach((label, i) => {
       const tx = PAD + i * (tabW + 2);
       const isActive = this._profileTab === i;
       ctx.fillStyle = isActive ? secondary : "rgba(255,255,255,0.06)";
       ctx.beginPath(); ctx.roundRect(tx, TAB_Y, tabW, TAB_H, [5, 5, 0, 0]); ctx.fill();
       ctx.fillStyle = isActive ? primary : "rgba(255,255,255,0.55)";
-      ctx.font = `bold ${isActive ? 11 : 10}px Arial`; ctx.textAlign = "center";
+      ctx.font = `bold ${isActive ? 10 : 9}px Arial`; ctx.textAlign = "center";
       ctx.fillText(label, tx + tabW / 2, TAB_Y + 18);
     });
 
@@ -24696,6 +24753,103 @@ private finishPlayoffGame(winner: NFLTeam) {
           ctx.fillText(aw.desc, PAD + 36, ay + 24);
         });
       }
+
+    // ════════════════════════════════ TAB 3: LOOK (Appearance Editor) ════════
+    } else if (this._profileTab === 3) {
+      const appKey = `${p.abbr}|${p.num}|${p.pos}`;
+      const override = this._appearanceOverrides.get(appKey) ?? {};
+      // Resolve effective appearance (override > DB > hash default)
+      let nameHash2 = 0;
+      for (let ci = 0; ci < p.name.length; ci++) nameHash2 = ((nameHash2 << 5) - nameHash2) + p.name.charCodeAt(ci);
+      nameHash2 = Math.abs(nameHash2);
+      const eff = {
+        skinTone:   override.skinTone  ?? dbPlayer?.skinTone  ?? (nameHash2 % 8),
+        faceIdx:    override.faceIdx   ?? dbPlayer?.faceIdx   ?? ((nameHash2 >> 3) % 8),
+        hairIdx:    override.hairIdx   ?? dbPlayer?.hairIdx   ?? ((nameHash2 >> 6) % 26),
+        hairColor:  override.hairColor ?? dbPlayer?.hairColor ?? ['black','brown','black','brown','black','auburn','gray','black'][nameHash2 % 8],
+        facialHair: override.facialHair ?? dbPlayer?.facialHair ?? 'none',
+      };
+
+      const LY = CONT_Y + 8;
+      ctx.fillStyle = secondary; ctx.font = 'bold 9px "Arial Black"'; ctx.textAlign = "left";
+      ctx.fillText("SKIN TONE", PAD, LY + 12);
+      const SKIN_PALETTES = ['#f5c8a0','#e8a87c','#d4855a','#c0643c','#a84520','#8b2800','#6b1a00','#f0d8b8'];
+      SKIN_PALETTES.forEach((col, si) => {
+        const sx = PAD + si * 36, sy = LY + 18;
+        ctx.fillStyle = col;
+        ctx.beginPath(); ctx.arc(sx + 12, sy + 12, 11, 0, Math.PI * 2); ctx.fill();
+        if (eff.skinTone === si) {
+          ctx.strokeStyle = '#fff'; ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.arc(sx + 12, sy + 12, 13, 0, Math.PI * 2); ctx.stroke();
+        }
+      });
+
+      ctx.fillStyle = secondary; ctx.font = 'bold 9px "Arial Black"'; ctx.textAlign = "left";
+      ctx.fillText("HAIR COLOR", PAD, LY + 62);
+      const HAIR_COLS: [string, string][] = [['black','#1a1008'],['brown','#5c3a1a'],['auburn','#8b3a1a'],['gray','#8a8a8a'],['blonde','#d4a830'],['red','#b02010']];
+      HAIR_COLS.forEach(([name2, col2], hi) => {
+        const hx = PAD + hi * 52, hy2 = LY + 68;
+        ctx.fillStyle = col2;
+        ctx.beginPath(); ctx.roundRect(hx, hy2, 44, 20, 4); ctx.fill();
+        if (eff.hairColor === name2) {
+          ctx.strokeStyle = '#fff'; ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.roundRect(hx, hy2, 44, 20, 4); ctx.stroke();
+        }
+        ctx.fillStyle = '#fff'; ctx.font = '8px Arial'; ctx.textAlign = 'center';
+        ctx.fillText(name2, hx + 22, hy2 + 13);
+      });
+
+      ctx.fillStyle = secondary; ctx.font = 'bold 9px "Arial Black"'; ctx.textAlign = "left";
+      ctx.fillText("HAIR STYLE", PAD, LY + 108);
+      const LS_BTN_X = PAD + 10, RS_BTN_X = PAD + 130, S_NUM_X = PAD + 80;
+      ctx.fillStyle = "rgba(255,255,255,0.12)";
+      ctx.beginPath(); ctx.roundRect(LS_BTN_X, LY + 112, 30, 24, 5); ctx.fill();
+      ctx.beginPath(); ctx.roundRect(RS_BTN_X, LY + 112, 30, 24, 5); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.font = 'bold 14px Arial'; ctx.textAlign = 'center';
+      ctx.fillText('◀', LS_BTN_X + 15, LY + 129);
+      ctx.fillText('▶', RS_BTN_X + 15, LY + 129);
+      ctx.fillStyle = '#fff'; ctx.font = 'bold 11px Arial';
+      ctx.fillText(`Style ${eff.hairIdx + 1} / 26`, S_NUM_X, LY + 129);
+
+      ctx.fillStyle = secondary; ctx.font = 'bold 9px "Arial Black"'; ctx.textAlign = "left";
+      ctx.fillText("FACIAL HAIR", PAD + 200, LY + 108);
+      const FH_OPTS = ['none','stubble','beard','goatee'] as const;
+      FH_OPTS.forEach((fho, fi) => {
+        const fx = PAD + 200 + fi * 76, fy = LY + 112;
+        const isAct = eff.facialHair === fho;
+        ctx.fillStyle = isAct ? secondary : "rgba(255,255,255,0.08)";
+        ctx.beginPath(); ctx.roundRect(fx, fy, 68, 22, 4); ctx.fill();
+        ctx.fillStyle = isAct ? primary : '#fff';
+        ctx.font = 'bold 9px Arial'; ctx.textAlign = 'center';
+        ctx.fillText(fho, fx + 34, fy + 14);
+      });
+
+      // Preview portrait with current overrides applied
+      const prevAp: import('./staffProfile').StaffAppearance = {
+        bodyType: 'average',
+        heightIn: dbPlayer?.hight  ?? 72,
+        weightLb: dbPlayer?.weight ?? 215,
+        skinTone:   eff.skinTone,
+        faceIdx:    eff.faceIdx,
+        hairIdx:    eff.hairIdx,
+        facialHair: eff.facialHair as import('./staffProfile').FacialHair,
+        hairColor:  eff.hairColor  as import('./staffProfile').HairColor,
+        clothing: 'sideline_suit',
+      };
+      ctx.save();
+      ctx.beginPath(); ctx.roundRect(CW - PAD - 88, CONT_Y + 8, 88, 120, 6); ctx.clip();
+      drawPlayerPortrait(ctx, CW - PAD - 88, CONT_Y + 8, 88, 120, prevAp, false);
+      ctx.restore();
+      ctx.strokeStyle = secondary; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.roundRect(CW - PAD - 88, CONT_Y + 8, 88, 120, 6); ctx.stroke();
+      ctx.fillStyle = "rgba(255,255,255,0.35)"; ctx.font = "8px Arial"; ctx.textAlign = "center";
+      ctx.fillText("PREVIEW", CW - PAD - 44, CONT_Y + 140);
+
+      // Reset button
+      ctx.fillStyle = "rgba(255,60,60,0.18)";
+      ctx.beginPath(); ctx.roundRect(PAD, LY + 152, 120, 24, 5); ctx.fill();
+      ctx.fillStyle = "#ff8888"; ctx.font = "bold 10px Arial"; ctx.textAlign = "center";
+      ctx.fillText("↺  RESET LOOK", PAD + 60, LY + 167);
     }
   }
 
@@ -24711,15 +24865,79 @@ private finishPlayoffGame(winner: NFLTeam) {
     if (!p) return;
     const dbPlayer = ROSTER_DB_2026[p.abbr]?.players.find(pl => pl.num === p.num && pl.pos === p.pos);
     const ID_Y = 72 + 6, ID_H = 52;
-    const TAB_Y = ID_Y + ID_H + 6, TAB_H = 28;
+    const TAB_Y = ID_Y + ID_H + 34, TAB_H = 28;  // +34 to account for info2 bar
     if (my >= TAB_Y && my < TAB_Y + TAB_H) {
-      const tabW = Math.floor((CW - PAD * 2 - 4) / 3);
+      const tabW = Math.floor((CW - PAD * 2 - 6) / 4);
       const tabIdx = Math.floor((mx - PAD) / (tabW + 2));
-      if (tabIdx >= 0 && tabIdx <= 2) {
+      if (tabIdx >= 0 && tabIdx <= 3) {
         this._profileTab = tabIdx;
       }
+      return;
     }
+
+    // ── LOOK tab (tab 3) appearance editing clicks ──
+    if (this._profileTab === 3) {
+      const appKey = `${p.abbr}|${p.num}|${p.pos}`;
+      const override = { ...(this._appearanceOverrides.get(appKey) ?? {}) };
+      let nameHash3 = 0;
+      for (let ci = 0; ci < p.name.length; ci++) nameHash3 = ((nameHash3 << 5) - nameHash3) + p.name.charCodeAt(ci);
+      nameHash3 = Math.abs(nameHash3);
+      const eff2 = {
+        skinTone:   override.skinTone  ?? dbPlayer?.skinTone  ?? (nameHash3 % 8),
+        hairIdx:    override.hairIdx   ?? dbPlayer?.hairIdx   ?? ((nameHash3 >> 6) % 26),
+        hairColor:  override.hairColor ?? dbPlayer?.hairColor ?? ['black','brown','black','brown','black','auburn','gray','black'][nameHash3 % 8],
+        facialHair: override.facialHair ?? dbPlayer?.facialHair ?? 'none',
+      };
+      const CONT_Y2 = TAB_Y + TAB_H + 4;
+      const LY = CONT_Y2 + 8;
+
+      // Skin tone clicks (row y=LY+18..LY+42, each 36px wide)
+      if (my >= LY + 18 && my < LY + 44) {
+        const si = Math.floor((mx - PAD) / 36);
+        if (si >= 0 && si < 8) { override.skinTone = si; }
+      }
+      // Hair color clicks (y=LY+68..LY+90)
+      const HAIR_COLS2 = ['black','brown','auburn','gray','blonde','red'];
+      if (my >= LY + 68 && my < LY + 92) {
+        const hi2 = Math.floor((mx - PAD) / 52);
+        if (hi2 >= 0 && hi2 < 6) { override.hairColor = HAIR_COLS2[hi2]; }
+      }
+      // Hair style arrows (y=LY+112..LY+136)
+      if (my >= LY + 112 && my < LY + 138) {
+        if (mx >= PAD + 10 && mx < PAD + 40)        { override.hairIdx = ((eff2.hairIdx - 1 + 26) % 26); }
+        else if (mx >= PAD + 130 && mx < PAD + 162) { override.hairIdx = (eff2.hairIdx + 1) % 26; }
+      }
+      // Facial hair chips (y=LY+112..LY+136, x=PAD+200+...)
+      const FH_OPTS2 = ['none','stubble','beard','goatee'];
+      if (my >= LY + 112 && my < LY + 136) {
+        FH_OPTS2.forEach((fho, fi) => {
+          const fx = PAD + 200 + fi * 76;
+          if (mx >= fx && mx < fx + 68) override.facialHair = fho;
+        });
+      }
+      // Reset button (y=LY+152..LY+178)
+      if (my >= LY + 152 && my < LY + 178 && mx >= PAD && mx < PAD + 120) {
+        this._appearanceOverrides.delete(appKey);
+        this._saveAppearanceOverrides();
+        return;
+      }
+      // Commit override if anything changed
+      if (Object.keys(override).length > 0) {
+        this._appearanceOverrides.set(appKey, override);
+        this._saveAppearanceOverrides();
+      }
+      return;
+    }
+
     void dbPlayer;
+  }
+
+  private _saveAppearanceOverrides() {
+    try {
+      const obj: Record<string, unknown> = {};
+      this._appearanceOverrides.forEach((v, k) => { obj[k] = v; });
+      localStorage.setItem('gridiron_appearance_v1', JSON.stringify(obj));
+    } catch { /* storage full / unavailable */ }
   }
 
   // ══════════════════════════════════════════════════════════════════════════

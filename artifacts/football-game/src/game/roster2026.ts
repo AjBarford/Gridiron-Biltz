@@ -990,7 +990,7 @@ export const ROSTER_DB_2026: Record<string, TeamRoster2026> = {
       { num: 6, name:'P. Queen',       pos:'MLB', ovr:84, age: 28, experience_years: 6, arch:'Hybrid',         spd:90, tak:84, cov:86, awr:84, tend:['zone_drop','blitz_threat'] },
       { num:50, name:'C. Roberts',     pos:'OLB', ovr:74, age: 26, experience_years: 4, arch:'Hybrid',         spd:84, tak:80, cov:78 },
       { num:24, name:'J. Porter Jr.',  pos:'CB',  ovr:84, age: 27, experience_years: 5, arch:'Hybrid',         spd:90, cov:86, tak:78, awr:80, tend:['press_man'] },
-      { num:25, name:'J. Ramsey',     pos:'CB',  ovr:87, age: 27, experience_years: 5, arch:'Hybrid',         spd:89, cov:85, awr:88, tak:84, tend:['press_man'] },
+      { num:25, name:'D. Slay',       pos:'CB',  ovr:82, age: 33, experience_years: 11, arch:'Hybrid',        spd:88, cov:85, awr:88, tak:78, tend:['press_man','jump_routes'] },
       { num:39, name:'M. Fitzpatrick', pos:'FS',  ovr:90, age: 30, experience_years: 8, arch:'Ball Hawk',      spd:88, tak:84, cov:92, awr:96, tend:['jump_routes','zone_drop'] },
       { num:21, name:'D. Killebrew',   pos:'SS',  ovr:74, age: 24, experience_years: 2, arch:'Run Stopper',    spd:80, tak:84, cov:74 },
       { num: 7, name:'C. Boswell',     pos:'K',   ovr:88, age: 31, experience_years: 9, arch:'Accuracy',       str:84, awr:90 },
