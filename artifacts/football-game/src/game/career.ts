@@ -1223,7 +1223,7 @@ export function defaultAppearance(pos: string, playerName: string = ''): Appeara
       jerseyNumber: numByPos[pos] ?? 22,
     },
     skin: {
-      tone: 4, undertone: 'neutral',
+      tone: pos === 'WR' ? 2 : 4, undertone: 'neutral',
       freckles: false, moles: false, birthmarks: false, scars: false,
       acne: 0, wrinkles: 0, sunExposure: 1, sweatShine: 1,
     },
@@ -1247,10 +1247,10 @@ export function defaultAppearance(pos: string, playerName: string = ''): Appeara
     },
     ears: { size: 0, angle: 0, earlobe: 0 },
     hair: {
-      style: 2, color: 1, highlights: -1, length: 1, fade: 1,
+      style: pos === 'WR' ? 17 : 2, color: 1, highlights: -1, length: 1, fade: 1,
       curlPattern: 0, hairlineShape: 0, balding: 0,
     },
-    facialHair: { style: 1, density: 1, color: 1, sideburns: 1 },
+    facialHair: { style: pos === 'WR' ? 2 : 1, density: 1, color: 1, sideburns: 1 },
     body: {
       type: bodyType,
       shoulderWidth: 0, armSize: 0, chestSize: 0, waistSize: 0,

@@ -27044,6 +27044,66 @@ private finishPlayoffGame(winner: NFLTeam) {
   // "EDIT LOOK" re-opens the appearance wizard (step 4) in editing mode with
   //   a CANCEL / EDIT BIOGRAPHY / SAVE footer — uses _rCareerCreateStepAppearance().
   //
+  /** Convert CareerSaveSlot.appearance (AppearanceData) to StaffAppearance for drawPlayerPortrait. */
+  private _careerAppearanceToStaff(career: import('./career').CareerSaveSlot): import('./staffProfile').StaffAppearance {
+    const a = career.appearance ?? defaultAppearance(career.position, career.playerName);
+    // career HAIR_STYLES index → portrait hairIdx (staffPortrait.ts HSN_r order)
+    const HAIR_MAP: readonly number[] = [
+      5,  // 0 Buzz Cut      → Buzz
+      0,  // 1 Crew Cut      → Crew
+      17, // 2 Low Fade      → Short Fade
+      17, // 3 Mid Fade      → Short Fade
+      17, // 4 High Fade     → Short Fade
+      7,  // 5 Afro          → Afro
+      14, // 6 High Top      → Flat Top
+      9,  // 7 Cornrows      → Cornrows
+      15, // 8 Box Braids    → Braided Rows
+      13, // 9 Dreads Short  → Mid Dreads
+      11, // 10 Dreads Long  → Long Dreads
+      11, // 11 Twists       → Long Dreads (closest)
+      8,  // 12 Mohawk       → Mohawk
+      20, // 13 Pompadour    → Modern Crop
+      3,  // 14 Slick Back   → Slick
+      24, // 15 Curly Top    → Curly Afro
+      4,  // 16 Wavy Med     → Long (medium-long)
+      4,  // 17 Long Straight→ Long ← default WR look
+      23, // 18 Top Knot     → Man Bun
+      10, // 19 Skin Bald    → Bold
+      11, // 20 Long Dreads  → Long Dreads
+      12, // 21 Dread Bun    → Dread Bun
+      13, // 22 Mid Dreads   → Mid Dreads
+      14, // 23 Flat Top Fade→ Flat Top
+      15, // 24 Braided Rows → Braided Rows
+      16, // 25 Braided Bun  → Braided Bun
+      17, // 26 Short Fade   → Short Fade
+      18, // 27 Side Dread   → Side Dread
+    ] as const;
+    // career FACIAL_HAIR_STYLES index → FacialHair string
+    const FACIAL_MAP: readonly import('./staffProfile').FacialHair[] = [
+      'none', 'stubble', 'mustache', 'goatee',
+      'chinstrap', 'beard', 'veteran_beard', 'anchor_beard',
+    ] as const;
+    const HAIR_COLOR_MAP: readonly import('./staffProfile').HairColor[] = [
+      'black','brown','blonde','red','auburn','gray','white','bald',
+    ] as const;
+    const EYE_COLOR_MAP: readonly import('./staffProfile').EyeColor[] = [
+      'brown','blue','green','hazel','gray','amber',
+    ] as const;
+    return {
+      bodyType:   (a.body.type as import('./staffProfile').BodyType) ?? 'athletic',
+      heightIn:   career.height ?? 72,
+      weightLb:   career.weight ?? 190,
+      skinTone:   a.skin.tone ?? 4,
+      faceIdx:    a.face.preset ?? 1,
+      hairIdx:    HAIR_MAP[a.hair.style] ?? 0,
+      facialHair: FACIAL_MAP[a.facialHair.style] ?? 'none',
+      hairColor:  HAIR_COLOR_MAP[a.hair.color] ?? 'black',
+      eyeColor:   EYE_COLOR_MAP[a.eyes.color] ?? 'brown',
+      eyebrowStyle: a.eyes.eyebrowThickness > 0 ? 'thick' : 'natural',
+      clothing:   'sideline_suit',
+    };
+  }
+
   // TODO: add "TRADE REQUEST" button for BLF careers (franchise integration).
   // TODO: add "DECLARE FOR DRAFT" button for College careers at year 3+.
   // TODO: career milestones ticker (e.g. "250 career receiving yards" badge).
@@ -27071,17 +27131,29 @@ private finishPlayoffGame(winner: NFLTeam) {
     ctx.fillStyle = primary; ctx.fillRect(0, 0, CW, 66);
     ctx.fillStyle = secondary; ctx.fillRect(0, 62, CW, 4);
 
-    // ◄ HUB button
-    ctx.fillStyle = "rgba(0,0,0,0.28)";
-    ctx.beginPath(); ctx.roundRect(12, 14, 80, 28, 4); ctx.fill();
-    ctx.fillStyle = textClr; ctx.font = 'bold 11px Arial'; ctx.textAlign = "left";
-    ctx.fillText("◄ HUB", 24, 32);
+    // ── Career player pixel-art portrait (header, left edge) ───────────────
+    {
+      const pAp = this._careerAppearanceToStaff(career);
+      const PW = 52, PH = 64;
+      ctx.save();
+      ctx.beginPath(); ctx.roundRect(4, 1, PW, PH, 3); ctx.clip();
+      drawPlayerPortrait(ctx, 4, 1, PW, PH, pAp, false);
+      ctx.restore();
+      ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.roundRect(4, 1, PW, PH, 3); ctx.stroke();
+    }
 
-    // Player name + descriptor
+    // ◄ HUB button (shifted right to clear portrait)
+    ctx.fillStyle = "rgba(0,0,0,0.28)";
+    ctx.beginPath(); ctx.roundRect(62, 14, 80, 28, 4); ctx.fill();
+    ctx.fillStyle = textClr; ctx.font = 'bold 11px Arial'; ctx.textAlign = "left";
+    ctx.fillText("◄ HUB", 74, 32);
+
+    // Player name + descriptor (shifted right to clear portrait)
     ctx.fillStyle = textClr; ctx.font = 'bold 24px "Arial Black"'; ctx.textAlign = "left";
-    ctx.fillText(career.playerName, 108, 42);
+    ctx.fillText(career.playerName, 150, 42);
     ctx.fillStyle = "rgba(255,255,255,0.68)"; ctx.font = "bold 11px Arial";
-    ctx.fillText(`${career.position}  ·  ${career.archetype}  ·  ${career.teamCity}`, 108, 60);
+    ctx.fillText(`${career.position}  ·  ${career.archetype}  ·  ${career.teamCity}`, 150, 60);
     // Week / date calendar line
     const _nextGame = (career.weekNumber ?? 0) + 1;
     const _wkLabel  = career.level === 'High School' ? hsSeasonLabel(_nextGame) :
@@ -30061,8 +30133,8 @@ private finishPlayoffGame(winner: NFLTeam) {
     const c3Y = 74 + c1H + 12;
     const btnY2 = c3Y + c3H + 14;
 
-    // ◄ HUB button (top left)
-    if (mx > 12 && mx < 92 && my > 14 && my < 42) {
+    // ◄ HUB button (shifted right to clear portrait)
+    if (mx > 62 && mx < 142 && my > 14 && my < 42) {
       s.phase = "career_hub"; 
       return;
     }
