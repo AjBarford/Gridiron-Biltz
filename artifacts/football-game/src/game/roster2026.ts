@@ -24,7 +24,7 @@
 // archetypes, AI tendencies and coaching styles for the deeper modes.
 // ─────────────────────────────────────────────────────────────────────────────
 
-export type QBArchetype  = 'Scrambler' | 'Field General' | 'Gunslinger' | 'Mobile Passer' | 'Vetran' | 'Mobile Passer'  | 'Game_Manager' | 'Elite Adaptive';
+export type QBArchetype  = 'Scrambler' | 'Dual Threat' | 'Field General' | 'Gunslinger' | 'Mobile Passer' | 'Vetran' | 'Game_Manager' | 'Elite Adaptive';
 export type RBArchetype  = 'Power' | 'Elusive' | 'Receiving' | 'Elusive Speedster' | 'Workhorse';
 export type WRArchetype  = 'Deep Threat' | 'Route Technician' | 'Slot' | 'Possession' | 'YAC Specialist' ;
 export type TEArchetype  = 'Vertical' | 'Blocking' | 'Receiving';
@@ -874,7 +874,7 @@ export const ROSTER_DB_2026: Record<string, TeamRoster2026> = {
     abbr: 'BAL', team: 'Baltimore R',
     coaching: { hc: 'Jesse Minter', off: 'Run Heavy', def: 'Blitz Heavy', fourthDownAggression: 80, tempo: 'Average', notes: 'Aggressive blitzing + Logan-led RPO/zone read offense' },
     players: [
-      { num: 8, name:'Logan Jones',    pos:'QB',  ovr:96, age: 31, experience_years: 9, arch:'Mobile Passer', draftPick:32, draftRound: 1, draftYear: 2018, draftTeam: 'BAL', spd:96, acc:96, agi:96, str:84, awr:90, thp:92, tha:88, sta:94, inj:84, tend:['scramble_often','escape_pressure','off_platform'] },
+      { num: 8, name:'Logan Jones',    pos:'QB',  ovr:96, age: 31, experience_years: 9, arch:'Dual Threat',   draftPick:32, draftRound: 1, draftYear: 2018, draftTeam: 'BAL', spd:96, acc:96, agi:96, str:84, awr:90, thp:92, tha:88, sta:94, inj:84, tend:['scramble_often','escape_pressure','off_platform'] },
       { num: 5, name:'T. Huntley',     pos:'QB',  ovr:72, age: 26, experience_years: 4, arch:'Mobile Passer',  spd:88, awr:74, thp:78, tha:78, tend:['scramble_often'] },
       { num:33, name:'T. Hill',   pos:'RB',  ovr:76, age: 22, experience_years: 1, arch:'Power',          spd:80, acc:80, agi:80, str:84, cat:74, awr:80, sta:86, inj:84, tend:['break_tackles','patient_runner'] },
       { num:22, name:'D. Henry',       pos:'RB',  ovr:90, age: 29, experience_years: 7, arch:'Power',draftPick:45, draftRound: 2, draftYear: 2016, draftTeam: 'TEN',          spd:88, acc:84, str:96, cat:70, awr:84, sta:88, inj:88, tend:['break_tackles','home_run_hitter'] },

@@ -2800,8 +2800,8 @@ export class GameEngine {
     for (const p of this.players) p.isSpy = false; // clear previous spy
     const offQBForSpy = this.players.find((p) => p.role === 'QB' && p.isOffense);
     const qbArchForSpy = offQBForSpy?.ratings?.arch;
-    const needsSpy = qbArchForSpy === 'Scrambler' || qbArchForSpy === 'Mobile Passer' ||
-                     qbArchForSpy === 'Elite Adaptive' ||
+    const needsSpy = qbArchForSpy === 'Scrambler' || qbArchForSpy === 'Dual Threat' ||
+                     qbArchForSpy === 'Mobile Passer' || qbArchForSpy === 'Elite Adaptive' ||
                      s.qbTendency[s.possession].scrambles >= 2;
     if (needsSpy && s.possession !== s.controlledTeam) {
       const spyCand = this.players.find((p) => !p.isOffense && p.role === 'LB' && !p.isTackled);
@@ -5609,6 +5609,7 @@ private finishPlayoffGame(winner: NFLTeam) {
       // Base scramble bias by archetype + tendencies
       let scrambleTend =
         arch === "Scrambler" ? 0.65 :
+        arch === "Dual Threat" ? 0.60 :
         arch === "Mobile Passer" ? 0.55 :
         arch === "Field General" ? 0.22 :
         arch === "Gunslinger" ? 0.18 :
@@ -5719,7 +5720,7 @@ private finishPlayoffGame(winner: NFLTeam) {
         // Scrambler/Mobile Passer hold ball longest; Elite Adaptive extends plays furthest;
         // Gunslingers chuck it early under pressure.
         const scrambleHold =
-          arch === "Scrambler" || arch === "Mobile Passer" ? 1.0 :
+          arch === "Scrambler" || arch === "Dual Threat" || arch === "Mobile Passer" ? 1.0 :
           arch === "Elite Adaptive" ? 1.5 + rnd(0, 0.6) :
           0.6;
         // Track scramble tendency once per play (gates spy assignment on subsequent plays)
@@ -5910,7 +5911,7 @@ private finishPlayoffGame(winner: NFLTeam) {
 
     // ─── Smart Scramble Decision ─────────────────────────────
     const qbSpd = rate(QB, "spd", 70);
-    const isMobile = qbSpd >= 78 || arch === "Scrambler" || arch === "Mobile Passer";
+    const isMobile = qbSpd >= 78 || arch === "Scrambler" || arch === "Dual Threat" || arch === "Mobile Passer";
 
     // Only scramble if:
     // - Heavily pressured
@@ -13616,7 +13617,7 @@ private finishPlayoffGame(winner: NFLTeam) {
   // Archetype union via known label tables — keeps the cycler safe (no
   // wandering into archetypes that wouldn't make sense for the position).
   private _cpeArchetypesFor(pos: Position): Archetype[] {
-    if (pos === 'QB') return ['Scrambler', 'Field General', 'Gunslinger', 'Mobile Passer', 'Vetran', 'Elite Adaptive'];
+    if (pos === 'QB') return ['Scrambler', 'Dual Threat', 'Field General', 'Gunslinger', 'Mobile Passer', 'Vetran', 'Elite Adaptive'];
     if (pos === 'RB') return ['Power', 'Elusive', 'Receiving'];
     if (pos === 'WR') return ['Deep Threat', 'Route Technician', 'Possession'];
     if (pos === 'TE') return ['Vertical', 'Blocking', 'Receiving'];
