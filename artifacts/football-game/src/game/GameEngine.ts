@@ -24577,7 +24577,7 @@ private finishPlayoffGame(winner: NFLTeam) {
     //   To add awards for any player: set `awards: [ … ]` on their roster entry.
     //   Schema: { icon: string; label: string; desc: string; year?: number }
     // ──────────────────────────────────────────────────────────────────────
-    } else {
+    } else if (this._profileTab === 2) {
       // ── Contract ──────────────────────────────────────────────────────────
       const realContract: PlayerContract | undefined = dbPlayer?.contract;
       const CTY = CONT_Y + 16;
