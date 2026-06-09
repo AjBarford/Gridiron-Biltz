@@ -218,24 +218,24 @@ export function drawStaffPortrait(
       fill(7,22,1,5,darken(skin));  fill(24,22,1,5,darken(skin));  break;
   }
 
-  // ─── Skin depth pass — 4-level shading, broadcast-quality ──────────────
+  // ─── Skin depth pass — 4-level shading ────────────────────────────────
   // Level 1 — Highlight: forehead center + nose bridge
-  fill(13,  9, 6, 3, lighten(skin, 1.12));          // forehead center bright
-  fill(15, 12, 2, 7, lighten(skin, 1.07));           // nose bridge gleam
-  // Level 2 — Mid-light: cheek centers (slight warm lift)
-  fill(10, 17, 3, 4, lighten(skin, 1.04));           // left cheek center
-  fill(19, 17, 3, 4, lighten(skin, 1.04));           // right cheek center
-  // Level 3 — Shadow: temples, under-eye, cheekbone edges
-  fill(7,  11, 3, 11, darken(skin, 0.73));           // left temple shadow (wider than before)
-  fill(22, 11, 3, 11, darken(skin, 0.73));           // right temple shadow
-  fill(10, 18, 3,  2, darken(skin, 0.82));           // left under-eye
-  fill(19, 18, 3,  2, darken(skin, 0.82));           // right under-eye
-  fill(7,  21, 4,  5, darken(skin, 0.76));           // left cheekbone zone
-  fill(21, 21, 4,  5, darken(skin, 0.76));           // right cheekbone zone
-  // Level 4 — Deep shadow: nasolabial, jaw sides, chin
-  fill(12, 23, 1,  3, darken(skin, 0.72));           // left nasolabial fold
-  fill(19, 23, 1,  3, darken(skin, 0.72));           // right nasolabial fold
-  fill(12, 27, 8,  2, darken(skin, 0.68));           // under-chin deep shadow
+  fill(13,  9, 6, 3, lighten(skin, 1.10));           // forehead center
+  fill(15, 12, 2, 6, lighten(skin, 1.06));           // nose bridge gleam
+  // Level 2 — Mid-light: cheek centers
+  fill(10, 17, 3, 4, lighten(skin, 1.03));           // left cheek center
+  fill(19, 17, 3, 4, lighten(skin, 1.03));           // right cheek center
+  // Level 3 — Shadow: softer, narrower temple passes
+  fill(8,  11, 2, 10, darken(skin, 0.83));           // left temple shadow
+  fill(22, 11, 2, 10, darken(skin, 0.83));           // right temple shadow
+  fill(10, 18, 3,  2, darken(skin, 0.87));           // left under-eye
+  fill(19, 18, 3,  2, darken(skin, 0.87));           // right under-eye
+  fill(8,  21, 3,  5, darken(skin, 0.82));           // left cheekbone zone
+  fill(21, 21, 3,  5, darken(skin, 0.82));           // right cheekbone zone
+  // Level 4 — Deep shadow: nasolabial + narrower chin (softer than before)
+  fill(13, 23, 1,  3, darken(skin, 0.78));           // left nasolabial fold
+  fill(18, 23, 1,  3, darken(skin, 0.78));           // right nasolabial fold
+  fill(13, 27, 6,  2, darken(skin, 0.74));           // under-chin shadow
 
   // ─── Hair ─────────────────────────────────────────────────────────────
   const hairColor = HAIR[a.hairColor] ?? '#1a1612';
@@ -355,11 +355,13 @@ function drawHair(idx: number, fill: Fill, color: string): void {
       fill(11, 5, 10, 1, color);                            // swept-back peak
       fill(11, 6, 3, 1, dk(color, 1.25));                   // shine highlight
       break;
-    case 4: // Long Flowing — wide shoulder-length sides
-      fill(9, 6, 14, 4, color);
-      fill(7, 9, 3, 13, color); fill(22, 9, 3, 13, color); // thick side falls
-      fill(8, 18, 2, 4, color); fill(22, 18, 2, 4, color); // wave curl at ends
-      fill(8, 9, 1, 8, dk(color)); fill(24, 9, 1, 8, dk(color)); // edge depth
+    case 4: // Long Flowing — full shoulder-length hair with extra crown volume
+      fill(11, 5, 10, 1, color); fill(10, 6, 12, 1, color); // crown peak rows
+      fill(9, 6, 14, 4, color);                              // main crown cap
+      fill(9, 6, 2, 1, dk(color, 0.80)); fill(21, 6, 2, 1, dk(color, 0.80)); // crown shade
+      fill(7, 9, 3, 14, color); fill(22, 9, 3, 14, color);  // thick side falls (longer)
+      fill(8, 18, 2, 5, color); fill(22, 18, 2, 5, color);  // wave curl at ends (deeper)
+      fill(8, 9, 1, 9, dk(color)); fill(24, 9, 1, 9, dk(color)); // outer edge depth
       break;
     case 5: // Buzz Cut — uniform military stubble, reference-quality
       // Main cap — wide to match new face proportions
