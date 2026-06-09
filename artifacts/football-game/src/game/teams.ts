@@ -68,8 +68,8 @@ export const TEAMS: NFLTeam[] = [
     } },
   { name: 'Raiders',   tier:'Pro',  city: 'Las Vegas',     abbr: 'LVR', primary: '#000000', secondary: '#A5ACAF', textColor: '#ffffff',
     roster: { QB:[{num:15,name:'F. Mendoza'},{num:8,name:'K. Cousins'}], TE:[{num:85,name:'B. Bowers'}], DL:[{num:98,name:'M. Crosby',style:'Tank'}] } },
-  { name: 'Chargers', tier:'Pro',  city: 'Los Angeles',   abbr: 'LAC', primary: '#002A5E', secondary: '#FFC20E', textColor: '#ffffff',
-    roster: { QB:[{num:10,name:'J. Herbert',style:'Cannon Arm'}], RB:[{num:30,name:'N. Harris'}] } },
+  { name: 'Condors',  tier:'Pro',  city: 'Los Angeles',   abbr: 'LAC', primary: '#002A5E', secondary: '#FFC20E', textColor: '#ffffff',
+    roster: { QB:[{num:10,name:'Jonah Hilliard',style:'Cannon Arm'}], RB:[{num:30,name:'N. Harris'}] } },
   // NFC East
   { name: 'Cowboys',    tier:'Pro',    city: 'Dallas',        abbr: 'DAL', primary: '#003594', secondary: '#869397', textColor: '#ffffff',
     roster: { QB:[{num:4,name:'D. Prescott'}], WR:[{num:88,name:'C. Lamb'}], LB:[{num:14,name:'G. Pickens',style:'Tank'}] } },

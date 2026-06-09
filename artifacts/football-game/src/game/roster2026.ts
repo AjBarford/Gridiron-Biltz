@@ -1258,10 +1258,10 @@ export const ROSTER_DB_2026: Record<string, TeamRoster2026> = {
     ],
   },
   LAC: {
-    abbr: 'LAC', team: 'Los Angeles C',
-    coaching: { hc: 'Jim Harbaugh', off: 'Run Heavy', def: 'Man Coverage', fourthDownAggression: 78, tempo: 'Average', notes: 'Smashmouth identity, Herbert vertical shots off play-action' },
+    abbr: 'LAC', team: 'Los Angeles Co',
+    coaching: { hc: 'Jim Harbaugh', off: 'Run Heavy', def: 'Man Coverage', fourthDownAggression: 78, tempo: 'Average', notes: 'Smashmouth identity, Hilliard vertical shots off play-action' },
     players: [
-      { num:10, name:'J. Herbert',     pos:'QB',  ovr:92, age: 32, experience_years: 10, arch:'Gunslinger',     spd:82, agi:80, str:96, awr:88, thp:99, tha:88, sta:88, inj:84, tend:['aggressive_deep','pocket_passer','play_action'] },
+      { num:10, name:'Jonah Hilliard', pos:'QB',  ovr:92, age: 28, experience_years: 6,  arch:'Gunslinger',     spd:82, agi:80, str:96, awr:88, thp:99, tha:88, sta:88, inj:84, tend:['pocket_passer','aggressive_deep','play_action','off_platform','escape_pressure'] },
       { num:14, name:'T. Heinicke',    pos:'QB',  ovr:72, age: 26, experience_years: 4, arch:'Mobile Passer',  spd:80, awr:78, thp:80, tha:78, tend:['scramble_often'] },
       { num:30, name:'N. Harris',      pos:'RB',  ovr:80, age: 26, experience_years: 4, arch:'Power',          spd:84, str:90, cat:78, awr:80, sta:86, tend:['break_tackles','patient_runner'] },
       { num:24, name:'O. Dobbins',     pos:'RB',  ovr:78, age: 25, experience_years: 3, arch:'Elusive',        spd:88, agi:88, cat:78, awr:80, tend:['cutback'] },
