@@ -1,0 +1,17 @@
+build directly on top of our current engine to implement a comprehensive upgrade to our match gameplay. Keep all existing features completely intact—including simulation controls, stat tracking, auto-subs, and UI setups—unless explicitly required to wrap them into the new logic. The final code must be highly optimized, fully typed, crash-resistant, and optimized to run smoothly on both PC and mobile touch devices.
+
+1. COMPREHENSIVE OFFENSIVE LINE & DEFENSIVE SHEDDING UPGRADE:
+- Replace the basic RNG blocking logic in GameEngine.ts with a dynamic, attribute-driven interaction system.
+- Compare an offensive lineman's Pass/Run Blocking ratings against a defensive lineman's Power/Finesse moves to calculate pocket-collapse timing on a per-frame or timed basis.
+- Implement true edge-rushing mechanics where high-rated defensive ends actively bend around the outside and squeeze the pocket laterally, forcing the human user to actively step up into the pocket.
+- Program an authentic double-team system specifically targeting interior defensive linemen who hold a high rating or have specialized designations (e.g., Dexter Lawrence styled as 'Tank').
+
+2. SITUATIONAL AI COACHING & DYNAMIC CLOCK MANAGEMENT:
+- Overhaul the CPU's defensive and offensive play-calling algorithms in GameEngine.ts to adapt directly to context (score margin, active quarter, timeouts remaining, and time left).
+- Winning Late (4th Quarter): Force the CPU to aggressively run inside, utilize conservative ball-carrier parameters to prevent fumbles, and milk the play clock down to exactly 1 second before snapping.
+- Losing Late (2nd or 4th Quarter): Force the CPU into an aggressive "2-Minute Drill" meta. They should target passing routes near the sidelines, manage their remaining timeouts flawlessly, and intentionally execute spikes to stop the clock when completely out of timeouts.
+
+3. MOBILE STABILITY & ENGINE PERFORMANCE SAFEGUARDS:
+- Ensure all new math calculations are clean, performant, and heavily optimized to prevent performance drops or frame stutters on mobile browsers.
+- Maintain robust null/undefined checking across all player states to completely prevent engine lock-ups, crashes, or execution loops during gameplay and rapid simulation.
+- Verify everything scales cleanly into our current render step without causing canvas overhead.

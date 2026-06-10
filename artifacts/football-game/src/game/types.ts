@@ -387,7 +387,9 @@ export type GamePhase =
   | 'career_hof'
   | 'franchise_hof'
   // ── Franchise Team Accomplishments ──
-  | 'franchise_accomplishments';
+  | 'franchise_accomplishments'
+  | 'franchise_injured_list'
+  | 'franchise_facilities';
 
 // ── Per-player stat line tracked across the whole game ──
 export interface PlayerStatLine {
@@ -469,6 +471,10 @@ export interface GameSliders {
    * silently skipped — game flows continuously.
    */
   penaltiesEnabled: boolean;
+  /** Injuries toggle. When OFF, no in-game tackle injuries occur. */
+  injuriesEnabled: boolean;
+  /** Auto-Sub. When ON, coach automatically substitutes the backup when a starter is injured. */
+  autoSubEnabled: boolean;
 }
 
 /** Data describing a pending flag call waiting for the accept/decline screen. */

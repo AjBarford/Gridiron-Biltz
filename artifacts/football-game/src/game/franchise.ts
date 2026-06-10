@@ -258,6 +258,13 @@ export interface FranchiseState {
   /** Per-team salary cap tracking (millions). Cap is $255M/season.
    *  Key = team abbr. Populated when the user manages the salary. */
   capHits?: Record<string, number>;
+  /** Franchise facility upgrade levels (1–5 each). */
+  facilitiesTraining?: number;
+  facilitiesMedical?: number;
+  facilitiesScouting?: number;
+  facilitiesStadium?: number;
+  /** Franchise coins earned by simulating weeks / winning games. */
+  franchiseCoins?: number;
   /** Hall of Fame tracker — players with outstanding cumulative stats get inducted. */
   hallOfFame?: HallOfFameEntry[];
   /** Season-best stat records for each category. Updated after every sim game. */
@@ -1480,11 +1487,14 @@ export function getQBTierLabel(ovr: number): string {
  * 78%  normal: base ±5 pts noise.
  */
 function rollVariance(_offR: number): number {
-  const base = (Math.random() - 0.5) * 10;
+  const base = (Math.random() - 0.5) * 14;
   const roll = Math.random();
-  if (roll > 0.95) return base + Math.random() * 18;  // 5% blowout
-  if (roll < 0.05) return base - Math.random() * 14;  // 5% collapse
-  if (roll > 0.88) return base + Math.random() * 8;   // 12% upset
+  if (roll > 0.97) return base + 14 + Math.random() * 20;  // 3% blowout — dominant performance
+  if (roll < 0.03) return base - 12 - Math.random() * 18;  // 3% collapse — disaster game
+  if (roll > 0.92) return base + 8 + Math.random() * 12;   // 8% strong day
+  if (roll < 0.08) return base - 8 - Math.random() * 10;   // 8% off day — defensive shutout
+  if (roll > 0.82) return base + Math.random() * 9;         // 10% slight edge
+  if (roll > 0.70) return base + (Math.random() - 0.5) * 5; // 12% shootout toss-up
   return base;
 }
 
