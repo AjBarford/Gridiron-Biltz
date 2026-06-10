@@ -406,33 +406,69 @@ function drawHair(idx: number, fill: Fill, color: string): void {
       break;
 
     // ── New styles 11-18 (dreadlocks / braids / fades) ──────────────────
-    case 11: // Long Dreads — shoulder-length hanging dreadlocks
-      fill(9, 6, 14, 3, color);                           // crown band
-      fill(8, 8, 2, 18, color);                           // far-left outer dread
-      fill(11, 9, 2, 16, color);                          // left-inner dread
-      fill(14, 9, 2, 15, color);                          // center-left dread
-      fill(17, 9, 2, 15, color);                          // center-right dread
+    case 11: // Long Dreads — shoulder-length dreadlocks framing both sides of face
+      // Crown — full coverage cap sits on top of skull
+      fill(9, 4, 14, 1, color);                           // crown peak
+      fill(8, 5, 16, 3, color);                           // crown cap (wide)
+      fill(6, 7, 4, 2, color);  fill(22, 7, 4, 2, color); // temple root swell
+      // Left dread bundle — hangs OUTSIDE face (x=4-11, never through center)
+      fill(4, 9, 3, 19, color);                           // far-outer left dread
+      fill(7, 9, 2, 18, color);                           // left-mid dread
+      fill(10, 9, 2, 16, color);                          // left-inner dread
+      // Right dread bundle — hangs OUTSIDE face (x=20-27)
       fill(20, 9, 2, 16, color);                          // right-inner dread
-      fill(23, 8, 2, 18, color);                          // far-right outer dread
-      // Dread tip shading (1-px darker tip)
-      fill(8, 25, 2, 1, darken(color, 0.65));
-      fill(23, 25, 2, 1, darken(color, 0.65));
+      fill(23, 9, 2, 18, color);                          // right-mid dread
+      fill(25, 9, 3, 19, color);                          // far-outer right dread
+      // Authentic lock coil texture — dark bands every 3 rows on each strand
+      fill(4, 12, 3, 1, dk(color));  fill(4, 15, 3, 1, dk(color));  fill(4, 18, 3, 1, dk(color));  fill(4, 21, 3, 1, dk(color));  fill(4, 24, 3, 1, dk(color));
+      fill(7, 11, 2, 1, dk(color));  fill(7, 14, 2, 1, dk(color));  fill(7, 17, 2, 1, dk(color));  fill(7, 20, 2, 1, dk(color));  fill(7, 23, 2, 1, dk(color));
+      fill(23, 11, 2, 1, dk(color)); fill(23, 14, 2, 1, dk(color)); fill(23, 17, 2, 1, dk(color)); fill(23, 20, 2, 1, dk(color)); fill(23, 23, 2, 1, dk(color));
+      fill(25, 12, 3, 1, dk(color)); fill(25, 15, 3, 1, dk(color)); fill(25, 18, 3, 1, dk(color)); fill(25, 21, 3, 1, dk(color)); fill(25, 24, 3, 1, dk(color));
+      // Tapered tips — darkest at lock ends
+      fill(4, 27, 3, 1, darken(color, 0.50));
+      fill(7, 26, 2, 1, darken(color, 0.55));
+      fill(23, 26, 2, 1, darken(color, 0.55));
+      fill(25, 27, 3, 1, darken(color, 0.50));
       break;
-    case 12: // Dread Bun — dreads gathered into a top-knot bun
-      fill(12, 3, 8, 5, color);                           // bun mass
-      fill(14, 2, 4, 1, color);                           // bun crown tip
-      fill(10, 6, 12, 2, color);                          // bun base
-      fill(9, 7, 14, 2, color);                           // connect to head
-      fill(8, 8, 2, 5, color);                            // left side wrap
-      fill(22, 8, 2, 5, color);                           // right side wrap
+    case 12: // Dread Bun — dreads coiled into a crown top-knot
+      // Bun dome rises above skull (y=2-7 = always visible, above face)
+      fill(13, 2, 6, 1, color);                           // bun apex tip
+      fill(12, 3, 8, 2, color);                           // bun upper mass
+      fill(11, 5, 10, 2, color);                          // bun lower mass (wider)
+      fill(9, 7, 14, 2, color);                           // crown attachment band
+      // Coiled dread texture on bun surface
+      fill(13, 3, 2, 1, dk(color, 0.68));  fill(16, 3, 2, 1, dk(color, 0.68));
+      fill(12, 4, 2, 1, dk(color, 0.72));  fill(17, 4, 2, 1, dk(color, 0.72));
+      fill(11, 5, 2, 1, dk(color, 0.70));  fill(18, 5, 2, 1, dk(color, 0.70));
+      // Hair tie / wrap band (darkest accent)
+      fill(12, 7, 8, 1, darken(color, 0.42));
+      // Side wraps — dreads feeding upward into bun
+      fill(8, 8, 2, 6, color);  fill(22, 8, 2, 6, color);
+      fill(8, 9, 1, 4, dk(color, 0.65));  fill(23, 9, 1, 4, dk(color, 0.65));
+      // Lock texture on side wraps
+      fill(8, 10, 2, 1, dk(color));  fill(8, 12, 2, 1, dk(color));
+      fill(22, 10, 2, 1, dk(color)); fill(22, 12, 2, 1, dk(color));
       break;
-    case 13: // Mid Dreads — chin-length dreadlocks
-      fill(9, 6, 14, 3, color);                           // crown
-      fill(8, 8, 2, 10, color);                           // left outer dread
-      fill(11, 9, 2, 9, color);                           // left-center dread
-      fill(14, 9, 2, 9, color);                           // center dread
-      fill(17, 9, 2, 9, color);                           // right-center dread
-      fill(21, 8, 2, 10, color);                          // right outer dread
+    case 13: // Mid Dreads — chin-length dreadlocks framing the face
+      // Crown
+      fill(9, 5, 14, 3, color);                           // crown cap
+      fill(6, 7, 3, 2, color);  fill(23, 7, 3, 2, color); // temple root swell
+      // Left dreads — outside face (x=4-11)
+      fill(4, 9, 3, 13, color);                           // far-left dread
+      fill(7, 9, 2, 12, color);                           // left-mid dread
+      fill(10, 9, 2, 10, color);                          // left-inner dread
+      // Right dreads — outside face (x=20-27)
+      fill(20, 9, 2, 10, color);                          // right-inner dread
+      fill(23, 9, 2, 12, color);                          // right-mid dread
+      fill(25, 9, 3, 13, color);                          // far-right dread
+      // Lock coil texture
+      fill(4, 12, 3, 1, dk(color));  fill(4, 15, 3, 1, dk(color));  fill(4, 18, 3, 1, dk(color));
+      fill(7, 11, 2, 1, dk(color));  fill(7, 14, 2, 1, dk(color));  fill(7, 17, 2, 1, dk(color));
+      fill(23, 11, 2, 1, dk(color)); fill(23, 14, 2, 1, dk(color)); fill(23, 17, 2, 1, dk(color));
+      fill(25, 12, 3, 1, dk(color)); fill(25, 15, 3, 1, dk(color)); fill(25, 18, 3, 1, dk(color));
+      // Tips
+      fill(4, 21, 3, 1, darken(color, 0.50));
+      fill(25, 21, 3, 1, darken(color, 0.50));
       break;
     case 14: // Flat Top Fade — classic flat-top with faded sides
       fill(10, 5, 12, 2, color);                          // flat top platform

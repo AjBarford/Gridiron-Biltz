@@ -2499,18 +2499,25 @@ export class GameEngine {
       const tc = colors.tc,
         ac = colors.ac,
         txc = colors.txc;
-      // Pull from team roster first; fall back to default name pool
+      // Pull jersey number from the lightweight team roster; fall back to the
+      // hardcoded default number passed into mk().
       const rosterEntry = nextRosterEntry(teamRef, role);
-      const playerName = rosterEntry ? rosterEntry.name : nextName(role);
       const playerNum = rosterEntry ? rosterEntry.num : num;
       const rosterStyle = rosterEntry?.style;
+      // 2026 DB lookup — authoritative source for name, ratings, and coaching.
+      // Must be done BEFORE playerName so we can prefer the DB name.
+      const ratings = lookupRatings(teamRef.abbr, role, playerNum);
+      // Name priority: ROSTER_DB_2026 (correct per-team player) → lightweight
+      // roster entry → global NAMES fallback pool (HS/College synthetic teams).
+      const playerName =
+        (ratings?.name && ratings.name.trim())
+          ? ratings.name
+          : (rosterEntry?.name ?? nextName(role));
       // Per-player edit (e.g. user customized "J. Dart" on Giants) takes top priority.
       const perPlayerStyle = this.playerEdits[teamRef.abbr]?.[role]?.[playerNum];
       const style = perPlayerStyle ?? s.customPlayerStyles[role] ?? rosterStyle ?? defStyle;
       // Heat Check: +5% top speed for the team in possession of momentum
       const heatBoost = s.heatCheckTeam === teamSide ? 1.05 : 1.0;
-      // 2026 DB lookup — attach rating snapshot for AI; QB also gets coaching context.
-      const ratings = lookupRatings(teamRef.abbr, role, playerNum);
       const dbCoach = ROSTER_DB_2026[teamRef.abbr]?.coaching;
       // Speed gets a small per-player nudge from the player's spd rating (60..99 → -8%..+12%).
       // Speed rating now has a meaningful impact: spd=50 → −12.5%, spd=90 → +12.5%, spd=99 → +18%
