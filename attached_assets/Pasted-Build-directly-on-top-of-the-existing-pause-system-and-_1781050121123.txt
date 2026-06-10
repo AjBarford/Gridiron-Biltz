@@ -1,0 +1,51 @@
+Build directly on top of the existing pause system and pause button (do not replace the current pause entirely — improve and expand it).
+
+1. Enhanced Pause Menu (Build on Existing):
+   - When the player presses Pause (any game mode), improve the current pause screen by adding more options in a clean, modern layout:
+     - Resume Game (existing)
+     - Box Score (new main button)
+     - Player Stats (new)
+     - Depth Chart (new - substitutions)
+     - Simulation Options (new)
+     - Settings
+     - Quit to Menu
+   - Use consistent dark theme with gold accents matching your other menus (rSettingsMenu, rFranchiseHub, etc.).
+   - Keep existing pause functionality intact and build on top.
+
+2. Full Box Score Screen:
+   - Detailed box score with:
+     - Score by Quarter (Q1 Q2 Q3 Q4 OT Total) for both teams
+     - Team Stats (Yards, Passing, Rushing, Turnovers, Time of Possession, 3rd Down %, etc.)
+     - Player Stats for both teams (Passing, Rushing, Receiving, Tackles, Sacks, INTs, etc.)
+   - Tabs/buttons to switch between Team Stats and Player Stats
+   - Clear "Back to Pause" button
+
+3. Player Stats Screen:
+   - View detailed stats for any individual player on the field (both teams)
+   - Show season or career stats when in Franchise or Career mode
+
+4. Depth Chart Substitutions:
+   - Allow user to view and manually swap players on offense and defense
+   - Show starters + bench
+   - Simple selection or drag-to-swap interface
+   - Changes apply immediately to the current game (and persist in Franchise mode)
+
+5. Simulation Controls:
+   - Offer these options from Pause:
+     - Simulate until next possession
+     - Simulate until next offensive possession
+     - Simulate until next defensive possession
+     - Simulate until halftime
+     - Simulate until next quarter
+     - Simulate rest of game
+   - Make simulation fast, realistic, and respect current Play Style, clock, and score
+   - Show "Simulating..." progress message
+
+6. Requirements:
+   - Works in Play Now, Franchise, Playoff, and Career modes
+   - In Career Mode, respect player lock (user only controls their own player)
+   - Update checkPauseClick(), the pause render method, and any simulation logic
+   - Keep everything stable, fast, and mobile-friendly
+   - Backward compatible with old saves
+
+Make the pause menu feel professional, intuitive, and useful. The player should easily navigate between Box Score, Stats, Depth Chart, and Simulation without confusion. Build cleanly on top of the existing pause button and code.

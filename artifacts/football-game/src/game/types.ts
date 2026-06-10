@@ -403,6 +403,12 @@ export interface PlayerStatLine {
   // ── Extended stats (optional — populated where tracked) ─────────────────
   passLng?: number;  rushLng?: number; recLng?: number; recTgt?: number;
   tfl?: number;      pbu?: number;     ff?: number;    fr?: number;  intYds?: number;
+  assists?: number;
+  // ── Kicker / Punter / Special Teams ─────────────────────────────────────
+  fgAtt?: number;    fgMade?: number;  fgLng?: number;
+  xpAtt?: number;    xpMade?: number;
+  punts?: number;    puntYds?: number; puntLng?: number;
+  kickRet?: number;  kickRetYds?: number; kickRetLng?: number;
 }
 
 export type Difficulty = 'Rookie' | 'Pro' | 'All-Star' | 'Champion' | 'Hall of Fame';
@@ -826,4 +832,18 @@ export interface GameState {
   careerCoachMessage: string;
   /** Seconds remaining to show the coach message (counts down per play). */
   careerCoachMsgTimer: number;
+  // ── Box Score / Game-Level Tracking ──────────────────────────────────────
+  /** Points scored per quarter, index 0=Q1..3=Q4 (OT appended if applicable). */
+  homeQuarterScores: number[];
+  awayQuarterScores: number[];
+  /** Seconds of possession held by each team this game. */
+  homeTimeOfPoss: number;
+  awayTimeOfPoss: number;
+  /** 3rd-down attempts and conversions for each team. */
+  home3rdAtt: number; home3rdConv: number;
+  away3rdAtt: number; away3rdConv: number;
+  /** Total first downs earned by each team this game. */
+  homeFirstDowns: number; awayFirstDowns: number;
+  /** Turnovers committed by each team (INTs + fumbles lost + on-downs). */
+  homeTurnovers: number; awayTurnovers: number;
 }

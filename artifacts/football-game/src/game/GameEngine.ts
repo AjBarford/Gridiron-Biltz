@@ -824,6 +824,12 @@ export class GameEngine {
   private tdScoreFromAway = 0;
   private tdScoreToHome = 0;
   private tdScoreToAway = 0;
+  // Pause sub-navigation (in-memory — resets to 'menu' each game)
+  private pauseSubView: 'menu' | 'box_score' | 'sim_options' | 'depth_chart' = 'menu';
+  private boxScoreTab: 'team' | 'passing' | 'rushing' | 'defense' | 'special' = 'team';
+  private gameOverTab: 'summary' | 'team' | 'passing' | 'rushing' | 'defense' | 'special' = 'summary';
+  // Tracks 3rd down at time of snap (used in endplay to credit conv)
+  private _snapDown = 1;
   // Menu intro / screen wipe animation state (driven from render() wrapper)
   private _uiTime = 0;
   private _lastUiTs = 0;
@@ -1408,6 +1414,19 @@ export class GameEngine {
       this.endKickoff();
     }
     if (ph === "game_over") {
+      // Tab bar click detection (y ≈ 95 + 78 + 5 + 26 = 204 → but render calcs vary; use ≥148)
+      const TAB_Y_GO = 148;
+      const TABS_GO = ['summary','team','passing','rushing','defense','special'] as const;
+      const TAB_W_GO = Math.floor(CW / TABS_GO.length);
+      let tabHit = false;
+      TABS_GO.forEach((tid, i) => {
+        if (x >= i*TAB_W_GO && x <= (i+1)*TAB_W_GO && y >= TAB_Y_GO && y <= TAB_Y_GO + 20) {
+          this.gameOverTab = tid; tabHit = true;
+        }
+      });
+      if (tabHit) return;
+      // Content area click — ignore (only "Play Again" button below header triggers action)
+      if (y > TAB_Y_GO + 20) return;
       // Franchise Mode intercept
       if (this.state.franchiseActiveGame && this.state.franchise) {
         this.finishFranchiseGame();
@@ -2144,6 +2163,13 @@ export class GameEngine {
       tdAnimTimer: 0,
       turnoverText: "",
       tdScorerName: "", tdScorerPos: "", tdYards: 0,
+      homeQuarterScores: [0, 0, 0, 0],
+      awayQuarterScores: [0, 0, 0, 0],
+      homeTimeOfPoss: 0, awayTimeOfPoss: 0,
+      home3rdAtt: 0, home3rdConv: 0,
+      away3rdAtt: 0, away3rdConv: 0,
+      homeFirstDowns: 0, awayFirstDowns: 0,
+      homeTurnovers: 0, awayTurnovers: 0,
       controlledTeam: "home",
       pausePrevPhase: "play_call",
       commentaryStep: 0,
@@ -2326,6 +2352,16 @@ export class GameEngine {
     s.selectedPlay    = null;
     s.selectedDefPlay = null;
     s.gameStats  = {};
+    s.homeQuarterScores = [0, 0, 0, 0];
+    s.awayQuarterScores = [0, 0, 0, 0];
+    s.homeTimeOfPoss = 0; s.awayTimeOfPoss = 0;
+    s.home3rdAtt = 0; s.home3rdConv = 0;
+    s.away3rdAtt = 0; s.away3rdConv = 0;
+    s.homeFirstDowns = 0; s.awayFirstDowns = 0;
+    s.homeTurnovers = 0; s.awayTurnovers = 0;
+    this.pauseSubView = 'menu';
+    this.gameOverTab  = 'summary';
+    this.boxScoreTab  = 'team';
     s.phaseTimer = 0;
     s.commentaryStep = 0;
     s.activePassState = null;
@@ -2377,6 +2413,12 @@ export class GameEngine {
     // ── Game clock starts on snap ─────────────────────────────────────────
     s.clockRunning = true;
     s.lineOfScrimmage = PF_X0 + s.fieldPosition * YARD;
+    // ── 3rd-down tracking: record snap down BEFORE play starts ───────────────
+    this._snapDown = s.down;
+    if (s.down === 3) {
+      if (s.possession === 'home') s.home3rdAtt++;
+      else s.away3rdAtt++;
+    }
     // ── Distance sanity recalculation ────────────────────────────────────────
     // firstDownMarker is the authoritative absolute yard line for the 1st down.
     // distance can drift (via penalties or returns) — recompute it here each play
@@ -4766,36 +4808,44 @@ private finishPlayoffGame(winner: NFLTeam) {
     }
   }
   private checkPauseClick(mx: number, my: number) {
-    const cx = CW / 2,
-      cy = CH / 2;
-    if (mx > cx - 100 && mx < cx + 100 && my > cy - 50 && my < cy - 12) {
-      this.togglePause();
-      return;
-    }
-    if (mx > cx - 100 && mx < cx + 100 && my > cy + 4 && my < cy + 42) {
-      this.startGame();
-      return;
-    }
-    if (mx > cx - 100 && mx < cx + 100 && my > cy + 54 && my < cy + 92) {
-      this.initState();
-      return;
-    }
-    // Call Timeout button (shifted to cy+108)
-    if (mx > cx - 100 && mx < cx + 100 && my > cy + 108 && my < cy + 146) {
+    if (this.pauseSubView === 'box_score') { this._checkPauseBoxScoreClick(mx, my); return; }
+    if (this.pauseSubView === 'depth_chart') { this.pauseSubView = 'menu'; return; }
+
+    const cx = CW / 2, cy = CH / 2;
+    const PW = 290, PH = 342;
+    const PY = cy - PH / 2;
+    const BW = 248, BH = 34, BGX = cx - BW / 2;
+    const BY0 = PY + 62, BGAP = 8;
+    const inBtn = (row: number) =>
+      mx >= BGX && mx <= BGX + BW &&
+      my >= BY0 + row * (BH + BGAP) && my <= BY0 + row * (BH + BGAP) + BH;
+
+    if (inBtn(0)) { this.togglePause(); return; }
+    if (inBtn(1)) { this.pauseSubView = 'box_score'; this.boxScoreTab = 'team'; return; }
+    if (inBtn(2)) { this.pauseSubView = 'depth_chart'; return; }
+    if (inBtn(3)) {
       const s = this.state;
-      const team = s.controlledTeam;
-      const tos = team === 'home' ? s.homeTimeouts : s.awayTimeouts;
-      if (tos > 0) {
-        this.callTimeout(team);
-        this.togglePause(); // resume after calling timeout
+      const tos = s.controlledTeam === 'home' ? s.homeTimeouts : s.awayTimeouts;
+      if (tos > 0) { this.callTimeout(s.controlledTeam); this.togglePause(); }
+      return;
+    }
+    if (inBtn(4)) { this.toggleShowControls(); return; }
+    if (inBtn(5)) { this.initState(); return; }
+  }
+
+  private _checkPauseBoxScoreClick(mx: number, my: number) {
+    const PX = 20, PY = 14, PW = CW - 40;
+    if (mx >= PX + 8 && mx <= PX + 78 && my >= PY + 8 && my <= PY + 28) {
+      this.pauseSubView = 'menu'; return;
+    }
+    const TABS = ['team','passing','rushing','defense','special'];
+    const TAB_Y = PY + 42, TAB_W = Math.floor(PW / TABS.length);
+    TABS.forEach((tab, i) => {
+      const tx = PX + i * TAB_W;
+      if (mx >= tx && mx <= tx + TAB_W && my >= TAB_Y && my <= TAB_Y + 16) {
+        this.boxScoreTab = tab as typeof this.boxScoreTab;
       }
-      return;
-    }
-    // Controls toggle (shifted to cy+162)
-    if (mx > cx - 100 && mx < cx + 100 && my > cy + 162 && my < cy + 200) {
-      this.toggleShowControls();
-      return;
-    }
+    });
   }
 
   /** Call a timeout for the given team. Stops clock, consumes 1 timeout. */
@@ -5980,6 +6030,9 @@ private finishPlayoffGame(winner: NFLTeam) {
     // ── Real-time game clock (runs while ball is in play) ─────────────────
     if (s.clockRunning && s.timeRemaining > 0) {
       s.timeRemaining = Math.max(0, s.timeRemaining - dt);
+      // Time of possession tracking
+      if (s.possession === 'home') s.homeTimeOfPoss += dt;
+      else s.awayTimeOfPoss += dt;
       // Two-minute warning — fire once when crossing 120s in Q2 or Q4
       const ql = (s.sliders.quarterLength ?? 5) * 60;
       if (s.timeRemaining <= 120 && s.timeRemaining + dt > 120 && ql > 120 &&
@@ -7219,6 +7272,9 @@ private finishPlayoffGame(winner: NFLTeam) {
     AudioManager.play("interception_crowd_gasp");
     AudioManager.play("interception_sting");
     this.addStat(defender, "ints", 1);
+    // Track turnover for the team that threw the INT
+    if (s.possession === 'home') s.homeTurnovers++;
+    else s.awayTurnovers++;
     const qb = this.players.find((p) => p.role === "QB" && p.isOffense);
     if (qb) {
       this.addStat(qb, "passAtt", 1);
@@ -7487,8 +7543,8 @@ private finishPlayoffGame(winner: NFLTeam) {
       return;
     }
     if (s.fieldPosition <= 0) {
-      if (s.possession === "home") s.awayScore += 2;
-      else s.homeScore += 2;
+      if (s.possession === "home") { s.awayScore += 2; this._addQuarterScore('away', 2); }
+      else { s.homeScore += 2; this._addQuarterScore('home', 2); }
       txt = "⚠ SAFETY — 2 pts!";
     }
 
@@ -7571,6 +7627,14 @@ private finishPlayoffGame(winner: NFLTeam) {
       s.distance = 10;
       s.firstDownMarker = Math.min(100, s.fieldPosition + 10); this._signalRefs('first_down', 1.6);
       txt += "\u2014FIRST DOWN!";
+      // Track first downs and 3rd-down conversions
+      if (s.possession === 'home') {
+        s.homeFirstDowns++;
+        if (this._snapDown === 3) s.home3rdConv++;
+      } else {
+        s.awayFirstDowns++;
+        if (this._snapDown === 3) s.away3rdConv++;
+      }
       AudioManager.play("first_down_crowd_cheer");
       AudioManager.play("ref_first_down_signal");
       this.showCommentary(getCommentary("first_down"), "first_down");
@@ -7578,6 +7642,9 @@ private finishPlayoffGame(winner: NFLTeam) {
       s.down++;
       if (s.down > 4) {
         s.turnoverText = "TURNOVER ON DOWNS";
+        // Track turnover on downs
+        if (s.possession === 'home') s.homeTurnovers++;
+        else s.awayTurnovers++;
         // Defense (current possessor BEFORE the swap) just got a 4th-down stop —
         // trigger the team-wide "Zombieland" celebration and a momentum spike.
         const stoppingTeam: "home" | "away" =
@@ -7665,8 +7732,8 @@ private finishPlayoffGame(winner: NFLTeam) {
     // Capture pre-TD score for count-up animation, then add the 7
     this.tdScoreFromHome = s.homeScore;
     this.tdScoreFromAway = s.awayScore;
-    if (s.possession === "home") s.homeScore += 7;
-    else s.awayScore += 7;
+    if (s.possession === "home") { s.homeScore += 7; this._addQuarterScore('home', 7); }
+    else { s.awayScore += 7; this._addQuarterScore('away', 7); }
     // All three refs raise both arms for the touchdown signal (held 2.5s)
     for (const r of this.refs) { r.transientSignal = 'touchdown'; r.signalT = 2.5; }
     this.tdScoreToHome = s.homeScore;
@@ -11821,57 +11888,92 @@ private finishPlayoffGame(winner: NFLTeam) {
     const ctx = this.ctx, s = this.state;
     const cx = CW / 2, T = this.menuAnimT;
 
-    // Background
     ctx.fillStyle = "rgba(0,0,0,0.95)";
     ctx.fillRect(0, 0, CW, CH);
 
-    // ── Final Score panel ──────────────────────────────────────────────────
-    const SP_Y = 18, SP_W = 360, SP_H = 86;
+    // ── Score header ──────────────────────────────────────────────────────
+    const SP_Y = 12, SP_W = 460, SP_H = 78;
     const spx = cx - SP_W / 2;
     ctx.fillStyle = "#0d1322";
     ctx.beginPath(); ctx.roundRect(spx, SP_Y, SP_W, SP_H, 8); ctx.fill();
-    ctx.strokeStyle = "rgba(255,228,0,0.3)"; ctx.lineWidth = 1.5;
+    ctx.strokeStyle = "rgba(255,228,0,0.25)"; ctx.lineWidth = 1.5;
     ctx.beginPath(); ctx.roundRect(spx, SP_Y, SP_W, SP_H, 8); ctx.stroke();
 
-    // "FINAL" label
-    ctx.fillStyle = "#FFE500"; ctx.font = 'bold 9px "Courier New",monospace';
-    ctx.textAlign = "center"; ctx.fillText("FINAL SCORE", cx, SP_Y + 13);
+    ctx.fillStyle = "#FFE500"; ctx.font = 'bold 8px "Courier New",monospace'; ctx.textAlign = "center";
+    ctx.fillText("FINAL", cx - 130, SP_Y + 10);
 
-    // Helper: one score row
-    const scoreRow = (team: { primary: string; secondary: string; textColor: string; city: string; abbr: string }, score: number, label: string, rowY: number) => {
+    // Quarter score columns
+    const QX0 = cx - 30, QCW = 38;
+    ctx.fillStyle = "#334"; ctx.font = '7px "Courier New",monospace';
+    ['Q1','Q2','Q3','Q4','TOT'].forEach((q, i) => ctx.fillText(q, QX0 + (i+0.5)*QCW, SP_Y + 10));
+
+    const drawScoreRow = (team: { primary: string; secondary: string; textColor: string; abbr: string; city: string }, score: number, qs: number[], rowY: number) => {
       ctx.fillStyle = team.primary;
-      ctx.beginPath(); ctx.roundRect(spx + 8, rowY, SP_W - 16, 28, 4); ctx.fill();
-      ctx.fillStyle = team.secondary; ctx.fillRect(spx + 8, rowY, 4, 28);
-      ctx.fillStyle = team.textColor; ctx.font = 'bold 13px "Courier New",monospace'; ctx.textAlign = "left";
-      ctx.fillText(team.city.toUpperCase(), spx + 18, rowY + 18);
-      ctx.fillStyle = "rgba(255,255,255,0.45)"; ctx.font = '9px "Courier New",monospace';
-      ctx.fillText(label, spx + 18, rowY + 27);
-      ctx.fillStyle = team.textColor; ctx.font = 'bold 20px "Courier New",monospace'; ctx.textAlign = "right";
-      ctx.fillText(String(score), spx + SP_W - 14, rowY + 21);
+      ctx.beginPath(); ctx.roundRect(spx + 4, rowY - 10, 155, 22, 3); ctx.fill();
+      ctx.fillStyle = team.secondary; ctx.fillRect(spx + 4, rowY - 10, 5, 22);
+      ctx.fillStyle = team.textColor; ctx.font = 'bold 11px "Courier New",monospace'; ctx.textAlign = "left";
+      ctx.fillText(team.abbr.toUpperCase(), spx + 15, rowY + 2);
+      ctx.fillStyle = "rgba(255,255,255,0.4)"; ctx.font = '7px "Courier New",monospace';
+      ctx.fillText(team.city.toUpperCase(), spx + 15, rowY + 10);
+      ctx.fillStyle = "#bbc"; ctx.font = '9px "Courier New",monospace'; ctx.textAlign = "center";
+      qs.forEach((v, i) => ctx.fillText(String(v), QX0 + (i+0.5)*QCW, rowY + 3));
+      ctx.fillStyle = "#FFE500"; ctx.font = 'bold 12px "Courier New",monospace';
+      ctx.fillText(String(score), QX0 + 4.5*QCW, rowY + 3);
     };
-    scoreRow(s.homeTeam, s.homeScore, "HOME", SP_Y + 18);
-    scoreRow(s.awayTeam, s.awayScore, "AWAY", SP_Y + 50);
+    drawScoreRow(s.homeTeam, s.homeScore, s.homeQuarterScores ?? [0,0,0,0], SP_Y + 22);
+    drawScoreRow(s.awayTeam, s.awayScore, s.awayQuarterScores ?? [0,0,0,0], SP_Y + 55);
 
-    // Winner banner
+    // Winner + play again (inline below score panel)
+    const BELOW = SP_Y + SP_H + 5;
     const winner = s.homeScore > s.awayScore ? s.homeTeam : s.homeScore < s.awayScore ? s.awayTeam : null;
-    ctx.textAlign = "center";
     if (winner) {
-      ctx.fillStyle = "#FFE500"; ctx.font = 'bold 15px "Courier New",monospace';
-      ctx.fillText(`${winner.abbr.toUpperCase()} WINS!`, cx, SP_Y + SP_H + 16);
+      ctx.fillStyle = "#FFE500"; ctx.font = 'bold 12px "Courier New",monospace'; ctx.textAlign = "center";
+      ctx.fillText(`🏆 ${winner.abbr.toUpperCase()} WINS!`, cx - 100, BELOW + 13);
     } else {
-      ctx.fillStyle = "#aaa"; ctx.font = 'bold 13px "Courier New",monospace';
-      ctx.fillText("TIE GAME", cx, SP_Y + SP_H + 16);
+      ctx.fillStyle = "#aaa"; ctx.font = 'bold 10px "Courier New",monospace'; ctx.textAlign = "center";
+      ctx.fillText("TIE GAME", cx - 100, BELOW + 13);
     }
-
-    // Play Again button
-    const BTN_Y = SP_Y + SP_H + 24;
     ctx.fillStyle = "#FFE500";
-    ctx.beginPath(); ctx.roundRect(cx - 100, BTN_Y, 200, 30, 5); ctx.fill();
-    ctx.fillStyle = "#000"; ctx.font = 'bold 11px "Courier New",monospace'; ctx.textAlign = "center";
-    ctx.fillText("► PLAY AGAIN  [CLICK]", cx, BTN_Y + 19);
+    ctx.beginPath(); ctx.roundRect(cx + 20, BELOW + 1, 160, 20, 4); ctx.fill();
+    ctx.fillStyle = "#000"; ctx.font = 'bold 9px "Courier New",monospace'; ctx.textAlign = "center";
+    ctx.fillText("► PLAY AGAIN  [CLICK]", cx + 100, BELOW + 14);
 
-    // ── Stat Cards (animated slide-in) ────────────────────────────────────
-    // Collect standout players
+    // ── Tab Bar ──────────────────────────────────────────────────────────
+    const TABS: Array<{id: 'summary'|'team'|'passing'|'rushing'|'defense'|'special'; label: string}> = [
+      {id:'summary',  label:'SUMMARY'},
+      {id:'team',     label:'TEAM STATS'},
+      {id:'passing',  label:'PASSING'},
+      {id:'rushing',  label:'RUSHING'},
+      {id:'defense',  label:'DEFENSE'},
+      {id:'special',  label:'SPECIAL'},
+    ];
+    const TAB_Y = BELOW + 26;
+    const TAB_W = Math.floor(CW / TABS.length);
+    TABS.forEach((tab, i) => {
+      const tx = i * TAB_W;
+      const active = this.gameOverTab === tab.id;
+      ctx.fillStyle = active ? '#1a4080' : '#0a1020';
+      ctx.beginPath(); ctx.roundRect(tx+1, TAB_Y, TAB_W-2, 17, [3,3,0,0]); ctx.fill();
+      ctx.strokeStyle = active ? '#4488ee' : '#1e2840'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.roundRect(tx+1, TAB_Y, TAB_W-2, 17, [3,3,0,0]); ctx.stroke();
+      ctx.fillStyle = active ? '#FFE500' : '#556'; ctx.font = 'bold 7px "Courier New",monospace'; ctx.textAlign = 'center';
+      ctx.fillText(tab.label, tx + TAB_W/2, TAB_Y + 11);
+    });
+
+    const CA_Y = TAB_Y + 19;
+    const CA_H = CH - CA_Y - 6;
+
+    if (this.gameOverTab === 'summary') {
+      this._renderStatCards(ctx, T, CA_Y, CA_H);
+    } else if (this.gameOverTab === 'team') {
+      this._renderTeamStatsView(ctx, CA_Y, CA_H);
+    } else {
+      this._renderPlayerStatTab(ctx, this.gameOverTab, CA_Y, CA_H);
+    }
+  }
+
+  private _renderStatCards(ctx: CanvasRenderingContext2D, T: number, startY: number, _availH: number) {
+    const s = this.state, cx = CW / 2;
     const allStats = Object.values(s.gameStats);
     if (allStats.length === 0) return;
 
@@ -11880,127 +11982,85 @@ private finishPlayoffGame(winner: NFLTeam) {
     const topWR  = allStats.filter(l => l.rec > 0).sort((a,b) => b.recYds - a.recYds)[0];
     const topDef = allStats.filter(l => (l.tackles + l.sacks) > 0).sort((a,b) => (b.tackles + b.sacks*2) - (a.tackles + a.sacks*2))[0];
 
-    // Card layout: 2 columns × 2 rows
-    const CARD_W = 200, CARD_H = 102;
-    const COL_GAP = 10, ROW_GAP = 8;
-    const GRID_W  = CARD_W * 2 + COL_GAP;
-    const GRID_X  = cx - GRID_W / 2;
-    const GRID_Y  = BTN_Y + 40;
+    const CARD_W = 202, CARD_H = 100;
+    const COL_GAP = 8, ROW_GAP = 6;
+    const GRID_X = cx - (CARD_W * 2 + COL_GAP) / 2;
 
     interface StatCardDef {
       stat: (typeof allStats)[0] | undefined;
-      label: string;
-      icon: string;
-      delay: number;  // stagger seconds
+      label: string; icon: string; delay: number;
       lines: (st: (typeof allStats)[0]) => string[];
     }
-
     const cards: StatCardDef[] = [
-      {
-        stat: topQB, label: "QUARTERBACK", icon: "★", delay: 0.0,
+      { stat: topQB, label: "QUARTERBACK", icon: "★", delay: 0.0,
         lines: st => {
           const cmp = st.passAtt > 0 ? Math.round(st.passComp / st.passAtt * 100) : 0;
           const qbr = st.passAtt > 0 ? Math.round((st.passYds / st.passAtt) * 10) / 10 : 0;
-          return [
-            `${st.passYds} YDS  ${st.passTD} TD  ${st.passInt} INT`,
+          return [`${st.passYds} YDS  ${st.passTD} TD  ${st.passInt} INT`,
             `${st.passComp}/${st.passAtt} COMP  ${cmp}%`,
-            `LONG ${st.passLng ?? 0} YDS  QBR ${qbr}`,
-            `RUSH ${st.rushYds} YDS  ${st.rushTD} TD`,
-          ];
-        },
-      },
-      {
-        stat: topRB, label: "RUSHER", icon: "▶", delay: 0.18,
+            `LONG ${(st as any).passLng ?? 0} YDS  YPA ${qbr}`,
+            `RUSH ${st.rushYds} YDS  ${st.rushTD} TD`];
+        }},
+      { stat: topRB, label: "RUSHER", icon: "▶", delay: 0.18,
         lines: st => {
           const ypc = st.rushAtt > 0 ? (st.rushYds / st.rushAtt).toFixed(1) : "0.0";
-          return [
-            `${st.rushYds} YDS  ${st.rushTD} TD`,
+          return [`${st.rushYds} YDS  ${st.rushTD} TD`,
             `${st.rushAtt} ATT  ${ypc} YPC`,
-            `LONG ${st.rushLng ?? 0} YDS`,
-            `REC ${st.rec}  ${st.recYds} YDS`,
-          ];
-        },
-      },
-      {
-        stat: topWR, label: "RECEIVER", icon: "●", delay: 0.36,
+            `LONG ${(st as any).rushLng ?? 0} YDS`,
+            `REC ${st.rec}  ${st.recYds} YDS`];
+        }},
+      { stat: topWR, label: "RECEIVER", icon: "●", delay: 0.36,
         lines: st => {
           const ypr = st.rec > 0 ? (st.recYds / st.rec).toFixed(1) : "0.0";
-          return [
-            `${st.rec} REC  ${st.recYds} YDS  ${st.recTD} TD`,
-            `${ypr} YPR  LONG ${st.recLng ?? 0}`,
-            `TARGETS ${st.recTgt ?? st.rec}`,
-            `RUSH ${st.rushYds} YDS  ${st.rushTD} TD`,
-          ];
-        },
-      },
-      {
-        stat: topDef, label: "DEFENDER", icon: "■", delay: 0.54,
+          return [`${st.rec} REC  ${st.recYds} YDS  ${st.recTD} TD`,
+            `${ypr} YPR  LONG ${(st as any).recLng ?? 0}`,
+            `TARGETS ${(st as any).recTgt ?? st.rec}`,
+            `RUSH ${st.rushYds} YDS  ${st.rushTD} TD`];
+        }},
+      { stat: topDef, label: "DEFENDER", icon: "■", delay: 0.54,
         lines: st => [
           `${st.tackles} TK  ${st.sacks} SK  ${st.ints} INT`,
-          `${st.tfl ?? 0} TFL  ${st.pbu ?? 0} PBU`,
-          `FF ${st.ff ?? 0}  FR ${st.fr ?? 0}`,
-          `INT RET ${st.intYds ?? 0} YDS`,
-        ],
-      },
+          `${(st as any).tfl ?? 0} TFL  ${(st as any).pbu ?? 0} PBU`,
+          `FF ${(st as any).ff ?? 0}  FR ${(st as any).fr ?? 0}`,
+          `INT RET ${(st as any).intYds ?? 0} YDS`]},
     ];
 
-    // Draw each card with team color and slide-in animation
     cards.forEach((card, idx) => {
       if (!card.stat) return;
       const col = idx % 2, row = Math.floor(idx / 2);
       const baseX = GRID_X + col * (CARD_W + COL_GAP);
-      const baseY = GRID_Y + row * (CARD_H + ROW_GAP);
-
-      // Slide-in: cards come from right, settle in place
+      const baseY = startY + row * (CARD_H + ROW_GAP);
       const elapsed = Math.max(0, T - card.delay);
-      const progress = Math.min(1, elapsed / 0.28);  // 0.28s slide duration
-      const ease = 1 - Math.pow(1 - progress, 3);   // ease-out cubic
+      const progress = Math.min(1, elapsed / 0.28);
+      const ease = 1 - Math.pow(1 - progress, 3);
       const cardX = baseX + (1 - ease) * (CARD_W + 30);
-
-      // Team color lookup for this player
       const td = TEAMS.find(t => t.abbr === card.stat!.abbr);
       const cPrimary   = td?.primary   ?? "#1a2840";
       const cSecondary = td?.secondary ?? "#d4af37";
       const cText      = td?.textColor ?? "#fff";
-
       ctx.save();
-      // Clip to prevent card sliding outside the canvas right edge
       ctx.beginPath(); ctx.rect(0, 0, CW, CH); ctx.clip();
-
-      // Card background
       ctx.fillStyle = "#0d1322";
       ctx.beginPath(); ctx.roundRect(cardX, baseY, CARD_W, CARD_H, 6); ctx.fill();
-      // Team color left accent bar
       ctx.fillStyle = cPrimary;
-      ctx.beginPath(); ctx.roundRect(cardX, baseY, 5, CARD_H, [6, 0, 0, 6]); ctx.fill();
-      // Header bar
-      ctx.fillStyle = cPrimary;
-      ctx.beginPath(); ctx.roundRect(cardX + 5, baseY, CARD_W - 5, 22, [0, 6, 0, 0]); ctx.fill();
+      ctx.beginPath(); ctx.roundRect(cardX, baseY, 5, CARD_H, [6,0,0,6]); ctx.fill();
+      ctx.beginPath(); ctx.roundRect(cardX+5, baseY, CARD_W-5, 22, [0,6,0,0]); ctx.fill();
       ctx.fillStyle = cSecondary;
-      ctx.beginPath(); ctx.roundRect(cardX + 5, baseY + 19, CARD_W - 5, 3, 0); ctx.fill();
-      // Border
+      ctx.beginPath(); ctx.roundRect(cardX+5, baseY+19, CARD_W-5, 3, 0); ctx.fill();
       ctx.strokeStyle = "rgba(255,255,255,0.10)"; ctx.lineWidth = 1;
       ctx.beginPath(); ctx.roundRect(cardX, baseY, CARD_W, CARD_H, 6); ctx.stroke();
-
-      // Header: icon + label + player name
       ctx.fillStyle = cText; ctx.font = 'bold 8px "Courier New",monospace'; ctx.textAlign = "left";
-      ctx.fillText(`${card.icon}  ${card.label}`, cardX + 10, baseY + 14);
+      ctx.fillText(`${card.icon}  ${card.label}`, cardX+10, baseY+14);
       ctx.fillStyle = "#fff"; ctx.font = 'bold 11px "Courier New",monospace';
-      ctx.fillText(card.stat.name, cardX + 10, baseY + 34);
-      // Team abbr badge (top-right of card)
+      ctx.fillText(card.stat.name, cardX+10, baseY+34);
       ctx.fillStyle = cSecondary; ctx.font = 'bold 9px Arial'; ctx.textAlign = "right";
-      ctx.fillText(card.stat.abbr ?? "", cardX + CARD_W - 7, baseY + 14);
-
-      // Stat lines (4 lines, evenly spaced)
-      const lines = card.lines(card.stat);
-      lines.forEach((line, li) => {
-        const ly = baseY + 48 + li * 13;
+      ctx.fillText(card.stat.abbr ?? "", cardX+CARD_W-7, baseY+14);
+      card.lines(card.stat).forEach((line, li) => {
         ctx.textAlign = "left";
         ctx.fillStyle = li === 0 ? "#FFE500" : "rgba(255,255,255,0.65)";
         ctx.font = li === 0 ? 'bold 10px "Courier New",monospace' : '9px "Courier New",monospace';
-        ctx.fillText(line, cardX + 10, ly);
+        ctx.fillText(line, cardX+10, baseY+48+li*13);
       });
-
       ctx.restore();
     });
   }
@@ -12195,69 +12255,229 @@ private finishPlayoffGame(winner: NFLTeam) {
   }
 
   private rPause() {
-    const ctx = this.ctx,
-      s = this.state,
-      cx = CW / 2,
-      cy = CH / 2;
-    ctx.fillStyle = "rgba(0,0,0,0.78)";
-    ctx.fillRect(0, 0, CW, CH);
-    // Extended panel to fit 5 buttons (added timeout row)
-    ctx.fillStyle = "#0d1322";
-    ctx.fillRect(cx - 140, cy - 140, 280, 412);
-    ctx.strokeStyle = "#2a3a60";
-    ctx.lineWidth = 2;
-    ctx.strokeRect(cx - 140, cy - 140, 280, 412);
-    ctx.fillStyle = "#FFE500";
-    ctx.font = 'bold 22px "Courier New",monospace';
-    ctx.textAlign = "center";
-    ctx.fillText("GAME PAUSED", cx, cy - 100);
-    const mm2 = Math.floor(s.timeRemaining / 60),
-      ss3 = Math.floor(s.timeRemaining % 60);
-    ctx.fillStyle = "#889";
-    ctx.font = '11px "Courier New",monospace';
-    ctx.fillText(
-      `Q${s.quarter}  ${mm2}:${ss3.toString().padStart(2, "0")}  ·  ${s.homeTeam.name} ${s.homeScore} – ${s.awayTeam.name} ${s.awayScore}`,
-      cx,
-      cy - 72,
-    );
-    const btn = (
-      label: string,
-      y: number,
-      fg: string,
-      bg: string,
-      border: string,
-    ) => {
+    const ctx = this.ctx, s = this.state, cx = CW / 2, cy = CH / 2;
+    if (this.pauseSubView === 'box_score') { this.rPauseBoxScore(); return; }
+    if (this.pauseSubView === 'depth_chart') { this.rFranchiseDepthChart?.(); return; }
+
+    ctx.fillStyle = 'rgba(0,0,0,0.80)'; ctx.fillRect(0, 0, CW, CH);
+
+    const PW = 290, PH = 342;
+    const PX = cx - PW / 2, PY = cy - PH / 2;
+    ctx.fillStyle = '#0d1322';
+    ctx.beginPath(); ctx.roundRect(PX, PY, PW, PH, 10); ctx.fill();
+    ctx.strokeStyle = '#2a3a60'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.roundRect(PX, PY, PW, PH, 10); ctx.stroke();
+
+    ctx.fillStyle = '#FFE500'; ctx.font = 'bold 16px "Courier New",monospace'; ctx.textAlign = 'center';
+    ctx.fillText('⏸  GAME PAUSED', cx, PY + 26);
+    const mm2 = Math.floor(s.timeRemaining / 60), ss2 = Math.floor(s.timeRemaining % 60);
+    ctx.fillStyle = '#667'; ctx.font = '9px "Courier New",monospace';
+    ctx.fillText(`Q${s.quarter}  ${mm2}:${ss2.toString().padStart(2,'0')}  ·  ${s.homeTeam.abbr} ${s.homeScore} – ${s.awayTeam.abbr} ${s.awayScore}`, cx, PY + 44);
+    ctx.fillStyle = '#1e2840'; ctx.fillRect(PX + 16, PY + 52, PW - 32, 1);
+
+    const BW = 248, BH = 34, BGX = cx - BW / 2;
+    const BY0 = PY + 62, BGAP = 8;
+    const btn = (label: string, y: number, fg: string, bg: string, border: string) => {
       ctx.fillStyle = bg;
-      ctx.fillRect(cx - 100, y, 200, 38);
-      ctx.strokeStyle = border;
-      ctx.lineWidth = 2;
-      ctx.strokeRect(cx - 100, y, 200, 38);
-      ctx.fillStyle = fg;
-      ctx.font = 'bold 13px "Courier New",monospace';
-      ctx.textAlign = "center";
-      ctx.fillText(label, cx, y + 24);
+      ctx.beginPath(); ctx.roundRect(BGX, y, BW, BH, 5); ctx.fill();
+      ctx.strokeStyle = border; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.roundRect(BGX, y, BW, BH, 5); ctx.stroke();
+      ctx.fillStyle = fg; ctx.font = 'bold 10px "Courier New",monospace'; ctx.textAlign = 'center';
+      ctx.fillText(label, cx, y + 21);
     };
-    btn("▶  RESUME  [P / ESC]", cy - 50, "#fff", "#1a3060", "#4488ee");
-    btn("↺  RESTART GAME", cy + 4, "#aaa", "#1a2535", "#3a5070");
-    btn("✕  QUIT TO MENU", cy + 54, "#887", "#1a1520", "#504060");
-    // Timeout button
+
+    btn('▶  RESUME  [P / ESC]',        BY0,               '#fff', '#1a3060', '#4488ee');
+    btn('📊  BOX SCORE',               BY0+1*(BH+BGAP),   '#adf', '#0d1f30', '#2255aa');
+    btn('📋  DEPTH CHART',             BY0+2*(BH+BGAP),   '#ccc', '#1a2535', '#334455');
+
     const userTOs = s.controlledTeam === 'home' ? s.homeTimeouts : s.awayTimeouts;
-    const toLabel = userTOs > 0
-      ? `⏱  CALL TIMEOUT  (${userTOs} left)`
-      : `⏱  NO TIMEOUTS LEFT`;
-    btn(toLabel, cy + 108,
-      userTOs > 0 ? "#ffcc44" : "#555",
-      userTOs > 0 ? "#2a1f00" : "#141414",
-      userTOs > 0 ? "#cc8800" : "#333");
-    // Controls toggle button (shifted down)
+    btn(userTOs > 0 ? `⏱  CALL TIMEOUT  (${userTOs} left)` : '⏱  NO TIMEOUTS LEFT',
+      BY0 + 3*(BH+BGAP), userTOs>0?'#ffcc44':'#555', userTOs>0?'#2a1f00':'#141414', userTOs>0?'#cc8800':'#333');
+
     const ctrlOn = this.showControls;
-    btn(
-      `🕹  CONTROLS: ${ctrlOn ? "ON" : "OFF"}`,
-      cy + 162,
-      ctrlOn ? "#44ff88" : "#ff6666",
-      ctrlOn ? "#0d2a18" : "#2a0d0d",
-      ctrlOn ? "#33cc66" : "#cc3333",
-    );
+    btn(`🕹  CONTROLS: ${ctrlOn?'ON':'OFF'}`, BY0+4*(BH+BGAP),
+      ctrlOn?'#44ff88':'#ff6666', ctrlOn?'#0d2a18':'#2a0d0d', ctrlOn?'#33cc66':'#cc3333');
+    btn('✕  QUIT TO MENU', BY0+5*(BH+BGAP), '#887', '#1a1520', '#504060');
+  }
+
+  private rPauseBoxScore() {
+    const ctx = this.ctx, s = this.state, cx = CW / 2;
+    ctx.fillStyle = 'rgba(0,0,0,0.92)'; ctx.fillRect(0, 0, CW, CH);
+
+    const PX = 18, PY = 12, PW = CW - 36, PH = CH - 24;
+    ctx.fillStyle = '#0d1322';
+    ctx.beginPath(); ctx.roundRect(PX, PY, PW, PH, 8); ctx.fill();
+    ctx.strokeStyle = '#2a3a60'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.roundRect(PX, PY, PW, PH, 8); ctx.stroke();
+
+    ctx.fillStyle = '#1a3060';
+    ctx.beginPath(); ctx.roundRect(PX+8, PY+8, 72, 20, 3); ctx.fill();
+    ctx.strokeStyle = '#4488ee'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.roundRect(PX+8, PY+8, 72, 20, 3); ctx.stroke();
+    ctx.fillStyle = '#aad'; ctx.font = 'bold 8px "Courier New",monospace'; ctx.textAlign = 'center';
+    ctx.fillText('◄ BACK', PX + 44, PY + 20);
+
+    ctx.fillStyle = '#FFE500'; ctx.font = 'bold 12px "Courier New",monospace'; ctx.textAlign = 'center';
+    ctx.fillText('BOX SCORE', cx, PY + 22);
+    ctx.fillStyle = '#667'; ctx.font = '8px "Courier New",monospace';
+    ctx.fillText(`${s.homeTeam.abbr} ${s.homeScore}  –  ${s.awayTeam.abbr} ${s.awayScore}  ·  Q${s.quarter}`, cx, PY + 34);
+
+    const TABS = [{id:'team',label:'TEAM STATS'},{id:'passing',label:'PASSING'},{id:'rushing',label:'RUSHING'},{id:'defense',label:'DEFENSE'},{id:'special',label:'SPECIAL'}];
+    const TAB_Y = PY + 42;
+    const TAB_W = Math.floor(PW / TABS.length);
+    TABS.forEach((tab, i) => {
+      const tx = PX + i * TAB_W;
+      const active = this.boxScoreTab === tab.id;
+      ctx.fillStyle = active ? '#1a4080' : '#090f1e';
+      ctx.beginPath(); ctx.roundRect(tx+1, TAB_Y, TAB_W-2, 17, [3,3,0,0]); ctx.fill();
+      ctx.strokeStyle = active ? '#4488ee' : '#1a2840'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.roundRect(tx+1, TAB_Y, TAB_W-2, 17, [3,3,0,0]); ctx.stroke();
+      ctx.fillStyle = active ? '#FFE500' : '#445';
+      ctx.font = 'bold 7px "Courier New",monospace'; ctx.textAlign = 'center';
+      ctx.fillText(tab.label, tx + TAB_W / 2, TAB_Y + 11);
+    });
+
+    const CA_Y = TAB_Y + 19;
+    const CA_H = PH - (CA_Y - PY) - 6;
+    if (this.boxScoreTab === 'team') this._renderTeamStatsView(ctx, CA_Y, CA_H);
+    else this._renderPlayerStatTab(ctx, this.boxScoreTab, CA_Y, CA_H);
+  }
+
+  private _renderTeamStatsView(ctx: CanvasRenderingContext2D, startY: number, _height: number) {
+    const s = this.state, cx = CW / 2;
+    const PX = 28, PW = CW - 56;
+
+    const QX0 = PX + 92;
+    const QCW = (PW - 92) / 5;
+    const TEAM_Y = startY + 10;
+    ctx.fillStyle = '#334'; ctx.font = 'bold 8px "Courier New",monospace'; ctx.textAlign = 'center';
+    ['Q1','Q2','Q3','Q4','TOT'].forEach((q, i) => ctx.fillText(q, QX0 + (i+0.5)*QCW, TEAM_Y));
+
+    const drawTeamRow = (team: { primary: string; textColor: string; abbr: string }, score: number, qScores: number[], rowY: number) => {
+      ctx.fillStyle = team.primary;
+      ctx.beginPath(); ctx.roundRect(PX, rowY - 10, 88, 19, 3); ctx.fill();
+      ctx.fillStyle = team.textColor; ctx.font = 'bold 9px "Courier New",monospace'; ctx.textAlign = 'left';
+      ctx.fillText(team.abbr.toUpperCase(), PX + 5, rowY + 2);
+      ctx.fillStyle = '#aaa'; ctx.font = '9px "Courier New",monospace'; ctx.textAlign = 'center';
+      qScores.forEach((v, i) => ctx.fillText(String(v), QX0 + (i+0.5)*QCW, rowY + 2));
+      ctx.fillStyle = '#FFE500'; ctx.font = 'bold 10px "Courier New",monospace';
+      ctx.fillText(String(score), QX0 + 4.5*QCW, rowY + 2);
+    };
+    drawTeamRow(s.homeTeam, s.homeScore, s.homeQuarterScores ?? [0,0,0,0], TEAM_Y + 16);
+    drawTeamRow(s.awayTeam, s.awayScore, s.awayQuarterScores ?? [0,0,0,0], TEAM_Y + 36);
+
+    ctx.fillStyle = '#1e2840'; ctx.fillRect(PX, TEAM_Y + 50, PW, 1);
+
+    const ST_Y = TEAM_Y + 62;
+    const allStats = Object.values(s.gameStats);
+    const hS = allStats.filter(l => l.team === 'home');
+    const aS = allStats.filter(l => l.team === 'away');
+    const sum = (arr: typeof allStats, key: keyof PlayerStatLine) =>
+      arr.reduce((t, l) => t + (((l as unknown as Record<string,number>)[key as string]) ?? 0), 0);
+
+    const hPY = sum(hS,'passYds'), aPY = sum(aS,'passYds');
+    const hRY = sum(hS,'rushYds'), aRY = sum(aS,'rushYds');
+    const hSk = sum(aS,'sacks'),   aSk = sum(hS,'sacks');
+    const topFmt = (t: number) => `${Math.floor(t/60)}:${Math.floor(t%60).toString().padStart(2,'0')}`;
+
+    const statLine = (label: string, hv: string, av: string, y: number) => {
+      ctx.fillStyle = '#445'; ctx.font = '7px "Courier New",monospace'; ctx.textAlign = 'center';
+      ctx.fillText(label, cx, y);
+      ctx.fillStyle = '#dde'; ctx.textAlign = 'right'; ctx.font = '9px "Courier New",monospace';
+      ctx.fillText(hv, cx - 16, y);
+      ctx.textAlign = 'left'; ctx.fillText(av, cx + 16, y);
+    };
+
+    ctx.fillStyle = s.homeTeam.primary; ctx.font = 'bold 8px "Courier New",monospace';
+    ctx.textAlign = 'right'; ctx.fillText(s.homeTeam.abbr, cx - 16, ST_Y - 10);
+    ctx.fillStyle = s.awayTeam.primary; ctx.textAlign = 'left';
+    ctx.fillText(s.awayTeam.abbr, cx + 16, ST_Y - 10);
+
+    const L = 15;
+    statLine('TOTAL YARDS',   String(hPY+hRY),   String(aPY+aRY),   ST_Y);
+    statLine('PASSING YARDS', String(hPY),        String(aPY),        ST_Y+L);
+    statLine('RUSHING YARDS', String(hRY),        String(aRY),        ST_Y+L*2);
+    statLine('FIRST DOWNS',   String(s.homeFirstDowns??0), String(s.awayFirstDowns??0), ST_Y+L*3);
+    statLine('3RD DOWN',      `${s.home3rdConv??0}/${s.home3rdAtt??0}`, `${s.away3rdConv??0}/${s.away3rdAtt??0}`, ST_Y+L*4);
+    statLine('TURNOVERS',     String(s.homeTurnovers??0),  String(s.awayTurnovers??0),  ST_Y+L*5);
+    statLine('SACKS',         String(hSk),        String(aSk),        ST_Y+L*6);
+    statLine('TIME OF POSS',  topFmt(s.homeTimeOfPoss??0), topFmt(s.awayTimeOfPoss??0), ST_Y+L*7);
+  }
+
+  private _renderPlayerStatTab(ctx: CanvasRenderingContext2D, tab: string, startY: number, height: number) {
+    const s = this.state, cx = CW / 2;
+    const PX = 24, PW = CW - 48;
+    const allStats = Object.values(s.gameStats);
+
+    type RowDef = { name: string; abbr: string; team: 'home'|'away'; cols: string[] };
+    let headers: string[] = [];
+    let rows: RowDef[] = [];
+
+    if (tab === 'passing') {
+      headers = ['PLAYER','YDS','ATT','CMP','PCT','TD','INT'];
+      rows = allStats.filter(l => l.passAtt > 0).sort((a,b) => b.passYds - a.passYds)
+        .map(l => ({ name: l.name, abbr: l.abbr ?? '', team: l.team,
+          cols: [l.name.split(' ').slice(-1)[0]!.substring(0,10), String(l.passYds), String(l.passAtt),
+            String(l.passComp), l.passAtt>0?`${Math.round(l.passComp/l.passAtt*100)}%`:'0%',
+            String(l.passTD), String(l.passInt)] }));
+    } else if (tab === 'rushing') {
+      headers = ['PLAYER','YDS','ATT','YPC','TD','LNG'];
+      rows = allStats.filter(l => l.rushAtt > 0).sort((a,b) => b.rushYds - a.rushYds)
+        .map(l => ({ name: l.name, abbr: l.abbr ?? '', team: l.team,
+          cols: [l.name.split(' ').slice(-1)[0]!.substring(0,10), String(l.rushYds), String(l.rushAtt),
+            l.rushAtt>0?(l.rushYds/l.rushAtt).toFixed(1):'0.0', String(l.rushTD), String((l as any).rushLng ?? 0)] }));
+    } else if (tab === 'defense') {
+      headers = ['PLAYER','TK','AST','SK','TFL','INT','PBU'];
+      rows = allStats.filter(l => (l.tackles + l.sacks + l.ints) > 0)
+        .sort((a,b) => (b.tackles+b.sacks*2)-(a.tackles+a.sacks*2))
+        .map(l => ({ name: l.name, abbr: l.abbr ?? '', team: l.team,
+          cols: [l.name.split(' ').slice(-1)[0]!.substring(0,10),
+            String(l.tackles), String((l as any).assists ?? 0), String(l.sacks),
+            String((l as any).tfl ?? 0), String(l.ints), String((l as any).pbu ?? 0)] }));
+    } else if (tab === 'special') {
+      headers = ['PLAYER','FG','FGA','FG%','LNG','XP','XPA'];
+      rows = allStats.filter(l => ((l as any).fgAtt ?? 0) > 0 || ((l as any).xpAtt ?? 0) > 0)
+        .sort((a,b) => ((b as any).fgMade ?? 0) - ((a as any).fgMade ?? 0))
+        .map(l => ({ name: l.name, abbr: l.abbr ?? '', team: l.team,
+          cols: [l.name.split(' ').slice(-1)[0]!.substring(0,10),
+            String((l as any).fgMade ?? 0), String((l as any).fgAtt ?? 0),
+            (l as any).fgAtt>0?`${Math.round(((l as any).fgMade??0)/((l as any).fgAtt??1)*100)}%`:'—',
+            String((l as any).fgLng ?? 0), String((l as any).xpMade ?? 0), String((l as any).xpAtt ?? 0)] }));
+    }
+
+    if (rows.length === 0) {
+      ctx.fillStyle = '#445'; ctx.font = '10px "Courier New",monospace'; ctx.textAlign = 'center';
+      ctx.fillText('No stats recorded.', cx, startY + 40); return;
+    }
+
+    const NCOLS = headers.length;
+    const COL0W = 88;
+    const RESTW = (PW - COL0W) / (NCOLS - 1);
+    const ROW_H = 17;
+    const HDR_Y = startY + 12;
+
+    ctx.fillStyle = '#1e2e50'; ctx.fillRect(PX, HDR_Y - 11, PW, ROW_H);
+    ctx.fillStyle = '#99aacc'; ctx.font = 'bold 7px "Courier New",monospace';
+    headers.forEach((h, i) => {
+      ctx.textAlign = i === 0 ? 'left' : 'center';
+      ctx.fillText(h, i === 0 ? PX + 14 : PX + COL0W + (i - 0.5) * RESTW, HDR_Y);
+    });
+
+    const maxRows = Math.floor((height - 20) / ROW_H);
+    rows.slice(0, maxRows).forEach((row, ri) => {
+      const ry = HDR_Y + (ri + 1) * ROW_H;
+      if (ri % 2 === 0) { ctx.fillStyle = 'rgba(20,35,60,0.5)'; ctx.fillRect(PX, ry - 11, PW, ROW_H); }
+      const td = TEAMS.find(t => t.abbr === row.abbr);
+      if (td) { ctx.fillStyle = td.primary; ctx.beginPath(); ctx.arc(PX + 5, ry - 3, 3.5, 0, Math.PI*2); ctx.fill(); }
+      ctx.fillStyle = '#dde'; ctx.font = '8px "Courier New",monospace'; ctx.textAlign = 'left';
+      ctx.fillText(row.cols[0]!, PX + 12, ry);
+      ctx.fillStyle = '#445'; ctx.font = '6px "Courier New",monospace';
+      ctx.fillText(row.abbr, PX + 12, ry + 7);
+      row.cols.slice(1).forEach((val, i) => {
+        ctx.fillStyle = '#ccd'; ctx.font = '8px "Courier New",monospace'; ctx.textAlign = 'center';
+        ctx.fillText(val, PX + COL0W + (i + 0.5) * RESTW, ry);
+      });
+    });
   }
 
   // ─── LANDING ─────────────────────────────────────────
@@ -15733,9 +15953,30 @@ private finishPlayoffGame(winner: NFLTeam) {
     const centerScore = (accuracy - 50) / 50; // -1..+1
     const powerOk = power >= (fgDist / maxRange) * 80;
     const isGood = powerOk && Math.abs(centerScore) < 0.65 + windEffect / 100;
+    // ── Kicker stat tracking ───────────────────────────────────────────────
+    {
+      const kickerPlayer = this.players.find(p => p.isOffense && ((p.role as string) === 'K' || (p.role === 'QB' && !s.selectedPlay?.isRun)));
+      const kk = `${s.possession}|99|K`;
+      if (!s.gameStats[kk]) {
+        s.gameStats[kk] = {
+          team: s.possession, role: 'K' as any, name: s.possession === 'home' ? s.homeTeam.abbr+' K' : s.awayTeam.abbr+' K',
+          num: 99, abbr: s.possession === 'home' ? s.homeTeam.abbr : s.awayTeam.abbr,
+          passAtt:0, passComp:0, passYds:0, passTD:0, passInt:0,
+          rushAtt:0, rushYds:0, rushTD:0, rec:0, recYds:0, recTD:0,
+          tackles:0, sacks:0, ints:0,
+          fgAtt:0, fgMade:0, xpAtt:0, xpMade:0, fgLng:0,
+        };
+      }
+      const kstat = s.gameStats[kk]!;
+      kstat.fgAtt = (kstat.fgAtt ?? 0) + 1;
+      if (isGood) {
+        kstat.fgMade = (kstat.fgMade ?? 0) + 1;
+        kstat.fgLng = Math.max(kstat.fgLng ?? 0, fgDist);
+      }
+    }
     if (isGood) {
-      if (s.possession === "home") s.homeScore += 3;
-      else s.awayScore += 3;
+      if (s.possession === "home") { s.homeScore += 3; this._addQuarterScore('home', 3); }
+      else { s.awayScore += 3; this._addQuarterScore('away', 3); }
       this.spawnParts(CW / 2, CH / 2, 40, "#FFD700", "confetti");
       this.spawnParts(CW / 2, CH / 2, 20, "#44ff88", "star");
       this.camera.shakeMag = 8;
@@ -15787,8 +16028,8 @@ private finishPlayoffGame(winner: NFLTeam) {
     const pctChance = 1 - (ydLine / maxRange) * 0.6; // higher chance close in
     const isGood = Math.random() < clamp(pctChance, 0.2, 0.95);
     if (isGood) {
-      if (s.possession === "home") s.homeScore += 3;
-      else s.awayScore += 3;
+      if (s.possession === "home") { s.homeScore += 3; this._addQuarterScore('home', 3); }
+      else { s.awayScore += 3; this._addQuarterScore('away', 3); }
       s.resultText = "✅ CPU FIELD GOAL — GOOD! +3 pts";
       this.showCommentary("CPU field goal is GOOD!");
     } else {
@@ -16180,6 +16421,19 @@ private finishPlayoffGame(winner: NFLTeam) {
   }
 
   // ─── STAT TRACKING HELPERS ──────────────────────────────
+  /** Add points to the current quarter's score. OT=index 4. */
+  private _addQuarterScore(team: 'home' | 'away', pts: number) {
+    const s = this.state;
+    const qi = Math.min(4, Math.max(0, s.quarter - 1));
+    if (team === 'home') {
+      if (!s.homeQuarterScores) s.homeQuarterScores = [0,0,0,0];
+      s.homeQuarterScores[qi] = (s.homeQuarterScores[qi] ?? 0) + pts;
+    } else {
+      if (!s.awayQuarterScores) s.awayQuarterScores = [0,0,0,0];
+      s.awayQuarterScores[qi] = (s.awayQuarterScores[qi] ?? 0) + pts;
+    }
+  }
+
   private addStat(p: Player, key: keyof PlayerStatLine, val: number) {
     if (val === 0 && key !== "passAtt") return;
     const s = this.state;

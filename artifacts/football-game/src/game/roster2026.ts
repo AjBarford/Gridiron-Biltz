@@ -540,9 +540,7 @@ export const ROSTER_DB_2026: Record<string, TeamRoster2026> = {
     coaching: { hc: 'Mike McDaniel', off: 'West Coast', def: 'Zone Coverage', fourthDownAggression: 70, tempo: 'Fast', notes: 'Pre-snap motion + outside-zone identity, leans on speed' },
     players: [
       // ==================== QUARTERBACKS ====================
-      { num: 7, name: "Malik Donovan", pos: 'QB', ovr: 82, arch: "Mobile Passer", age: 27, experience_years: 5, inj: 84, sta: 88, clutch_factor: 83, spd: 88, agi: 86, str: 82, awr: 80,
-        thp: 92, tha: 82,
-        "tend": ["scramble_often", "rpo_run", "escape_pressure"] },
+      { num: 7, name: "Malik Donovan", pos: 'QB', ovr: 82, arch: "Mobile Passer", age: 27, experience_years: 5, inj: 84, sta: 88, clutch_factor: 83, spd: 88, agi: 86, str: 82, awr: 80, thp: 92, tha: 82, tend: ["scramble_often", "rpo_run", "escape_pressure"] },
       { "num": 14,
         "name": "Quinn Ellis",
         "pos": "QB",
@@ -557,11 +555,7 @@ export const ROSTER_DB_2026: Record<string, TeamRoster2026> = {
         "thp": 88,
         "tha": 78
       },
-      {
-        "num": 12,
-        "name": "Cam Harlan",
-        "pos": "QB",
-        "ovr": 70,
+      { "num": 12, "name": "Cam Harlan", "pos": "QB", "ovr": 70,
         "arch": "Field General",
         "age": 24,
         "experience_years": 1,
@@ -652,21 +646,9 @@ export const ROSTER_DB_2026: Record<string, TeamRoster2026> = {
         "rte": 86,
         "tend": ["crisp_routes"]
       },
-      {
-        "num": 1,
-        "name": "Jalen Brooks",
-        "pos": "WR",
-        "ovr": 77,
-        "arch": "Possession",
-        "age": 26,
-        "experience_years": 4,
-        "inj": 82,
-        "sta": 84,
-        "clutch_factor": 80,
-        "spd": 86,
-        "cat": 84,
-        "rte": 82,
-        "tend": ["contested_catch"]
+      { num: 1, name: "Jalen Brooks", pos: "WR", ovr: 77, arch: "Possession",
+        age: 26, experience_years: 4,inj: 82, sta: 84,
+        clutch_factor: 80, spd: 86, cat: 84, rte: 82, tend: ["contested_catch"]
       },
       {
         "num": 13,
@@ -700,27 +682,11 @@ export const ROSTER_DB_2026: Record<string, TeamRoster2026> = {
         "cat": 84,
         "rte": 78
       },
-      {
-        "num": 85,
-        "name": "Will Kramer",
-        "pos": "TE",
-        "ovr": 74,
-        "arch": "Blocking",
-        "age": 25,
-        "experience_years": 2,
-        "inj": 80,
-        "sta": 82,
-        "clutch_factor": 70,
-        "str": 85,
-        "cat": 76
+      { num: 85, name: 'Will Kramer', pos: "TE", ovr: 74, arch: "Blocking", age: 25, experience_years: 2, inj: 80, sta: 82, clutch_factor: 70, str: 85, cat: 76
       },
 
       // ==================== OFFENSIVE LINE ====================
-      {
-        "num": 78,
-        "name": "Patrick Lang",
-        "pos": "LT",
-        "ovr": 78,
+      { num: 78, name: 'Patrick Lang', pos: 'LT', ovr: 78,
         "arch": "Pass Protector",
         "age": 26,
         "experience_years": 4,
@@ -857,7 +823,7 @@ export const ROSTER_DB_2026: Record<string, TeamRoster2026> = {
       { num:99, name:'D. Onyemata',    pos:'DT',  ovr:78, age: 26, experience_years: 4, arch:'Pass Rusher',    spd:84, str:82, psr:76, tak:82, awr:80, tend:['gap_shoot','bull_rush'] },
       { num:91, name:'J. Franklin-Myers',pos:'DT',ovr:80, age: 26, experience_years: 4, arch:'Pass Rusher',    spd:80, str:84, psr:84, tend:['gap_shoot'] },
       { num:97, name:'W. McDonald',    pos:'LE',  ovr:82, age: 25, experience_years: 3, arch:'Pass Rusher',    spd:88, str:82, psr:86, tend:['edge_speed'] },
-      { num:49, name:'D. Bailey',      pos:'RE',  ovr:80, age: 29, experience_years: 7, arch:'Pass Rusher',    spd:86, psr:82, tend:['edge_speed'] },
+      { num:49, name:'D. Bailey',      pos:'RE',  ovr:80, age: 29, experience_years: 0, arch:'Pass Rusher',    spd:86, psr:82, tend:['edge_speed'] },
       { num:56, name:'Q. Williamson',  pos:'MLB', ovr:78, age: 29, experience_years: 7, arch:'Run Stopper',    spd:80, tak:86, awr:80, tend:['big_hitter'] },
       { num:44, name:'J. Sherwood',    pos:'OLB', ovr:74, age: 24, experience_years: 2, arch:'Hybrid',         spd:84, tak:80, cov:78 },
       { num: 23, name:'D. Ponds',     pos:'CB',  ovr:76, age: 24, experience_years: 2, arch:'Hybrid',         spd:90, agi:82, cov:82, tak:78, awr:82, tend:['press_man','jump_routes'] },

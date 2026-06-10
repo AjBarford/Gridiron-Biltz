@@ -627,7 +627,7 @@ export function creditOffense(
   }
 
   // ── Base volume (incorporates all team-level multipliers) ─────────────────
-  const basePass = (120 + scored * 3.2 + opp * 0.85 + rnd(-22, 30)) * passMult * olPassFactor * wrTeFactor * schemeFit;
+  const basePass = (148 + scored * 4.2 + opp * 0.9 + rnd(-20, 34)) * passMult * olPassFactor * wrTeFactor * schemeFit;
   const baseRush = (58  + scored * 1.65 + rnd(-15, 22)) * rushMult * olRunFactor;
 
   // ── Shared TD Budget (prevents position-stacking inflation) ──────────────
@@ -651,7 +651,7 @@ export function creditOffense(
     const thp = (qb as any).thp ?? 72;
     const accuracyFactor = 0.88 + Math.max(0, tha - 65) * 0.003;  // 65→0.88, 99→0.982
     const depthFactor    = 0.90 + Math.max(0, thp - 65) * 0.002;  // 65→0.90, 99→0.958
-    const rawPass = Math.max(55, basePass * rm * gs * accuracyFactor * depthFactor);
+    const rawPass = Math.max(120, basePass * rm * gs * accuracyFactor * depthFactor);
     // AWR reduces interceptions (smarter decisions).
     const awr     = (qb as any).awr ?? 72;
     const intBase = ri(0, 1) + (gs < 0.85 ? 1 : 0);
@@ -672,9 +672,9 @@ export function creditOffense(
     const qbRushYds = Math.round(rawQBRush * gs * ratingMult(qb.ovr));
     const qbRushTD  = qbRushYds > 45 && Math.random() < 0.22 ? 1 : 0;
     // Completion % and attempts derived from accuracy rating
-    const cmpPct = Math.min(0.74, Math.max(0.52, 0.58 + Math.max(0, tha - 65) * 0.0048));
-    const ypa    = Math.max(5.5, 6.5 + Math.max(0, tha - 65) * 0.025);
-    const pgAtt  = Math.max(15, Math.round(rawPass / ypa));
+    const cmpPct = Math.min(0.76, Math.max(0.54, 0.61 + Math.max(0, tha - 65) * 0.0045));
+    const ypa    = Math.max(6.5, 7.5 + Math.max(0, tha - 65) * 0.028);
+    const pgAtt  = Math.max(22, Math.round(rawPass / ypa + rnd(-3, 5)));
     const pgCmp  = Math.round(pgAtt * cmpPct);
     addStat(fr, abbr, qb, {
       games: 1,
