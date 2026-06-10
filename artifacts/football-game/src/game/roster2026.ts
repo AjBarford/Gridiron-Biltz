@@ -1097,11 +1097,10 @@ export const ROSTER_DB_2026: Record<string, TeamRoster2026> = {
       {
         num:15, name:'Patrick Malone', pos:'QB', ovr:99, arch:'Scrambler',
         role:'Franchise Elite QB',
-        age:30, birthday:'1995-09-17', college:'West Texas Tech',
+        age:30, birthday:'1995-09-17', college:'West Texas Tech', hight:74, weight:225,
+        draftPick:10, draftRound:1, draftYear:2017, draftTeam:'KCM',
         experience_years:9, inj:92, sta:94, clutch_factor:99,
         spd:84, agi:90, str:96, awr:96, thp:96, tha:94,
-        hight:74, weight:225,
-        draftPick:10, draftRound:1, draftYear:2017, draftTeam:'KCC',
         portrait:'/football-game/portraits/malone.png',
         skinTone:6, faceIdx:5, hairIdx:24, hairColor:'black', facialHair:'anchor_beard',
         tend:['off_platform','escape_pressure','scramble_often','play_action','aggressive_deep'],
