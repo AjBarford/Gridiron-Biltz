@@ -73,7 +73,7 @@ export const TEAMS: NFLTeam[] = [
   // NFC East
   { name: 'Cowboys',    tier:'Pro',    city: 'Dallas',        abbr: 'DAL', primary: '#003594', secondary: '#869397', textColor: '#ffffff',
     roster: { QB:[{num:4,name:'D. Prescott'}], WR:[{num:88,name:'C. Lamb'}], LB:[{num:14,name:'G. Pickens',style:'Tank'}] } },
-  { name: 'Empire',   tier:'Pro',   city: 'New York',      abbr: 'NYG', primary: '#0B2265', secondary: '#A71930', textColor: '#ffffff',
+  { name: 'Empire',   tier:'Pro',   city: 'New York',      abbr: 'NYE', primary: '#0B2265', secondary: '#A71930', textColor: '#ffffff',
     roster: {
       QB:[{num:6,name:'Jason Dart',style:'Scrambler'}],
       RB:[{num:44,name:'C. Skattebo',style:'Tank'},{num:26,name:'T. Tracy'}],

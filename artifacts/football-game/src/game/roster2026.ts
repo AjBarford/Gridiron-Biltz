@@ -265,7 +265,7 @@ export interface CoachingStaff {
 // the canonical staff.
 export const COACHING_CANON_2026: Record<string, Partial<CoachingStaff>> = {
   // Giants: John Harbaugh (defensive-minded, aggressive on 4th down)
-  NYG: {
+  NYE: {
     hc: 'John Harbaugh', hcType: 'Defensive-minded',
     hcAggressiveness: 86, fourthDownAggression: 90,
     clockMgmt: 92, riskTolerance: 80, playerDevelopment: 88, gameAdjustment: 92,
@@ -340,7 +340,7 @@ export const COACHING_CANON_2026: Record<string, Partial<CoachingStaff>> = {
     off: 'Balanced', tempo: 'Average', ocAggressiveness: 80,
     notes: 'Pass-first balanced attack with downhill run game',
   },
-  // Bills: alt-universe — Joe Brady promoted to HC
+  // Bills: Joe Brady promoted to HC
   BUF: {
     hc: 'Joe Brady', hcType: 'Offensive-minded',
     hcAggressiveness: 90, fourthDownAggression: 84,
@@ -356,7 +356,7 @@ export const COACHING_CANON_2026: Record<string, Partial<CoachingStaff>> = {
     off: 'West Coast', tempo: 'Average', ocAggressiveness: 82,
     notes: 'Shanahan-tree wide-zone, play-action layering',
   },
-  // Steelers: alt-universe — Mike McCarthy takes over
+  // Steelers: Mike McCarthy takes over
   PIT: {
     hc: 'Mike McCarthy', hcType: 'Offensive-minded',
     hcAggressiveness: 76, fourthDownAggression: 72,
@@ -373,7 +373,7 @@ export const COACHING_CANON_2026: Record<string, Partial<CoachingStaff>> = {
     notes: 'Spread sets, vertical concepts off motion',
   },
   // Chiefs: Andy Reid (canonical)
-  KCC: {
+  KCM: {
     hc: 'Andy Reid', hcType: 'Offensive-minded',
     hcAggressiveness: 92, fourthDownAggression: 86,
     clockMgmt: 78, riskTolerance: 86, playerDevelopment: 92, gameAdjustment: 98,
@@ -403,13 +403,11 @@ export interface TeamRoster2026 {
 export const ROSTER_DB_2026: Record<string, TeamRoster2026> = {
   // ════════════════════════ AFC EAST ════════════════════════
   BUF: {
-    abbr: 'BUF', team: 'Buffalo B',
+    abbr: 'BUF', team: 'Buffalo Guardians',
     coaching: { hc: 'Joe Brady', off: 'Vertical Attack', def: 'Hybrid', fourthDownAggression: 78, tempo: 'Fast', notes: 'Allen-led RPO + designed QB runs in red zone' },
     players: [
       // ==================== QUARTERBACKS ====================
-      {
-        num: 17, name: 'Nathan Brooks', pos: 'QB', ovr: 97, arch: 'Gunslinger',
-        role: 'Elite Quarterback',
+      { num: 17, name: 'Nathan Brooks', pos: 'QB', ovr: 97, arch: 'Gunslinger', role: 'Elite Quarterback',
         draftPick:7, draftRound: 1, draftYear: 2018, draftTeam: 'BUF',
         age: 30, experience_years: 8, inj: 88, sta: 90, clutch_factor: 95,
         spd: 88, agi: 82, str: 92, awr: 92, thp: 98, tha: 89,
@@ -440,8 +438,7 @@ export const ROSTER_DB_2026: Record<string, TeamRoster2026> = {
         str: 82,
         tend: ["break_tackles", "pass_block"]
       },
-      { num: 33, name: "Jordan Ellis", pos: "RB",
-        ovr: 74,
+      { num: 33, name: "Jordan Ellis", pos: "RB", ovr: 74,
         arch: "Receiving",
         age: 23,
         experience_years: 1,
@@ -454,39 +451,9 @@ export const ROSTER_DB_2026: Record<string, TeamRoster2026> = {
       },
 
       // ==================== WIDE RECEIVERS ====================
-      {
-        num: 2,
-        name: 'Devin Moore',
-        pos: "WR",
-        ovr: 86,
-        arch: "Possession",
-        age: 27,
-        "experience_years": 5,
-        inj: 90,
-        sta: 88,
-        "clutch_factor": 85,
-        "spd": 90,
-        "agi": 91,
-        "acc": 92,
-        "cat": 90,
-        "rte": 84,
-        "awr": 85,
-        "tend": ["contested_catch", "red_zone_target"]
+      { num: 2, name: 'Devin Moore', pos: 'WR', ovr: 86, arch: 'Possession', age: 27, experience_years: 5, inj: 90, sta: 88, clutch_factor: 85, spd: 90, agi: 91, acc: 92, cat: 90, rte: 84, awr: 85, tend: ["contested_catch", "red_zone_target"]
       },
-      {
-        num: 10, name: "Khalil Brooks",
-        pos: "WR",
-        ovr: 84, arch: "Route Technician",
-        age: 26,
-        experience_years: 4,
-        inj: 88,
-        sta: 87,
-        clutch_factor: 82,
-        spd: 89,
-        cat: 86,
-        rte: 88,
-        awr: 84,
-        tend: ["yac_threat", "crisp_routes"]
+      { num: 10, name: 'Khalil Brooks', pos: 'WR', ovr: 84, arch: 'Route Technician', age: 26, experience_years: 4, inj: 88, sta: 87, clutch_factor: 82, spd: 89, cat: 86, rte: 88, awr: 84, tend: ["yac_threat", "crisp_routes"]
       },
       { num: 0, name: "Keon Mitchell", pos: "WR", ovr: 80, arch: "Deep Threat", age: 24, experience_years: 2, inj: 82, sta: 85, clutch_factor: 80, spd: 94, cat: 78, rte: 76, tend: ["deep_threat"] },
       { num: 13, name: "Jamal Palmer", pos: 'WR', ovr: 76, arch: "Possession", age: 25, experience_years: 3, inj: 84, sta: 82, clutch_factor: 75, spd: 87, cat: 82, rte: 80
