@@ -389,7 +389,9 @@ export type GamePhase =
   // ── Franchise Team Accomplishments ──
   | 'franchise_accomplishments'
   | 'franchise_injured_list'
-  | 'franchise_facilities';
+  | 'franchise_facilities'
+  | 'franchise_coordinators'
+  | 'franchise_history';
 
 // ── Per-player stat line tracked across the whole game ──
 export interface PlayerStatLine {

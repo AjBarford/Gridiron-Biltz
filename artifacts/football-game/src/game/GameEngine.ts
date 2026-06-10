@@ -738,6 +738,7 @@ export class GameEngine {
   // Box Scores sub-state
   private _bsWeek: number = 1;
   private _bsDetail: Matchup | null = null;
+  private _practiceReturnPhase: GamePhase = 'main_menu';
   private _ftOfferPicks: number[] = [];  // round numbers (1,2,3) user is offering
   private _ftWantPicks: number[]  = [];  // round numbers (1,2,3) user wants from target
   // Coach editor
@@ -1010,6 +1011,8 @@ export class GameEngine {
             "practice_eval",
             "minigames_menu",
             "player_profile",
+            "franchise_coordinators",
+            "franchise_history",
             "career_hub",
             "career_slot_menu",
             "career_create",
@@ -1235,6 +1238,8 @@ export class GameEngine {
           "career_pregame",
           "simulate_until_on_field",
           "franchise_contract",
+          "franchise_coordinators",
+          "franchise_history",
           "career_fa",
           "career_roster_view",
           "career_depth_chart",
@@ -1506,6 +1511,8 @@ export class GameEngine {
     if (ph === "franchise_accomplishments") { this.checkFranchiseAccomplishmentsClick(x, y); return; }
     if (ph === "franchise_injured_list")    { this.checkFranchiseInjuredListClick(x, y); return; }
     if (ph === "franchise_facilities")      { this.checkFranchiseFacilitiesClick(x, y); return; }
+    if (ph === "franchise_coordinators")    { this.checkFranchiseCoordinatorsClick(x, y); return; }
+    if (ph === "franchise_history")         { this.checkFranchiseHistoryClick(x, y); return; }
     if (ph === "highlight_reel")      { this.checkHighlightReelClick(x, y); return; }
     if (ph === "franchise_results") { this.checkFranchiseResultsClick(x, y); return; }
     if (ph === "franchise_standings" || ph === "franchise_schedule" ||
@@ -10549,6 +10556,8 @@ private finishPlayoffGame(winner: NFLTeam) {
     else if (ph === "franchise_accomplishments") this.rFranchiseAccomplishments();
     else if (ph === "franchise_injured_list")    this.rFranchiseInjuredList();
     else if (ph === "franchise_facilities")      this.rFranchiseFacilities();
+    else if (ph === "franchise_coordinators")    this.rFranchiseCoordinators();
+    else if (ph === "franchise_history")         this.rFranchiseHistory();
     else if (ph === "career_pregame")      this.rCareerPregame();
     else if (ph === "career_results")      this.rCareerResults();
     else if (ph === "franchise_contract")  this.rFranchiseContract();
@@ -19242,12 +19251,14 @@ private finishPlayoffGame(winner: NFLTeam) {
 
     // ── TEAM OPS ───────────────────────────────────────────────────────────────
     const teamBtns: { id: string; label: string }[] = [
-      { id: 'freeagency',   label: '✍  FREE AGENCY' },
-      { id: 'trades',       label: '🔄  TRADES' },
-      { id: 'roster',       label: '👥  ROSTER' },
-      { id: 'depthchart',   label: '📋  DEPTH CHART' },
-      { id: 'injured_list', label: '🏥  INJURY REPORT' },
-      { id: 'facilities',   label: '🏋  FACILITIES' },
+      { id: 'freeagency',    label: '✍  FREE AGENCY' },
+      { id: 'trades',        label: '🔄  TRADES' },
+      { id: 'roster',        label: '👥  ROSTER' },
+      { id: 'depthchart',    label: '📋  DEPTH CHART' },
+      { id: 'injured_list',  label: '🏥  INJURY REPORT' },
+      { id: 'coordinators',  label: '🎙  COORDINATORS' },
+      { id: 'facilities',    label: '🏋  FACILITIES' },
+      { id: 'practice',      label: '🏃  PRACTICE' },
     ];
     if (role !== 'march_to_october') {
       teamBtns.push({ id: 'gameplan', label: `🎯  GAMEPLAN${fr.weeklyFocus && fr.weeklyFocus !== 'balanced' ? ' ✓' : ''}` });
@@ -19258,11 +19269,12 @@ private finishPlayoffGame(winner: NFLTeam) {
 
     // ── LEAGUE ─────────────────────────────────────────────────────────────────
     const leagueBtns: { id: string; label: string }[] = [
-      { id: 'standings', label: '📊  STANDINGS' },
-      { id: 'schedule',  label: '🗓  SCHEDULE' },
-      { id: 'stats',     label: '🏆  STATS / MVP' },
-      { id: 'boxscores', label: '📊  BOX SCORES' },
-      { id: 'results',   label: '📰  RESULTS' },
+      { id: 'standings',    label: '📊  STANDINGS' },
+      { id: 'schedule',     label: '🗓  SCHEDULE' },
+      { id: 'stats',        label: '🏆  STATS / MVP' },
+      { id: 'boxscores',    label: '📊  BOX SCORES' },
+      { id: 'results',      label: '📰  RESULTS' },
+      { id: 'history',      label: '📜  HISTORY' },
     ];
     if (fr.week >= 18) leagueBtns.push({ id: 'playoffs', label: '🏈  PLAYOFFS' });
 
@@ -19435,8 +19447,14 @@ private finishPlayoffGame(winner: NFLTeam) {
       this.state.phase = 'customization_roster_select';
       return;
     }
-    if (id === 'results')   { this.state.phase = "franchise_results";   return; }
-    if (id === 'playoffs')  { this.state.phase = "franchise_playoffs";  return; }
+    if (id === 'results')      { this.state.phase = "franchise_results";      return; }
+    if (id === 'playoffs')     { this.state.phase = "franchise_playoffs";     return; }
+    if (id === 'coordinators') { this.state.phase = "franchise_coordinators"; return; }
+    if (id === 'history')      { this.state.phase = "franchise_history";      return; }
+    if (id === 'practice') {
+      this._practiceReturnPhase = 'franchise_hub';
+      this.state.phase = "practice_setup"; return;
+    }
     if (id === 'reset') {
       // Go back to slot select so user can choose a slot to overwrite
       this.state.phase = "franchise_slot_select";
@@ -19713,6 +19731,39 @@ private finishPlayoffGame(winner: NFLTeam) {
       ctx.fillStyle = "#fff";
       ctx.font = "12px sans-serif";
       ctx.fillText(`🏆  ${TEAMS[fr.champion]!.city} are champions`, LP + 14, 226);
+    } else if (fr.week >= 18) {
+      // Playoff week — check if user has a bye (1-seed) vs eliminated
+      const userInAnyPlayoff = fr.playoffs.some(m =>
+        m.homeIdx === fr.userTeamIdx || m.awayIdx === fr.userTeamIdx);
+      const userEliminated = userInAnyPlayoff && fr.playoffs.some(m =>
+        (m.homeIdx === fr.userTeamIdx || m.awayIdx === fr.userTeamIdx) &&
+        m.played && !(m.homeIdx === fr.userTeamIdx
+          ? (m.homeScore ?? 0) > (m.awayScore ?? 0)
+          : (m.awayScore ?? 0) > (m.homeScore ?? 0)));
+      const prevRoundGame = fr.playoffs.filter(m =>
+        (m.homeIdx === fr.userTeamIdx || m.awayIdx === fr.userTeamIdx) && m.played);
+      const userWonLastRound = prevRoundGame.length > 0 && prevRoundGame.every(m => {
+        const uHome = m.homeIdx === fr.userTeamIdx;
+        return uHome ? (m.homeScore ?? 0) > (m.awayScore ?? 0) : (m.awayScore ?? 0) > (m.homeScore ?? 0);
+      });
+      if (!userInAnyPlayoff || (userWonLastRound && !matchup)) {
+        // User is in playoffs (has a bye or advancing) but no current matchup — BYE week
+        const wkLabel = fr.week === 18 ? 'WILD CARD' : fr.week === 19 ? 'DIVISIONAL' : 'CONF. CHAMP';
+        ctx.fillStyle = '#4cff88';
+        ctx.font = 'bold 15px sans-serif';
+        ctx.fillText('🏆  #1 SEED — BYE WEEK', LP + 14, 205);
+        ctx.fillStyle = 'rgba(255,255,255,0.5)';
+        ctx.font = '11px sans-serif';
+        ctx.fillText(`Next game: ${wkLabel} — Sim wildcard games to advance.`, LP + 14, 222);
+      } else if (userEliminated) {
+        ctx.fillStyle = "rgba(255,150,100,0.8)";
+        ctx.font = "13px sans-serif";
+        ctx.fillText("Eliminated — sim remaining playoff games.", LP + 14, 205);
+      } else {
+        ctx.fillStyle = "rgba(255,255,255,0.6)";
+        ctx.font = "13px sans-serif";
+        ctx.fillText("Playoff game upcoming — sim or play.", LP + 14, 205);
+      }
     } else {
       ctx.fillStyle = "rgba(255,255,255,0.6)";
       ctx.font = "13px sans-serif";
@@ -22331,13 +22382,12 @@ private finishPlayoffGame(winner: NFLTeam) {
     const teamIdx = this._frTeamViewIdx ?? fr.userTeamIdx;
     const abbr    = TEAMS[teamIdx]?.abbr ?? '';
     const rosterDB = ROSTER_DB_2026[abbr];
-    if (!rosterDB) return;
     const isUserTeam = teamIdx === fr.userTeamIdx;
     const team = TEAMS[teamIdx];
     const teamColor = team?.primary ?? '#4488ff';
 
-    if (!rosterDB) {
-      // Graceful fallback when roster DB entry is missing
+    if (!rosterDB || !rosterDB.players?.length) {
+      // Graceful fallback when roster DB entry is missing or has no players
       ctx.fillStyle = '#aac8ff'; ctx.font = '14px Arial'; ctx.textAlign = 'center';
       ctx.fillText('No roster data available for this team.', CW / 2, CH / 2 - 10);
       ctx.fillStyle = '#445'; ctx.font = '11px Arial';
@@ -24725,8 +24775,28 @@ private finishPlayoffGame(winner: NFLTeam) {
       ctx.fillText("◄", LX + 21, ay + 20);
       ctx.fillText("►", LX + LW - 21, ay + 20);
     };
-    drawTeamCard("YOUR TEAM", s.selectedTeam1, 60);
-    drawTeamCard("OPPONENT",  s.selectedTeam2, 162);
+    // In career mode: show locked team badges instead of pickers
+    if (s.activeCareer) {
+      const drawCareerTeamBadge = (label: string, teamIdx: number, cardY: number) => {
+        const tm = TEAMS[teamIdx] ?? TEAMS[0]!;
+        ctx.fillStyle = "rgba(255,255,255,0.3)"; ctx.font = 'bold 10px "Arial Black"';
+        ctx.textAlign = "left"; ctx.fillText(label, LX, cardY);
+        ctx.fillStyle = tm.primary;
+        ctx.beginPath(); ctx.roundRect(LX, cardY + 6, LW, 60, 8); ctx.fill();
+        ctx.fillStyle = tm.secondary;
+        ctx.beginPath(); ctx.roundRect(LX, cardY + 6, 6, 60, [8, 0, 0, 8]); ctx.fill();
+        ctx.fillStyle = tm.textColor;
+        ctx.font = 'bold 30px "Arial Black",sans-serif'; ctx.textAlign = "center";
+        ctx.fillText(tm.abbr, LX + LW / 2, cardY + 44);
+        ctx.font = "10px Arial"; ctx.fillStyle = 'rgba(255,255,255,0.5)';
+        ctx.fillText('(career mode — team locked)', LX + LW / 2, cardY + 58);
+      };
+      drawCareerTeamBadge("YOUR TEAM", s.selectedTeam1, 60);
+      drawCareerTeamBadge("OPPONENT",  s.selectedTeam2, 130);
+    } else {
+      drawTeamCard("YOUR TEAM", s.selectedTeam1, 60);
+      drawTeamCard("OPPONENT",  s.selectedTeam2, 162);
+    }
 
     // Minigames button (left panel, below team cards)
     const mgY = 264;
@@ -24847,7 +24917,7 @@ private finishPlayoffGame(winner: NFLTeam) {
     const colW = (RW - 10) / 2, cardH = 62, DY = 70;
 
     // Back button
-    if (mx > 14 && mx < 102 && my > 12 && my < 40) { s.phase = "main_menu"; return; }
+    if (mx > 14 && mx < 102 && my > 12 && my < 40) { s.phase = this._practiceReturnPhase; return; }
 
     // Your team arrows (card at y=60, arrows at cardY+30=90)
     const ay1 = 60 + 30;
@@ -32537,6 +32607,244 @@ private finishPlayoffGame(winner: NFLTeam) {
     });
   }
 
+  // ── COORDINATORS SCREEN ────────────────────────────────────────────────────
+  private rFranchiseCoordinators() {
+    const ctx = this.ctx, fr = this.state.franchise;
+    if (!fr) return;
+    ctx.fillStyle = '#07111f'; ctx.fillRect(0, 0, CW, CH);
+    const abbr = TEAMS[fr.userTeamIdx]?.abbr ?? '';
+    this._drawFranchiseBg('COORDINATORS', abbr);
+
+    ctx.fillStyle = '#1a2840'; ctx.beginPath(); ctx.roundRect(14, 12, 82, 26, 4); ctx.fill();
+    ctx.strokeStyle = 'rgba(212,175,55,0.4)'; ctx.lineWidth = 1; ctx.strokeRect(14.5, 12.5, 81, 25);
+    ctx.fillStyle = '#aac8ff'; ctx.font = 'bold 12px Arial'; ctx.textAlign = 'left';
+    ctx.fillText('◄ BACK', 26, 30);
+
+    const cx = CW / 2;
+    ctx.fillStyle = '#d4af37'; ctx.font = 'bold 15px Arial'; ctx.textAlign = 'center';
+    ctx.fillText('COACHING STAFF', cx, 66);
+    ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.font = '11px Arial';
+    ctx.fillText('Set your coordinator philosophies to shape team strategy.', cx, 84);
+
+    const roster = ROSTER_DB_2026[abbr];
+    const baseCoach = roster?.coaching ?? {};
+    const ovr = fr.coordinatorOverrides?.[abbr] ?? {};
+    const userCoach = fr.userCoaching ?? {};
+
+    const OFF_STYLES = ['Air Raid','West Coast','Balanced','Run Heavy','Vertical Attack','RPO-focused'];
+    const DEF_STYLES = ['Blitz Heavy','Zone Coverage','Man Coverage','Hybrid'];
+    const TEMPO_OPTS = ['Slow','Average','Fast'];
+
+    const panels = [
+      {
+        role: 'OC', title: 'OFFENSIVE COORDINATOR', icon: '⚔️',
+        color: '#1a3a1a', borderColor: '#40e060',
+        name: ovr.ocName ?? (baseCoach as any).ocName ?? 'Vacant',
+        style: userCoach.off ?? (baseCoach as any).off ?? 'Balanced',
+        styleKey: 'off', opts: OFF_STYLES,
+        aggr: ovr.ocAggr ?? (baseCoach as any).ocAggressiveness ?? 75,
+        desc: 'Controls play-calling rhythm, formations, and offensive identity.',
+      },
+      {
+        role: 'DC', title: 'DEFENSIVE COORDINATOR', icon: '🛡️',
+        color: '#3a1a1a', borderColor: '#ff6666',
+        name: ovr.dcName ?? (baseCoach as any).dcName ?? 'Vacant',
+        style: userCoach.def ?? (baseCoach as any).def ?? 'Hybrid',
+        styleKey: 'def', opts: DEF_STYLES,
+        aggr: ovr.dcAggr ?? (baseCoach as any).dcAggressiveness ?? 75,
+        desc: 'Determines coverage shells, blitz frequency, and pressure packages.',
+      },
+      {
+        role: 'STC', title: 'SPECIAL TEAMS COORD.', icon: '🏃',
+        color: '#1a1a3a', borderColor: '#66ccff',
+        name: ovr.stcName ?? (baseCoach as any).stcName ?? 'Vacant',
+        style: userCoach.tempo ?? (baseCoach as any).tempo ?? 'Average',
+        styleKey: 'tempo', opts: TEMPO_OPTS,
+        aggr: ovr.stcAggr ?? (baseCoach as any).stcAggressiveness ?? 75,
+        desc: 'Manages kick/punt units, fake kicks, and special coverage.',
+      },
+    ];
+
+    const CARD_W = 278, CARD_H = 290, CARD_GAP = 12;
+    const totalW = panels.length * CARD_W + (panels.length - 1) * CARD_GAP;
+    const startX = (CW - totalW) / 2;
+
+    panels.forEach((p, i) => {
+      const fx = startX + i * (CARD_W + CARD_GAP);
+      const fy = 100;
+
+      ctx.fillStyle = p.color;
+      ctx.beginPath(); ctx.roundRect(fx, fy, CARD_W, CARD_H, 8); ctx.fill();
+      ctx.strokeStyle = p.borderColor + '88'; ctx.lineWidth = 1.5;
+      ctx.strokeRect(fx + 0.5, fy + 0.5, CARD_W - 1, CARD_H - 1);
+
+      // Role label
+      ctx.fillStyle = p.borderColor; ctx.font = 'bold 10px Arial'; ctx.textAlign = 'left';
+      ctx.fillText(`${p.icon}  ${p.role}`, fx + 12, fy + 20);
+      ctx.fillStyle = '#fff'; ctx.font = 'bold 13px Arial';
+      ctx.fillText(p.title, fx + 12, fy + 38);
+
+      // Name badge
+      ctx.fillStyle = 'rgba(255,255,255,0.08)';
+      ctx.beginPath(); ctx.roundRect(fx + 12, fy + 46, CARD_W - 24, 26, 4); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.font = 'bold 12px Arial';
+      ctx.fillText(p.name, fx + 20, fy + 63);
+
+      // Philosophy label + current selection
+      ctx.fillStyle = 'rgba(255,255,255,0.4)'; ctx.font = '10px Arial';
+      ctx.fillText('PHILOSOPHY', fx + 12, fy + 94);
+      ctx.fillStyle = p.borderColor + 'cc'; ctx.font = 'bold 13px Arial';
+      ctx.fillText(p.style, fx + 12, fy + 112);
+
+      // Style option buttons
+      p.opts.forEach((opt, oi) => {
+        const bx = fx + 12, by = fy + 122 + oi * 24;
+        const isActive = p.style === opt;
+        ctx.fillStyle = isActive ? p.borderColor + '33' : 'rgba(255,255,255,0.04)';
+        ctx.beginPath(); ctx.roundRect(bx, by, CARD_W - 24, 20, 4); ctx.fill();
+        ctx.strokeStyle = isActive ? p.borderColor : 'rgba(255,255,255,0.1)';
+        ctx.lineWidth = isActive ? 1.5 : 0.5;
+        ctx.strokeRect(bx + 0.5, by + 0.5, CARD_W - 25, 19);
+        ctx.fillStyle = isActive ? '#fff' : 'rgba(255,255,255,0.55)';
+        ctx.font = isActive ? 'bold 11px Arial' : '11px Arial';
+        ctx.fillText(opt, bx + 8, by + 14);
+        if (isActive) {
+          ctx.fillStyle = p.borderColor;
+          ctx.fillText('✓', bx + CARD_W - 36, by + 14);
+        }
+      });
+
+      // Desc
+      ctx.fillStyle = 'rgba(255,255,255,0.3)'; ctx.font = '9px Arial';
+      const descY = fy + 128 + p.opts.length * 24;
+      ctx.fillText(p.desc, fx + 12, descY);
+
+      // Aggr display
+      ctx.fillStyle = 'rgba(255,255,255,0.4)'; ctx.font = '10px Arial';
+      ctx.fillText(`Aggr: ${p.aggr}`, fx + 12, descY + 16);
+    });
+
+    // Save note
+    ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.font = '10px Arial'; ctx.textAlign = 'center';
+    ctx.fillText('Changes apply immediately — philosophy affects AI play-calling style.', cx, CH - 14);
+  }
+
+  private checkFranchiseCoordinatorsClick(mx: number, my: number) {
+    const fr = this.state.franchise;
+    if (!fr) return;
+    if (mx > 14 && mx < 96 && my > 12 && my < 38) {
+      this.state.phase = 'franchise_hub'; return;
+    }
+
+    const abbr = TEAMS[fr.userTeamIdx]?.abbr ?? '';
+    const OFF_STYLES = ['Air Raid','West Coast','Balanced','Run Heavy','Vertical Attack','RPO-focused'];
+    const DEF_STYLES = ['Blitz Heavy','Zone Coverage','Man Coverage','Hybrid'];
+    const TEMPO_OPTS = ['Slow','Average','Fast'];
+    const panels = [
+      { styleKey: 'off' as const, opts: OFF_STYLES },
+      { styleKey: 'def' as const, opts: DEF_STYLES },
+      { styleKey: 'tempo' as const, opts: TEMPO_OPTS },
+    ];
+
+    const CARD_W = 278, CARD_H = 290, CARD_GAP = 12;
+    const totalW = panels.length * CARD_W + (panels.length - 1) * CARD_GAP;
+    const startX = (CW - totalW) / 2;
+
+    panels.forEach((p, i) => {
+      const fx = startX + i * (CARD_W + CARD_GAP);
+      const fy = 100;
+      p.opts.forEach((opt, oi) => {
+        const bx = fx + 12, by = fy + 122 + oi * 24;
+        if (mx > bx && mx < bx + CARD_W - 24 && my > by && my < by + 20) {
+          if (!fr.userCoaching) fr.userCoaching = {};
+          (fr.userCoaching as any)[p.styleKey] = opt;
+          saveFranchise(fr);
+        }
+      });
+    });
+  }
+
+  // ── FRANCHISE HISTORY SCREEN ───────────────────────────────────────────────
+  private rFranchiseHistory() {
+    const ctx = this.ctx, fr = this.state.franchise;
+    if (!fr) return;
+    ctx.fillStyle = '#07111f'; ctx.fillRect(0, 0, CW, CH);
+    const abbr = TEAMS[fr.userTeamIdx]?.abbr ?? '';
+    this._drawFranchiseBg('FRANCHISE HISTORY', abbr);
+
+    ctx.fillStyle = '#1a2840'; ctx.beginPath(); ctx.roundRect(14, 12, 82, 26, 4); ctx.fill();
+    ctx.strokeStyle = 'rgba(212,175,55,0.4)'; ctx.lineWidth = 1; ctx.strokeRect(14.5, 12.5, 81, 25);
+    ctx.fillStyle = '#aac8ff'; ctx.font = 'bold 12px Arial'; ctx.textAlign = 'left';
+    ctx.fillText('◄ BACK', 26, 30);
+
+    const team = TEAMS[fr.userTeamIdx]!;
+    ctx.fillStyle = '#d4af37'; ctx.font = 'bold 15px Arial'; ctx.textAlign = 'center';
+    ctx.fillText(`${team.city.toUpperCase()} ${team.name.toUpperCase()} — HISTORY`, CW / 2, 52);
+
+    const history = fr.history ?? [];
+    if (history.length === 0) {
+      ctx.fillStyle = 'rgba(255,255,255,0.4)'; ctx.font = '14px Arial';
+      ctx.fillText('No completed seasons yet.', CW / 2, CH / 2);
+      ctx.textAlign = 'left'; return;
+    }
+
+    // Summary banner
+    const wins = history.filter(h => h.userWonChampionship).length;
+    const playoffs = history.filter(h => h.userMadePlayoffs).length;
+    ctx.fillStyle = 'rgba(212,175,55,0.1)';
+    ctx.beginPath(); ctx.roundRect(14, 62, CW - 28, 30, 4); ctx.fill();
+    ctx.strokeStyle = 'rgba(212,175,55,0.3)'; ctx.lineWidth = 1;
+    ctx.strokeRect(14.5, 62.5, CW - 29, 29);
+    ctx.fillStyle = '#ffd700'; ctx.font = 'bold 11px Arial'; ctx.textAlign = 'left';
+    ctx.fillText(`${history.length} Season${history.length !== 1 ? 's' : ''}`, 26, 81);
+    ctx.fillText(`·  ${wins} 🏆  Championship${wins !== 1 ? 's' : ''}`, 130, 81);
+    ctx.fillText(`·  ${playoffs} Playoff appearance${playoffs !== 1 ? 's' : ''}`, 290, 81);
+
+    // Column headers
+    const COLS = [
+      { label: 'SEASON', x: 20 }, { label: 'RECORD', x: 110 },
+      { label: 'PLAYOFFS', x: 200 }, { label: 'RESULT', x: 310 },
+      { label: 'CHAMPION', x: 500 },
+    ];
+    const HDR_Y = 103;
+    ctx.fillStyle = 'rgba(255,255,255,0.12)'; ctx.fillRect(14, HDR_Y - 14, CW - 28, 18);
+    COLS.forEach(c => {
+      ctx.fillStyle = '#FFE500'; ctx.font = 'bold 9px Arial'; ctx.textAlign = 'left';
+      ctx.fillText(c.label, c.x, HDR_Y);
+    });
+
+    const ROW_H = 22;
+    const maxRows = Math.floor((CH - HDR_Y - 20) / ROW_H);
+    const startIdx = Math.max(0, history.length - maxRows);
+    history.slice(startIdx).forEach((h, i) => {
+      const ry = HDR_Y + 10 + i * ROW_H;
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.03)' : 'transparent';
+      ctx.fillRect(14, ry - 14, CW - 28, ROW_H);
+
+      const res = h.userWonChampionship ? '🏆 CHAMPION' : h.userMadePlayoffs ? 'Eliminated' : 'Missed';
+      const resColor = h.userWonChampionship ? '#ffd700' : h.userMadePlayoffs ? '#7ef0a0' : '#f08080';
+      const champTeamName = TEAMS[h.champion]?.abbr ?? '?';
+
+      ctx.font = '11px Arial'; ctx.textAlign = 'left';
+      ctx.fillStyle = '#aac8ff'; ctx.fillText(`${h.season}`, 20, ry);
+      ctx.fillStyle = '#fff'; ctx.fillText(h.userRecord, 110, ry);
+      ctx.fillStyle = h.userMadePlayoffs ? '#7ef0a0' : '#f08080';
+      ctx.fillText(h.userMadePlayoffs ? '✓ YES' : 'No', 200, ry);
+      ctx.fillStyle = resColor; ctx.fillText(res, 310, ry);
+      ctx.fillStyle = '#e8d06a'; ctx.fillText(champTeamName, 500, ry);
+    });
+
+    ctx.fillStyle = 'rgba(255,255,255,0.2)'; ctx.font = '9px Arial'; ctx.textAlign = 'center';
+    ctx.fillText('Showing most recent seasons', CW / 2, CH - 8);
+    ctx.textAlign = 'left';
+  }
+
+  private checkFranchiseHistoryClick(mx: number, my: number) {
+    if (mx > 14 && mx < 96 && my > 12 && my < 38) {
+      this.state.phase = 'franchise_hub';
+    }
+  }
+
   // Helper for back button
   private drawBackButton(label: string) {
     const hover = this.mouse.x > 30 && this.mouse.x < 190 && this.mouse.y > CH-70 && this.mouse.y < CH-22;
@@ -32646,6 +32954,7 @@ private finishPlayoffGame(winner: NFLTeam) {
         s.awayTeam = TEAMS[s.selectedTeam2]!;
       }
       s.careerGameActive = false;
+      this._practiceReturnPhase = 'career_home';
       s.phase = "practice_setup";
       return;
     }
