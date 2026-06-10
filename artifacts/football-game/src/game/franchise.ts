@@ -79,6 +79,18 @@ export interface SeasonStatEntry {
   stat: SeasonStat;
 }
 
+/** A single game stat entry in a player's game-by-game log. */
+export interface PlayerGameLog {
+  week: number;
+  season: number;
+  oppAbbr: string;
+  isHome: boolean;
+  won: boolean;
+  teamScore: number;
+  oppScore: number;
+  stat: SeasonStat;
+}
+
 export function emptyStat(): SeasonStat {
   return { games: 0, passYds: 0, passTD: 0, passInt: 0, rushYds: 0, rushTD: 0,
     rec: 0, recYds: 0, recTD: 0, sacks: 0, ints: 0, tackles: 0, fgMade: 0, fgAtt: 0 };
@@ -285,6 +297,16 @@ export interface FranchiseState {
    *  Key = `${abbr}|${posGroup}` (e.g. "NYG|QB").
    *  Value = ordered array of playerKeys `${num}|${name}` — starter at index 0. */
   depthChartOrder?: Record<string, string[]>;
+  /** Game-by-game stat logs for each player.
+   *  Key = playerKey (`${abbr}|${num}|${pos}`), value = array newest-first. */
+  playerGameLogs?: Record<string, PlayerGameLog[]>;
+  /** Coordinator overrides per team — extends CoachingStaff ocName/dcName.
+   *  Key = teamAbbr. Stores name + aggressiveness for OC, DC, STC. */
+  coordinatorOverrides?: Record<string, {
+    ocName?: string; ocAggr?: number;
+    dcName?: string; dcAggr?: number;
+    stcName?: string; stcAggr?: number;
+  }>;
 }
 
 export interface CompletedTrade {
