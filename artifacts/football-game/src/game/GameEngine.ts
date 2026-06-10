@@ -138,6 +138,7 @@ import {
   computeWinProbability,
   getQBTierLabel,
   getLeagueLeaders,
+  awardSeasonAwards,
 } from "./franchise";
 import { ERAS, getEra, eraTeamLabel, type EraId } from "./eras";
 import { loadSlots, saveSlot, deleteSlot, getDeviceId, type SaveSlotInfo } from "./saveSlots";
@@ -18645,6 +18646,49 @@ private finishPlayoffGame(winner: NFLTeam) {
         // Staff Identity: evaluate Hot Seat at season end. lockerRoomControl
         // shifts the firing threshold; mode toggle in Settings gates the feature.
         evaluateHotSeat(fr, this.state.sliders.hotSeatMode);
+        // ── Season Awards + Gridiron Coin bonuses ─────────────────────────
+        const userAbbr = TEAMS[fr.userTeamIdx]?.abbr ?? '';
+        const newAwards = awardSeasonAwards(fr);
+        let awardCoins = 0;
+        for (const award of newAwards) {
+          if (award.teamAbbr === userAbbr) {
+            awardCoins += 100;
+          }
+        }
+        if (awardCoins > 0) {
+          fr.gridironCoins = (fr.gridironCoins ?? 0) + awardCoins;
+          franchisePushFeed(fr, `🪙 +${awardCoins} Gridiron Coins (season awards!)`);
+        }
+        // Big Game champion bonus
+        if (winner === fr.userTeamIdx) {
+          fr.gridironCoins = (fr.gridironCoins ?? 0) + 300;
+          franchisePushFeed(fr, `🪙 +300 Gridiron Coins (Big Game Champions!)`);
+        }
+        // Conference championship bonus (user made it to SB)
+        const sbParticipant = sb.homeIdx === fr.userTeamIdx || sb.awayIdx === fr.userTeamIdx;
+        if (sbParticipant && winner !== fr.userTeamIdx) {
+          fr.gridironCoins = (fr.gridironCoins ?? 0) + 150;
+          franchisePushFeed(fr, `🪙 +150 Gridiron Coins (Big Game appearance)`);
+        }
+        // League stat leaders bonus — check if user's team leads any major category
+        // seasonStats keys are "abbr|pos|num"; filter to user team entries
+        const cats: Array<keyof SeasonStat> = ['passYds', 'rushYds', 'recYds', 'passTD', 'sacks', 'ints'];
+        let leaderCoins = 0;
+        for (const cat of cats) {
+          let bestVal = -1, bestIsUser = false;
+          for (const [key, stat] of Object.entries(fr.seasonStats ?? {})) {
+            const val = (stat[cat] as number | undefined) ?? 0;
+            if (val > bestVal) {
+              bestVal = val;
+              bestIsUser = key.startsWith(userAbbr + '|');
+            }
+          }
+          if (bestIsUser && bestVal > 0) leaderCoins += 50;
+        }
+        if (leaderCoins > 0) {
+          fr.gridironCoins = (fr.gridironCoins ?? 0) + leaderCoins;
+          franchisePushFeed(fr, `🪙 +${leaderCoins} Gridiron Coins (stat leaders!)`);
+        }
         this.state.phase = "franchise_champion";
       }
     }
@@ -18753,6 +18797,17 @@ private finishPlayoffGame(winner: NFLTeam) {
         if (!tied) fr.fanEngagement = Math.min(100, Math.max(0, (fr.fanEngagement ?? 50) + (won ? 3 : -2)));
         franchisePushFeed(fr,
           `${tied ? 'T' : won ? 'W' : 'L'} ${userScore}-${oppScore} ${won ? 'over' : tied ? 'with' : 'to'} ${TEAMS[oppIdx]!.city} (Wk ${fr.week})`);
+        // ── Gridiron Coins for played regular-season game ─────────────────
+        let coinsEarned = 0;
+        if (won) coinsEarned += 50;
+        // QB 200+ passing yards bonus — read from per-player game stat lines
+        const userTeamSide = userIsHome ? 'home' : 'away';
+        const userQBStats = Object.values(s.gameStats ?? {}).find(gs => gs.team === userTeamSide && gs.role === 'QB');
+        if (userQBStats && userQBStats.passYds >= 200) coinsEarned += 25;
+        if (coinsEarned > 0) {
+          fr.gridironCoins = (fr.gridironCoins ?? 0) + coinsEarned;
+          franchisePushFeed(fr, `🪙 +${coinsEarned} Gridiron Coins earned!`);
+        }
       }
     }
     // Advance week
@@ -18897,8 +18952,42 @@ private finishPlayoffGame(winner: NFLTeam) {
     if (!fr) return;
     if (id === 'play')      { this.startFranchiseGame(); return; }
     if (id === 'sim') {
+      const userAbbr = TEAMS[fr.userTeamIdx]?.abbr ?? '';
+      // Snapshot pre-sim injury keys for the user's team so we can report new ones
+      const preSimInjuryKeys = new Set((fr.injuries ?? []).map(inj => inj.playerKey));
+
       const played = this.simEntireWeek();
       this.state.franchiseSimResults = played;
+
+      // ── Weekly Injury Report: push new injuries for user's team to feed ───
+      const newInjuries = (fr.injuries ?? []).filter(inj =>
+        !preSimInjuryKeys.has(inj.playerKey) && inj.playerKey.startsWith(userAbbr + '|')
+      );
+      if (newInjuries.length > 0) {
+        franchisePushFeed(fr, `📋 INJURY REPORT (Week ${fr.week}):`);
+        for (const inj of newInjuries) {
+          const parts = inj.playerKey.split('|');
+          const pos = parts[1] ?? '?';
+          const num = parts[2] ?? '?';
+          const icon = inj.severity === 'major' ? '🚨' : '⚠️';
+          franchisePushFeed(fr, `  ${icon} ${pos} #${num} — ${inj.weeksOut} wk${inj.weeksOut !== 1 ? 's' : ''} (${inj.severity})`);
+        }
+      }
+
+      // ── Gridiron Coins: sim-week win bonus ────────────────────────────────
+      const userMatchup = played.find(m =>
+        m.homeIdx === fr.userTeamIdx || m.awayIdx === fr.userTeamIdx
+      );
+      if (userMatchup && userMatchup.played) {
+        const uHome = userMatchup.homeIdx === fr.userTeamIdx;
+        const uScore = uHome ? (userMatchup.homeScore ?? 0) : (userMatchup.awayScore ?? 0);
+        const oScore = uHome ? (userMatchup.awayScore ?? 0) : (userMatchup.homeScore ?? 0);
+        if (uScore > oScore) {
+          fr.gridironCoins = (fr.gridironCoins ?? 0) + 50;
+          franchisePushFeed(fr, `🪙 +50 Gridiron Coins (sim win bonus)`);
+        }
+      }
+
       // Advance week
       if (fr.week < 17) { fr.week += 1; awardWeeklyScoutPoints(fr, 5); }
       else if (fr.week === 17) {
@@ -18906,6 +18995,14 @@ private finishPlayoffGame(winner: NFLTeam) {
         fr.week = 18;
         awardWeeklyScoutPoints(fr, 5);
         franchisePushFeed(fr, `Regular season complete — Playoffs begin.`);
+        // Playoff berth bonus
+        const userInPlayoffs = fr.playoffs.some(m =>
+          m.homeIdx === fr.userTeamIdx || m.awayIdx === fr.userTeamIdx
+        );
+        if (userInPlayoffs) {
+          fr.gridironCoins = (fr.gridironCoins ?? 0) + 75;
+          franchisePushFeed(fr, `🪙 +75 Gridiron Coins (playoff berth!)`);
+        }
       } else {
         this.advancePlayoffsIfReady();
       }
@@ -21454,7 +21551,10 @@ private finishPlayoffGame(winner: NFLTeam) {
 
   private rFranchiseRoster() {
     const ctx = this.ctx, fr = this.state.franchise;
+    // Always clear canvas first — prevents previous frame from bleeding through
+    ctx.fillStyle = '#07111f'; ctx.fillRect(0, 0, CW, CH);
     if (!fr) return;
+    this.applyCompletedTrades(fr); // ensure traded players appear in correct team roster
     const teamIdx = this._frTeamViewIdx ?? fr.userTeamIdx;
     const abbr = TEAMS[teamIdx]?.abbr ?? '';
     this._drawFranchiseBg('ROSTER STATS', abbr);
@@ -21810,8 +21910,11 @@ private finishPlayoffGame(winner: NFLTeam) {
   // ── DEPTH CHART RENDER ─────────────────────────────────────────────────────
   private rFranchiseDepthChart() {
     const ctx = this.ctx;
+    // Always clear canvas first — prevents previous frame (e.g. game field) from bleeding through
+    ctx.fillStyle = '#07111f'; ctx.fillRect(0, 0, CW, CH);
     const fr = this.state.franchise;
     if (!fr) return;
+    this.applyCompletedTrades(fr); // ensure traded players appear in correct team slot
 
     const teamIdx = this._frTeamViewIdx ?? fr.userTeamIdx;
     const abbr    = TEAMS[teamIdx]?.abbr ?? '';
@@ -22005,6 +22108,7 @@ private finishPlayoffGame(winner: NFLTeam) {
   private rFranchiseTrade() {
     const ctx = this.ctx, fr = this.state.franchise;
     if (!fr) return;
+    this.applyCompletedTrades(fr); // ensure roster reflects all prior trades before display
     const userIdx = fr.userTeamIdx;
     const userAbbr = TEAMS[userIdx]?.abbr ?? '';
 
@@ -31872,7 +31976,7 @@ private finishPlayoffGame(winner: NFLTeam) {
       const fy = 104;
       const maxed = fac.level >= fac.maxLevel;
       const upgradeCost = fac.level * 15 + 20;
-      const canAfford = (fr.franchiseCoins ?? 0) >= upgradeCost;
+      const canAfford = (fr.gridironCoins ?? 0) >= upgradeCost;
 
       ctx.fillStyle = 'rgba(10,20,40,0.8)';
       ctx.beginPath(); ctx.roundRect(fx, fy, CARD_W, CARD_H, 6); ctx.fill();
@@ -31923,10 +32027,10 @@ private finishPlayoffGame(winner: NFLTeam) {
     ctx.roundRect(cx - 80, 252, 160, 26, 6); ctx.fill();
     ctx.strokeStyle = '#d4af37'; ctx.lineWidth = 1; ctx.strokeRect(cx - 80, 252, 160, 26);
     ctx.fillStyle = '#d4af37'; ctx.font = 'bold 12px Arial'; ctx.textAlign = 'center';
-    ctx.fillText(`🪙  ${fr.franchiseCoins ?? 0}  FRANCHISE COINS`, cx, 269);
+    ctx.fillText(`🪙  ${fr.gridironCoins ?? 0}  GRIDIRON COINS`, cx, 269);
 
     ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.font = '10px Arial'; ctx.textAlign = 'center';
-    ctx.fillText('Earn coins by simulating weeks and winning games.', cx, 292);
+    ctx.fillText('Earn by winning games, awards, playoff runs & stat leaders.', cx, 292);
   }
 
   private checkFranchiseFacilitiesClick(mx: number, my: number) {
@@ -31953,9 +32057,9 @@ private finishPlayoffGame(winner: NFLTeam) {
       const upgradeCost = level * 15 + 20;
       const btnX = fx + CARD_W - 82, btnY = fy + CARD_H - 26;
       if (level < fac.maxLevel && mx > btnX && mx < btnX + 76 && my > btnY && my < btnY + 20) {
-        if ((fr.franchiseCoins ?? 0) >= upgradeCost) {
+        if ((fr.gridironCoins ?? 0) >= upgradeCost) {
           (fr as any)[fac.levelKey] = level + 1;
-          fr.franchiseCoins = (fr.franchiseCoins ?? 0) - upgradeCost;
+          fr.gridironCoins = (fr.gridironCoins ?? 0) - upgradeCost;
           saveFranchise(fr);
         }
       }

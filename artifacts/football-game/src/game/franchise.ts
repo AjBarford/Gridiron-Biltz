@@ -263,8 +263,8 @@ export interface FranchiseState {
   facilitiesMedical?: number;
   facilitiesScouting?: number;
   facilitiesStadium?: number;
-  /** Franchise coins earned by simulating weeks / winning games. */
-  franchiseCoins?: number;
+  /** Gridiron Coins — shared currency for franchise upgrades, earned by wins / awards / milestones. */
+  gridironCoins?: number;
   /** Hall of Fame tracker — players with outstanding cumulative stats get inducted. */
   hallOfFame?: HallOfFameEntry[];
   /** Season-best stat records for each category. Updated after every sim game. */
