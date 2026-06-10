@@ -2143,6 +2143,7 @@ export class GameEngine {
       lastGainYards: 0,
       tdAnimTimer: 0,
       turnoverText: "",
+      tdScorerName: "", tdScorerPos: "", tdYards: 0,
       controlledTeam: "home",
       pausePrevPhase: "play_call",
       commentaryStep: 0,
@@ -7690,6 +7691,19 @@ private finishPlayoffGame(winner: NFLTeam) {
     else if (_equipped && s.careerGameActive) s.celebrationName = (_celMap[_equipped] ?? 'Generic') as typeof s.celebrationName;
     else                                      s.celebrationName = "Generic";
     s.celebrationTimer = 3.0;
+    // ── TD Scorer broadcast info ───────────────────────────────────────────
+    // Yards = distance from snap to end zone (accurate for both runs and passes)
+    s.tdYards = Math.max(1, Math.round(100 - s.snapFieldPosition));
+    if (carrier) {
+      const parts = (carrier.name ?? '').trim().split(' ');
+      s.tdScorerName = parts.length >= 2
+        ? `${parts[0]!.charAt(0)}. ${parts.slice(1).join(' ')}`
+        : (carrier.name ?? '');
+      s.tdScorerPos = carrier.role ?? '';
+    } else {
+      s.tdScorerName = '';
+      s.tdScorerPos = '';
+    }
     // Lock-camera target = scorer's position at the moment of the score.
     if (carrier) {
       this.tdScorerX = carrier.x;
@@ -8323,8 +8337,27 @@ private finishPlayoffGame(winner: NFLTeam) {
             this.moveToward(p, ip.x, ip.y, spd, dt);
           }
         } else if (p.role === "CB") {
-          const zx = PF_X0 + this.state.fieldPosition * YARD + 100;
-          this.moveToward(p, zx, p.y, spd * 0.55, dt);
+          // Zone-blitz: CB reads the nearest WR/TE in their lane and cushions 30px behind
+          const zoneReceivers = this.players.filter(
+            p2 => p2.isOffense && !p2.isTackled && (p2.role === 'WR' || p2.role === 'TE')
+          );
+          const nearRec = zoneReceivers.reduce<typeof zoneReceivers[0] | null>(
+            (best, w) => {
+              const d = d2(p.x, p.y, w.x, w.y);
+              return (!best || d < d2(p.x, p.y, best.x, best.y)) ? w : best;
+            }, null
+          );
+          if (ballInAir) {
+            const [lx, ly] = this.landingZone();
+            this.moveToward(p, lx, ly, spd, dt);
+          } else if (nearRec) {
+            // Sit 30px behind receiver (toward own end zone = lower x), track their y-lane
+            const cushionX = Math.max(PF_X0 + this.state.fieldPosition * YARD + 40, nearRec.x - 30);
+            this.moveToward(p, cushionX, nearRec.y, spd * 0.62, dt);
+          } else {
+            const zx = PF_X0 + this.state.fieldPosition * YARD + 100;
+            this.moveToward(p, zx, p.y, spd * 0.55, dt);
+          }
         } else if (p.role === "S") {
           if (ballInAir) {
             const [lx, ly] = this.landingZone();
@@ -8347,8 +8380,24 @@ private finishPlayoffGame(winner: NFLTeam) {
             this.moveToward(p, ip.x, ip.y, spd * 0.9, dt);
           }
         } else {
-          const deepX = PF_X0 + this.state.fieldPosition * YARD + 200;
-          this.moveToward(p, deepX, p.y, spd * 0.5, dt);
+          // Cover-3: DBs drop into their deep third and track deepest threat in zone
+          if (ballInAir) {
+            const [lx, ly] = this.landingZone();
+            this.moveToward(p, lx, ly, spd, dt);
+          } else {
+            const deepX = PF_X0 + this.state.fieldPosition * YARD + 200;
+            // Track the deepest receiver threatening this defender's y-zone (±80px)
+            const deepThreat = this.players
+              .filter(p2 => p2.isOffense && !p2.isTackled && Math.abs(p2.y - p.y) < 80 && p2.x > PF_X0 + this.state.fieldPosition * YARD - 20)
+              .reduce<typeof this.players[0] | null>((best, w) => (!best || w.x > best.x) ? w : best, null);
+            if (deepThreat) {
+              // Settle 40px behind the deepest receiver in zone — deny the over-top
+              const tgtX = Math.min(deepX, deepThreat.x - 40);
+              this.moveToward(p, tgtX, deepThreat.y, spd * 0.60, dt);
+            } else {
+              this.moveToward(p, deepX, p.y, spd * 0.5, dt);
+            }
+          }
         }
         continue;
       }
@@ -11674,7 +11723,7 @@ private finishPlayoffGame(winner: NFLTeam) {
     }
     const pulse = 1 + Math.sin(s.tdAnimTimer * 9) * 0.045;
     ctx.save();
-    ctx.translate(CW / 2, CH / 2 - 60);
+    ctx.translate(CW / 2, CH / 2 - 74);
     ctx.scale(pulse, pulse);
     ctx.fillStyle = "#FFD700";
     ctx.font = 'bold 48px "Courier New",monospace';
@@ -11684,7 +11733,30 @@ private finishPlayoffGame(winner: NFLTeam) {
     ctx.fillStyle = tm.secondary;
     ctx.font = 'bold 18px "Courier New",monospace';
     ctx.textAlign = "center";
-    ctx.fillText(tm.name.toUpperCase(), CW / 2, CH / 2 - 18);
+    ctx.fillText(tm.name.toUpperCase(), CW / 2, CH / 2 - 34);
+
+    // ── Scorer broadcast banner ────────────────────────────────────────────
+    if (s.tdScorerName) {
+      // Pill background for name/pos line
+      const bannerW = 260, bannerH = 22, bannerX = CW / 2 - bannerW / 2, bannerY = CH / 2 - 22;
+      ctx.fillStyle = 'rgba(0,0,0,0.55)';
+      ctx.beginPath();
+      ctx.roundRect(bannerX, bannerY, bannerW, bannerH, 4);
+      ctx.fill();
+      // Player name · position (bright white)
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 13px "Courier New",monospace';
+      ctx.fillText(`${s.tdScorerName}  ·  ${s.tdScorerPos}`, CW / 2, CH / 2 - 6);
+      // Yards sub-line — gold accent
+      const isRun = s.selectedPlay?.isRun ?? false;
+      const isScramble = !isRun && s.tdScorerPos === 'QB';
+      const typeStr = isScramble ? 'SCRAMBLE' : isRun ? 'RUSH' : 'CATCH';
+      const yardWord = s.tdYards === 1 ? 'YD' : 'YDS';
+      ctx.fillStyle = '#FFD700';
+      ctx.font = 'bold 11px "Courier New",monospace';
+      ctx.fillText(`${s.tdYards} ${yardWord} · ${typeStr}`, CW / 2, CH / 2 + 10);
+    }
+
     // Score with count-up animation (0.6s ramp from pre-TD totals)
     const k = clamp(s.tdAnimTimer / 0.6, 0, 1);
     const ease = 1 - Math.pow(1 - k, 2);
@@ -11698,10 +11770,10 @@ private finishPlayoffGame(winner: NFLTeam) {
     ctx.fillText(
       `${s.homeTeam.abbr} ${dispHome}  ·  ${s.awayTeam.abbr} ${dispAway}`,
       CW / 2,
-      CH / 2 + 4,
+      CH / 2 + 28,
     );
     // Animated signature celebration mid-screen
-    this.drawCelebration(CW / 2, CH / 2 + 70, tm);
+    this.drawCelebration(CW / 2, CH / 2 + 74, tm);
     // CRT scanlines + flicker overlay (sells the 90s broadcast feel)
     ctx.save();
     ctx.globalAlpha = 0.18;

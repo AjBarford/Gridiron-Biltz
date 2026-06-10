@@ -502,13 +502,25 @@ function drawHair(idx: number, fill: Fill, color: string): void {
       fill(17, 6,  2, 1, dk(color, 0.75));                // crown texture dot B
       fill(11, 7,  2, 1, dk(color, 0.80));                // texture depth line
       break;
-    case 18: // Side Dread — dreads swept to one side / undercut
-      fill(9, 6, 14, 3, color);
-      fill(8, 8, 2, 13, color);
-      fill(10, 8, 2, 12, color);
-      fill(12, 9, 2, 11, color);
-      fill(14, 9, 2, 9, color);
-      fill(23, 8, 2, 5, color);
+    case 18: // Side Dread — thick dreads swept heavily to one side (undercut fade opposite)
+      // Crown with left-heavy volume
+      fill(9, 5, 14, 3, color);                           // crown cap
+      fill(6, 6, 5, 2, color);                            // left crown bulge/weight
+      // Left-cascade dread bundle — all dreads fall to the left side
+      fill(4, 9, 3, 19, color);                           // far-outer left dread
+      fill(7, 9, 2, 18, color);                           // outer-left dread
+      fill(9, 9, 2, 17, color);                           // mid-left dread
+      fill(11, 9, 2, 15, color);                          // inner-left dread
+      // Right side — shaved/faded (just a slight shadow, not dreads)
+      fill(22, 8, 4, 5, dk(color, 0.68));                 // faded right side shadow
+      // Authentic lock texture — bands on the left cascade only
+      fill(4, 12, 3, 1, dk(color));  fill(4, 15, 3, 1, dk(color));  fill(4, 18, 3, 1, dk(color));  fill(4, 21, 3, 1, dk(color));  fill(4, 24, 3, 1, dk(color));
+      fill(7, 11, 2, 1, dk(color));  fill(7, 14, 2, 1, dk(color));  fill(7, 17, 2, 1, dk(color));  fill(7, 20, 2, 1, dk(color));
+      fill(9, 12, 2, 1, dk(color));  fill(9, 15, 2, 1, dk(color));  fill(9, 18, 2, 1, dk(color));
+      fill(11, 13, 2, 1, dk(color)); fill(11, 16, 2, 1, dk(color));
+      // Tips (darkest ends)
+      fill(4, 27, 3, 1, darken(color, 0.50));
+      fill(7, 26, 2, 1, darken(color, 0.55));
       break;
 
     // ── New styles 19-25 ────────────────────────────────────────────────

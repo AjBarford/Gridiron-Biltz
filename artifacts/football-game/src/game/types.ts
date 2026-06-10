@@ -593,6 +593,7 @@ export interface GameState {
   selectedTeam1: number; selectedTeam2: number; selectedDifficulty: number;
   menuCursor: number; lastGainYards: number;
   tdAnimTimer: number; turnoverText: string;
+  tdScorerName: string; tdScorerPos: string; tdYards: number;
   controlledTeam: 'home' | 'away';
   pausePrevPhase: GamePhase;
   commentaryStep: number;

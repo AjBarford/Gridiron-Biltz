@@ -627,8 +627,8 @@ export function creditOffense(
   }
 
   // ── Base volume (incorporates all team-level multipliers) ─────────────────
-  const basePass = (100 + scored * 3.5 + opp * 0.9 + rnd(-30, 40)) * passMult * olPassFactor * wrTeFactor * schemeFit;
-  const baseRush = (42  + scored * 1.8 + rnd(-20, 28)) * rushMult * olRunFactor;
+  const basePass = (120 + scored * 3.2 + opp * 0.85 + rnd(-22, 30)) * passMult * olPassFactor * wrTeFactor * schemeFit;
+  const baseRush = (58  + scored * 1.65 + rnd(-15, 22)) * rushMult * olRunFactor;
 
   // ── Shared TD Budget (prevents position-stacking inflation) ──────────────
   const tdBudget   = Math.max(0, Math.round(scored / 7.5 + (Math.random() < 0.5 ? 0.4 : -0.4)));
@@ -651,7 +651,7 @@ export function creditOffense(
     const thp = (qb as any).thp ?? 72;
     const accuracyFactor = 0.88 + Math.max(0, tha - 65) * 0.003;  // 65→0.88, 99→0.982
     const depthFactor    = 0.90 + Math.max(0, thp - 65) * 0.002;  // 65→0.90, 99→0.958
-    const rawPass = Math.max(35, basePass * rm * gs * accuracyFactor * depthFactor);
+    const rawPass = Math.max(55, basePass * rm * gs * accuracyFactor * depthFactor);
     // AWR reduces interceptions (smarter decisions).
     const awr     = (qb as any).awr ?? 72;
     const intBase = ri(0, 1) + (gs < 0.85 ? 1 : 0);
