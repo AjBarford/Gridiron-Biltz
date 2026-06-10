@@ -1,0 +1,48 @@
+GOAL: Fix critical Franchise bugs (Depth Chart & rosters), implement comprehensive 2D gameplay engine upgrades inspired by Madden/NFL 2K5, deploy a game-by-game historical stats engine, add a safe franchise exit pop-up, and integrate a robust Coordinators system without causing code regressions or file rewrites.
+
+CRITICAL SAFETY CONSTRAINTS (MANDATORY):
+- DO NOT rewrite existing codebase files from scratch. Inject or wrap logic modularly.
+- Maintain complete backwards compatibility for all existing features, stat tracking, auto-subs, and UI loops.
+- Avoid introducing any breaking changes or runtime compilation errors.
+- Ensure all loops and math calculations feature strict null/undefined safety checks to prevent mobile browser lock-ups or page crashes.
+
+=== TASK 1: FRANCHISE MODE BUG FIXES & VISIBILITY ===
+- New York Empire Roster Fix: Inspect your franchise initialization keys (JSON/constants). Ensure the data key for "New York Empire" matches the roster lookup key perfectly. Fix the blank player array mapping.
+- Depth Chart Fix: Resolve the blank screen bug triggered when clicking the Depth Chart from the Franchise main hub. Ensure the menu renders its visual panels safely even if certain positions contain empty starter slots.
+
+=== TASK 2: FRANCHISE, PLAY NOW, & PLAYOFF SIMULATION CONTROLS ===
+- Add the following simulation options directly accessible from the Pause menu:
+  * Simulate until next possession
+  * Simulate until next offensive possession
+  * Simulate until next defensive possession
+  * Simulate until halftime
+  * Simulate until next quarter
+  * Simulate rest of game
+- Technical Specs: Simulation must run incredibly fast, produce highly realistic stat outputs, respect the current active Play Style, clock, and score, and display a "Simulating..." overlay progress message to the user.
+
+=== TASK 3: MADDEN / NFL 2K5 INSPIRED GAMEPLAY ENGINE OVERHAUL ===
+Modify 'GameEngine.ts' directly using a high-performance, attribute-driven interaction layer:
+1. Dynamic Blocking & Shedding: Replace basic RNG logic. Contrast an OL's Pass/Run Blocking attributes against a DL's Power/Finesse moves. Include true edge-rushing mechanics where high-rated DEs bend outside and squeeze the pocket laterally, forcing the user to step up. Program an authentic interior double-team mechanic targeting elite space-eaters (e.g., Dexter Lawrence 'Tank' archetype).
+2. Situational AI Coaching & Clock Management:
+   * Winning Late (4th Quarter): CPU milks the play clock down to exactly 1 second before snapping, leans heavily on conservative inside runs, and sets ball-carrier settings to secure the ball against fumbles.
+   * Losing Late (2nd/4th Quarter): CPU forces an aggressive "2-Minute Drill." Targets sideline passing routes, manages timeouts flawlessly, and executes clock spikes if out of timeouts.
+3. Mobile Optimization: Clean canvas steps, eliminate heavy frame stutters, and safeguard rendering loops.
+
+=== TASK 4: DETAILED PLAYER STAT TRACKING & GAME-BY-GAME HISTORICAL LOGS ===
+- Dynamic Evolution: Track advanced performance stats that dynamically update player tendencies over time (e.g., frequent scrambling increases the player's Scramble Tendency attribute). 
+- Football IQ: Implement a Football IQ / Awareness scalar where high-awareness players learn faster.
+- Game-by-Game Logs (Madden/2K/NHL Style): Build an array-based stat history engine for every player. Instead of only tracking season totals, save a historical breakdown of every single game played (e.g., Week 1 vs Teams X: Pass Yds, TDs, INTs, Rush Yds). Ensure this data updates cleanly at the end of every simulated or played game and renders in an easy-to-read "Game Log" tab in the player info UI.
+
+=== TASK 5: FRANCHISE QUIT CONFIRMATION POPUP SYSTEM ===
+- When clicking 'Exit' or 'Quit' to leave the Franchise Mode Hub back to the Main Menu, intercept the direct exit action and trigger a clean modal UI popup containing three explicit choices:
+  1. "Save and Exit" -> Commits all current data structures, stats, arrays, and franchise progression states to local storage/save files, then routes back to the main menu.
+  2. "Exit Without Saving" -> Aborts current session changes since the last hard save, cleans memory states, and routes back to the main menu safely.
+  3. "Cancel" -> Closes the popup window and safely returns the user exactly to their active position in the franchise hub menu.
+
+=== TASK 6: COORDINATORS SYSTEM (OC, DC, ST) ===
+- Inject an Offensive, Defensive, and Special Teams Coordinator system that directly impacts team identity, scheme fits, playcalling intelligence, and player training progression.
+- Franchise Mode Integration: Allow users to Hire/Fire coordinators mid-season. Better stats yield smarter simulation playcalling and enhanced xp gains.
+- Career Mode Integration: Coordinators directly dictate your player’s earned trust, custom weekly goals, development trajectories, and active playing time splits.
+
+OUTPUT INSTRUCTIONS:
+Execute these modifications incrementally and cautiously. Test the execution of your logic paths to guarantee total structural code stability.
