@@ -2184,6 +2184,7 @@ export class GameEngine {
         refereeGender: 'random',
         useV2Engine: false,
         autoTrade: false,
+        passModeB: false,
         menuMusicEnabled: true,
         quarterLength: 5,
         playStyle: 'full',
@@ -2336,6 +2337,9 @@ export class GameEngine {
       throwType: 'touch',
       windX: 0,
       passAimTimer: 0,
+      timedCatchActive: false,
+      timedCatchTimer: 0,
+      timedCatchQuality: null,
       // ── Stadium / Lighting / Atmosphere world (populated by _initWorldForGame) ──
       stadium: null,
       roofState: 'open',
@@ -4416,22 +4420,58 @@ private finishPlayoffGame(winner: NFLTeam) {
       row("LMB \u2014 Click to aim pass / select receiver",    13);
     }
 
-    // ── Right column: Penalties toggle (y=478..510) ──
+    // ── Right column: Penalties toggle (y=455..481) ──
     {
-      const ty = 478, tw = PW, act = s.sliders.penaltiesEnabled ?? true;
+      const ty = 455, tw = PW, act = s.sliders.penaltiesEnabled ?? true;
       ctx.fillStyle = act ? "rgba(255,190,0,0.15)" : "rgba(255,255,255,0.06)";
-      ctx.beginPath(); ctx.roundRect(RX, ty, tw, 32, 6); ctx.fill();
+      ctx.beginPath(); ctx.roundRect(RX, ty, tw, 26, 6); ctx.fill();
       ctx.strokeStyle = act ? "rgba(255,190,0,0.55)" : "rgba(255,255,255,0.10)";
       ctx.lineWidth = 1; ctx.stroke();
       ctx.fillStyle = "rgba(255,255,255,0.80)"; ctx.font = 'bold 11px Arial'; ctx.textAlign = "left";
-      ctx.fillText("\ud83d\udfe1  Penalties", RX + 10, ty + 14);
-      ctx.font = "10px Arial"; ctx.fillStyle = "rgba(255,255,255,0.40)";
-      ctx.fillText(act ? "Flag calls \u00b7 cinematic \u00b7 accept/decline" : "No flags \u00b7 plays flow uninterrupted", RX + 10, ty + 26);
-      const ppw = 38, pph = 18, ppy = ty + 7, ppx = RX + tw - 48;
+      ctx.fillText("\ud83d\udfe1  Penalties", RX + 10, ty + 11);
+      ctx.font = "9px Arial"; ctx.fillStyle = "rgba(255,255,255,0.40)";
+      ctx.fillText(act ? "Flag calls \u00b7 cinematic" : "No flags \u00b7 plays flow uninterrupted", RX + 10, ty + 22);
+      const ppw = 34, pph = 16, ppy = ty + 5, ppx = RX + tw - 44;
       ctx.fillStyle = act ? "#c89000" : "rgba(255,255,255,0.15)"; ctx.beginPath();
-      ctx.roundRect(ppx, ppy, ppw, pph, 9); ctx.fill();
+      ctx.roundRect(ppx, ppy, ppw, pph, 8); ctx.fill();
       ctx.fillStyle = "#fff"; ctx.beginPath();
-      ctx.arc(act ? ppx + ppw - 9 : ppx + 9, ppy + 9, 7, 0, Math.PI * 2); ctx.fill();
+      ctx.arc(act ? ppx + ppw - 8 : ppx + 8, ppy + 8, 6, 0, Math.PI * 2); ctx.fill();
+    }
+
+    // ── Right column: Pass Mode B toggle (y=487..513) ──
+    {
+      const ty = 487, tw = PW, act = s.sliders.passModeB;
+      ctx.fillStyle = act ? "rgba(100,180,255,0.18)" : "rgba(255,255,255,0.06)";
+      ctx.beginPath(); ctx.roundRect(RX, ty, tw, 26, 6); ctx.fill();
+      ctx.strokeStyle = act ? "rgba(100,180,255,0.55)" : "rgba(255,255,255,0.10)";
+      ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = "rgba(255,255,255,0.80)"; ctx.font = 'bold 11px Arial'; ctx.textAlign = "left";
+      ctx.fillText("\ud83c\udfaf  Timed Catch (Mode B)", RX + 10, ty + 11);
+      ctx.font = "9px Arial"; ctx.fillStyle = "rgba(255,255,255,0.40)";
+      ctx.fillText(act ? "Press Space mid-flight to time the catch" : "Precision aiming only \u00b7 no timing prompt", RX + 10, ty + 22);
+      const ppw = 34, pph = 16, ppy = ty + 5, ppx = RX + tw - 44;
+      ctx.fillStyle = act ? "#4ab0ff" : "rgba(255,255,255,0.15)"; ctx.beginPath();
+      ctx.roundRect(ppx, ppy, ppw, pph, 8); ctx.fill();
+      ctx.fillStyle = "#fff"; ctx.beginPath();
+      ctx.arc(act ? ppx + ppw - 8 : ppx + 8, ppy + 8, 6, 0, Math.PI * 2); ctx.fill();
+    }
+
+    // ── Right column: Injuries toggle (y=519..540) ──
+    {
+      const ty = 519, tw = PW, act = s.sliders.injuriesEnabled ?? true;
+      ctx.fillStyle = act ? "rgba(255,80,80,0.12)" : "rgba(255,255,255,0.06)";
+      ctx.beginPath(); ctx.roundRect(RX, ty, tw, 21, 6); ctx.fill();
+      ctx.strokeStyle = act ? "rgba(255,80,80,0.40)" : "rgba(255,255,255,0.10)";
+      ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = "rgba(255,255,255,0.80)"; ctx.font = 'bold 10px Arial'; ctx.textAlign = "left";
+      ctx.fillText("\u2764  Injuries", RX + 10, ty + 9);
+      ctx.font = "9px Arial"; ctx.fillStyle = "rgba(255,255,255,0.40)";
+      ctx.fillText(act ? "On" : "Off", RX + 10, ty + 18);
+      const ppw = 30, pph = 14, ppy = ty + 4, ppx = RX + tw - 40;
+      ctx.fillStyle = act ? "#e04040" : "rgba(255,255,255,0.15)"; ctx.beginPath();
+      ctx.roundRect(ppx, ppy, ppw, pph, 7); ctx.fill();
+      ctx.fillStyle = "#fff"; ctx.beginPath();
+      ctx.arc(act ? ppx + ppw - 7 : ppx + 7, ppy + 7, 5, 0, Math.PI * 2); ctx.fill();
     }
 
     // ── Left column: On-Screen Keyboard mode (y=320..352) ──
@@ -4643,9 +4683,19 @@ private finishPlayoffGame(winner: NFLTeam) {
       s.sliders.autoSnap = !s.sliders.autoSnap;
       return;
     }
-    // Penalties toggle (RIGHT column, y=478..510)
-    if (my > 478 && my < 510 && mx >= RX && mx <= RX + PW) {
+    // Penalties toggle (RIGHT column, y=455..481)
+    if (my > 455 && my < 481 && mx >= RX && mx <= RX + PW) {
       s.sliders.penaltiesEnabled = !(s.sliders.penaltiesEnabled ?? true);
+      return;
+    }
+    // Pass Mode B / Timed Catch toggle (RIGHT column, y=487..513)
+    if (my > 487 && my < 513 && mx >= RX && mx <= RX + PW) {
+      s.sliders.passModeB = !s.sliders.passModeB;
+      return;
+    }
+    // Injuries toggle (RIGHT column, y=519..540)
+    if (my > 519 && my < 540 && mx >= RX && mx <= RX + PW) {
+      s.sliders.injuriesEnabled = !(s.sliders.injuriesEnabled ?? true);
       return;
     }
   }
@@ -6875,7 +6925,10 @@ private finishPlayoffGame(winner: NFLTeam) {
     // Range: ~0px@tha≥92  →  6px@70  →  11px@52  (before pressure multiplier).
     const _tha    = rate(QB, 'tha', 70);
     const _jBase  = Math.max(0, (92 - _tha) / 3.6);
-    const _jMult  = pressured ? 1.8 : 1.0;
+    // §3B: throwUnderPressure scales how badly pressure inflates CPU QB scatter.
+    // Elite composure (95+) → 1.15× under pressure; nervous QB (55-) → 2.6×.
+    const _tupRating = rate(QB, 'throwUnderPressure', 70) / 100;
+    const _jMult = pressured ? lerp(2.6, 1.15, _tupRating) : 1.0;
     const _jMag   = _jBase * _jMult * (0.4 + Math.random() * 0.6);
     const _jAng   = Math.random() * Math.PI * 2;
     const _jAimX  = aimX + Math.cos(_jAng) * _jMag;
@@ -7162,22 +7215,35 @@ private finishPlayoffGame(winner: NFLTeam) {
     else                     { timingAccMult = 1.35; releaseLabel = 'PRESSURE!'; }
     if (releaseLabel) { s.catchWindowText = releaseLabel; s.catchWindowTimer = 1.5; }
     s.passAimTimer = 0;
-    // Accuracy jitter: tha rating + timing quality modifier.
-    // Smart-targeted throws get a small accuracy bonus (15%) — locking on a
-    // receiver tightens the cone vs raw cursor aim that requires precise wrist work.
+    // ── §3B Accuracy Jitter — Continuous Pressure + Composure Formula ──────────────
+    // Targeting bonus: snapping to a receiver tightens the cone vs raw-cursor aim.
     const targetingBonus = snapTo ? 0.85 : 1.0;
-    // Clean pocket bonus: no defender within 50px → QB throws tight spirals with
-    // significantly reduced inaccuracy. High-rated QBs are near-perfect on clean pockets.
+    // §3B: Nearest defender drives a continuous pressure penalty (0 = clear, 1 = right on QB).
     const _nearestDefToQB = this.players
       .filter(p => !p.isOffense && !p.isTackled)
       .reduce((min, p) => Math.min(min, d2(p.x, p.y, QB.x, QB.y)), 999);
-    const _cleanPocketMult = _nearestDefToQB > 50 ? 0.30 : 1.0;
-    // Clutch Time accuracy: user QB in late-game situations throws tighter.
-    // Only boosts the user-controlled team so the CPU doesn't also get it free.
+    const _pressurePenalty = clamp((60 - _nearestDefToQB) / 60, 0, 1);
+    // ComposureFactor: throwUnderPressure rating (0-100) → how well QB handles pressure.
+    // Elite composure QBs (95+) barely notice; skittish QBs (55-) fall apart completely.
+    const _composure = rate(QB, 'throwUnderPressure', 70) / 100;
+    // Pressure multiplier: up to 2.8× inaccuracy at full pressure + zero composure.
+    const _pressureMult = 1 + _pressurePenalty * (1 - _composure) * 2.8;
+    // §3B: throwOnRun — reduces jitter penalty when QB scrambles outside the pocket.
+    // Detected via QB lateral speed. High throwOnRun (90+) barely loses accuracy;
+    // pocket-only QBs (55-) spray badly when forced to throw on the move.
+    const _qbSpeed = Math.sqrt(QB.vx * QB.vx + QB.vy * QB.vy);
+    const _isScrambling = _qbSpeed > 55;
+    const _throwOnRun = rate(QB, 'throwOnRun', 65) / 100;
+    // On-run jitter: 2.4× for immobile QBs scrambling, 1.0× for elite mobile QBs.
+    const _onRunMult = _isScrambling ? lerp(2.4, 1.0, _throwOnRun) : 1.0;
+    // Clean pocket bonus: no pressure AND not scrambling → tight spiral (0.25× jitter).
+    const _cleanBonus = (!_isScrambling && _nearestDefToQB > 55) ? 0.25 : 1.0;
+    // §3B: Clutch Time accuracy boost — user QB only, late-game situations.
     const _clutchAccMult = (this._clutchTime && userOnOffense) ? 0.78 : 1.0;
-    // Old-school feel: forgiving base jitter (0.12 vs old 0.22).
-    // Snap-targeted throws get an additional 15% bonus; perfect timing further tightens.
-    const baseJitter = (100 - tha) * 0.07 * timingAccMult * targetingBonus * _cleanPocketMult * _clutchAccMult;
+    // Final accuracy formula (§3B spec):
+    //   Accuracy_final = BaseError × (1 + PressurePenalty × (1 − ComposureFactor) × scale)
+    //                  × throwOnRunMult × cleanPocketBonus × timingMult × clutchMult
+    const baseJitter = (100 - tha) * 0.07 * timingAccMult * targetingBonus * _cleanBonus * _pressureMult * _onRunMult * _clutchAccMult;
     void awr;
     const jx = rnd(-baseJitter, baseJitter);
     const jy = rnd(-baseJitter, baseJitter);
@@ -7238,6 +7304,15 @@ private finishPlayoffGame(winner: NFLTeam) {
     this.passTarget = null;
     s.phase = "ball_in_air";
     s.phaseTimer = 0;
+    // §3D Mode B (Timed Catch): start timing ring over intended receiver.
+    // Window = ball flight time (t) + 0.4s grace period.
+    s.timedCatchActive = false;
+    s.timedCatchTimer = 0;
+    s.timedCatchQuality = null;
+    if (s.sliders.passModeB && nearReceiver) {
+      s.timedCatchActive = true;
+      s.timedCatchTimer = t + 0.4;
+    }
     if (dist_ > 280) {
       this.camera.targetZoom = 0.8;
       this.showCommentary(getCommentary("big_pass"));
@@ -7249,6 +7324,39 @@ private finishPlayoffGame(winner: NFLTeam) {
     const s = this.state;
     s.phaseTimer += dt;
     const userOnOffense = s.possession === s.controlledTeam;
+    // §3D Mode B: tick the timing window and resolve user Space-press input.
+    if (s.timedCatchActive && userOnOffense) {
+      s.timedCatchTimer -= dt;
+      // Progress through the window (0 = just thrown, 1 = window fully elapsed).
+      // Window total = timedCatchTimer (remaining) + phaseTimer (elapsed since throw).
+      const _winTotal = s.timedCatchTimer + s.phaseTimer;
+      const _progress = _winTotal > 0.01 ? s.phaseTimer / _winTotal : 1;
+      if (this.keysJP.has(' ') || this.keysJP.has('Enter')) {
+        // Perfect zone: 40–65% through flight. Good: outside but <90%. Poor: ≥90%.
+        if (_progress >= 0.40 && _progress <= 0.65) {
+          s.timedCatchQuality = 'perfect';
+          s.catchWindowText = 'PERFECT TIMING!';
+          s.catchWindowTimer = 1.6;
+        } else if (_progress < 0.90) {
+          s.timedCatchQuality = 'good';
+          s.catchWindowText = 'GOOD TIMING';
+          s.catchWindowTimer = 1.4;
+        } else {
+          s.timedCatchQuality = 'poor';
+          s.catchWindowText = 'LATE!';
+          s.catchWindowTimer = 1.2;
+        }
+        s.timedCatchActive = false;
+      } else if (s.timedCatchTimer <= 0) {
+        // Window expired without a press.
+        s.timedCatchQuality = 'poor';
+        s.timedCatchActive = false;
+        if (!s.catchWindowText) {
+          s.catchWindowText = 'MISSED WINDOW';
+          s.catchWindowTimer = 1.0;
+        }
+      }
+    }
     this.doBallPhysics(dt);
     this.doAI(dt, true);
     this.doPhysics(dt);
@@ -7491,6 +7599,18 @@ private finishPlayoffGame(winner: NFLTeam) {
         }
         // SMFE Phase D — sideline penalty (toe-tap territory): -8% across the board
         if (isSideline) catchProb = clamp(catchProb - 0.08, 0.05, 0.97);
+
+        // ── §3D Mode B Timed Catch modifier ──────────────────────────────────────
+        // Timing quality adjusts catch probability. Only active when Mode B is on
+        // and user is on offense (CPU throws always get 'perfect' quality).
+        if (s.sliders.passModeB && userOnOffense) {
+          const _qual = s.timedCatchQuality;
+          if (_qual === 'perfect')   catchProb = clamp(catchProb + 0.22, 0.04, 0.99);
+          else if (_qual === 'good') catchProb = clamp(catchProb + 0.06, 0.04, 0.97);
+          else if (_qual === 'poor') catchProb = clamp(catchProb - 0.28, 0.02, 0.60);
+          // null = pressed before ball arrived (impossible — we only resolve here), or
+          // window still pending (shouldn't happen if timing works correctly).
+        }
 
         // ── Momentum OVR modifier ──
         // Offensive team at high momentum gets a catch probability lift (up to +8%).
@@ -12282,8 +12402,55 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
 
   private rCatchWindow() {
     const s = this.state;
-    if (s.catchWindowTimer <= 0 || !s.catchWindowText) return;
     const ctx = this.ctx;
+    // ── §3D Mode B / §3C Practice Mode: Timed-Catch Timing Ring ──────────────
+    // Show a shrinking ring over the intended receiver whenever the timing window
+    // is live (Mode B) OR the player is in practice/lab mode (visual feedback only).
+    const _showRing = s.timedCatchActive ||
+      (s.phase === 'ball_in_air' && (s.practiceMode || s.practiceLabMode) &&
+       s.activePassState?.intendedReceiverId != null);
+    if (_showRing && s.activePassState?.intendedReceiverId) {
+      const _recId = s.activePassState.intendedReceiverId;
+      const _rec   = this.players.find(p => p.id === _recId && !p.isTackled);
+      if (_rec) {
+        const _sp = this.w2s(_rec.x, _rec.y);
+        // Compute progress (0 = just thrown, 1 = window elapsed).
+        const _winTotal = s.timedCatchTimer + s.phaseTimer;
+        const _progress = _winTotal > 0.01 ? s.phaseTimer / _winTotal : s.phaseTimer / 1.5;
+        const _prog = clamp(_progress, 0, 1);
+        // Ring shrinks from 44px → 14px as it closes in on the catch moment.
+        const _radius = lerp(44, 14, _prog);
+        // Color: yellow (approaching) → green (perfect zone 40–65%) → red (late >85%)
+        const _color = _prog >= 0.85 ? '#ff4444'
+                     : (_prog >= 0.40 && _prog <= 0.65) ? '#44ff88'
+                     : '#ffdd44';
+        ctx.save();
+        ctx.globalAlpha = 0.88;
+        ctx.strokeStyle = _color;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(_sp.x, _sp.y - 22, _radius, 0, Math.PI * 2);
+        ctx.stroke();
+        // Green inner pulse dot in the perfect zone.
+        if (_prog >= 0.40 && _prog <= 0.65) {
+          ctx.fillStyle = '#44ff88';
+          ctx.globalAlpha = 0.35 + 0.35 * Math.sin(s.phaseTimer * 18);
+          ctx.beginPath();
+          ctx.arc(_sp.x, _sp.y - 22, 5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        // Mode B: show "SPACE" hint below receiver.
+        if (s.timedCatchActive) {
+          ctx.globalAlpha = 0.70;
+          ctx.textAlign = 'center';
+          ctx.font = 'bold 9px "Courier New",monospace';
+          ctx.fillStyle = '#ffffff';
+          ctx.fillText('[ SPACE ]', _sp.x, _sp.y + 18);
+        }
+        ctx.restore();
+      }
+    }
+    if (s.catchWindowTimer <= 0 || !s.catchWindowText) return;
     const alpha = Math.min(1, s.catchWindowTimer / 0.4);
     const text  = s.catchWindowText;
     // Color by catch type

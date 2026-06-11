@@ -452,6 +452,12 @@ export interface GameSliders {
    */
   autoTrade: boolean;
   /**
+   * Pass Mode B — Timed Catch (§3D). When true, a shrinking timing ring appears
+   * over the intended receiver after the throw. Press Space at the right moment
+   * for a catch bonus; miss the window for a penalty. Default false (Mode A).
+   */
+  passModeB: boolean;
+  /**
    * Menu Music. When true, background music loops on the main menu and
    * related screens. Automatically fades out when a game starts.
    */
@@ -714,6 +720,12 @@ export interface GameState {
   windX: number;
   /** Seconds QB has been in pass_mode aiming — drives release timing quality bonus/penalty. */
   passAimTimer: number;
+  /** §3D Mode B: timing ring is live over the intended receiver awaiting Space input. */
+  timedCatchActive: boolean;
+  /** §3D Mode B: seconds remaining in the full timing window (flight time + grace). */
+  timedCatchTimer: number;
+  /** §3D Mode B: null while pending, resolved to 'perfect'/'good'/'poor' after input or timeout. */
+  timedCatchQuality: 'perfect' | 'good' | 'poor' | null;
   // Player profile screen — set before navigating to 'player_profile' phase
   profilePlayer: { name: string; abbr: string; pos: string; age: number ; num: number; ovr: number } | null;
   // ── Career Mode ──
