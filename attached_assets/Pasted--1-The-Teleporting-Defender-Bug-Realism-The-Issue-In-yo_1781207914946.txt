@@ -1,0 +1,12 @@
+🏈 1. The "Teleporting" Defender Bug (Realism)
+The Issue: In your continuous pressure formula (§3B), pressure scales from 60px down to 0px. At typical running speeds, a defender can close a 60-pixel gap in a split second, causing the QB's jitter/accuracy to spike instantly right as you press pass.
+The Fix: Add an inertia/latency delay to the pressure calculation. Calculate pressure based on where the defender will be in 3 frames, or smooth the pressure value using a linear interpolation (lerp) function so it builds up tensely rather than slamming the QB instantly.
+🕹️ 2. Input Buffering for Mode B Catch (Game Feel & Smoothness)
+The Issue: Players often smash the spacebar right as or slightly before the 40% flight-time window hits. If your event listener only checks for a strict, instantaneous collision frame, it will feel unresponsive or laggy.
+The Fix: Implement Input Buffering. Allow the game to register a SPACE press up to 3–5 frames before the perfect green zone starts, counting it as a successful catch prompt instead of rejecting it as an immediate "miss/early" penalization.
+📊 3. Attribute Scale Compression (Balance)
+The Issue: Look at the roster code on line 844: Joe Burrow has a 96 Awareness and 99 Throw Accuracy, while backup QBs have ratings in the 70s. Because the current formula stretches penalties up to 2.6x scatter for lower ratings, average or lower-tier QBs will spray the ball completely out of bounds on basic throws, making them completely unplayable.
+The Fix: Normalize the attribute impact using a non-linear curve. Compress the penalty scales so that a 70-rated QB feels noticeably less accurate but still functional, reserving extreme scatter penalties strictly for sub-50 ratings or heavily forced throws.
+🏃 4. Lack of Passing Momentum (Realism)
+The Issue: The throwOnRun modifier checks if the QB is moving fast, but it doesn't account for direction. Throwing across your body while sprinting left should be vastly more penalized than rolling out right and throwing a strike downfield.
+The Fix: Factor in the dot product of the QB’s movement vector and the pass direction vector. If they match (running toward the target), reduce the penalty; if they oppose (throwing across the body), double the accuracy penalty.

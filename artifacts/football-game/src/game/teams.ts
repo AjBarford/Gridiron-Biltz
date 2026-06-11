@@ -6,12 +6,12 @@ export const TEAMS: NFLTeam[] = [
   // AFC East
   { name: 'Guardians', tier:'Pro',      city: 'Buffalo',       abbr: 'BUF', primary: '#00338D', secondary: '#C60C30', textColor: '#ffffff',
     roster: {
-      QB: [{ num:17, name:'J. Allen',   style:'Cannon Arm' }],
-      RB: [{ num: 4, name:'Marcus Coleman' }],
-      WR: [{ num:14, name:'K. Coleman' }, { num:2, name:'Devin Moore' }],
+      QB: [{ num:17, name:'Nathan Brooks',   style:'Cannon Arm' }],
+      RB: [{ num: 0, name:'Marcus Coleman' }],
+      WR: [{ num:19, name:'Marcus Shakir' }, { num:2, name:'Devin Moore' }],
     } },
   { name: 'Wave',   tier:'Pro',      city: 'Miami',         abbr: 'MIA', primary: '#008E97', secondary: '#FC4C02', textColor: '#ffffff',
-    roster: { QB:[{num:7,name:'M. Willis',style:'Scrambler'}], RB:[{num:2,name:'D. Achane'}], WR:[{num:11,name:'O. Beckham Jr.'},{num:17,name:'J. Waddle'}] } },
+    roster: { QB:[{num:7,name:'M. Willis',style:'Scrambler'}], RB:[{num:2,name:'D. Achane'}], WR:[{num:4,name:'Tutu Caldwell.'},{num:11,name:'Malik Washington'}] } },
   { name: 'Patriots', tier:'Pro',  city: 'New England',   abbr: 'NEP', primary: '#002244', secondary: '#C60C30', textColor: '#ffffff',
     roster: { QB:[{num:10,name:'D. Maye'}], RB:[{num:38,name:'R. Stevenson'}] } },
   { name: 'Strikers',   tier:'Pro',   city: 'New York',      abbr: 'NYJ', primary: '#125740', secondary: '#ffffff', textColor: '#ffffff',
@@ -25,8 +25,9 @@ export const TEAMS: NFLTeam[] = [
   // AFC North
   { name: 'Razorwings',  tier:'Pro',   city: 'Baltimore',     abbr: 'BAL', primary: '#241773', secondary: '#9E7C0C', textColor: '#ffffff',
     roster: {
-      QB:[{num:8,name:'L. Jackson',style:'Scrambler'}], RB:[{num:22,name:'T. Hickerson',style:'Tank'},{num:22,name:'D. Henry',style:'Tank'}],
-      WR:[{num:11,name:'Zay Flowers'}],
+      QB:[{num:8,name:'L. Jackson',style:'Scrambler'}], RB:[{num:22,name:'D. Henry',style:'Tank'}],
+      WR:[{num:11,name:'Zay Flowers'}], TE:[{num:88,name:'Mark Andrews'}],
+      DL:[{num:99,name:'J. Jones',style:'Tank'}]
   } },
   { name: 'Bengals',  tier:'Pro',  city: 'Cincinnati',    abbr: 'CIN', primary: '#FB4F14', secondary: '#000000', textColor: '#ffffff',
     roster: {
@@ -36,7 +37,7 @@ export const TEAMS: NFLTeam[] = [
       DL:[{num:97,name:'Dexter Lawrence',style:'Tank'}],
     } },
   { name: 'Browns',  tier:'Pro',   city: 'Cleveland',     abbr: 'CLE', primary: '#311D00', secondary: '#FF3C00', textColor: '#ffffff',
-    roster: { QB:[{num:2, name:'Shedeur Sanders'},{num:17,name:'D. Watson'}], DL:[{num:95,name:'M. Garrett',style:'Tank'}] } },
+    roster: { QB:[{num:2, name:'Sterling Sanders'},{num:4,name:'Devon West'}], WR:[{num:3,name:'Jaylen Jaxon'}], DL:[{num:8,name:'Jaxon Vane'}] } },
   { name: 'Ironhawks', tier:'Pro',   city: 'Pittsburgh',    abbr: 'PIT', primary: '#FFB612', secondary: '#101820', textColor: '#000000',
     roster: {
       QB:[{num:8,name:'Aaron Rivers',age:42}],
@@ -119,6 +120,7 @@ export const TEAMS: NFLTeam[] = [
       QB:[{num:9,name:'M. Stafford',style:'Cannon Arm'}],
       RB:[{num:23,name:'K. Williams'}],
       WR:[{num:17,name:'D. Adams',style:'Tank'},{num:12,name:'P. Nacua'}],
+      DL:[{num:95,name:'M. Garrett',style:'Tank'}],
       CB:[{num:22,name:'T. McDuffie',style:'Tank'}],
     } },
   { name: '49ers', tier:'Pro', city: 'San Francisco', abbr: 'SF4', primary: '#AA0000', secondary: '#B3995D', textColor: '#ffffff',

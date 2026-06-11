@@ -1,0 +1,61 @@
+Please refactor `GameEngine.ts` and any relevant state management files to concurrently introduce the following comprehensive football mechanics, deep tactical AI intelligence systems, cross-platform optimizations, and critical bug fixes. It is critical that you maintain the existing 2D pixel-art style, interpolate all physics loops cleanly, and preserve the "Timed Catch (Mode B)" settings infrastructure.
+
+### 1. CRITICAL: FIXED REFRESH BUG & COMPLETE PLATFORM STABILITY (MOBILE & PC)
+- Total Auto-Refresh Prevention: Stop the web application from automatically refreshing or reloading the browser page under any circumstances during active gameplay or menu navigation on BOTH PC and mobile devices. 
+- State Retention: Ensure that all game loops, state changes, window resizing, or unexpected script exceptions are caught and contained locally in memory instead of triggering a generic `window.location.reload()`. 
+- LocalStorage Preservation: Session data, active game states, Franchise progress, and Career progression must be strictly preserved to prevent the frustrating loss of user data during a play session.
+
+### 2. CORE REQUIREMENT: MASSIVE FOOTBALL IQ OVERHAUL & SITUATIONAL LOGIC
+The entire codebase, AI states, and rule engines must be heavily upgraded to align with authentic football logic, fundamental rules, and professional strategic thinking across all aspects:
+- Down & Distance AI Play-Calling: Team AI must dynamically adjust strategies based on situational context (e.g., automatically chew the clock using running plays when leading late in the 4th quarter, prioritize vertical pass concepts on 3rd & Long, call quick check-downs/screens on 3rd & Medium, and stack the box on 4th & Inches).
+- Defensive AI Awareness: Defensive back and linebacker logic must natively understand spatial situational assignments (e.g., dropping deeper than the first-down marker on third-and-long situations, executing a "bend-but-don't-break" containment strategy, and adjusting deep safety coverage depth to match receiver vertical velocities).
+
+### 3. NEW FEATURE: RATING-BASED THROWING LANES & ARC TRAJECTORY (Build from Scratch)
+- Throwing Lanes System: Build a brand-new, rating-based throwing lanes calculation from scratch. Mathematically map a geometric vector cone between the QB and the target receiver. Any defender standing inside this passing window cone must apply a dynamic coverage weight based on their height, awareness, and precise coordinate position. This calculation must lower the completion/catch probability dynamically, forcing the user to rely on smart pre-snap reads and precise route timing.
+- Trajectory Arc System: Replace flat 2D point-to-point pass lines with a simulated vertical trajectory height arc. Defenders can ONLY intercept or swat (Pass Breakup) if their calculated jump height/vertical reach matches the ball's current trajectory height at their matching X/Y coordinates.
+- Lead Passing: If directional input (Arrow keys / WASD) is held down during a throw, offset the pass target coordinate slightly ahead of the receiver's current running path to let the user lead them into space.
+
+### 4. Defensive Zone Architectures & AI Break Logic
+Define 3 distinct defensive coverage states for non-blitzing defenders:
+- Cover 2: Two deep safeties splitting the deep field halves, cornerbacks playing soft, shallow flat zones.
+- Cover 3: Three deep defenders (2 corners, 1 free safety split into thirds), linebackers dropping to hook-to-curl zones.
+- Man-to-Man: Defenders mirror assigned receiver coordinates tightly, executing coverage checks scaled by their Agility ratings.
+- Zone Break Logic: Defenders must remain strictly inside their assigned zone logic until the ball is released. Upon release, they break toward the ball's target coordinate with a physical reaction delay determined by their Awareness rating.
+
+### 5. Pocket Integrity & Engaged Blocking Logic
+- Structural Pocket Logic: Replace simple proximity pressure with real pocket protection. Offensive linemen must physically drop back and form a protective arc around the QB's starting coordinate.
+- Engaged Blocking Math: When a defensive lineman collides with an offensive lineman, engage a recurring timer check. Compare Defender Power Move vs. Lineman Pass Block ratings. If the defender wins, trigger a block-shed animation and accelerate their movement vector toward the QB.
+
+### 6. Dynamic Running Back Lane Pathfinding AI
+- Spatial Lane Assessment: Rewrite the Running Back (RB) ball-carrier AI so they scan blocking vectors and open spaces ahead of the line of scrimmage in real-time.
+- Cutback & Gap Recognition: Program the RB to actively identify open holes, execute lateral cuts to bounce runs outside when inside gaps are stuffed, and seek out empty patches of grass to maximize post-contact yards instead of running to the same spot.
+
+### 7. Madden-Style Practice Mode Expansion
+- Link the Practice Hub seamlessly into both "Franchise Mode" and "Career Mode" matching the player's current high school, college, or pro team.
+- Franchise Mode Practice: Allow full scrimmages using the active roster as an interactive sandbox environment. This scrimmage must NOT start a real, official game; it must function purely as an interactive sandbox practice environment.
+- Career Mode Practice: Lock the camera and controls strictly to the user's created player (Player-Lock mode) during practice drills.
+- Return users to the exact menu they left upon exiting. Practice performance must never impact official records or season standings.
+
+### 8. Core System Bug Fixes & Tactical Controls
+- Hot Routes & Adjustments: Allow pre-snap interactions. Pressing [A] cycles through 2 optional hot-routes for the primary receiver (e.g., streak to slant). Pressing [D] shifts defensive focus (Predict Pass vs. Predict Run), adjusting initial defensive line rush vectors.
+- Fix the "Teleporting" Defender Bug: Add an inertia/latency delay to the continuous pressure calculation. Smooth the pressure value using a linear interpolation (lerp) function so it builds tensely instead of spiking accuracy instantly.
+- Input Buffering for Mode B Catch: Allow the game to register a SPACE press up to 3–5 frames before the perfect green catch zone starts to improve general responsiveness.
+- Attribute Scale Compression: Normalize attribute penalties using a non-linear curve so a 70-rated QB feels less accurate but remains functional. Reserve extreme scatter penalties strictly for sub-50 ratings.
+- Passing Momentum: Factor in the dot product of the QB’s movement vector and the pass direction vector. Double the accuracy penalty if throwing across the body while running away from the target.
+
+### 9. REALISTIC DIFFICULTY SCALING (ROOKIE TO MAX DIFFICULTY)
+- Implement a progressive difficulty setting architecture across all game modes (Franchise, Career, Exhibition) that scales challenge through tactical execution rather than artificial statistic inflation:
+- Rookie (Easiest): AI possesses slower reaction delays, defensive zones are looser, and running lanes remain highly visible and open.
+- Max Difficulty (Hardest): The challenge must feel authentically tough and punishing without inducing frustration from unfair mechanics (avoid the common "unrealistic All-Madden" issues where defenders gain supernatural speed boosts or pass logic breaks). 
+- Scale difficulty dynamically by sharpening AI execution: defenders break on the ball faster based on tight reading windows, pass-rush block sheds execute with optimal leverage timing, and opposing quarterbacks process open targets with high efficiency. The gameplay mechanics must remain strictly tied to physical limits and player ratings across all settings.
+
+### 10. UNPREDICTABLE GAMEPLAY, ATTRIBUTE DOMINANCE, & ENHANCED STADIUM ENVIRONMENTS
+- Dynamic Unpredictability Scaling: Break up repetitive game loops by adding subtle logic variances. As the difficulty levels scale upward, the AI opponents must become progressively less formulaic, utilizing disguised coverages, audibles, and unexpected play selection variances. 
+- Pure Attribute Relevance: Ensure individual player traits dictates physical constraints on the field. High-agility players must turn, cut, and decelerate noticeably faster, while low-awareness players suffer from longer reaction loops and missed assignments regardless of team rating.
+- Distinct Home Stadium Environments: Give each team a distinct stadium rendering identity. Inject a "Home Field Advantage" modifier into player attributes (slight composure/awareness drops for visiting lower-rated athletes in rowdy venues).
+- Upgraded Exterior Stadium Graphics: Improve the rendered exterior visual bounds of the 2D canvas fields. Draw better decorative, sharp pixel-art elements representing stadium architecture, end zone designs, custom field colors, and exterior boundaries to fully polish the arena view.
+
+### 11. DUAL PC & MOBILE RENDERING OPTIMIZATION (POLISH)
+- Universal Viewport Scaling: Scale the 2D HTML5 canvas smoothly using CSS aspect ratios so the game looks completely uniform on desktop monitors and mobile/tablet screens without stretching.
+- Mobile Input Overlays: Ensure native pointer/touch listeners are attached (`touchstart`, `touchend`) to prevent artificial click lag on mobile web viewports. Introduce clear, responsive on-screen mobile button overlays for the hot-route [A], snap, defensive adjustment [D], and touch-to-pass targets so the game plays identically on a touchscreen as it does with a keyboard.
+- Keep the retro 2D pixel aesthetic entirely intact using crisp-edges rendering properties across all layouts.
