@@ -1,0 +1,73 @@
+Please comprehensively refactor our football game codebase ('artifacts/football-game/src/game/GameEngine.ts', UI rendering loops, audio buses, and match state managers) to implement this unified feature expansion. All components must be cleanly integrated using natively typed TypeScript.
+
+### SECTION 1: CODE CLEANUP & COMPILATION SANITIZATION
+- Locate the 'CPU QB accuracy jitter' code region (approx. lines 6970-6990) inside 'GameEngine.ts'.
+- Remove the duplicated 'const _jBase' declaration statement entirely to resolve the block-scoped redeclaration compilation syntax error.
+- Declare '_jBase' exactly once using 'let'. Allow the sub-70 exponential rating penalty formula to directly modify this operational mutable value within a single conditional if-statement block.
+- Clean up any leftover code expression placeholders like 'void _thaAbove70;'.
+
+### SECTION 2: CRITICAL TAKEAWAY & INTERCEPTION BUG REFACTOR
+- Audit the turn/possession registration pipeline and defensive catch evaluation methods (e.g., within 'intercept()', pass completion calculations, or match commentary display triggers).
+- Fix the gameplay bug where clear defensive interceptions or takeaways are printed incorrectly as offensive completions or confusing logs in our overlay text dashboard ticker.
+- Enforce strict structural logic verification: if an opposing defender model catches the football, instantly set standard pass completion metrics to false, strip away active offensive execution flags, and trigger a formal match turnover state change.
+- Force the live marquee banner, scoreboard tickers, and play-by-play announcer commentary components to instantly and uniformly display "INTERCEPTED!" or "INTERCEPTION!" across the screen.
+
+### SECTION 3: MADDEN-STYLE TABBED CONFIGURATION PANEL
+- Build a structured React layout settings interface ('SettingsMenu.tsx') implementing an intuitive, multi-pane tab navigation grid array.
+- Separate all game tuning options across three highly organized structural sub-categories:
+  * 🖥️ Visuals: Dynamic select elements configuring camera perspective types ('broadcast' | 'madden' | 'allpro_zoom') and ambient lighting modes ('day' | 'night' | 'system_sync').
+  * 🎮 Simulation AI: Control sliders adjusting Home Field Advantage crowd noise scaling parameters (from 0% to 10%) and difficulty rule presets.
+  * 📱 Controls: Layout preference toggles instantly swapping physical keyboard layout key listeners with responsive screen overlays.
+
+### SECTION 4: PROGRESSIVE CAMERA PERSPECTIVES & SCALING ENGINE
+- Create a comprehensive 'getCameraViewport(canvasWidth, canvasHeight)' matrix calculation engine parsing live game phases:
+  1. 'broadcast': Classic horizontal presentation anchoring stable camera track offsets relative to center field pixels (ball.x - width/2, ball.y - height/2) at a uniform 1.0 zoom scale.
+  2. 'madden': Vertical field presentation tracking directly behind the offensive formation. Define focal vectors where (targetX = ball.x) and (targetY = ball.y + 120). Force canvas offsets to retain player models inside the lower third of the display screen window by running: viewportY = targetY - (canvasHeight * 0.70). Introduce field zooming multipliers scaling view boundaries smoothly to 1.15 pre-snap and 0.95 during downfield passes.
+  3. 'allpro_zoom': Cinematic low angle locked to a close 1.3 viewport zoom index factor to magnify tackle momentum weight.
+
+### SECTION 5: MOTION MOMENTUM PHYSICS (2K8 EMULATION)
+- Erase primitive arcade instant directional velocity swaps or snapping asset adjustments.
+- Update running animation intervals to factor athlete mass configurations ('ratings.weight') and agility scaling indices ('ratings.agl') directly into speed vectors.
+- Implement weight-shifting inertia physics: handle position updates by computing directional adjustments against a mass-based deceleration curve friction constraint. Blends must cause heavier running units or trailing linebackers to exhibit wider turning circles and realistic foot-planting ground slides.
+
+### SECTION 6: CROSS-PLATFORM PRE-SNAP ROUTE AUDIBLE ENGINE
+- Build an offensive adjustment mechanism executable entirely prior to clicking snap button listeners:
+  * PC Interface (Keyboard): Pressing the physical [A] key sequences focus across active wide receiver slots and swaps their current route trees into slants, deep corners, or drags.
+  * Mobile Interface (Touch Overlay): Render a custom pre-snap tactile context button overlay that cycles receiver path selections consecutively upon direct touch tap triggers.
+- Ensure route adjustments instantly re-draw matching color-coded field path trajectories over the background grass canvas layer in real time before the football is snapped.
+
+### SECTION 7: ISOLATED DAY/NIGHT ENVIRONMENT ENGINE
+- Create a weather/time state tracker evaluating system local clocks (`new Date().getHours()`) or manual dashboard setting selections to repaint field frames cleanly:
+  * Daytime Kickoffs (07:00 to 17:59): Set base grass colors to a vibrant gridiron emerald green (`#27ae60`). Render highly defined overhead player drop shadows using a sharp directional offset shape `(dx = 4, dy = 6)`.
+  * Nighttime Showcases (18:00 to 06:59): Darken field assets to a rich stadium turf tone (`#1e6b38`). Overlay a deep translucent dark navy lighting mask across the field area using an alpha composition blend (`rgba(8, 12, 38, 0.22)`) driven via a `ctx.globalCompositeOperation = 'multiply'` method.
+  * Commercial Floodlight Shadows: When night configurations evaluate to true, project four separate soft 35% opacity radial shadow blurs extending outwards symmetrically from player foot pixel anchors `((+3, +3), (-3, +3), (+3, -3), (-3, -3))` to replicate high-intensity arena arrays.
+  * VISUAL ISOLATION BOUNDARY CLAUSE: Isolate all day/night environment lighting and ambient tint modifications strictly within the grass layout rendering loops. Under no circumstances should night color filters blend over, dim, blur, or corrupt text visibility, HUD health gauges, scoreboards, overlay pop-up charts, or main menu text strings.
+
+### SECTION 8: DELIBERATE GRAPHICS BROADCAST TEXT LOGIC
+- Enforce strict automated state assignment conditions to prevent chronological branding errors across overlay panels:
+  * Game loops running within daytime parameters (07:00 to 17:59) must display text reading: "AFTERNOON KICKOFF SHOWCASE".
+  * Evening matches tracking inside night boundaries (18:00 to 06:59) must map layout banners to show: "PRIME TIME BROADCAST".
+  * Postseason Championship Check: If match parameters detect high-stakes tournament rules (`state.isChampionshipMode === true`), completely override routine headers, render gold outer scoreboard border boundaries, and label headers exclusively as: "THE BIG GAME MATCHUP".
+
+### SECTION 9: LOCAL HOUR AUDIO GOVERNOR & DAMPENING CODES
+- Build a smart clock regulator auditing system audio output parameters based on late-night user local times:
+  * Late-Night Volume Dampening (10:00 PM / 22:00 to 7:00 AM / 07:00 local time): Force an immediate master threshold compression ceiling over ambient stadium crowd waves and audience cheering channels, lowering maximum decibel outputs down to a strict 35% capacity.
+  * Audio Track Separation: Keep gameplay sound assets isolated using a distinct audio channel splitter node. Essential on-field audio cues—including player helmet impacts, downfield tackle cracks, quarterback audible calls, and referee play whistles—must bypass night dampening laws completely, preserving sharp 100% volume fidelity.
+  * Standard Hours (07:01 to 21:59): Enable crowd sound buses to naturally open up to 100% audio capacities driven by real-time stadium momentum.
+
+### SECTION 10: ADVANCED FOOTBALL IQ & SITUATIONAL PLAY CALLING
+- Upgrade computer-driven coaching tactics using adaptive match scenario checkers:
+  * Goal-Line Defensive Packages: Inside the opponent's 5-yard line, defensive AI algorithms must instantly force heavy 8-man box Checks, dropping safeties inside 3 yards of the scrimmage line to plug gaps. The offense must favor fast, high-low passing variations to flats.
+  * Two-Minute Drill Logic: If a computer team is trailing with less than 2:00 left in a half, completely skip team huddle delay loops, issue rapid pass-spikes to kill clocks following interior gains, and prioritize route configurations targeted near out-of-bounds sideline vectors.
+  * Safety Double-Coverage Help: Run downfield passing vector collision checks. If deep safeties occupy zones near passing targets and sit within a 40-pixel proximity radius of catching coordinates, escalate pass defense interruption constants, boosting ball swat physics and defensive interception conversion rates.
+
+### SECTION 11: UNIFIED INPUT ROUTING MANAGER (NEW OPTIMIZATION)
+- Implement a centralized Input Controller engine mapping across all platforms cleanly:
+  * Bind touch tap canvas buttons and physical keyboard key registries into a single event-routing pipeline (e.g., standardizing input commands for 'SNAP', 'AUDIBLE', and 'PASS_TARGET').
+  * This architecture guarantees cross-play uniformity where keyboard event listeners and virtual mobile touch button triggers resolve onto identical engine actions, eliminating code bloating and interface translation errors completely.
+
+### SECTION 12: MEMORY LEAP PREVENTION & ASSET LIFECYCLE REPAIR (NEW OPTIMIZATION)
+- Enforce strict optimization sanitization inside our loop initialization routines:
+  * On every single pre-snap reset, team play swap, or field transformation step, forcefully clear active custom path arrays, purge previous route rendering objects, and reset dynamic text timer ticks.
+  * This structure completely blocks frame-rate stuttering, memory usage growth, and background data leaks during prolonged multi-quarter simulations, maintaining a constant 60 FPS profile.
+

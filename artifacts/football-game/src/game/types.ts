@@ -491,6 +491,13 @@ export interface GameSliders {
   injuriesEnabled: boolean;
   /** Auto-Sub. When ON, coach automatically substitutes the backup when a starter is injured. */
   autoSubEnabled: boolean;
+  /**
+   * Camera perspective mode.
+   *   broadcast   — classic side-scrolling tracking at 1.0 zoom (default).
+   *   madden      — behind-offense vertical presentation, 1.15→0.95 dynamic zoom.
+   *   allpro_zoom — cinematic low-angle locked at 1.3 zoom for tackle drama.
+   */
+  cameraMode: 'broadcast' | 'madden' | 'allpro_zoom';
 }
 
 /** Data describing a pending flag call waiting for the accept/decline screen. */
@@ -699,6 +706,10 @@ export interface GameState {
   playerOutTimer: number;
   // Stats overlay toggle (B key) — full broadcast scorebook
   showStats: boolean;
+  /** Active tab in the Settings menu: 'visuals' | 'ai' | 'controls'. Transient UI state. */
+  settingsTab: 'visuals' | 'ai' | 'controls';
+  /** Index of the WR/TE currently focused for [A]-key hot route cycling (0-based). */
+  hotRouteFocusIdx: number;
   // Per-player stats keyed by `${team}|${num}` aggregated across the game
   gameStats: Record<string, PlayerStatLine>;
   // QB tendency tracking — used for defensive adaptations mid-game

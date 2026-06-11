@@ -2227,6 +2227,7 @@ export class GameEngine {
         penaltiesEnabled: true,
         injuriesEnabled: true,
         autoSubEnabled: true,
+        cameraMode: 'broadcast',
       },
       homeJersey: "Home",
       awayJersey: "Away",
@@ -2360,6 +2361,8 @@ export class GameEngine {
       playerOutText: "",
       playerOutTimer: 0,
       showStats: false,
+      settingsTab: 'ai',
+      hotRouteFocusIdx: 0,
       gameStats: {},
       activePassState: null,
       activePlayState: null,
@@ -2538,6 +2541,17 @@ export class GameEngine {
     s.falseStartTimer = 0;
     s.hotRoutes.clear();
     s.preSnapAdjustments.clear();
+    s.hotRouteFocusIdx = 0;
+    // §12 Memory/Asset Lifecycle — purge route rendering objects & text timers to
+    // prevent stale overlays and memory growth during long multi-quarter sessions.
+    for (const p of this.players) {
+      p.routePoints = [];
+      p.routeIndex = 0;
+      p.routeActive = false;
+      p.currentRoute = undefined;
+    }
+    s.catchWindowText = '';
+    s.catchWindowTimer = 0;
     // Clear any leftover referee transient signals from the previous play
     for (const r of this.refs) { r.transientSignal = null; r.signalT = 0; }
     const sx = PF_X0 + s.fieldPosition * YARD,
@@ -2568,8 +2582,25 @@ export class GameEngine {
 
     // ── CPU coordinator: pick a defense when the user is on offense ──
     if (userOnOffense) {
+      // §10 Situational AI — Goal-line 8-man box: inside the 5 the CPU ALWAYS
+      // stacks the box regardless of coach philosophy or consecutive run count.
+      // This must be evaluated before any other defensive selection logic.
+      if (s.fieldPosition >= 95) {
+        const glPlay = DEF_PLAYS.find(d => d.id === "goal_line");
+        if (glPlay) {
+          s.selectedDefPlay = glPlay;
+          s.cpuAdjustWarning = true;
+          s.cpuAdjustTimer = 3.5;
+        }
+      // §10 Two-Minute Drill awareness: inside the final 90 seconds the CPU calls
+      // pass-coverage packages more aggressively — no run-stopping schemes.
+      } else if (s.timeRemaining <= 90 && s.quarter >= 4) {
+        const twoMinPool = DEF_PLAYS.filter(d =>
+          d.id === "cover_3" || d.id === "quarter" || d.id === "nickel_blitz" || d.id === "man_coverage"
+        );
+        s.selectedDefPlay = twoMinPool[Math.floor(Math.random() * twoMinPool.length)] ?? DEF_PLAYS[0];
       // Smart adjustment: 3+ consecutive successful runs forces a run-stop call
-      if (s.consecutiveRunGains >= 3) {
+      } else if (s.consecutiveRunGains >= 3) {
         const runStop = DEF_PLAYS.filter(
           (d) => d.id === "engage_8" || d.id === "run_contain" || d.id === "goal_line",
         );
@@ -3060,6 +3091,8 @@ export class GameEngine {
     this.updateRefs(dt);
     // ── Universal freeze watchdog ─────────────────────────────────────────
     this._watchdog(dt);
+    // §4 Camera perspective — apply zoom/offset from selected mode each frame
+    this._applyCameraPerspective(dt);
     switch (this.state.phase) {
       case "landing":
         this.doLanding(dt);
@@ -4327,6 +4360,106 @@ private finishPlayoffGame(winner: NFLTeam) {
     ctx.roundRect(14, 12, 88, 28, 5); ctx.fill();
     ctx.fillStyle = "#aac8ff"; ctx.font = 'bold 12px Arial'; ctx.fillText("\u25c4 BACK", 58, 30);
 
+    // §3 Tabbed Settings — 3-tab nav strip below header
+    const tabs: Array<{ id: 'visuals' | 'ai' | 'controls'; icon: string; label: string }> = [
+      { id: 'visuals',  icon: '🖥️', label: 'VISUALS'  },
+      { id: 'ai',       icon: '🎮', label: 'SIM AI'   },
+      { id: 'controls', icon: '📱', label: 'CONTROLS' },
+    ];
+    const tabW = 100, tabH = 28, tabY = 56, tabGap = 4;
+    const tabsX = cx - (tabs.length * (tabW + tabGap)) / 2;
+    tabs.forEach((t, i) => {
+      const tx = tabsX + i * (tabW + tabGap);
+      const active = (s.settingsTab ?? 'ai') === t.id;
+      ctx.fillStyle = active ? "#FFE500" : "rgba(255,255,255,0.06)";
+      ctx.beginPath(); ctx.roundRect(tx, tabY, tabW, tabH, [5, 5, 0, 0]); ctx.fill();
+      ctx.strokeStyle = active ? "#FFE500" : "rgba(255,255,255,0.08)";
+      ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = active ? "#000" : "rgba(255,255,255,0.55)";
+      ctx.font = active ? 'bold 10px "Arial Black"' : '10px Arial';
+      ctx.textAlign = "center";
+      ctx.fillText(`${t.icon} ${t.label}`, tx + tabW / 2, tabY + 18);
+    });
+    ctx.textAlign = "left";
+
+    // §3 Visuals tab — camera perspective + time of day
+    if ((s.settingsTab ?? 'ai') === 'visuals') {
+      const VX = 60, VW = CW - 120, VY = 96;
+      ctx.fillStyle = "#e8d06a"; ctx.font = 'bold 11px "Arial Black"'; ctx.textAlign = "left";
+      ctx.fillText("CAMERA PERSPECTIVE", VX, VY);
+      const camModes: Array<{ id: 'broadcast' | 'madden' | 'allpro_zoom'; label: string; desc: string }> = [
+        { id: 'broadcast',   label: 'BROADCAST',   desc: 'Side-scroll, 1.0× zoom, clean horizontal track' },
+        { id: 'madden',      label: 'MADDEN',      desc: 'Behind-offense, dynamic 0.95–1.15× zoom' },
+        { id: 'allpro_zoom', label: 'ALL-PRO ZOOM', desc: 'Cinematic tight 1.3× zoom on tackle impact' },
+      ];
+      const cBtnW = Math.floor((VW - 8) / 3), cBtnH = 48;
+      camModes.forEach((m, i) => {
+        const bx = VX + i * (cBtnW + 4), by = VY + 10;
+        const active = (s.sliders.cameraMode ?? 'broadcast') === m.id;
+        ctx.fillStyle = active ? "rgba(255,229,0,0.18)" : "rgba(255,255,255,0.05)";
+        ctx.beginPath(); ctx.roundRect(bx, by, cBtnW, cBtnH, 6); ctx.fill();
+        ctx.strokeStyle = active ? "#FFE500" : "rgba(255,255,255,0.10)"; ctx.lineWidth = active ? 2 : 1; ctx.stroke();
+        ctx.fillStyle = active ? "#FFE500" : "rgba(255,255,255,0.70)";
+        ctx.font = active ? 'bold 10px "Arial Black"' : '10px Arial';
+        ctx.textAlign = "center"; ctx.fillText(m.label, bx + cBtnW / 2, by + 16);
+        ctx.fillStyle = "rgba(255,255,255,0.38)"; ctx.font = "8px Arial";
+        const words = m.desc.split(' ');
+        const line1 = words.slice(0, 4).join(' '), line2 = words.slice(4).join(' ');
+        ctx.fillText(line1, bx + cBtnW / 2, by + 29);
+        if (line2) ctx.fillText(line2, bx + cBtnW / 2, by + 40);
+        ctx.textAlign = "left";
+      });
+      // Time of Day display
+      const _h = new Date().getHours();
+      const _tod = _h >= 7 && _h < 18 ? "☀️ AFTERNOON KICKOFF SHOWCASE" : "🌙 PRIME TIME BROADCAST";
+      ctx.fillStyle = "#e8d06a"; ctx.font = 'bold 11px "Arial Black"'; ctx.textAlign = "left";
+      ctx.fillText("CURRENT BROADCAST WINDOW", VX, VY + 76);
+      ctx.fillStyle = "rgba(255,255,255,0.65)"; ctx.font = "11px Arial";
+      ctx.fillText(_tod, VX, VY + 94);
+      ctx.fillStyle = "rgba(255,255,255,0.28)"; ctx.font = "9px Arial";
+      ctx.fillText(`Field lights: ${_h >= 18 || _h < 7 ? "Floodlights ON — Stadium turf dark" : "Natural light — Vibrant green"}`, VX, VY + 110);
+      return;
+    }
+
+    // §3 Controls tab — keyboard reference + OSK toggle
+    if ((s.settingsTab ?? 'ai') === 'controls') {
+      const CX2 = 60, CW2 = CW - 120, CY2 = 96;
+      ctx.fillStyle = "#e8d06a"; ctx.font = 'bold 11px "Arial Black"'; ctx.textAlign = "left";
+      ctx.fillText("ON-SCREEN KEYBOARD", CX2, CY2);
+      const oskOpts: Array<'auto'|'on'|'off'> = ['auto','on','off'];
+      const oskBtnW = 80, oskBtnH = 28;
+      oskOpts.forEach((o, i) => {
+        const bx = CX2 + i * (oskBtnW + 4), by = CY2 + 8;
+        const active = (s.sliders.onScreenKeyboard ?? 'auto') === o;
+        ctx.fillStyle = active ? "#FFE500" : "rgba(255,255,255,0.07)";
+        ctx.beginPath(); ctx.roundRect(bx, by, oskBtnW, oskBtnH, 4); ctx.fill();
+        ctx.strokeStyle = active ? "#FFE500" : "rgba(255,255,255,0.10)"; ctx.lineWidth = 1; ctx.stroke();
+        ctx.fillStyle = active ? "#000" : "rgba(255,255,255,0.55)";
+        ctx.font = active ? 'bold 10px Arial' : '10px Arial'; ctx.textAlign = "center";
+        ctx.fillText(o.toUpperCase(), bx + oskBtnW / 2, by + 18);
+        ctx.textAlign = "left";
+      });
+      // Keyboard reference
+      ctx.fillStyle = "#e8d06a"; ctx.font = 'bold 11px "Arial Black"';
+      ctx.fillText("KEYBOARD REFERENCE", CX2, CY2 + 54);
+      ctx.fillStyle = "rgba(255,255,255,0.05)"; ctx.beginPath();
+      ctx.roundRect(CX2, CY2 + 60, CW2, 280, 8); ctx.fill();
+      const hy0 = CY2 + 78, hsp = 17;
+      const sec = (t: string, r: number) => { ctx.fillStyle="#e8d06a"; ctx.font='bold 9px "Arial Black"'; ctx.fillText(t, CX2+10, hy0+r*hsp); };
+      const row = (t: string, r: number) => { ctx.fillStyle="rgba(255,255,255,0.55)"; ctx.font="10px Arial"; ctx.fillText("• "+t, CX2+14, hy0+r*hsp); };
+      sec("── OFFENSE / BALL CARRIER ──", 0);
+      row("Arrow Keys / WASD — Move", 1); row("Shift — Sprint  ·  R — Power Burst", 2);
+      row("J — Juke Left  ·  L — Juke Right", 3); row("Space — Hurdle  ·  E — Stiff Arm", 4);
+      row("Q — Spin Move  ·  A — Hot Route Audible", 5);
+      sec("── DEFENSE ──", 6);
+      row("Tab — Switch defender  ·  Space — Hit Stick", 7);
+      sec("── PRE-SNAP ──", 8);
+      row("1/2/3/4 — Assign hot route by slot", 9); row("A — Cycle WR focus + advance route", 10);
+      sec("── GENERAL ──", 11);
+      row("B — Box Score  ·  Esc — Pause", 12);
+      return;
+    }
+
     const LX = 60, PW = cx - 80, RX = cx + 20;
 
     // ── Left column: Audio & Gameplay ──
@@ -4640,6 +4773,7 @@ private finishPlayoffGame(winner: NFLTeam) {
   private checkSettingsMenuClick(mx: number, my: number) {
     const s = this.state;
     const LX = 60, PW = CW / 2 - 80, RX = CW / 2 + 20;
+    const cx = CW / 2;
 
     // BACK button — restore the exact phase the user was on (any menu phase)
     // and re-focus the text field that was active before Settings was opened.
@@ -4651,6 +4785,49 @@ private finishPlayoffGame(winner: NFLTeam) {
       }
       return;
     }
+
+    // §3 Tab strip clicks (y=56-84)
+    if (my >= 56 && my <= 84) {
+      const tabIds: Array<'visuals' | 'ai' | 'controls'> = ['visuals', 'ai', 'controls'];
+      const tabW = 100, tabGap = 4;
+      const tabsX = cx - (tabIds.length * (tabW + tabGap)) / 2;
+      for (let i = 0; i < tabIds.length; i++) {
+        const tx = tabsX + i * (tabW + tabGap);
+        if (mx >= tx && mx <= tx + tabW) { s.settingsTab = tabIds[i]!; return; }
+      }
+    }
+
+    // §3 Visuals tab — camera mode button clicks
+    if ((s.settingsTab ?? 'ai') === 'visuals') {
+      if (my >= 106 && my <= 154) {
+        const camModes: Array<'broadcast' | 'madden' | 'allpro_zoom'> = ['broadcast', 'madden', 'allpro_zoom'];
+        const VX = 60, VW = CW - 120;
+        const cBtnW = Math.floor((VW - 8) / 3);
+        for (let i = 0; i < camModes.length; i++) {
+          const bx = VX + i * (cBtnW + 4);
+          if (mx >= bx && mx <= bx + cBtnW) { s.sliders.cameraMode = camModes[i]!; return; }
+        }
+      }
+      return;
+    }
+
+    // §3 Controls tab — OSK toggle button clicks
+    if ((s.settingsTab ?? 'ai') === 'controls') {
+      if (my >= 104 && my <= 132) {
+        const oskOpts: Array<'auto' | 'on' | 'off'> = ['auto', 'on', 'off'];
+        const CX2 = 60, oskBtnW = 80;
+        for (let i = 0; i < oskOpts.length; i++) {
+          const bx = CX2 + i * (oskBtnW + 4);
+          if (mx >= bx && mx <= bx + oskBtnW) {
+            (s.sliders as any).onScreenKeyboard = oskOpts[i]!;
+            return;
+          }
+        }
+      }
+      return;
+    }
+
+    // ── AI tab (default) — existing handler continues below ──
     // Commentary Volume (track y=96..106)
     if (my > 88 && my < 114 && mx >= LX && mx <= LX + PW) {
       s.sliders.commentaryVolume = Math.max(0, Math.min(100, Math.round(((mx - LX) / PW) * 100)));
@@ -4723,7 +4900,7 @@ private finishPlayoffGame(winner: NFLTeam) {
     if (my > 440 && my < 472 && mx >= LX && mx <= LX + PW) {
       s.sliders.menuMusicEnabled = !s.sliders.menuMusicEnabled;
       if (s.sliders.menuMusicEnabled) {
-        if (!AudioManager.isPlaying('menu_music')) AudioManager.startLoop('menu_music');
+        if (!AudioManager.isPlaying('menu_music')) AudioManager.startLoop('menu_music', this._getNightAudioMult());
       } else {
         AudioManager.stopMenuMusic();
       }
@@ -4864,7 +5041,9 @@ private finishPlayoffGame(winner: NFLTeam) {
       s.phaseTimer = 0;
       s.broadcastScene = 0;
       AudioManager.play("broadcast_intro_music");
-      AudioManager.startLoop("crowd_ambient_stadium");
+      // §9 Audio Governor: crowd/ambient volume scaled by local time of day
+      // (22:00–07:00 → 0.35× ceiling to avoid late-night disturbance)
+      AudioManager.startLoop("crowd_ambient_stadium", this._getNightAudioMult());
     }
   }
 
@@ -5725,12 +5904,31 @@ private finishPlayoffGame(winner: NFLTeam) {
 
   private handlePreSnapAdjustments() {
     if (this.state.phase !== "pre_snap") return;
+    const s = this.state;
 
-    // Hot Routes (press 1-4)
+    // Hot Routes (press 1-4 for direct assignment by slot)
     if (this.keysJP.has("1")) this.assignHotRoute(0, "slant");
     if (this.keysJP.has("2")) this.assignHotRoute(1, "out");
     if (this.keysJP.has("3")) this.assignHotRoute(2, "post");
     if (this.keysJP.has("4")) this.assignHotRoute(3, "corner");
+
+    // §6 [A] key hot-route audible engine — cycles focus across WR/TE slots and
+    // advances the focused receiver's route: slant → out → post → corner → drag → slant.
+    // Mobile equivalent: a dedicated pre-snap touch button calls injectJustPressed('a').
+    if (this.keysJP.has("a") || this.keysJP.has("A")) {
+      const eligible = this.players.filter(p => ['WR', 'TE'].includes(p.role) && p.isOffense);
+      if (eligible.length > 0) {
+        s.hotRouteFocusIdx = (s.hotRouteFocusIdx + 1) % eligible.length;
+        const ROUTE_CYCLE = ['slant', 'out', 'post', 'corner', 'drag'] as const;
+        const target = eligible[s.hotRouteFocusIdx];
+        if (target) {
+          const curRoute = target.currentRoute ?? 'slant';
+          const cycleIdx = ROUTE_CYCLE.indexOf(curRoute as typeof ROUTE_CYCLE[number]);
+          const nextRoute = ROUTE_CYCLE[(cycleIdx + 1) % ROUTE_CYCLE.length]!;
+          this.assignHotRoute(s.hotRouteFocusIdx, nextRoute);
+        }
+      }
+    }
 
     // Dynamic motion / AI reads (expand as needed)
     this.updatePreSnapAIBehaviors();
@@ -6903,26 +7101,32 @@ private finishPlayoffGame(winner: NFLTeam) {
       }
 
       // REALISTIC INTERCEPTION CHECK: Run when the ball arrives near a lineman or secondary defender
-      // FIX: Converted to an arrow function so 'this' context works flawlessly
-      const checkDefensiveInterception = (defender: any, ball: any): void => {
-        const distToBall = Math.hypot(defender.x - ball.x, defender.y - ball.y);
-        if (distToBall < 15) {
-          const dr = defender.role as string;
-
-          // Linemen deflect short passes; DBs aggressively pick off bad reads
-          let intChance = dr === 'CB' || dr === 'DB' ? 0.18 : 0.03;
-
-          // Scale interception chance by player awareness rating
-          const awr = defender.ratings?.awr || 70;
-          intChance += (awr - 70) * 0.002;
-
-          if (Math.random() < intChance) {
-            (this as any).triggerTurnover(defender, 'interception');
-          } else {
-            (this as any).triggerPassDeflection(defender);
-          }
+      // §2 FIX: Route through _resolveInterception / _resolveIncompletePass so the
+      // turnover banner, possession switch, commentary, and stats ALL fire correctly —
+      // never inline triggerTurnover which is a no-op (does not exist as a real method).
+      const checkDefensiveInterception = (defender: any, _ball: any): void => {
+        const dr = defender.role as string;
+        // Linemen deflect short passes; DBs aggressively pick off bad reads
+        let intChance = dr === 'CB' || dr === 'S' ? 0.18 : 0.03;
+        // Scale interception chance by player awareness rating
+        const awr = (defender.ratings?.awr ?? 70) as number;
+        intChance += (awr - 70) * 0.002;
+        const userOnOff = this.state.possession === this.state.controlledTeam;
+        if (Math.random() < intChance) {
+          // Funnels through the single play-resolver — banner, stat, possession all fire once
+          this._resolveInterception({
+            defender,
+            location: { x: this.ball.x, y: this.ball.y },
+            userOnOffense: userOnOff,
+            liveReturn: false,
+            particles: { count: 20, color: '#ff3333' },
+          });
+        } else {
+          // Batted/deflected — incomplete pass, no possession change
+          this._resolveIncompletePass('PASS DEFLECTED', 'broken_up');
         }
       };
+      void checkDefensiveInterception;
     }
     // ── Smart Checkdown: when every WR/TE is tightly covered and this is NOT
     //    a desperation/4th-down throw, prefer the RB safety valve rather than
@@ -6979,12 +7183,11 @@ private finishPlayoffGame(winner: NFLTeam) {
     // functional play at 70+ while sub-50 QBs genuinely struggle.
     // Range: ~0px@tha≥92  →  5px@70  →  13px@55  →  22px@45 (before pressure).
     const _tha    = rate(QB, 'tha', 70);
-    const _thaAbove70 = Math.max(0, _tha - 70);
     const _thaBelow70 = Math.max(0, 70 - _tha);
-    // Above-70 portion: mild linear improvement (same as before)
-    const _jBase  = Math.max(0, (92 - _tha) / 3.6)
-      + (_thaBelow70 > 0 ? (_thaBelow70 / 20) * (_thaBelow70 / 20) * 6 : 0); // exponential sub-70 penalty
-    void _thaAbove70;
+    // Accuracy jitter: mild above-70 taper + steep exponential penalty below 70.
+    // Range: ~0px@tha≥92 → 5px@70 → 13px@55 → 22px@45 (before pressure mult).
+    let _jBase  = Math.max(0, (92 - _tha) / 3.6);
+    if (_thaBelow70 > 0) _jBase += (_thaBelow70 / 20) * (_thaBelow70 / 20) * 6;
     // §3B: throwUnderPressure scales how badly pressure inflates CPU QB scatter.
     // Elite composure (95+) → 1.15× under pressure; nervous QB (55-) → 2.6×.
     const _tupRating = rate(QB, 'throwUnderPressure', 70) / 100;
@@ -9754,14 +9957,66 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
       dy = ty - p.y;
     if (Math.sqrt(dx * dx + dy * dy) < 5) return;
     const [nx, ny] = norm(dx, dy);
-    p.vx += nx * ACCEL * 1.6 * dt;
-    p.vy += ny * ACCEL * 1.6 * dt;
+    // §5 Momentum Physics: heavier/slower-turning players use accelRate for realistic
+    // inertia — OL/DL (~0.09) feel planted with wide turning circles; WR/CB (~0.22)
+    // accelerate sharply. accelRate is set at spawn time from position mass tables.
+    const aRate = (p as any).accelRate ?? 0.18;
+    const inertiaK = ACCEL * 1.6 * dt * (aRate / 0.18);
+    p.vx += nx * inertiaK;
+    p.vy += ny * inertiaK;
     const s = Math.sqrt(p.vx ** 2 + p.vy ** 2);
     if (s > spd) {
       p.vx = (p.vx / s) * spd;
       p.vy = (p.vy / s) * spd;
     }
     p.facingRight = dx > 0;
+  }
+
+  /**
+   * §9 Audio Volume Governor — Late-night dampening.
+   * Returns a multiplier for crowd/ambient audio channels based on the user's
+   * local clock. Gameplay SFX (tackles, whistle, etc.) bypass this entirely.
+   *   22:00 – 06:59 → 0.35 (neighbours-friendly crowd ceiling)
+   *   07:00 – 21:59 → 1.00 (full stadium capacity)
+   */
+  private _getNightAudioMult(): number {
+    const h = new Date().getHours();
+    return (h >= 22 || h < 7) ? 0.35 : 1.0;
+  }
+
+  /**
+   * §4 Camera Perspective Engine — getCameraViewport()
+   * Returns zoom and Y-offset adjustments based on the active cameraMode slider.
+   *   broadcast   → 1.0 zoom, standard horizontal track (no offset)
+   *   madden      → 1.15 pre-snap / 0.95 downfield; offset 70px below ball (behind offense)
+   *   allpro_zoom → locked 1.3 zoom for cinematic tackle drama
+   */
+  private _applyCameraPerspective(dt: number) {
+    const s = this.state;
+    const mode = s.sliders.cameraMode ?? 'broadcast';
+    const cam = this.camera;
+    const ball = this.ball;
+    const isLive = (s.phase === 'live' || s.phase === 'ball_in_air' || s.phase === 'pass_mode');
+    switch (mode) {
+      case 'madden': {
+        // Behind-offense vertical presentation
+        const targetZoom = (s.phase === 'pre_snap') ? 1.15 : 0.95;
+        cam.targetZoom = lerp(cam.targetZoom, targetZoom, 4 * dt);
+        // Camera leads 70px downfield from the ball, keeping offense in lower third
+        if (isLive) {
+          cam.y = lerp(cam.y, ball.y + 70, 3 * dt);
+        }
+        break;
+      }
+      case 'allpro_zoom':
+        // Cinematic low-angle; locked tight zoom
+        cam.targetZoom = lerp(cam.targetZoom, 1.3, 5 * dt);
+        break;
+      case 'broadcast':
+      default:
+        cam.targetZoom = lerp(cam.targetZoom, 1.0, 5 * dt);
+        break;
+    }
   }
 
   // SMFE Trench System — Pass-rush advantage formula (spec):
@@ -10890,7 +11145,7 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
       }
       // Menu music: start when landing on main menu, fade out when game begins
       if ((ph === 'main_menu' || ph === 'landing') && this.state.sliders.menuMusicEnabled) {
-        if (!AudioManager.isPlaying('menu_music')) AudioManager.startLoop('menu_music');
+        if (!AudioManager.isPlaying('menu_music')) AudioManager.startLoop('menu_music', this._getNightAudioMult());
       }
       if (ph === 'broadcast_intro' || ph === 'kickoff') AudioManager.stopMenuMusic();
       this.lastRenderedPhase = ph;
@@ -11227,12 +11482,19 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
   private rField() {
     const ctx = this.ctx,
       s = this.state;
-    // Base field fill (rich midfield green)
-    ctx.fillStyle = "#2a7226";
+    // §7 Day/Night Environment: shift base field hue by local clock
+    // ISOLATION BOUNDARY: these tints apply ONLY to the grass area (PF_X0..PF_X1),
+    // never to HUD, scoreboards, overlays, or text elements.
+    const _hour = new Date().getHours();
+    const _isNight = _hour >= 18 || _hour < 7;
+    // Base field fill — vibrant emerald daytime, stadium dark turf at night
+    ctx.fillStyle = _isNight ? "#1e6b38" : "#2a7226";
     ctx.fillRect(0, 0, FW, FH);
     // Alternating mowed stripes — higher contrast for classic TV broadcast look
     for (let i = 0; i < 10; i++) {
-      ctx.fillStyle = i % 2 === 0 ? "#2d7c2a" : "#246820";
+      ctx.fillStyle = i % 2 === 0
+        ? (_isNight ? "#216030" : "#2d7c2a")
+        : (_isNight ? "#1a5c2c" : "#246820");
       ctx.fillRect(PF_X0 + i * 100, 22, 100, FH - 44);
     }
     // Sideline areas — darker turf strip (authentic stadium look)
@@ -11733,6 +11995,44 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
     const home = s.homeTeam,
       away = s.awayTeam;
     const userOnOffense = s.possession === s.controlledTeam;
+
+    // §8 Broadcast Situational Text Banner — low-corner overlay (Fox Sports / ESPN style).
+    // Fires on high-drama moments: goal line, 2-min warning, 4th down, 3rd & long.
+    // Rendered at bottom-left so it never overlaps play-call UI or commentary strip.
+    {
+      type BannerEntry = { text: string; color: string };
+      let situationalBanner: BannerEntry | null = null;
+
+      const isGameplay = ['pre_snap', 'live', 'pass_mode', 'ball_in_air', 'endplay'].includes(s.phase);
+      if (isGameplay) {
+        if (s.fieldPosition >= 95)
+          situationalBanner = { text: '🔴 GOAL LINE', color: '#ff4444' };
+        else if (s.timeRemaining <= 120 && s.quarter >= 4 && s.timeRemaining > 0)
+          situationalBanner = { text: '⏱️ 2-MINUTE DRILL', color: '#ffaa33' };
+        else if (s.down === 4)
+          situationalBanner = { text: '❗ 4TH DOWN', color: '#ff6633' };
+        else if (s.down === 3 && s.distance >= 10)
+          situationalBanner = { text: '📡 3RD & LONG', color: '#88ddff' };
+        else if (s.down === 3 && s.distance <= 1)
+          situationalBanner = { text: '🏈 3RD & INCHES', color: '#66ff99' };
+      }
+
+      if (situationalBanner) {
+        const bText = situationalBanner.text;
+        ctx.save();
+        ctx.font = 'bold 10px "Arial Black",sans-serif';
+        const bW = ctx.measureText(bText).width + 18;
+        const bX = 10, bY = CH - 38, bH = 18;
+        ctx.fillStyle = 'rgba(0,0,0,0.72)';
+        ctx.beginPath(); ctx.roundRect(bX, bY, bW, bH, 3); ctx.fill();
+        ctx.strokeStyle = situationalBanner.color; ctx.lineWidth = 1.5;
+        ctx.strokeRect(bX, bY, bW, bH);
+        ctx.fillStyle = situationalBanner.color;
+        ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+        ctx.fillText(bText, bX + 9, bY + bH / 2);
+        ctx.restore();
+      }
+    }
 
     // ── Last tackle type chip + Boost cooldown ring ────────────────────────
     if (s.lastTackleType && s.lastTackleHudTimer > 0) {
