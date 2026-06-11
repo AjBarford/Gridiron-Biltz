@@ -12,6 +12,14 @@ export interface Player {
   x: number; y: number;
   /** Pre-snap AI aggression level (0–1). Set by updatePreSnapAIBehaviors. */
   aiAggression?: number;
+  /** Lerp rate for velocity ramp-up. Derived from position mass at spawn. 0.09 (OL) – 0.22 (WR). */
+  accelRate?: number;
+  /** Decaying angular velocity (rad/frame) applied during ragdoll state. */
+  angularVel?: number;
+  /** Current body rotation in radians — only non-zero during ragdoll. */
+  rotation?: number;
+  /** True while the player is in a short ragdoll spin after a big tackle. */
+  ragdoll?: boolean;
   /** Active hot-route name override assigned this play. Cleared on snap. */
   currentRoute?: string;
   vx: number; vy: number;

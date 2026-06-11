@@ -317,6 +317,24 @@ const WGT: Record<string, number> = {
   CB: 1.5,
   WR: 1.4,
 };
+// Acceleration lerp rate per position — how quickly a player reaches top speed.
+// Lighter/more agile positions ramp up faster; heavy linemen take longer.
+// Applied as: vx = lerp(vx, targetVx, BASE_ACCEL[role]) each frame at 60fps.
+const BASE_ACCEL: Record<string, number> = {
+  WR: 0.22,
+  CB: 0.21,
+  RB: 0.20,
+  S:  0.19,
+  QB: 0.17,
+  TE: 0.16,
+  LB: 0.15,
+  DL: 0.11,
+  C:  0.09,
+  LG: 0.09,
+  RG: 0.09,
+  LT: 0.08,
+  RT: 0.08,
+};
 const DEF_STYLE_BY_ROLE: Record<string, PlayerStyle> = {
   QB: "Cannon Arm",
   RB: "Tank",
@@ -2617,6 +2635,7 @@ export class GameEngine {
         role,
         isOffense: isOff,
         weight: WGT[role] ?? 2,
+        accelRate: BASE_ACCEL[role] ?? 0.16,
         maxSpeed: (BASE_SPD[role] ?? 200) * speedMult * heatBoost * spdBoost * this._getWeatherSpeedMult(),
         isCarrier: false,
         isTackled: false,
@@ -8519,12 +8538,23 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
     if (isSprinting && (ax !== 0 || ay !== 0))
       p.stamina = Math.max(0, p.stamina - 18 * dt);
     else p.stamina = Math.min(100, p.stamina + 8 * dt);
-    p.vx += ax * dt;
-    p.vy += ay * dt;
+    // ── Acceleration-ramped movement (lerp toward target velocity) ────────
+    // Replaces the old instant ACCEL impulse. Heavier/slower positions (OL=0.09)
+    // take longer to reach top speed than agile skill players (WR=0.22).
+    // When no input is held, per-axis friction (applied above) decelerates naturally.
+    const inputLen = Math.sqrt(ax * ax + ay * ay);
+    if (inputLen > 0) {
+      const accelR = p.accelRate ?? 0.16;
+      const targetVx = (ax / inputLen) * effectiveMax;
+      const targetVy = (ay / inputLen) * effectiveMax;
+      p.vx = lerp(p.vx, targetVx, accelR);
+      p.vy = lerp(p.vy, targetVy, accelR);
+    }
+    // Safety speed cap — prevents other impulses (hit-stick, boost) from tunnelling
     const spd = Math.sqrt(p.vx ** 2 + p.vy ** 2);
-    if (spd > effectiveMax) {
-      p.vx = (p.vx / spd) * effectiveMax;
-      p.vy = (p.vy / spd) * effectiveMax;
+    if (spd > effectiveMax * 1.6) {
+      p.vx = (p.vx / spd) * effectiveMax * 1.6;
+      p.vy = (p.vy / spd) * effectiveMax * 1.6;
     }
     if (ax > 0) p.facingRight = true;
     else if (ax < 0) p.facingRight = false;
@@ -8540,6 +8570,16 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
       if (p.boostTimer    > 0) p.boostTimer    = Math.max(0, p.boostTimer    - dt);
       if (p.boostCooldown > 0) p.boostCooldown = Math.max(0, p.boostCooldown - dt);
       if (p.hitStickTimer > 0) p.hitStickTimer = Math.max(0, p.hitStickTimer - dt);
+      // ── Ragdoll angular decay for tackled players ─────────────────────
+      if (p.isTackled && p.ragdoll && (p.angularVel ?? 0) !== 0) {
+        p.rotation = ((p.rotation ?? 0) + (p.angularVel ?? 0));
+        p.angularVel = (p.angularVel ?? 0) * Math.pow(0.93, dt * 60);
+        if (Math.abs(p.angularVel ?? 0) < 0.008) {
+          p.angularVel = 0;
+          p.rotation   = 0;
+          p.ragdoll    = false;
+        }
+      }
       if (p.isTackled) continue;
       p.vx *= fr;
       p.vy *= fr;
@@ -8678,7 +8718,8 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
 
   // ─── REFINED PHYSICS & TACKLING (Fixed for ColoredPlayer) ─────────────────────────────
   resolveCollisions() {
-    const COLLISION_RADIUS = 17.5;
+    // RESTITUTION from spec §1A — was 0.72, lowered to 0.4 to reduce pinball bouncing.
+    const RESTITUTION = 0.4;
     for (let i = 0; i < this.players.length; i++) {
       for (let j = i + 1; j < this.players.length; j++) {
         const a = this.players[i];
@@ -8687,38 +8728,43 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
         const dy = b.y - a.y;
         const dist = Math.hypot(dx, dy);
 
-        if (dist < COLLISION_RADIUS * 2 && dist > 0.1) {
-          const overlap = (COLLISION_RADIUS * 2 - dist) / 2;
+        // §1B — per-player collision radius from actual weight (heavier = bigger body).
+        // WR ~175lb → radius ≈ 14.5 px  |  350lb DT → radius ≈ 20.6 px.
+        const massA = (a.weight ?? 220) / 18;
+        const massB = (b.weight ?? 220) / 18;
+        const radA = clamp(12 + massA * 0.9, 13, 21);
+        const radB = clamp(12 + massB * 0.9, 13, 21);
+        const minDist = radA + radB;
+
+        if (dist < minDist && dist > 0.1) {
+          const overlap = (minDist - dist) / 2;
           const nx = dx / dist;
           const ny = dy / dist;
 
-          // Strong separation - fixes stacking
-          a.x -= nx * overlap * 1.3;
-          a.y -= ny * overlap * 1.3;
-          b.x += nx * overlap * 1.3;
-          b.y += ny * overlap * 1.3;
+          // §1A — separation push, 1.1× to ensure gap opens fully each frame
+          a.x -= nx * overlap * 1.1;
+          a.y -= ny * overlap * 1.1;
+          b.x += nx * overlap * 1.1;
+          b.y += ny * overlap * 1.1;
 
-          const dot = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+          const relVx = b.vx - a.vx;
+          const relVy = b.vy - a.vy;
+          const dot = relVx * nx + relVy * ny;
           if (dot > 0) continue;
 
-          const impulse = -dot * 0.72;
+          // §1A mass-ratio impulse with RESTITUTION coefficient
+          const totalMass = massA + massB || 1;
+          const impulse = dot * RESTITUTION * totalMass / (massA * massB || 1);
+          a.vx += impulse * nx * (massB / massA) * 0.6;
+          a.vy += impulse * ny * (massB / massA) * 0.6;
+          b.vx -= impulse * nx * (massA / massB) * 0.6;
+          b.vy -= impulse * ny * (massA / massB) * 0.6;
 
-          // Safe mass fallback using weight or default
-          const massA = (a.weight ?? 220) / 18 || 2.2;
-          const massB = (b.weight ?? 220) / 18 || 2.2;
-
-          a.vx += impulse * nx * (massB / massA);
-          a.vy += impulse * ny * (massB / massA);
-          b.vx -= impulse * nx * (massA / massB);
-          b.vy -= impulse * ny * (massA / massB);
-
-          // Touch = Tackle (safe team check)
+          // Cross-team contact → attempt tackle
           if ((a.isOffense !== b.isOffense) && Math.abs(dot) > 3.5) {
-            const speedA = a.maxSpeed || 180;
-            const speedB = b.maxSpeed || 180;
-            const tackler = speedA > speedB ? a : b;
-            const carrier = tackler === a ? b : a;
-            this.attemptRealisticTackle(tackler, carrier);
+            const defender = !a.isOffense ? a : b;
+            const carrier  = defender === a ? b : a;
+            if (carrier.isCarrier) this.attemptRealisticTackle(defender, carrier);
           }
         }
       }
@@ -8733,25 +8779,27 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
       ? s.activeCareer.attributes : null;
     const carrierBreak = _cAttrs?.breakTackle ?? carrier.ratings?.agi ?? 65;
 
-    const massT = (tackler.weight ?? 220) / 18 || 2.2;
-    const massC = (carrier.weight ?? 220) / 18 || 2.2;
+    const massT = (tackler.weight ?? 220) / 18;
+    const massC = (carrier.weight ?? 220) / 18;
 
-    const force = tacklerStr * massT * ((rate(tackler, "awr", 70) || 70) / 85);
+    const force  = tacklerStr * massT * ((rate(tackler, "awr", 70) || 70) / 85);
     const resist = carrierBreak * massC * 0.9;
 
-    // Physics-only: no distance short-circuit — contact must be won on force.
-    // Removing the old `|| distance < 24` fallback that let any defender
-    // auto-stick on touch regardless of strength vs. break-tackle balance.
-    if (force > resist * 1.2) {
-      // Successful tackle — reduce momentum but let checkTackle() handle the
-      // official tackle transition (avoids double-stopping the carrier).
+    if (force > resist * 1.5) {
+      // §2B — BIG HIT: trigger full ragdoll with decaying angular velocity.
+      // checkTackle() still handles the official tackle transition.
+      carrier.vx *= 0.22;
+      carrier.vy *= 0.22;
+      carrier.ragdoll    = true;
+      carrier.angularVel = (Math.random() - 0.5) * 0.28;
+      carrier.rotation   = carrier.rotation ?? 0;
+      (carrier as unknown as Record<string,number>).tackleStun = 25;
+    } else if (force > resist * 1.2) {
+      // Normal tackle — momentum reduction, small rotation bump
       carrier.vx *= 0.55;
       carrier.vy *= 0.58;
       (carrier as unknown as Record<string,number>).tackleStun = 10;
-      const cr = carrier as unknown as Record<string, number>;
-      if (cr['rotation'] !== undefined) {
-        cr['rotation'] = (cr['rotation'] || 0) + (Math.random() - 0.5) * 0.45;
-      }
+      carrier.rotation = (carrier.rotation ?? 0) + (Math.random() - 0.5) * 0.22;
     } else {
       // Break tackle — directional burst in the carrier's current movement direction
       const spd = Math.sqrt(carrier.vx ** 2 + carrier.vy ** 2) || 1;
@@ -9686,12 +9734,10 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
       }
     }
 
-    // ── GENERAL PLAYER MICRO-COLLISION (all defenders vs all offensive players) ──
-    // Prevents "air collisions" / player overlap for everyone on the field —
-    // CBs bumping WRs, safeties merging, DL crowding, etc. Uses a lighter
-    // push than the trench hard-body system, but covers every player pair.
-    // Threshold 10px — smaller than the OL↔DL 14px so it only fires on
-    // actual overlap, not normal close proximity.
+    // ── GENERAL PLAYER MICRO-COLLISION (all players, both cross- and same-team) ──
+    // Cross-team: prevents CBs tunnelling through WRs, safeties merging with RBs, etc.
+    // Same-team: prevents WRs stacking at the LOS and OL/DL bunching together.
+    // Same-team push is softer (0.25×) so teammates naturally spread to routes.
     {
       const activePlayers = this.players.filter(p => !p.isTackled);
       const MICRO_R = 10;
@@ -9700,9 +9746,8 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
         const a = activePlayers[ai];
         for (let bi = ai + 1; bi < activePlayers.length; bi++) {
           const b = activePlayers[bi];
-          // Skip same-team pairs — handled by the trench system where needed
-          if (a.isOffense === b.isOffense) continue;
-          // OL↔DL already covered by the dedicated trench loop below
+          const sameTeam = a.isOffense === b.isOffense;
+          // OL↔DL already covered by the dedicated trench loop below — skip
           const aIsOL = ['C','LG','RG','LT','RT','G','T'].includes(a.role) && a.isOffense;
           const bIsOL = ['C','LG','RG','LT','RT','G','T'].includes(b.role) && b.isOffense;
           const aIsDL = (a.role === 'DL' || a.role === 'LB') && !a.isOffense;
@@ -9717,17 +9762,20 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
           const overlap = MICRO_R - distm;
           const nxm = dxm / distm;
           const nym = dym / distm;
-          // Equal push — neither player is "heavier" in the micro system
-          const push = overlap * 0.5;
+          // Same-team push is gentler so teammates don't violently repel each other
+          const pushScale = sameTeam ? 0.25 : 0.5;
+          const push = overlap * pushScale;
           a.x -= nxm * push;
           a.y -= nym * push;
           b.x += nxm * push;
           b.y += nym * push;
-          // Light velocity damping along normal
-          const aVn = a.vx * nxm + a.vy * nym;
-          const bVn = b.vx * nxm + b.vy * nym;
-          if (aVn > 0) { a.vx -= aVn * nxm * 0.25; a.vy -= aVn * nym * 0.25; }
-          if (bVn < 0) { b.vx -= bVn * nxm * 0.25; b.vy -= bVn * nym * 0.25; }
+          // Light velocity damping along normal (cross-team only — same-team no velocity change)
+          if (!sameTeam) {
+            const aVn = a.vx * nxm + a.vy * nym;
+            const bVn = b.vx * nxm + b.vy * nym;
+            if (aVn > 0) { a.vx -= aVn * nxm * 0.25; a.vy -= aVn * nym * 0.25; }
+            if (bVn < 0) { b.vx -= bVn * nxm * 0.25; b.vy -= bVn * nym * 0.25; }
+          }
         }
       }
     }
@@ -11087,6 +11135,14 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
         defaultSkinForPlayer(p),
       );
       const { anim, frame } = deriveSpriteAnim(p);
+      // §2B — Ragdoll rotation: rotate tackled carriers that are spinning from a big hit
+      const hasRotation = p.ragdoll && (p.rotation ?? 0) !== 0;
+      if (hasRotation) {
+        ctx.save();
+        ctx.translate(p.x, p.y - 1);
+        ctx.rotate(p.rotation ?? 0);
+        ctx.translate(-p.x, -(p.y - 1));
+      }
       drawPlayerSprite(ctx, p.x, p.y - 1, {
         palette,
         body:   bodyKindForRole(p.role),
@@ -11096,6 +11152,7 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
         number: p.number,
         scale:  1.0,
       });
+      if (hasRotation) ctx.restore();
       // Role label above head
       ctx.fillStyle = "rgba(255,255,255,0.5)";
       ctx.font = '6px "Courier New",monospace';
