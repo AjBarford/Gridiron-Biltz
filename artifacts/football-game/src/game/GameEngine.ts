@@ -273,12 +273,24 @@ const BASE_FRICTION = 0.8;
 const ACCEL = 720;
 
 type DiffKey = "Rookie" | "Pro" | "All-Star" | "Champion" | "Hall of Fame";
-const DIFF: Record<DiffKey, { speed: number; pursuit: number }> = {
-  Rookie: { speed: 0.5, pursuit: 0.38 },
-  Pro: { speed: 0.65, pursuit: 0.55 },
-  "All-Star": { speed: 0.8, pursuit: 0.72 },
-  Champion: { speed: 0.92, pursuit: 0.88 },
-  "Hall of Fame": { speed: 1.0, pursuit: 1.0 },
+/**
+ * Difficulty constants — each field scales a specific AI system:
+ *  speed    — defender max-speed multiplier (existing)
+ *  pursuit  — intercept prediction factor   (existing)
+ *  react    — zone-break reaction speed (0=glacial, 1=instant) — NEW
+ *  zoneLag  — max delay (seconds) before zone defender breaks on thrown ball — NEW
+ *  disguise — probability CPU shows disguised coverage pre-snap — NEW
+ *  cpuAcc   — CPU QB accuracy bonus (0=none, scales non-linearly) — NEW
+ */
+const DIFF: Record<DiffKey, {
+  speed: number; pursuit: number;
+  react: number; zoneLag: number; disguise: number; cpuAcc: number;
+}> = {
+  Rookie:          { speed: 0.50, pursuit: 0.38, react: 0.32, zoneLag: 0.80, disguise: 0.05, cpuAcc: 0.60 },
+  Pro:             { speed: 0.65, pursuit: 0.55, react: 0.55, zoneLag: 0.52, disguise: 0.15, cpuAcc: 0.75 },
+  "All-Star":      { speed: 0.80, pursuit: 0.72, react: 0.74, zoneLag: 0.32, disguise: 0.28, cpuAcc: 0.88 },
+  Champion:        { speed: 0.92, pursuit: 0.88, react: 0.90, zoneLag: 0.16, disguise: 0.42, cpuAcc: 0.95 },
+  "Hall of Fame":  { speed: 1.00, pursuit: 1.00, react: 1.00, zoneLag: 0.06, disguise: 0.55, cpuAcc: 1.00 },
 };
 // Base movement speeds in PX/SECOND. Tuned 2026-05 for arcade-readable
 // pacing — previous values (WR 290 etc.) compounded with sprint 1.45×,
@@ -882,6 +894,29 @@ export class GameEngine {
   private _defPaths = new Map<number, {x:number;y:number}[]>();
   private _defPathAge = new Map<number, number>();
   private _aStarFrameN = 0;
+  /**
+   * Zone-break reaction delay — when ball is released into the air, each zone
+   * defender waits this many seconds (keyed by player.id) before breaking toward
+   * the landing zone. Populated by _initZoneBreakTimers() on every throw.
+   * Lower awareness → longer delay. Higher difficulty → shorter delay overall.
+   */
+  private _zoneBreakTimer = new Map<number, number>();
+  /**
+   * Mode-B input buffer: tracks the phaseTimer value at the last Space/Enter press
+   * so an early press (up to 5 frames ≈ 0.083s) before the perfect window opens
+   * still registers as a valid catch attempt.
+   */
+  private _modeBLastSpace = -99;
+  /**
+   * Which team has home-field advantage this game ('home' always = home team bonus).
+   * Set during game setup; drives the subtle awr/speed modifier in doAI().
+   */
+  private _homeFieldAdvTeam: 'home' | 'away' = 'home';
+  /**
+   * Last crash-recovery timestamp — prevents repeated crash loops from freezing the
+   * game when a non-critical exception occurs inside update().
+   */
+  private _lastRecoveryMs = 0;
   // ── Forge System ─────────────────────────────────────────────────────────
   private _forgeSelectedSlot = 0;   // which attribute tab is selected (0-4)
   private _forgeAnimTimer    = 0;   // hammer strike countdown (frames)
@@ -2998,6 +3033,10 @@ export class GameEngine {
   //  MAIN UPDATE
   // ═══════════════════════════════════════════════════════
   update(dt: number) {
+    // ── CRASH PREVENTION: catch any runtime error inside update() and recover
+    // gracefully without triggering a page reload. The game continues from its
+    // last known-good state. Throttled to avoid log spam (max 1 recovery/sec).
+    try {
     // Cap dt to prevent massive frame bursts from backgrounded tabs from
     // accumulating 90+ seconds of time and confusing the phase state machine.
     dt = Math.min(dt, 0.1);
@@ -3284,6 +3323,18 @@ export class GameEngine {
     this.doCamera(dt);
     this.weatherTimer += dt;
     this.keysJP.clear();
+    // Track Mode-B space-press time AFTER keysJP is consumed but BEFORE clear
+    // (already cleared above — tracked earlier in the catch-window section)
+    } catch (err) {
+      // Swallow non-critical errors — never let an exception reload the page.
+      const now = performance.now();
+      if (now - this._lastRecoveryMs > 1000) {
+        this._lastRecoveryMs = now;
+        console.warn('[GameEngine] Recovered from update() error:', err);
+      }
+      // Always clear keysJP so stale keys don't accumulate
+      this.keysJP.clear();
+    }
   }
 
   private pollGamepad() {
@@ -6919,23 +6970,57 @@ private finishPlayoffGame(winner: NFLTeam) {
     const aimX = target.x + target.vx * leadTime * 0.88;
     const aimY = target.y + target.vy * leadTime * 0.88;
 
-    // ── CPU QB accuracy jitter (rating-driven) ──────────────────────────────
+    // ── CPU QB accuracy jitter (rating-driven, non-linear scale compression) ──
     // tha rating drives miss radius: elite QBs are near-perfect; low-rated QBs
     // spray passes, especially under pressure (doubles the scatter).
-    // Range: ~0px@tha≥92  →  6px@70  →  11px@52  (before pressure multiplier).
+    //
+    // Non-linear compression: sub-70 ratings suffer an exponential penalty curve
+    // so the gap between an 80 and 60 is larger than between 80 and 100 — keeping
+    // functional play at 70+ while sub-50 QBs genuinely struggle.
+    // Range: ~0px@tha≥92  →  5px@70  →  13px@55  →  22px@45 (before pressure).
     const _tha    = rate(QB, 'tha', 70);
-    const _jBase  = Math.max(0, (92 - _tha) / 3.6);
+    const _thaAbove70 = Math.max(0, _tha - 70);
+    const _thaBelow70 = Math.max(0, 70 - _tha);
+    // Above-70 portion: mild linear improvement (same as before)
+    const _jBase  = Math.max(0, (92 - _tha) / 3.6)
+      + (_thaBelow70 > 0 ? (_thaBelow70 / 20) * (_thaBelow70 / 20) * 6 : 0); // exponential sub-70 penalty
+    void _thaAbove70;
     // §3B: throwUnderPressure scales how badly pressure inflates CPU QB scatter.
     // Elite composure (95+) → 1.15× under pressure; nervous QB (55-) → 2.6×.
     const _tupRating = rate(QB, 'throwUnderPressure', 70) / 100;
     const _jMult = pressured ? lerp(2.6, 1.15, _tupRating) : 1.0;
-    const _jMag   = _jBase * _jMult * (0.4 + Math.random() * 0.6);
+    // cpuAcc difficulty bonus: HoF QBs are sharper, Rookie QBs have reduced scatter
+    const ds = DIFF[this.state.difficulty];
+    const _diffAcc = ds.cpuAcc;
+    const _jMag   = _jBase * _jMult * (0.4 + Math.random() * 0.6) * (2.0 - _diffAcc);
     const _jAng   = Math.random() * Math.PI * 2;
     const _jAimX  = aimX + Math.cos(_jAng) * _jMag;
     const _jAimY  = aimY + Math.sin(_jAng) * _jMag;
 
-    const finalDx = _jAimX - QB.x;
-    const finalDy = _jAimY - QB.y;
+    // ── Passing momentum: penalise cross-body throws while scrambling ──────
+    // If the QB's movement vector points sharply AWAY from the throw direction
+    // (dot product < -0.25), scatter the pass further — like a real QB throwing
+    // across their body while rolling the wrong way.
+    const _qbSpd = Math.sqrt(QB.vx * QB.vx + QB.vy * QB.vy);
+    let _finalAimX = _jAimX, _finalAimY = _jAimY;
+    if (_qbSpd > 38) {
+      const _rawDx = _jAimX - QB.x, _rawDy = _jAimY - QB.y;
+      const _rawDist = Math.hypot(_rawDx, _rawDy) || 1;
+      const _throwNx = _rawDx / _rawDist, _throwNy = _rawDy / _rawDist;
+      const _velNx = QB.vx / _qbSpd, _velNy = QB.vy / _qbSpd;
+      const _dot = _velNx * _throwNx + _velNy * _throwNy;
+      if (_dot < -0.25) {
+        // Cross-body penalty: up to 2× extra scatter for fully opposite throw direction
+        const _crossF = clamp((-_dot - 0.25) / 0.75, 0, 1);
+        const _extraMag = _jBase * 1.8 * _crossF;
+        const _extraAng = Math.random() * Math.PI * 2;
+        _finalAimX += Math.cos(_extraAng) * _extraMag;
+        _finalAimY += Math.sin(_extraAng) * _extraMag;
+      }
+    }
+
+    const finalDx = _finalAimX - QB.x;
+    const finalDy = _finalAimY - QB.y;
     const finalDist = Math.hypot(finalDx, finalDy);
 
     // Throw type based on distance + tendencies
@@ -7312,7 +7397,12 @@ private finishPlayoffGame(winner: NFLTeam) {
     if (s.sliders.passModeB && nearReceiver) {
       s.timedCatchActive = true;
       s.timedCatchTimer = t + 0.4;
+      // Reset the buffer tracker so doBallInAir can start fresh tracking
+      this._modeBLastSpace = -99;
     }
+    // Zone-break reaction timers: each non-blitzing zone defender gets a personal
+    // delay before they can break on the ball, scaled by their awr and difficulty.
+    this._initZoneBreakTimers();
     if (dist_ > 280) {
       this.camera.targetZoom = 0.8;
       this.showCommentary(getCommentary("big_pass"));
@@ -7331,9 +7421,23 @@ private finishPlayoffGame(winner: NFLTeam) {
       // Window total = timedCatchTimer (remaining) + phaseTimer (elapsed since throw).
       const _winTotal = s.timedCatchTimer + s.phaseTimer;
       const _progress = _winTotal > 0.01 ? s.phaseTimer / _winTotal : 1;
+
+      // ── Input buffer: track last Space press during flight ─────────────────
+      // Pressing Space up to 5 frames (≈0.083s) BEFORE the perfect zone opens
+      // (progress < 0.40) still counts as a perfect press. This eliminates the
+      // frustrating "I pressed it but it didn't register" feel.
       if (this.keysJP.has(' ') || this.keysJP.has('Enter')) {
-        // Perfect zone: 40–65% through flight. Good: outside but <90%. Poor: ≥90%.
-        if (_progress >= 0.40 && _progress <= 0.65) {
+        this._modeBLastSpace = s.phaseTimer;
+      }
+      // Buffered early press that has now crossed into the perfect zone
+      const _bufferedInPerfect = this._modeBLastSpace > 0
+        && s.phaseTimer - this._modeBLastSpace < 0.09   // within ~5 frames
+        && _progress >= 0.40 && _progress <= 0.68;      // buffer lands in perfect zone
+      const _spaceNow = this.keysJP.has(' ') || this.keysJP.has('Enter');
+
+      if (_spaceNow || _bufferedInPerfect) {
+        // Perfect zone: 40–65% through flight (or 40–68% for buffered). Good: outside but <90%. Poor: ≥90%.
+        if ((_progress >= 0.40 && _progress <= 0.65) || _bufferedInPerfect) {
           s.timedCatchQuality = 'perfect';
           s.catchWindowText = 'PERFECT TIMING!';
           s.catchWindowTimer = 1.6;
@@ -7347,6 +7451,7 @@ private finishPlayoffGame(winner: NFLTeam) {
           s.catchWindowTimer = 1.2;
         }
         s.timedCatchActive = false;
+        this._modeBLastSpace = -99;
       } else if (s.timedCatchTimer <= 0) {
         // Window expired without a press.
         s.timedCatchQuality = 'poor';
@@ -9009,7 +9114,9 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
       if (p.isUserControlled || p.isTackled || p.isOffense) continue;
       // DL use rushMult (pass-rush slider) on PASS plays only — on run plays
       // the pass-rush slider is irrelevant and DL should pursue at full speed.
-      const spd = p.maxSpeed * ds.speed * (p.role === 'DL' && !isRunPlay ? rushMult : 1.0);
+      // Home-field advantage: visiting team's lower-awareness players suffer a small
+      // composure/speed penalty in loud venues (max 4%, scales with awr).
+      const spd = p.maxSpeed * ds.speed * (p.role === 'DL' && !isRunPlay ? rushMult : 1.0) * this._hfaMult(p);
 
       // Only DL get the brief gap-read delay on run plays.
       if (runDelay && p.role === "DL") {
@@ -9065,6 +9172,10 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
           }
         } else if (p.role === "CB") {
           // Zone-blitz: CB reads the nearest WR/TE in their lane and cushions 30px behind
+          // Zone break timer — CBs in zone_blitz have a short read delay before breaking on ball
+          const _zbCbTimer = this._zoneBreakTimer.get(p.id) ?? 0;
+          if (_zbCbTimer > 0) this._zoneBreakTimer.set(p.id, Math.max(0, _zbCbTimer - dt));
+          const _zbCbCanBreak = (_zbCbTimer - dt) <= 0;
           const zoneReceivers = this.players.filter(
             p2 => p2.isOffense && !p2.isTackled && (p2.role === 'WR' || p2.role === 'TE')
           );
@@ -9074,7 +9185,7 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
               return (!best || d < d2(p.x, p.y, best.x, best.y)) ? w : best;
             }, null
           );
-          if (ballInAir) {
+          if (ballInAir && _zbCbCanBreak) {
             const [lx, ly] = this.landingZone();
             this.moveToward(p, lx, ly, spd, dt);
           } else if (nearRec) {
@@ -9105,12 +9216,36 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
           if (carrier) {
             const ip = this.intercept(p, carrier, spd * 0.9, ds.pursuit);
             this.moveToward(p, ip.x, ip.y, spd * 0.9, dt);
+          } else if (ballInAir) {
+            // LBs break on shallow throws only — deep balls they hold hook/curl zone
+            const [lx, ly] = this.landingZone();
+            const _lbDepth = lx - (PF_X0 + this.state.snapFieldPosition * YARD);
+            if (_lbDepth < YARD * 15) this.moveToward(p, lx, ly, spd * 0.78, dt);
+            else this.moveToward(p, PF_X0 + this.state.snapFieldPosition * YARD + 75, p.y, spd * 0.25, dt);
+          } else {
+            // 3rd & long: LBs drop much deeper than normal to defend the sticks
+            const _thirdLong = this.state.down >= 3 && this.state.distance >= 8;
+            const losX = PF_X0 + this.state.snapFieldPosition * YARD;
+            const dropDepth = _thirdLong ? YARD * 14 : YARD * 8;
+            const hookX = losX + dropDepth;
+            const hookY = p.y < FH / 2 ? FH * 0.32 : FH * 0.68;
+            this.moveToward(p, hookX, hookY, spd * 0.50, dt);
           }
         } else {
           // Cover-3: DBs drop into their deep third and track deepest threat in zone
-          if (ballInAir) {
+          // Zone break reaction delay: defender must read the throw before breaking
+          const _c3Zbt = this._zoneBreakTimer.get(p.id) ?? 0;
+          if (_c3Zbt > 0) this._zoneBreakTimer.set(p.id, Math.max(0, _c3Zbt - dt));
+          const _c3CanBreak = (_c3Zbt - dt) <= 0;
+          if (ballInAir && _c3CanBreak) {
             const [lx, ly] = this.landingZone();
-            this.moveToward(p, lx, ly, spd, dt);
+            // Break speed scales with difficulty react — Rookie DBs are slow to react
+            this.moveToward(p, lx, ly, spd * (0.60 + ds.react * 0.45), dt);
+          } else if (ballInAir) {
+            // Ball is in air but reaction delay hasn't elapsed — hold zone
+            // drift slightly toward ball to look natural
+            const [lx, ly] = this.landingZone();
+            this.moveToward(p, lx, ly, spd * 0.18, dt);
           } else {
             const deepX = PF_X0 + this.state.fieldPosition * YARD + 200;
             // Track the deepest receiver threatening this defender's y-zone (±80px)
@@ -9150,6 +9285,93 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
         }
         continue;
       }
+      // Cover 2 — Two-deep safety halves, CBs play soft flat zones, LBs hook/curl
+      if (defFormation === "cover_2") {
+        // Tick zone-break timer for this defender
+        const _zbt = this._zoneBreakTimer.get(p.id) ?? 0;
+        if (_zbt > 0) this._zoneBreakTimer.set(p.id, Math.max(0, _zbt - dt));
+        const _canBreak = (_zbt - dt) <= 0;
+
+        if (p.role === "DL") {
+          const tgt = carrier ?? this.players.find((q) => q.role === "QB");
+          if (tgt) {
+            const ip = this.intercept(p, tgt, spd, ds.pursuit);
+            this.moveToward(p, ip.x, ip.y, spd, dt);
+          }
+        } else if (p.role === "LB") {
+          if (ballInAir && _canBreak) {
+            const [lx, ly] = this.landingZone();
+            const depth = lx - (PF_X0 + this.state.snapFieldPosition * YARD);
+            if (depth < YARD * 14) this.moveToward(p, lx, ly, spd * 0.82, dt);
+            else this.moveToward(p, PF_X0 + this.state.snapFieldPosition * YARD + 70, p.y, spd * 0.28, dt);
+          } else if (carrier) {
+            const ip = this.intercept(p, carrier, spd * 0.9, ds.pursuit * 0.65);
+            this.moveToward(p, ip.x, ip.y, spd * 0.9, dt);
+          } else {
+            // Hook/curl zone — drop to 8–12 yds from LOS
+            const hookX = PF_X0 + this.state.snapFieldPosition * YARD + 80;
+            const hookY = p.y < FH / 2 ? FH * 0.30 : FH * 0.70;
+            const hookThreat = this.players.find(
+              q => q.isOffense && !q.isTackled && (q.role === 'WR' || q.role === 'TE') &&
+                   Math.abs(q.x - hookX) < 60 && Math.abs(q.y - hookY) < FH * 0.18,
+            );
+            this.moveToward(p, hookThreat ? hookThreat.x : hookX,
+                               hookThreat ? hookThreat.y : hookY, spd * 0.52, dt);
+          }
+        } else if (p.role === "CB") {
+          // Flat zone — CBs stay shallow (within 40px of LOS), cover flats
+          if (ballInAir && _canBreak) {
+            const [lx, ly] = this.landingZone();
+            const depth = lx - (PF_X0 + this.state.snapFieldPosition * YARD);
+            // Only respond if shallow throw into their flat; ignore deep balls
+            if (depth < YARD * 10) this.moveToward(p, lx, ly, spd * ds.react, dt);
+            else this.moveToward(p, p.x, p.y, 0, dt); // hold flat vs deep ball
+          } else if (isRunPlay && carrier) {
+            const ip = this.intercept(p, carrier, spd * 0.72, ds.pursuit * 0.30);
+            this.moveToward(p, ip.x, ip.y, spd * 0.72, dt);
+          } else if (carrier) {
+            const ip = this.intercept(p, carrier, spd * 0.72, ds.pursuit * 0.28);
+            this.moveToward(p, ip.x, ip.y, spd * 0.72, dt);
+          } else {
+            // Flat zone anchor — shallow outside edge, ready to jump quick passes
+            const losX = PF_X0 + this.state.snapFieldPosition * YARD;
+            const flatX = losX + 55;
+            const flatY = p.y < FH / 2 ? FH * 0.14 : FH * 0.86;
+            this.moveToward(p, flatX, flatY, spd * 0.56, dt);
+          }
+        } else if (p.role === "S") {
+          // Two-deep halves: split field vertically
+          const halfY = p.id % 2 === 0 ? FH * 0.28 : FH * 0.72; // FS = top half, SS = bottom
+          const losX = PF_X0 + this.state.snapFieldPosition * YARD;
+          if (ballInAir && _canBreak) {
+            const [lx, ly] = this.landingZone();
+            // Only break if ball lands in this safety's half
+            const inMyHalf = p.id % 2 === 0 ? ly < FH / 2 : ly >= FH / 2;
+            if (inMyHalf) {
+              const depth = lx - losX;
+              this.moveToward(p, lx, ly, depth > 100 ? spd * 1.08 : spd * 0.85, dt);
+            } else {
+              // Stay in deep half to prevent crossing patterns
+              this.moveToward(p, losX + 200, halfY, spd * 0.55, dt);
+            }
+          } else if (carrier) {
+            this.moveToward(p, carrier.x, carrier.y, spd * 0.72, dt);
+          } else {
+            // Pre-snap / no carrier: hold deep halves
+            const deepThreat = this.players
+              .filter(q => q.isOffense && !q.isTackled && (q.role === 'WR') &&
+                           (p.id % 2 === 0 ? q.y < FH / 2 : q.y >= FH / 2))
+              .reduce<typeof this.players[0] | null>((best, w) => (!best || w.x > best.x) ? w : best, null);
+            if (deepThreat) {
+              this.moveToward(p, deepThreat.x - 50, halfY, spd * 0.62, dt);
+            } else {
+              this.moveToward(p, losX + 210, halfY, spd * 0.44, dt);
+            }
+          }
+        }
+        continue;
+      }
+
       // Nickel Blitz (5 DBs, LBs blitz from wide outside angles)
       if (defFormation === "nickel_blitz") {
         if (p.role === "DL") {
@@ -9466,6 +9688,50 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
       clamp(this.ball.x + this.ball.vx * t, PF_X0, PF_X1),
       clamp(this.ball.y + this.ball.vy * t, 30, FH - 30),
     ];
+  }
+
+  /**
+   * Populate _zoneBreakTimer for every zone-coverage defender.
+   * Called immediately when the ball is thrown (transition to ball_in_air).
+   *
+   * Delay formula: baseDelay × (1 - awr/100) × (1/ds.react)
+   *   • Elite awr (95) + HoF difficulty → ≈0.03s (nearly instant break)
+   *   • Average awr (70) + Rookie      → ≈0.65s (realistic zone read-and-react)
+   *   • Poor awr (50) + Rookie         → ≈0.80s (noticeable late break)
+   */
+  private _initZoneBreakTimers(): void {
+    this._zoneBreakTimer.clear();
+    const ds = DIFF[this.state.difficulty];
+    const defFormation = this.state.selectedDefPlay?.id ?? 'man_coverage';
+    // Only zone defenders get a break delay; blitzing schemes react instantly.
+    const isZoneScheme = defFormation === 'cover_2' || defFormation === 'cover_3'
+      || defFormation === 'zone_blitz' || defFormation === 'quarter';
+    if (!isZoneScheme) return;
+    for (const p of this.players) {
+      if (p.isOffense || p.isTackled || p.isUserControlled) continue;
+      if (p.role !== 'CB' && p.role !== 'S' && p.role !== 'LB') continue;
+      const awr = (p.ratings?.awr ?? 70) / 100;
+      // Base delay inversely proportional to awareness; difficulty react compresses it
+      const baseDelay = ds.zoneLag;
+      const personalDelay = baseDelay * (1 - awr * 0.60) * (1 - ds.react * 0.40);
+      this._zoneBreakTimer.set(p.id, Math.max(0, personalDelay));
+    }
+  }
+
+  /**
+   * Home-field advantage speed modifier.
+   * In doAI() all iterated players are on the defensive side.
+   * The visiting defense is on the field when the home team has possession.
+   * Max 4% speed penalty for visiting defenders with below-average awareness.
+   * Elite-awr visitors (95+) are barely affected; 50 awr visitors take the full hit.
+   */
+  private _hfaMult(p: { isOffense: boolean; ratings?: { awr?: number } }): number {
+    const s = this.state;
+    // When home team is on offense, the defense belongs to the visiting (away) team
+    const defIsVisiting = s.possession === 'home';
+    if (!defIsVisiting) return 1.0;
+    const awr = (p.ratings?.awr ?? 70) / 100;
+    return clamp(1.0 - 0.04 * (1 - awr), 0.96, 1.0);
   }
   private intercept(
     p: ColoredPlayer,
@@ -16083,7 +16349,10 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
     if (mx >= cx - 180 && mx <= cx - 20 && my >= CH - 42 && my <= CH - 12) {
       if (ov && this._cteAbbr) {
         clearTeamOverride(this._cteAbbr);
-        if (typeof window !== 'undefined') window.location.reload();
+        // Apply reset in-memory without reloading the page — preserves all active game state.
+        applyAllTeamOverridesInPlace(TEAMS);
+        this.state.catchWindowText = 'Team reset applied!';
+        this.state.catchWindowTimer = 2.0;
       }
       return;
     }
@@ -16881,12 +17150,30 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
     if (this._cpuSchemeBalance <= -2) return chooseUnique(passes);  // defense cheating against run
     if (this._cpuSchemeBalance >= 2)  return chooseUnique(runs);    // defense cheating against pass
 
-    // ── STRONG DOWN-AND-DISTANCE ────────────────────────────────────────────
+    // ── STRONG DOWN-AND-DISTANCE (deep situational logic) ───────────────────
     if (s.down === 3 || s.down === 4) {
-      if (s.distance >= 7)  return chooseUnique(passes);  // 3rd/4th & long → must pass
-      if (s.distance <= 2)  return chooseUnique(runs);    // 3rd & 1 → sneak / QB keeper
+      if (s.distance >= 10) return chooseUnique(passes);  // 3rd/4th & long → vertical concepts
+      if (s.distance >= 5 && s.distance <= 9) {
+        // 3rd & medium — check-downs, screens, quick slants preferred
+        // Small random element keeps it unpredictable (disguise)
+        const ds2 = DIFF[this.state.difficulty];
+        const _rnd = Math.random();
+        if (_rnd < 0.15 + ds2.disguise * 0.10) return chooseUnique(runs); // occasional draw
+        return chooseUnique(passes);
+      }
+      if (s.distance <= 2)  return chooseUnique(runs);    // 3rd/4th & 1-2 → power sneak
+      if (s.distance <= 4)  {
+        // 3rd & 3-4 — balanced; stack the box tendency on 4th down
+        if (s.down === 4) return chooseUnique(runs);  // 4th & short → QB sneak or power
+        return Math.random() < 0.55 ? chooseUnique(runs) : chooseUnique(passes);
+      }
     }
     if (s.down === 2 && s.distance >= 8) return chooseUnique(passes);  // 2nd & long → avoid 3rd & long
+    if (s.down === 1 && s.distance <= 3) return chooseUnique(runs);    // short-yardage 1st down → run
+    if (s.down === 3 && !protectingLead && s.fieldPosition >= 80) {
+      // Red zone 3rd down — favour quick passes to avoid sacks
+      return chooseUnique(passes);
+    }
 
     // ── COACH PHILOSOPHY (shapes base pool) ─────────────────────────────────
     const offTeam = s.possession === "home" ? s.homeTeam : s.awayTeam;

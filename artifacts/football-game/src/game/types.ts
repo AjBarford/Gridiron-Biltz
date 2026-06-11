@@ -324,7 +324,7 @@ export interface Play {
 }
 
 export type DefPlayId =
-  | 'man_coverage'|'zone_blitz'|'engage_8'|'cover_3'
+  | 'man_coverage'|'cover_2'|'zone_blitz'|'engage_8'|'cover_3'
   | 'quarter'|'nickel_blitz'|'goal_line'|'run_contain';
 
 export interface DefPlay { id: DefPlayId; name: string; description: string; }

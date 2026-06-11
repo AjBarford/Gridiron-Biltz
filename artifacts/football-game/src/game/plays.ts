@@ -47,6 +47,7 @@ export const PLAYS: Play[] = [
 
 export const DEF_PLAYS: DefPlay[] = [
   { id: 'man_coverage', name: 'Man Coverage',  description: 'Each defender covers their man' },
+  { id: 'cover_2',      name: 'Cover 2',       description: '2 safeties split deep, CBs flat' },
   { id: 'zone_blitz',   name: 'Zone Blitz',    description: 'LBs rush, CBs drop into zones' },
   { id: 'engage_8',     name: 'Engage 8',      description: '8-man front, aggressive rush' },
   { id: 'cover_3',      name: 'Cover 3',       description: '3-deep zone, cushion coverage' },
