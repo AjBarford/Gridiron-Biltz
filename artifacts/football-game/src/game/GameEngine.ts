@@ -5821,6 +5821,7 @@ private finishPlayoffGame(winner: NFLTeam) {
   }
 
 
+  
   // ─── PHASE: PRE-SNAP ───────────────────────────────── 
   /**
    * Returns true when the current game situation qualifies as a "Big Moment"
@@ -6554,56 +6555,75 @@ private finishPlayoffGame(winner: NFLTeam) {
     // For now, just let the normal AI loop handle it (no-op guard).
   }
   
-  private snapBall() {
-    const play = this.state.selectedPlay;
-    const QB   = this.players.find((p) => p.role === "QB");
-    const RB   = this.players.find((p) => p.role === "RB");
-    // Guard: if players haven't spawned yet (e.g. setupPlay() failed mid-way),
-    // bail out gracefully so the game doesn't freeze in pre_snap.
-    if (!play || !QB || !RB) {
-      console.warn("[snapBall] missing play/QB/RB — forcing play_call recovery");
-      this.state.phase = "play_call";
-      this.state.phaseTimer = 0;
-      return;
-    }
-    const userOnOffense = this.state.possession === this.state.controlledTeam; 
+private snapBall() {
+  const play = this.state.selectedPlay;
+  const QB = this.players.find((p) => p.role === "QB");
+  const RB = this.players.find((p) => p.role === "RB");
 
-    if (play.isRun) { 
-      QB.isCarrier = false; 
-      QB.isUserControlled = false; 
-      RB.isCarrier = false; 
-      RB.routeActive = false; 
-
-      if (userOnOffense) { 
-        // Career lock: only hand control to RB when the career player IS the RB, 
-        // or when there is no career game active, or when in ghost-sim mode. 
-        const _st    = this.state; 
-        const _carPos = _st.careerGameActive ? (_st.activeCareer?.position ?? '') : ''; 
-        const _giveRB = !_st.careerGameActive || _carPos === 'RB' || _st.careerSimulating; 
-        if (_giveRB) RB.isUserControlled = true; 
-        // QB/WR/TE/OL career: player stays on field but RB is AI-controlled. 
-      } 
-
-      this.ball.carrier = QB; // Start with QB for realistic handoff
-    } else {
-      this.ball.carrier = QB;
-      QB.isCarrier = true;
-    }
-
-    this.state.phase = "live"; 
-    this.state.phaseTimer = 0; 
-    AudioManager.play("snap_hut_sound"); 
-    AudioManager.play("crowd_snap_murmur"); 
-
-    // Clear pre-snap adjustments
-    this.state.hotRoutes.clear();
-    this.state.preSnapAdjustments.clear();
-
-    // Realistic Run Handoff (works for CPU + user)
-    if (play.isRun) {
-      this.scheduleHandoff(QB, RB, 160);
-    }
+  // Guard: if players haven't spawned yet (e.g. setupPlay() failed mid-way),
+  // bail out gracefully so the game doesn't freeze in pre_snap.
+  if (!play || !QB || !RB) {
+    console.warn("[snapBall] missing play/QB/RB — forcing play_call recovery");
+    this.state.phase = "play_call";
+    this.state.phaseTimer = 0;
+    return;
   }
+
+  // Realistic Momentum Init Loop: Smooth baseline physics on snap transition
+  this.players.forEach(p => {
+    if (p.currentRoute) p.routeActive = true;
+    
+    // Fall back to position defaults if custom accelRate is undefined
+    const baseAccel = p.accelRate || (p.role === 'WR' ? 0.22 : 0.09);
+    
+    // Seed forward or backward movement velocity depending on side of ball
+    p.vx = p.facingRight ? baseAccel * 2 : -baseAccel * 2;
+    p.vy = 0;
+    
+    // Break defensive trench configurations out of frozen pre-snap states
+    if (p.rushState === 'stance') {
+      p.rushState = 'mirror';
+    }
+  });
+
+  const userOnOffense = this.state.possession === this.state.controlledTeam;
+
+  if (play.isRun) {
+    QB.isCarrier = false;
+    QB.isUserControlled = false;
+    RB.isCarrier = false;
+    RB.routeActive = false;
+
+    if (userOnOffense) {
+      // Career lock: only hand control to RB when the career player IS the RB,
+      // or when there is no career game active, or when in ghost-sim mode.
+      const _st = this.state;
+      const _carPos = _st.careerGameActive ? (_st.activeCareer?.position ?? '') : '';
+      const _giveRB = !_st.careerGameActive || _carPos === 'RB' || _st.careerSimulating;
+      if (_giveRB) RB.isUserControlled = true;
+      // QB/WR/TE/OL career: player stays on field but RB is AI-controlled.
+    }
+    this.ball.carrier = QB; // Start with QB for realistic handoff
+  } else {
+    this.ball.carrier = QB;
+    QB.isCarrier = true;
+  }
+
+  this.state.phase = "live";
+  this.state.phaseTimer = 0;
+
+  AudioManager.play("snap_hut_sound");
+  AudioManager.play("crowd_snap_murmur");
+
+  // Clear pre-snap adjustments
+  this.state.hotRoutes.clear();
+  this.state.preSnapAdjustments.clear();
+
+  // Realistic Run Handoff (works for CPU + user)
+  if (play.isRun) {
+    this.scheduleHandoff(QB, RB, 160);
+  }
+}
 
   private scheduleHandoff(QB: Player, RB: Player, delayMs: number) {
     setTimeout(() => {
@@ -23567,65 +23587,82 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
         ctx.fillRect(leftX - 12, y - 6, colWidth + 24, 26);
         ctx.fillStyle = '#FFFFFF'; ctx.font = 'bold 15px Arial';
         ctx.fillText(slot.pos, leftX, y + 17);
-
+        
         // ── Render each player card in this position group
         players.forEach((p, i) => {
           const x = leftX + 88 + i * 172;
-          const isStarter  = i === 0;
+          const isStarter = i === 0;
           const isSelected = isUserTeam && this._dcSelectedKey === pKey(p);
-
-          // Card background — gold tint if selected, green tint if starter
-          ctx.fillStyle = isSelected
-            ? 'rgba(255,210,40,0.35)'
-            : isStarter ? 'rgba(0,255,140,0.25)' : 'rgba(255,255,255,0.08)';
+          
+          // 1. Card Background (Gold if selected, Green if starter, Slate for backups)
+          ctx.fillStyle = isSelected 
+            ? 'rgba(255, 210, 40, 0.35)' 
+            : isStarter 
+            ? 'rgba(0, 255, 140, 0.25)' 
+            : 'rgba(255, 255, 255, 0.08)';
           ctx.fillRect(x - 8, y - 4, 160, 24);
-
-          // Selected ring — glowing border in team color
+          
+          // 2. Selection Ring (Double-bordered glow border in team color)
+          
           if (isSelected) {
-            ctx.strokeStyle = teamColor; ctx.lineWidth = 2;
-            ctx.strokeRect(x - 8, y - 4, 160, 24);
-            ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = 1;
-            ctx.strokeRect(x - 6, y - 2, 156, 20);
-          }
+            ctx.strokeStyle = teamColor;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x - 8, y - 4, 160, 24);
+    
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x - 6, y - 2, 156, 20);
+  }
 
-          // Slot badge: ★ starter, slot number for backups
-          if (isStarter) {
-            ctx.fillStyle = isSelected ? '#FFE066' : '#00FF88';
-            ctx.font = 'bold 11px Arial';
-            ctx.fillText('★', x - 3, y + 14);
-          } else {
-            ctx.fillStyle = isSelected ? '#FFE066' : 'rgba(180,180,180,0.6)';
-            ctx.font = 'bold 10px Arial';
-            ctx.fillText(`${i + 1}`, x + 1, y + 14);
-          }
+  // 3. Slot Badge (★ for starter, position depth number for backups)
+  if (isStarter) {
+    ctx.fillStyle = isSelected ? '#FFE066' : '#00FF88';
+    ctx.font = 'bold 11px Arial';
+    ctx.fillText('★', x - 3, y + 14);
+  } else {
+    ctx.fillStyle = isSelected ? '#FFE066' : 'rgba(180, 180, 180, 0.6)';
+    ctx.font = 'bold 10px Arial';
+    ctx.fillText(`${i + 1}`, x + 1, y + 14);
+  }
 
-          // Player name
-          ctx.fillStyle = isSelected ? '#FFE566' : '#EEEEEE';
-          ctx.font = '11px Arial';
-          ctx.fillText(`#${p.num} ${p.name}`, x + 18, y + 14);
+  // 4. Player Name String
+  ctx.fillStyle = isSelected ? '#FFE566' : '#EEEEEE';
+  ctx.font = '11px Arial';
+  ctx.fillText(`#${p.num} ${p.name}`, x + 18, y + 14);
 
-          // OVR (right-aligned) + hot/cold indicator from franchise fatigue/injury
-          const ovrColor = p.ovr >= 88 ? '#00FFAA' : p.ovr >= 76 ? '#FFDD33' : '#CCCCCC';
-          ctx.fillStyle = isSelected ? '#FFE566' : ovrColor;
-          ctx.font = 'bold 13px Arial'; ctx.textAlign = 'right';
-          ctx.fillText(p.ovr.toString(), x + 145, y + 15);
-          // Hot/cold: 🔥 if fatigue < 20 (fresh), ❄️ if injured
-          const injKey = `${abbr}|${p.pos}|${p.num}`;
-          const isInjured = fr.injuries?.some(inj => inj.playerKey === injKey) ?? false;
-          const fatigue = fr.fatigue?.[`${abbr}|${p.pos}|${p.num}`] ?? 0;
-          if (isInjured) {
-            ctx.fillStyle = '#88ccff'; ctx.font = '11px Arial';
-            ctx.fillText('❄', x + 158, y + 15);
-          } else if (fatigue === 0 && p.ovr >= 90) {
-            // 🔥 only for elite well-rested superstars (OVR 90+, fully fresh)
-            ctx.fillStyle = '#ffd700'; ctx.font = '10px Arial';
-            ctx.fillText('⭐', x + 157, y + 15);
-          }
-          ctx.textAlign = 'left';
+  // 5. OVR Display (Right-aligned layout fallback)
+  const ovrColor = p.ovr >= 88 ? '#00FFAA' : p.ovr >= 76 ? '#FFDD33' : '#CCCCCC';
+  ctx.fillStyle = isSelected ? '#FFE566' : ovrColor;
+  ctx.font = 'bold 13px Arial';
+  ctx.textAlign = 'right';
+  ctx.fillText(p.ovr.toString(), x + 145, y + 15);
 
-          // Injury / fatigue badge
-          this.drawPlayerStatusIndicator(p, x + 152, y + 13, fr);
-        });
+  // 6. Status Indicators (Order fixed: Injury -> Elite Star -> Hot Fire Streak)
+  const injKey = `${abbr}|${p.pos}|${p.num}`;
+  const isInjured = fr.injuries?.some(inj => inj.playerKey === injKey) ?? false;
+  const fatigue = fr.fatigue?.[injKey] ?? 0;
+
+  if (isInjured) {
+    ctx.fillStyle = '#88ccff';
+    ctx.font = '11px Arial';
+    ctx.fillText('❄', x + 158, y + 15);
+  } else if (fatigue === 0 && p.ovr >= 90) {
+    // Verified elite superstar star designation
+    ctx.fillStyle = '#ffd700';
+    ctx.font = '10px Arial';
+    ctx.fillText('⭐', x + 157, y + 15);
+  } else if (fatigue < 20 && fatigue >= 0) {
+    // Normal situational hot indicator
+    ctx.fillStyle = '#ff8844';
+    ctx.font = '11px Arial';
+    ctx.fillText('🔥', x + 157, y + 15);
+  }
+
+  // 7. Context Restoration & Secondary Status Callouts
+  ctx.textAlign = 'left';
+  this.drawPlayerStatusIndicator(p, x + 152, y + 13, fr);
+});
+
 
         // Empty slots
         for (let i = players.length; i < slot.depth; i++) {
