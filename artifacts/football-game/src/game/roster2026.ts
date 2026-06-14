@@ -111,6 +111,9 @@ export interface RatedPlayer {
   rbf?: number;   // run block finesse
   powerMoves?: number;
   finesseMoves?: number;
+  // ── Blocking / ball security (summary stats) ──────────────────────────────
+  blk?: number;   // overall blocking (OL run/pass block, TE/RB lead block)
+  bsv?: number;   // ball security / fumble resistance (RB / WR primary)
   // ── Defensive / universal ─────────────────────────────────────────────────
   hitPower?: number;
   zoneCoverage?: number;

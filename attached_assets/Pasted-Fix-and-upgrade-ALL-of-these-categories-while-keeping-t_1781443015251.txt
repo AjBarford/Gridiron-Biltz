@@ -1,0 +1,27 @@
+Fix and upgrade ALL of these categories while keeping the overall retro aesthetic but making them significantly higher quality, more detailed, better proportioned, and visually appealing:
+
+1. **Headwear / Accessories** (Cap, Visor, Headset, Sunglasses, Glasses, etc.):
+   - All items must sit perfectly on the head with correct alignment, perspective, and layering (no floating, no clipping into forehead or ears).
+   - Add subtle shading, highlights, and texture (e.g., fabric weave on cap, glossy reflection on sunglasses, strap details on headset).
+   - Make the red Cap with white logo look crisp and iconic. Visor should look athletic. Headset should feel like football gear.
+
+2. **Facial Hair** (Clean, Stubble, Lt Stubble, Mustache, Pencil, Goatee, Anchor, Fu Manchu, Full Beard, Boxed, Veteran, Chinstrap, etc.):
+   - Clean up jagged edges, make lines smoother but still pixel-perfect.
+   - Add proper density and shape so they follow the jawline and chin naturally.
+   - Better color variation and subtle shading for depth (darker edges, lighter highlights) without breaking retro style.
+   - Make full beards and complex styles (Fu Manchu, Anchor) look full and intentional, not messy.
+
+3. **Hairstyles** (Modern Crop, Undercut, Two-Block, Man Bun, Curly Afro, Flat Top, Braided Rows, Braided Bun, Short Fade, Side Dread, Long Dreads, Dread Bun, Mid Dreads, Buzz, Receding, Afro, Mohawk, Cornrows, Crew, Spikes, Side Part, Slick, Long, etc.):
+   - Fix placement: hair must sit naturally on the scalp, wrap around the head, and layer correctly with accessories.
+   - Increase detail with better pixel clustering for volume/texture (e.g., individual dreads visible but clean, nice fade on undercut/two-block, curly definition on afro).
+   - Improve flow and silhouette so each style is instantly recognizable and looks "cool" rather than blocky/ugly.
+   - Add subtle shading and highlights for 3D feel while staying fully retro.
+
+Requirements for the entire set:
+- Consistent art style, same head shape/base skin tone, same pixel size and color palette across all options.
+- Everything must look professional, polished, and "nice" — no ugly clipping, no blurry pixels, no disproportionate features.
+- Make it noticeably better and more detailed than the current versions, but still perfectly compatible with Retro Bowl-style gameplay (no major overhaul to the engine, just upgraded sprites).
+- Output as individual sprite frames or a sprite sheet ready for game import.
+- Prioritize: correct layering (hair → face → facial hair → accessories), clean anti-aliasing where appropriate, strong readability at small sizes.
+
+Generate the full improved set (or key missing/fixed ones first) with labels matching the originals.

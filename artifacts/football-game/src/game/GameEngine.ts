@@ -6712,6 +6712,7 @@ private finishPlayoffGame(winner: NFLTeam) {
     this.doPhysics(dt);
     this.doAI(dt, false);
     this.doBlockers(dt);
+    this.resolveCollisions(); // §1A — separation+impulse every live frame
     this.doRoutes(dt);
     this.doAnimations(dt);
     this.checkTackle();
@@ -7393,6 +7394,7 @@ private finishPlayoffGame(winner: NFLTeam) {
     this.doPhysics(dt);
     this.doAI(dt, false);
     this.doBlockers(dt);
+    this.resolveCollisions(); // §1A — prevent piling in pass mode
     this.doRoutes(dt);
     this.doAnimations(dt);
     this.ball.x = QB.x;
@@ -9463,7 +9465,9 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
               const tgtX = Math.min(deepX, deepThreat.x - 40);
               this.moveToward(p, tgtX, deepThreat.y, spd * 0.60, dt);
             } else {
-              this.moveToward(p, deepX, p.y, spd * 0.5, dt);
+              // §5C Cover-3 deep zone patrol — lateral sweep to look alive
+              const c3PatrolY = p.y + Math.sin(this.state.phaseTimer * 1.6 + p.id * 2.7) * 18;
+              this.moveToward(p, deepX, c3PatrolY, spd * 0.50, dt);
             }
           }
         }
@@ -9539,11 +9543,12 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
             const ip = this.intercept(p, carrier, spd * 0.72, ds.pursuit * 0.28);
             this.moveToward(p, ip.x, ip.y, spd * 0.72, dt);
           } else {
-            // Flat zone anchor — shallow outside edge, ready to jump quick passes
+            // §5C Flat zone patrol — CB actively sweeps their flat (never static)
             const losX = PF_X0 + this.state.snapFieldPosition * YARD;
-            const flatX = losX + 55;
+            const patrolSwing = Math.sin(this.state.phaseTimer * 2.1 + p.id * 2.4) * 22;
+            const flatX = losX + 55 + patrolSwing;
             const flatY = p.y < FH / 2 ? FH * 0.14 : FH * 0.86;
-            this.moveToward(p, flatX, flatY, spd * 0.56, dt);
+            this.moveToward(p, flatX, flatY, spd * 0.62, dt);
           }
         } else if (p.role === "S") {
           // Two-deep halves: split field vertically
@@ -9571,7 +9576,9 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
             if (deepThreat) {
               this.moveToward(p, deepThreat.x - 50, halfY, spd * 0.62, dt);
             } else {
-              this.moveToward(p, losX + 210, halfY, spd * 0.44, dt);
+              // §5C Safety patrol — drift in deep half, never stand still
+              const safePatrolX = losX + 190 + Math.sin(this.state.phaseTimer * 1.3 + p.id * 1.8) * 24;
+              this.moveToward(p, safePatrolX, halfY, spd * 0.50, dt);
             }
           }
         }
@@ -9941,9 +9948,9 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
       const receivers = this.players.filter(p => p.isOffense && (p.role === 'WR' || p.role === 'TE'));
       if (receivers.length === 0) return;
 
-      // Target the highest-rated awareness receiver
+      // Target the highest-OVR receiver — the true #1 threat (§ double-coverage)
       const primaryWR = receivers.reduce((max, p) => 
-        (p.ratings?.awr ?? 70) > (max.ratings?.awr ?? 70) ? p : max, receivers[0]
+        (p.ratings?.ovr ?? p.ratings?.awr ?? 70) > (max.ratings?.ovr ?? max.ratings?.awr ?? 70) ? p : max, receivers[0]
       );
 
       // Assign the deep safety to bracket/double-team this receiver
@@ -17479,6 +17486,9 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
 
     // ── HARD SITUATIONAL OVERRIDES (highest priority) ───────────────────────
     if (twoMinuteDrill)                   return chooseUnique(passes);          // must score fast
+    // Force pass after 1 failed run on 3rd/4th down, or 2 failed runs any down
+    const onObviousPassDown = s.down >= 3 || s.distance >= 7;
+    if (this._cpuRunFailStreak >= 1 && onObviousPassDown) { this._cpuRunFailStreak = 0; return chooseUnique(passes); }
     if (this._cpuRunFailStreak >= 2)  { this._cpuRunFailStreak = 0; return chooseUnique(passes); }
     if (this._cpuPassFailStreak >= 2) { this._cpuPassFailStreak = 0; return chooseUnique(runs); }   // pass game stalling → run
     if (goalLine && shortYardage)       return chooseUnique(runs);            // power it in
@@ -18060,13 +18070,22 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
     ctx.fillRect(0, 0, CW, CH);
 
     // Common: red broadcast bug + "PRIMETIME" tag
+    const _broadcastTod = s.settings?.timeOfDay ?? 'Day';
+    const _isNightGame = _broadcastTod === 'Night';
+    const _isAfternoon = _broadcastTod === 'Afternoon';
+    const _networkLabel = _isNightGame ? "● PRIMETIME BROADCAST"
+      : _isAfternoon ? "● SUNDAY AFTERNOON SHOWCASE"
+      : "● NETWORK BROADCAST";
+    const _bugColor = _isNightGame ? "rgba(204,34,0,0.95)"
+      : _isAfternoon ? "rgba(200,130,0,0.95)"
+      : "rgba(0,80,180,0.95)";
     const drawNetworkBug = () => {
-      ctx.fillStyle = "rgba(204,34,0,0.95)";
+      ctx.fillStyle = _bugColor;
       ctx.fillRect(20, 20, 6, 28);
       ctx.fillStyle = "#fff";
       ctx.font = 'bold 11px "Courier New",monospace';
       ctx.textAlign = "left";
-      ctx.fillText("● PRIMETIME BROADCAST", 34, 38);
+      ctx.fillText(_networkLabel, 34, 38);
     };
 
     if (s.broadcastScene === 0) {
@@ -18187,7 +18206,7 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
       ctx.fillText(this.getStadiumName(s.homeTeam).toUpperCase(), CW / 2, CH - 90);
       ctx.fillStyle = "#fff";
       ctx.font = 'bold 16px "Courier New",monospace';
-      ctx.fillText(`${s.homeTeam.city.toUpperCase()}  •  PRIMETIME`, CW / 2, CH - 64);
+      ctx.fillText(`${s.homeTeam.city.toUpperCase()}  •  ${_isNightGame ? 'PRIMETIME' : _isAfternoon ? 'SUNDAY SHOWCASE' : 'GAME DAY'}`, CW / 2, CH - 64);
       ctx.globalAlpha = 1;
       drawNetworkBug();
     } else if (s.broadcastScene === 1) {
@@ -18223,10 +18242,10 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
       ctx.fillStyle = "#fff";
       ctx.font = 'bold 18px "Courier New",monospace';
       ctx.textAlign = "center";
-      ctx.fillText("● PRIMETIME BROADCAST · WEEK 1", CW / 2, CH / 2 - 70);
+      ctx.fillText(`${_networkLabel} · WEEK ${s.franchise?.week ?? 1}`, CW / 2, CH / 2 - 70);
       ctx.fillStyle = "#FFE500";
       ctx.font = 'bold 44px "Courier New",monospace';
-      ctx.fillText("TONIGHT'S PRIMETIME", CW / 2, CH / 2 - 12);
+      ctx.fillText(_isNightGame ? "TONIGHT'S PRIMETIME" : _isAfternoon ? "SUNDAY AFTERNOON" : "GAME DAY", CW / 2, CH / 2 - 12);
       ctx.fillText("MATCHUP", CW / 2, CH / 2 + 38);
       ctx.fillStyle = "#fff";
       ctx.font = 'bold 18px "Courier New",monospace';
@@ -18428,7 +18447,7 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
       ctx.fillStyle = "#fff";
       ctx.font = 'bold 14px "Courier New",monospace';
       ctx.textAlign = "left";
-      ctx.fillText("● PRIMETIME BROADCAST", sbX + 12, sbY + 21);
+      ctx.fillText(_networkLabel, sbX + 12, sbY + 21);
       ctx.textAlign = "right";
       ctx.fillText("PRE-GAME", sbX + sbW - 12, sbY + 21);
       // Two team color blocks
@@ -23597,9 +23616,10 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
           if (isInjured) {
             ctx.fillStyle = '#88ccff'; ctx.font = '11px Arial';
             ctx.fillText('❄', x + 158, y + 15);
-          } else if (fatigue < 20 && fatigue >= 0) {
-            ctx.fillStyle = '#ff8844'; ctx.font = '11px Arial';
-            ctx.fillText('🔥', x + 157, y + 15);
+          } else if (fatigue === 0 && p.ovr >= 90) {
+            // 🔥 only for elite well-rested superstars (OVR 90+, fully fresh)
+            ctx.fillStyle = '#ffd700'; ctx.font = '10px Arial';
+            ctx.fillText('⭐', x + 157, y + 15);
           }
           ctx.textAlign = 'left';
 
@@ -26498,8 +26518,8 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
 
     // ── Tab bar
     const TAB_Y = ID_Y + ID_H + 34, TAB_H = 28;
-    const TABS = ['📊  PROFILE', '📅  HISTORY', '📋  CONTRACT', '✏️  LOOK'];
-    const tabW = Math.floor((CW - PAD * 2 - 6) / 4);
+    const TABS = ['📊  PROFILE', '📅  HISTORY', '📋  GAME LOG', '💰  CONTRACT', '✏️  LOOK'];
+    const tabW = Math.floor((CW - PAD * 2 - 8) / 5);
     TABS.forEach((label, i) => {
       const tx = PAD + i * (tabW + 2);
       const isActive = this._profileTab === i;
@@ -26573,6 +26593,7 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
         ["RTE", rtePos.includes(p.pos) ? dbPlayer?.rte : undefined],
         ["CAT", dbPlayer?.cat], ["PSR", dbPlayer?.psr],
         ["COV", dbPlayer?.cov], ["TAK", dbPlayer?.tak],
+        ["BLK", dbPlayer?.blk], ["BSV", dbPlayer?.bsv],
       ] as [string, number | undefined][]).filter(([, v]) => v !== undefined) as [string, number][];
 
       const rw = 84, rh = 46, RY0 = RATE_Y + 14;
@@ -26774,7 +26795,66 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
         });
       }
 
-    // ════════════════════════════ TAB 2: CONTRACT & AWARDS ═════════════════
+    // ════════════════════════════════ TAB 2: GAME LOG ═════════════════════
+    } else if (this._profileTab === 2) {
+      const gameLogs2: PlayerGameLog[] = fr?.playerGameLogs?.[playerKey] ?? [];
+      type ColDef2 = { key: keyof SeasonStat; label: string };
+      let colDefs2: ColDef2[];
+      if (p.pos === 'QB') {
+        colDefs2 = [{ key:'passYds', label:'PASS YDS' }, { key:'passTD', label:'TD' },
+                    { key:'passInt', label:'INT' },      { key:'rushYds', label:'RUSH' }];
+      } else if (p.pos === 'RB') {
+        colDefs2 = [{ key:'rushYds', label:'RUSH YDS' }, { key:'rushTD', label:'TD' },
+                    { key:'rec',    label:'REC' },       { key:'recYds', label:'REC YDS' }];
+      } else if (p.pos === 'WR' || p.pos === 'TE') {
+        colDefs2 = [{ key:'rec', label:'REC' }, { key:'recYds', label:'YDS' },
+                    { key:'recTD', label:'TD' }, { key:'rushYds', label:'RUSH' }];
+      } else {
+        colDefs2 = [{ key:'tackles', label:'TCKL' }, { key:'sacks', label:'SACKS' },
+                    { key:'ints',   label:'INT'  }, { key:'pbu',   label:'PBU' }];
+      }
+      const ROW_H2 = 24;
+      const COL_WK2 = 38, COL_OPP2 = 50, COL_W2 = 28, COL_SCORE2 = 72;
+      const glStatW2 = Math.floor((CW - PAD * 2 - COL_WK2 - COL_OPP2 - COL_W2 - COL_SCORE2 - (colDefs2.length - 1) * 4) / colDefs2.length);
+      const GL2_Y = CONT_Y + 4;
+      // Header
+      ctx.fillStyle = "rgba(255,255,255,0.09)"; ctx.fillRect(PAD, GL2_Y, CW - PAD * 2, ROW_H2 - 2);
+      ctx.fillStyle = secondary; ctx.font = "bold 9px Arial"; ctx.textAlign = "center";
+      ctx.fillText("WK", PAD + COL_WK2 / 2, GL2_Y + 15);
+      ctx.fillText("OPP", PAD + COL_WK2 + COL_OPP2 / 2, GL2_Y + 15);
+      ctx.fillText("W/L", PAD + COL_WK2 + COL_OPP2 + COL_W2 / 2, GL2_Y + 15);
+      ctx.fillText("SCORE", PAD + COL_WK2 + COL_OPP2 + COL_W2 + COL_SCORE2 / 2, GL2_Y + 15);
+      colDefs2.forEach((cd2, i2) => {
+        ctx.fillText(cd2.label, PAD + COL_WK2 + COL_OPP2 + COL_W2 + COL_SCORE2 + i2 * (glStatW2 + 4) + glStatW2 / 2, GL2_Y + 15);
+      });
+      if (gameLogs2.length === 0) {
+        ctx.fillStyle = "rgba(255,255,255,0.25)"; ctx.font = "11px italic Arial"; ctx.textAlign = "center";
+        ctx.fillText("No game logs yet — play or sim games to populate.", CW / 2, GL2_Y + 80);
+      } else {
+        gameLogs2.slice(0, 15).forEach((gl2, gi2) => {
+          const gly2 = GL2_Y + ROW_H2 + gi2 * ROW_H2;
+          if (gly2 + ROW_H2 > CH - 6) return;
+          ctx.fillStyle = gi2 % 2 === 0 ? "rgba(255,255,255,0.04)" : "rgba(0,0,0,0.18)";
+          ctx.fillRect(PAD, gly2, CW - PAD * 2, ROW_H2 - 1);
+          const wlColor2 = gl2.won ? "#40e060" : "#ff6655";
+          ctx.fillStyle = "rgba(255,255,255,0.55)"; ctx.font = "10px Arial"; ctx.textAlign = "center";
+          ctx.fillText(String(gl2.week), PAD + COL_WK2 / 2, gly2 + 15);
+          ctx.fillStyle = "rgba(255,255,255,0.80)"; ctx.font = "bold 10px Arial";
+          ctx.fillText(gl2.oppAbbr, PAD + COL_WK2 + COL_OPP2 / 2, gly2 + 15);
+          ctx.fillStyle = wlColor2; ctx.font = "bold 10px Arial";
+          ctx.fillText(gl2.won ? "W" : "L", PAD + COL_WK2 + COL_OPP2 + COL_W2 / 2, gly2 + 15);
+          ctx.fillStyle = "rgba(255,255,255,0.6)"; ctx.font = "10px Arial";
+          ctx.fillText(`${gl2.teamScore}-${gl2.oppScore}`, PAD + COL_WK2 + COL_OPP2 + COL_W2 + COL_SCORE2 / 2, gly2 + 15);
+          colDefs2.forEach((cd2, i2) => {
+            const val2 = (gl2.stat as unknown as Record<string, number>)[cd2.key as string] ?? 0;
+            ctx.fillStyle = val2 > 0 ? "#fff" : "rgba(255,255,255,0.3)";
+            ctx.font = "10px Arial";
+            ctx.fillText(String(val2), PAD + COL_WK2 + COL_OPP2 + COL_W2 + COL_SCORE2 + i2 * (glStatW2 + 4) + glStatW2 / 2, gly2 + 15);
+          });
+        });
+      }
+
+    // ════════════════════════════ TAB 3: CONTRACT & AWARDS ═════════════════
     //
     // ── DEVELOPER GUIDE ────────────────────────────────────────────────────
     // CONTRACT data source:
@@ -26792,7 +26872,7 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
     //   To add awards for any player: set `awards: [ … ]` on their roster entry.
     //   Schema: { icon: string; label: string; desc: string; year?: number }
     // ──────────────────────────────────────────────────────────────────────
-    } else if (this._profileTab === 2) {
+    } else if (this._profileTab === 3) {
       // ── Contract ──────────────────────────────────────────────────────────
       const realContract: PlayerContract | undefined = dbPlayer?.contract;
       const CTY = CONT_Y + 16;
@@ -26969,8 +27049,8 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
         });
       }
 
-    // ════════════════════════════════ TAB 3: LOOK (Appearance Editor) ════════
-    } else if (this._profileTab === 3) {
+    // ════════════════════════════════ TAB 4: LOOK (Appearance Editor) ════════
+    } else if (this._profileTab === 4) {
       const appKey = `${p.abbr}|${p.num}|${p.pos}`;
       const override = this._appearanceOverrides.get(appKey) ?? {};
       // Resolve effective appearance (override > DB > hash default)
@@ -27082,16 +27162,16 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
     const ID_Y = 72 + 6, ID_H = 52;
     const TAB_Y = ID_Y + ID_H + 34, TAB_H = 28;  // +34 to account for info2 bar
     if (my >= TAB_Y && my < TAB_Y + TAB_H) {
-      const tabW = Math.floor((CW - PAD * 2 - 6) / 4);
+      const tabW = Math.floor((CW - PAD * 2 - 8) / 5);
       const tabIdx = Math.floor((mx - PAD) / (tabW + 2));
-      if (tabIdx >= 0 && tabIdx <= 3) {
+      if (tabIdx >= 0 && tabIdx <= 4) {
         this._profileTab = tabIdx;
       }
       return;
     }
 
-    // ── LOOK tab (tab 3) appearance editing clicks ──
-    if (this._profileTab === 3) {
+    // ── LOOK tab (tab 4) appearance editing clicks ──
+    if (this._profileTab === 4) {
       const appKey = `${p.abbr}|${p.num}|${p.pos}`;
       const override = { ...(this._appearanceOverrides.get(appKey) ?? {}) };
       let nameHash3 = 0;
