@@ -561,6 +561,8 @@ interface ColoredPlayer extends Player {
   tc: string;
   ac: string;
   txc: string;
+  zoneAssignment?: string;    // Tracks the defender's zone play designation
+  targetOverride?: string;    // Holds the receiver ID for double-coverage shadowing
 }
 
 // ─── JERSEY COLOR SYSTEM ─────────────────────────────
@@ -2192,6 +2194,7 @@ export class GameEngine {
       phase: "landing",
       down: 1,
       distance: 10,
+      yardsToGain: 10,
       fieldPosition: 20,
       snapFieldPosition: 20,
       homeScore: 0,
@@ -9906,21 +9909,59 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
     this._zoneBreakTimer.clear();
     const ds = DIFF[this.state.difficulty];
     const defFormation = this.state.selectedDefPlay?.id ?? 'man_coverage';
-    // Only zone defenders get a break delay; blitzing schemes react instantly.
-    const isZoneScheme = defFormation === 'cover_2' || defFormation === 'cover_3'
-      || defFormation === 'zone_blitz' || defFormation === 'quarter';
+
+    const isZoneScheme = defFormation === 'cover_2' || defFormation === 'cover_3' || defFormation === 'zone_blitz' || defFormation === 'quarter';
     if (!isZoneScheme) return;
+
     for (const p of this.players) {
       if (p.isOffense || p.isTackled || p.isUserControlled) continue;
       if (p.role !== 'CB' && p.role !== 'S' && p.role !== 'LB') continue;
+
       const awr = (p.ratings?.awr ?? 70) / 100;
-      // Base delay inversely proportional to awareness; difficulty react compresses it
       const baseDelay = ds.zoneLag;
       const personalDelay = baseDelay * (1 - awr * 0.60) * (1 - ds.react * 0.40);
       this._zoneBreakTimer.set(p.id, Math.max(0, personalDelay));
     }
+
+    // 🔥 FIX: Call the double coverage logic exactly once when the ball is thrown
+    this._applySafetyDoubleCoverage();
   }
 
+  private _applySafetyDoubleCoverage(): void {
+    const s = this.state;
+    const defFormation = s.selectedDefPlay?.id ?? 'man_coverage';
+
+    // Check for obvious passing downs (e.g., 3rd/4th and Long) or 2-Minute Drill
+    // 🔥 Change s.yardsToGain to s.distance to match your existing state structure
+    const isPassingDown = (s.down === 3 || s.down === 4) && s.distance >= 10;
+    const isTwoMinuteDrill = s.quarter === 4 && s.timeRemaining <= 90;
+
+    if (defFormation === 'cover_2' && (isPassingDown || isTwoMinuteDrill)) {
+      // Find eligible downfield receivers
+      const receivers = this.players.filter(p => p.isOffense && (p.role === 'WR' || p.role === 'TE'));
+      if (receivers.length === 0) return;
+
+      // Target the highest-rated awareness receiver
+      const primaryWR = receivers.reduce((max, p) => 
+        (p.ratings?.awr ?? 70) > (max.ratings?.awr ?? 70) ? p : max, receivers[0]
+      );
+
+      // Assign the deep safety to bracket/double-team this receiver
+      const deepSafety = this.players.find(p => !p.isOffense && p.role === 'S' && p.zoneAssignment);
+
+      if (deepSafety && primaryWR) {
+        // Override safety behavior to shadow the primary wide receiver downfield
+        // Cast the ID to a string to satisfy a string-based targetOverride property:
+        deepSafety.targetOverride = String(primaryWR.id);
+        // Safely trigger banner notification text
+        s.catchWindowText = "DOUBLE COVERAGE ACTIVE!";
+        s.catchWindowTimer = 1.0; 
+      }
+    }
+  }
+
+
+  
   /**
    * Home-field advantage speed modifier.
    * In doAI() all iterated players are on the defensive side.

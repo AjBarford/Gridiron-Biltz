@@ -602,6 +602,7 @@ export interface ActivePassState {
 
 export interface GameState {
   phase: GamePhase;
+  yardsToGain: number; 
   down: number; distance: number; fieldPosition: number; snapFieldPosition: number;
   homeScore: number; awayScore: number;
   quarter: number; timeRemaining: number;
