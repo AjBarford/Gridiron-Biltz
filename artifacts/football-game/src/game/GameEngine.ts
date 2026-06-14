@@ -9052,15 +9052,14 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
             if (p.x > maxForward) { p.x = maxForward; p.vx = Math.min(0, p.vx); }
           } else if (!p.isOffense && (p.role === 'DL' || p.role === 'LB') &&
                      !carrierNearOrPastLOS) {
-            // DL/LB: spring force pushes them back if they penetrate too deep into backfield.
-            // This avoids the abrupt "invisible wall" snap of a hard position clamp while
-            // still preventing defenders from free-roaming the backfield.
-            const backfieldLimit = losX - 48;
+            // DL/LB: gentle spring pushes them back if too deep in the backfield.
+            // Force kept low (×3) so there's no sudden "snap" teleport on lag frames.
+            const backfieldLimit = losX - 52;
             if (p.x < backfieldLimit) {
               const over = backfieldLimit - p.x;
-              p.vx += over * 14; // spring force toward scrimmage
-              // Hard stop at 70px to prevent extreme tunneling on high-lag frames
-              if (p.x < losX - 70) { p.x = losX - 70; p.vx = Math.max(0, p.vx); }
+              p.vx += over * 3; // gentle spring force — no teleporting
+              // Soft clamp at 90px rather than 70px — gives more room before capping
+              if (p.x < losX - 90) { p.x = losX - 90; }
             }
           }
         }
@@ -9082,16 +9081,14 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
   // ─── BALL-CARRIER MOVES (J/L juke, Space hurdle, E stiff-arm) ──
   // Called from the live phase only when the user controls the carrier.
   private doCarrierMoves(carrier: ColoredPlayer, _dt: number) {
-    // Juke L/R — instant 15px lateral burst with a 400ms cooldown
+    // Juke L/R — velocity burst only (no instant position jump to avoid teleporting)
     if (carrier.jukeCooldown <= 0) {
       if (this.keysJP.has("j") || this.keysJP.has("J")) {
-        carrier.y -= 15;
-        carrier.vy -= 80;
+        carrier.vy -= 120;
         carrier.jukeCooldown = 0.4;
         this.spawnParts(carrier.x, carrier.y, 4, "#ffffff", "turf");
       } else if (this.keysJP.has("l") || this.keysJP.has("L")) {
-        carrier.y += 15;
-        carrier.vy += 80;
+        carrier.vy += 120;
         carrier.jukeCooldown = 0.4;
         this.spawnParts(carrier.x, carrier.y, 4, "#ffffff", "turf");
       }
@@ -9157,56 +9154,39 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
     this.ball.shadow = this.ball.z;
   }
 
-  // ─── REFINED PHYSICS & TACKLING (Fixed for ColoredPlayer) ─────────────────────────────
+  // ─── PLAYER SEPARATION (soft body overlap prevention) ───────────────────────
+  // Only resolves positional overlaps — NO velocity impulses.
+  // Velocity impulses caused "bumper car" / pinball behavior where players
+  // launched each other at high speed on contact. All tackle physics are handled
+  // exclusively by checkTackle() and attemptRealisticTackle().
   resolveCollisions() {
-    // RESTITUTION from spec §1A — was 0.72, lowered to 0.4 to reduce pinball bouncing.
-    const RESTITUTION = 0.4;
     for (let i = 0; i < this.players.length; i++) {
       for (let j = i + 1; j < this.players.length; j++) {
         const a = this.players[i];
         const b = this.players[j];
+        if (a.isTackled && b.isTackled) continue;
         const dx = b.x - a.x;
         const dy = b.y - a.y;
         const dist = Math.hypot(dx, dy);
+        if (dist < 0.1) continue;
 
-        // §1B — per-player collision radius from actual weight (heavier = bigger body).
-        // WR ~175lb → radius ≈ 14.5 px  |  350lb DT → radius ≈ 20.6 px.
-        const massA = (a.weight ?? 220) / 18;
-        const massB = (b.weight ?? 220) / 18;
-        const radA = clamp(12 + massA * 0.9, 13, 21);
-        const radB = clamp(12 + massB * 0.9, 13, 21);
+        // Soft body radius — WR ~175lb ≈ 13px, 350lb DT ≈ 19px
+        const radA = clamp(10 + (a.weight ?? 220) / 30, 11, 19);
+        const radB = clamp(10 + (b.weight ?? 220) / 30, 11, 19);
         const minDist = radA + radB;
 
-        if (dist < minDist && dist > 0.1) {
+        if (dist < minDist) {
           const overlap = (minDist - dist) / 2;
           const nx = dx / dist;
           const ny = dy / dist;
-
-          // §1A — separation push, 1.1× to ensure gap opens fully each frame
-          a.x -= nx * overlap * 1.1;
-          a.y -= ny * overlap * 1.1;
-          b.x += nx * overlap * 1.1;
-          b.y += ny * overlap * 1.1;
-
-          const relVx = b.vx - a.vx;
-          const relVy = b.vy - a.vy;
-          const dot = relVx * nx + relVy * ny;
-          if (dot > 0) continue;
-
-          // §1A mass-ratio impulse with RESTITUTION coefficient
-          const totalMass = massA + massB || 1;
-          const impulse = dot * RESTITUTION * totalMass / (massA * massB || 1);
-          a.vx += impulse * nx * (massB / massA) * 0.6;
-          a.vy += impulse * ny * (massB / massA) * 0.6;
-          b.vx -= impulse * nx * (massA / massB) * 0.6;
-          b.vy -= impulse * ny * (massA / massB) * 0.6;
-
-          // Cross-team contact → attempt tackle
-          if ((a.isOffense !== b.isOffense) && Math.abs(dot) > 3.5) {
-            const defender = !a.isOffense ? a : b;
-            const carrier  = defender === a ? b : a;
-            if (carrier.isCarrier) this.attemptRealisticTackle(defender, carrier);
-          }
+          // Gentle positional nudge — 0.4× keeps players from overlapping
+          // without launching them (no velocity change here)
+          const pushA = a.isTackled ? 0 : 0.4;
+          const pushB = b.isTackled ? 0 : 0.4;
+          a.x -= nx * overlap * pushA;
+          a.y -= ny * overlap * pushA;
+          b.x += nx * overlap * pushB;
+          b.y += ny * overlap * pushB;
         }
       }
     }
@@ -17482,63 +17462,98 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
     const goalLine = s.fieldPosition >= 85;
     const midField  = s.fieldPosition >= 40 && s.fieldPosition < 85;
 
+    const passes = PLAYS.filter(p => !p.isRun);
+    const runs   = PLAYS.filter(p => p.isRun);
+
+    // chooseUnique: picks from pool, avoids the last 3 plays, shuffles for variety
     const chooseUnique = (pool: typeof PLAYS) => {
       let fresh = pool.filter(p => !this._cpuRecentPlays.includes(p.id));
       if (fresh.length < 2) fresh = pool.filter(p => p.id !== this._cpuRecentPlays.at(-1));
       if (fresh.length < 1) fresh = pool;
-      if (Math.random() < 0.40) fresh = fresh.sort(() => Math.random() - 0.5);
-      const pick = fresh[Math.floor(Math.random() * fresh.length)] ?? pool[0]!;
+      // Always shuffle — makes every situation feel different
+      fresh = fresh.slice().sort(() => Math.random() - 0.5);
+      const pick = fresh[0] ?? pool[0]!;
       this._cpuRecentPlays.push(pick.id);
       if (this._cpuRecentPlays.length > 4) this._cpuRecentPlays.shift();
       return pick;
     };
 
-    const passes = PLAYS.filter(p => !p.isRun);
-    const runs = PLAYS.filter(p => p.isRun);
-
-    // ── HARD SITUATIONAL OVERRIDES (highest priority) ───────────────────────
-    if (twoMinuteDrill)                   return chooseUnique(passes);          // must score fast
-    // Force pass after 1 failed run on 3rd/4th down, or 2 failed runs any down
-    const onObviousPassDown = s.down >= 3 || s.distance >= 7;
-    if (this._cpuRunFailStreak >= 1 && onObviousPassDown) { this._cpuRunFailStreak = 0; return chooseUnique(passes); }
-    if (this._cpuRunFailStreak >= 2)  { this._cpuRunFailStreak = 0; return chooseUnique(passes); }
-    if (this._cpuPassFailStreak >= 2) { this._cpuPassFailStreak = 0; return chooseUnique(runs); }   // pass game stalling → run
-    if (goalLine && shortYardage)       return chooseUnique(runs);            // power it in
-    if (desperate && s.down >= 3)       return chooseUnique(passes);          // need yards
-    if (protectingLead && s.down <= 2)  return chooseUnique(runs);            // kill clock
-
-    // ── CHESS COUNTER: scheme balance adapts when user's defense keeps stopping ──
-    // _cpuSchemeBalance < -1 means runs are failing → switch to pass-heavy
-    // _cpuSchemeBalance >  1 means passes are failing → switch to run-heavy
-    if (this._cpuSchemeBalance <= -2) return chooseUnique(passes);  // defense cheating against run
-    if (this._cpuSchemeBalance >= 2)  return chooseUnique(runs);    // defense cheating against pass
-
-    // ── STRONG DOWN-AND-DISTANCE (deep situational logic) ───────────────────
-    if (s.down === 3 || s.down === 4) {
-      if (s.distance >= 10) return chooseUnique(passes);  // 3rd/4th & long → vertical concepts
-      if (s.distance >= 5 && s.distance <= 9) {
-        // 3rd & medium — check-downs, screens, quick slants preferred
-        // Small random element keeps it unpredictable (disguise)
-        const ds2 = DIFF[this.state.difficulty];
-        const _rnd = Math.random();
-        if (_rnd < 0.15 + ds2.disguise * 0.10) return chooseUnique(runs); // occasional draw
-        return chooseUnique(passes);
-      }
-      if (s.distance <= 2)  return chooseUnique(runs);    // 3rd/4th & 1-2 → power sneak
-      if (s.distance <= 4)  {
-        // 3rd & 3-4 — balanced; stack the box tendency on 4th down
-        if (s.down === 4) return chooseUnique(runs);  // 4th & short → QB sneak or power
-        return Math.random() < 0.55 ? chooseUnique(runs) : chooseUnique(passes);
-      }
+    // ── WILDCARD: 18% of plays the CPU ignores all situational logic ─────────
+    // This is what makes good AI feel human — it doesn't always do the "right"
+    // thing. A run-heavy team will occasionally air it out on 1st & 10; a
+    // passing team will ground-and-pound when you least expect it.
+    if (Math.random() < 0.18) {
+      const offTeam2 = s.possession === "home" ? s.homeTeam : s.awayTeam;
+      const ocStyle2: import('./roster2026').OffensiveStyle =
+        ROSTER_DB_2026[offTeam2.abbr]?.coaching?.off ?? "Balanced";
+      // Wildcard still follows scheme bias so it feels intentional, not random noise
+      const wcPool = (ocStyle2 === "Run Heavy")
+        ? (Math.random() < 0.3 ? passes : runs)
+        : (ocStyle2 === "Air Raid" ? (Math.random() < 0.3 ? runs : passes) : (Math.random() < 0.5 ? runs : passes));
+      return chooseUnique(wcPool);
     }
-    if (s.down === 2 && s.distance >= 8) return chooseUnique(passes);  // 2nd & long → avoid 3rd & long
-    if (s.down === 1 && s.distance <= 3) return chooseUnique(runs);    // short-yardage 1st down → run
-    if (s.down === 3 && !protectingLead && s.fieldPosition >= 80) {
-      // Red zone 3rd down — favour quick passes to avoid sacks
+
+    // ── HARD SITUATIONAL OVERRIDES (clock/score-driven — highest priority) ──
+    if (twoMinuteDrill) return chooseUnique(passes);
+    if (goalLine && shortYardage && s.down >= 3) return chooseUnique(runs);
+    if (desperate && s.down >= 3) return chooseUnique(passes);
+    // Protecting a lead: run to bleed clock, but not robotically — 20% chance to
+    // keep them honest with a play-action shot
+    if (protectingLead && s.down <= 2) {
+      return chooseUnique(Math.random() < 0.22 ? passes : runs);
+    }
+
+    // ── ADAPTIVE COUNTER (only kicks in after sustained failure, not 1 bad play) ──
+    // Require 2+ failed runs before forcing a pass — 1 is too hair-trigger and
+    // makes the AI predictably pass on every 2nd-and-short after a stuff.
+    if (this._cpuRunFailStreak >= 2) {
+      this._cpuRunFailStreak = 0;
+      // 70% switch to pass, 30% stubbornly run a different play (stubborn coach)
+      return chooseUnique(Math.random() < 0.70 ? passes : runs);
+    }
+    if (this._cpuPassFailStreak >= 3) {
+      this._cpuPassFailStreak = 0;
+      return chooseUnique(Math.random() < 0.70 ? runs : passes);
+    }
+
+    // ── SCHEME BALANCE (sustained scheme failure → adjust, not 1-play react) ──
+    if (this._cpuSchemeBalance <= -2) return chooseUnique(passes);
+    if (this._cpuSchemeBalance >= 2)  return chooseUnique(runs);
+
+    // ── DOWN & DISTANCE (with deliberate noise to stay unpredictable) ────────
+    const ds2 = DIFF[s.difficulty];
+    const noise = Math.random(); // shared noise roll for this decision tree
+
+    if (s.down === 4) {
+      if (s.distance <= 2) return chooseUnique(runs);
+      if (s.distance <= 5) return chooseUnique(noise < 0.35 ? runs : passes);
       return chooseUnique(passes);
     }
+    if (s.down === 3) {
+      if (s.distance >= 10) return chooseUnique(noise < 0.12 ? runs : passes); // draw sneak 12%
+      if (s.distance >= 6)  return chooseUnique(noise < 0.20 + ds2.disguise * 0.12 ? runs : passes);
+      if (s.distance <= 2)  return chooseUnique(noise < 0.72 ? runs : passes);  // mostly run
+      // 3rd & 3-5: genuinely balanced
+      return chooseUnique(noise < 0.48 ? runs : passes);
+    }
+    if (s.down === 2) {
+      if (s.distance >= 9)  return chooseUnique(noise < 0.28 ? runs : passes); // throw mostly
+      if (s.distance <= 3)  return chooseUnique(noise < 0.60 ? runs : passes);  // lean run
+      // 2nd & medium: most unpredictable down in football
+      return chooseUnique(noise < 0.50 ? runs : passes);
+    }
+    // 1st down: most naturally balanced — scheme determines lean
+    if (s.down === 1) {
+      if (s.distance <= 3) return chooseUnique(noise < 0.65 ? runs : passes);
+      // Standard 1st & 10 — falls through to scheme logic below
+    }
 
-    // ── COACH PHILOSOPHY (shapes base pool) ─────────────────────────────────
+    // Red zone 3rd down — quick passes preferred to avoid sacks
+    if (s.down === 3 && !protectingLead && s.fieldPosition >= 80) {
+      return chooseUnique(noise < 0.15 ? runs : passes);
+    }
+
+    // ── COACH PHILOSOPHY (shapes base pool for 1st & standard downs) ────────
     const offTeam = s.possession === "home" ? s.homeTeam : s.awayTeam;
     let ocStyle: import('./roster2026').OffensiveStyle =
       ROSTER_DB_2026[offTeam.abbr]?.coaching?.off ?? "Balanced";
@@ -17552,33 +17567,24 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
       ocStyle = map[fr.staffProfile.philosophy.off] ?? ocStyle;
     }
 
-    const rand = Math.random();
-    let pool: typeof PLAYS = [];
-
+    // Weight ratios — higher = more likely. A run-heavy team still passes 35%
+    // on 1st & 10 to stay balanced. These are softer than before intentionally.
+    let runWeight: number;
     switch (ocStyle) {
-      case "Air Raid":       pool = [...passes, ...passes, ...passes, ...runs]; break;
-      case "Vertical Attack":
-        // Mid-field: attack vertically; everywhere else: balanced
-        pool = midField ? [...passes, ...passes, ...passes, ...runs] : [...passes, ...passes, ...runs];
-        break;
-      case "Run Heavy":
-        pool = rand < 0.72 ? [...runs, ...runs, ...runs, ...passes] : [...runs, ...passes];
-        break;
-      case "West Coast":     pool = [...passes, ...passes, ...runs, ...runs]; break;
-      case "RPO-focused":    pool = rand < 0.5 ? [...runs, ...passes] : [...passes, ...runs]; break;
-      default:               pool = rand < 0.52 ? runs : passes;
+      case "Air Raid":        runWeight = 0.20 + noise * 0.12; break;
+      case "Vertical Attack": runWeight = midField ? 0.22 : 0.35; break;
+      case "Run Heavy":       runWeight = 0.62 + noise * 0.14; break;
+      case "West Coast":      runWeight = 0.42; break;
+      case "RPO-focused":     runWeight = 0.48 + (noise - 0.5) * 0.18; break;
+      default:                runWeight = 0.48 + (noise - 0.5) * 0.10; break;
     }
 
-    // ── STOP-COUNTER: if user's defense has been shutting down one type, flip ─
-    // Even when the scheme is run-heavy, if runs keep failing, bias toward pass
-    if (this._cpuSchemeBalance < -1 && pool.some(p => p.isRun)) {
-      pool = pool.filter(p => !p.isRun).concat(passes); // blend more passes in
-    }
-    if (this._cpuSchemeBalance > 1 && pool.some(p => !p.isRun)) {
-      pool = pool.filter(p => p.isRun).concat(runs); // blend more runs in
-    }
+    // Sustained scheme failure tilts the weight but never locks it — coach still
+    // has a chance to call what he believes in
+    if (this._cpuSchemeBalance < -1) runWeight = Math.max(runWeight - 0.20, 0.10);
+    if (this._cpuSchemeBalance > 1)  runWeight = Math.min(runWeight + 0.20, 0.90);
 
-    return chooseUnique(pool.length ? pool : PLAYS);
+    return chooseUnique(Math.random() < runWeight ? runs : passes);
   }
   
   // Switch user-controlled defender (Tab key) — picks defender CLOSEST TO BALL
