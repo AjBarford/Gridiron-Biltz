@@ -2762,15 +2762,18 @@ export class GameEngine {
     const WR2 = mk(9, "WR", sx, cy + 90, true, 80);
     const WM = mk(10, "WR", sx, cy - 55, true, 84);
     // ─── Defense: 4-3 base, run-defense alignment ─────────────────
-    // 4 DL spread across the line, 1 yard behind LOS
-    const D1 = mk(11, "DL", sx + 10, cy - 55, false, 92);   // LE — outside LT
-    const D2 = mk(12, "DL", sx + 10, cy - 18, false, 96);   // LT — B-gap left
-    const D3 = mk(13, "DL", sx + 10, cy + 18, false, 99);   // RT — B-gap right
-    const D4 = mk(14, "DL", sx + 10, cy + 55, false, 91);   // RE — outside RT
-    // 3 LBs 5.5 yards deep, showing run keys
-    const MB = mk(15, "LB", sx + 65, cy, false, 54);        // MLB — middle
-    const LL = mk(16, "LB", sx + 65, cy - 32, false, 58);   // WLB — weak side
-    const LR = mk(17, "LB", sx + 65, cy + 32, false, 51);   // SLB — strong side
+    // DL lines up ~3 yards off the ball (32px). Starting at 10px placed them
+    // already inside the 30px engage range — trench forces fired on frame 1
+    // with no "come off the ball" moment. 32px gives a clean acceleration window.
+    const D1 = mk(11, "DL", sx + 32, cy - 55, false, 92);   // LE — outside LT
+    const D2 = mk(12, "DL", sx + 32, cy - 18, false, 96);   // LT — B-gap left
+    const D3 = mk(13, "DL", sx + 32, cy + 18, false, 99);   // RT — B-gap right
+    const D4 = mk(14, "DL", sx + 32, cy + 55, false, 91);   // RE — outside RT
+    // 3 LBs 6 yards deep — stagger SAM (LR) slightly wider so he's not
+    // stacked directly behind RT (same y=cy+32 caused physics pushes on RT).
+    const MB = mk(15, "LB", sx + 70, cy, false, 54);        // MLB — middle
+    const LL = mk(16, "LB", sx + 70, cy - 38, false, 58);   // WLB — weak side
+    const LR = mk(17, "LB", sx + 70, cy + 50, false, 51);   // SLB/SAM — strong side
     // CBs 6 yards off, outside leverage
     const CL = mk(18, "CB", sx + 60, cy - 85, false, 23);
     const CR = mk(19, "CB", sx + 60, cy + 85, false, 27);
@@ -6569,17 +6572,14 @@ private snapBall() {
     return;
   }
 
-  // Realistic Momentum Init Loop: Smooth baseline physics on snap transition
+  // Snap init — zero out all velocities so every player accelerates naturally
+  // from rest. A blanket vx seed pushed CBs/safeties backward on snap (they
+  // face left so got -accel*2) and caused WRs to lurch before their routes.
+  // AI (doAI / doBlockers) drives everyone from this clean zero-velocity state.
   this.players.forEach(p => {
     if (p.currentRoute) p.routeActive = true;
-    
-    // Fall back to position defaults if custom accelRate is undefined
-    const baseAccel = p.accelRate || (p.role === 'WR' ? 0.22 : 0.09);
-    
-    // Seed forward or backward movement velocity depending on side of ball
-    p.vx = p.facingRight ? baseAccel * 2 : -baseAccel * 2;
+    p.vx = 0;
     p.vy = 0;
-    
     // Break defensive trench configurations out of frozen pre-snap states
     if (p.rushState === 'stance') {
       p.rushState = 'mirror';
@@ -6589,10 +6589,15 @@ private snapBall() {
   const userOnOffense = this.state.possession === this.state.controlledTeam;
 
   if (play.isRun) {
+    // Immediate handoff: RB gets the ball on the snap frame.
+    // The old setTimeout(160ms) kept isCarrier=false on BOTH QB and RB for
+    // 160ms of wall-clock time — user had no one to control, defenders had
+    // no carrier to chase, and the ball visual froze at the QB. Janky.
     QB.isCarrier = false;
     QB.isUserControlled = false;
-    RB.isCarrier = false;
+    RB.isCarrier = true;
     RB.routeActive = false;
+    this.ball.carrier = RB;
 
     if (userOnOffense) {
       // Career lock: only hand control to RB when the career player IS the RB,
@@ -6603,7 +6608,6 @@ private snapBall() {
       if (_giveRB) RB.isUserControlled = true;
       // QB/WR/TE/OL career: player stays on field but RB is AI-controlled.
     }
-    this.ball.carrier = QB; // Start with QB for realistic handoff
   } else {
     this.ball.carrier = QB;
     QB.isCarrier = true;
@@ -6618,23 +6622,7 @@ private snapBall() {
   // Clear pre-snap adjustments
   this.state.hotRoutes.clear();
   this.state.preSnapAdjustments.clear();
-
-  // Realistic Run Handoff (works for CPU + user)
-  if (play.isRun) {
-    this.scheduleHandoff(QB, RB, 160);
-  }
 }
-
-  private scheduleHandoff(QB: Player, RB: Player, delayMs: number) {
-    setTimeout(() => {
-      if (this.state.phase === "live" && this.ball.carrier === QB) {
-        QB.isCarrier = false;
-        RB.isCarrier = true;
-        this.ball.carrier = RB;
-        AudioManager.play("handoff_sound"); // optional
-      }
-    }, delayMs);
-  }
   // ─── PHASE: LIVE ─────────────────────────────────────────────────────────
   // Core real-time gameplay loop — called every frame while phase === 'live'.
   //
@@ -10305,7 +10293,11 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
       const approachRange = ol.role === 'RB' ? 90 : 58;
       const approachSpeed = ol.role === 'RB' ? 160 : 90;
 
-      if (dist_ < engageRange && blockEffective) {
+      // Snap engage delay: give players 0.15s to "come off the ball" before
+      // full trench collision forces kick in. Prevents instant wall-of-force
+      // on frame 1 that made the OL feel frozen from the moment of snap.
+      const snapEngaged = blockTime > 0.15;
+      if (dist_ < engageRange && blockEffective && snapEngaged) {
         // ── SMFE TRENCH SYSTEM ─────────────────────────────────────────────
         // Spec formula:
         //   PassRushAdvantage = (Power + Finesse + Speed + Leverage)
