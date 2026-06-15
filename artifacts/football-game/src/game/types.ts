@@ -50,6 +50,8 @@ export interface Player {
   jukeCooldown: number;   // seconds remaining until next juke is allowed
   hurdleTimer: number;    // seconds of tackle-immunity remaining
   stiffArmTimer: number;  // seconds remaining of stiff-arm "stunned" state for defenders hit
+  spinCooldown?: number;  // seconds remaining until next spin move is allowed (Step 3)
+  tackleSlideTimer?: number; // seconds of post-tackle momentum slide remaining (Step 3)
   wrJamTimer?: number;    // seconds WR is slowed by press jam at LOS
   isSpy?: boolean;        // defensive LB assigned to shadow the QB this play
   // ── Power Boost (R key / mobile BOOST) ──────────────────────────

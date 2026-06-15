@@ -266,6 +266,29 @@ export default function MobileControls({ engine, canvasRef, isTouchDevice }: Pro
     engine?.injectSwitchDefender();
   }, [engine]);
 
+  // ── Step 2: NO-HUDDLE button (play_call phase) ────────────────────────────
+  const onNoHuddle = useCallback((e: React.TouchEvent) => {
+    e.preventDefault(); e.stopPropagation();
+    engine?.injectNoHuddle();
+  }, [engine]);
+
+  // ── Step 3: SPIN button (live phase, user is carrier) ────────────────────
+  const [spinActive, setSpinActive] = useState(false);
+  const [spinCooldownLocal, setSpinCooldownLocal] = useState(0);
+  const spinTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const onSpinTap = useCallback((e: React.TouchEvent) => {
+    e.preventDefault(); e.stopPropagation();
+    if (spinCooldownLocal > 0) return;
+    setSpinActive(true);
+    engine?.injectSpin();
+    setSpinCooldownLocal(0.85);
+    if (spinTimerRef.current) clearTimeout(spinTimerRef.current);
+    spinTimerRef.current = setTimeout(() => {
+      setSpinActive(false);
+      setSpinCooldownLocal(0);
+    }, 850);
+  }, [engine, spinCooldownLocal]);
+
   // ── KICK TAP ─────────────────────────────────────────────────────────────
   const onKickTap = useCallback((e: React.TouchEvent) => {
     e.preventDefault(); e.stopPropagation();
@@ -286,6 +309,8 @@ export default function MobileControls({ engine, canvasRef, isTouchDevice }: Pro
   const isPreSnapMode    = phase === 'pre_snap' && userOnOffense;
   const isDefensePreSnap = phase === 'pre_snap' && !userOnOffense;
   const isDefenseLive    = !userOnOffense && (phase === 'live' || phase === 'ball_in_air' || phase === 'tackle_anim');
+  // Step 2: Play-call phase with user on offense — show no-huddle toggle
+  const isPlayCallOffense = phase === 'play_call' && userOnOffense;
 
   // ── Early returns (safe — all hooks are above) ───────────────────────────
   // On touch devices, never go fully invisible — show a small restore button.
@@ -497,35 +522,65 @@ export default function MobileControls({ engine, canvasRef, isTouchDevice }: Pro
               )}
             </div>
           ) : userIsCarrier ? (
-            /* ── 2. JUKE / SPIN — user is running with the ball ─────────── */
-            <div
-              onTouchStart={isTouchDevice ? onJukeTap : undefined}
-              style={{
-                ...btnBase,
-                width: 74, height: 74, position: 'relative',
-                background: jukeActive
-                  ? 'rgba(255,200,0,0.95)'
-                  : jukeCooldownLocal > 0
-                    ? 'rgba(80,70,20,0.60)'
-                    : 'rgba(200,150,0,0.75)',
-                border: `2px solid ${jukeActive ? 'rgba(255,240,80,1)' : jukeCooldownLocal > 0 ? 'rgba(120,100,30,0.70)' : 'rgba(255,210,40,0.90)'}`,
-                boxShadow: jukeActive ? '0 0 24px rgba(255,200,0,0.90)' : '0 2px 12px rgba(0,0,0,0.55)',
-                transform: jukeActive ? 'scale(0.90)' : 'scale(1)',
-                opacity: jukeCooldownLocal > 0 ? 0.55 : 1,
-                flexDirection: 'column', gap: 2,
-              }}
-            >
-              <span style={{ fontSize: 20 }}>{jukeActive ? '💨' : '🔀'}</span>
-              <span style={{ fontSize: 9 }}>
-                {jukeCooldownLocal > 0 ? 'WAIT' : 'JUKE'}
-              </span>
-              {!isTouchDevice && (
-                <div style={{
-                  position: 'absolute', bottom: -18, fontSize: 8,
-                  color: 'rgba(255,255,255,0.45)',
-                  fontFamily: '"Courier New",monospace', whiteSpace: 'nowrap',
-                }}>J / L KEY</div>
-              )}
+            /* ── 2. JUKE + SPIN — user is running with the ball ──────────── */
+            /* Two buttons stacked: JUKE (top) and SPIN (bottom) */
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'center' }}>
+              {/* JUKE */}
+              <div
+                onTouchStart={isTouchDevice ? onJukeTap : undefined}
+                style={{
+                  ...btnBase,
+                  width: 60, height: 60, position: 'relative',
+                  background: jukeActive
+                    ? 'rgba(255,200,0,0.95)'
+                    : jukeCooldownLocal > 0
+                      ? 'rgba(80,70,20,0.60)'
+                      : 'rgba(200,150,0,0.75)',
+                  border: `2px solid ${jukeActive ? 'rgba(255,240,80,1)' : jukeCooldownLocal > 0 ? 'rgba(120,100,30,0.70)' : 'rgba(255,210,40,0.90)'}`,
+                  boxShadow: jukeActive ? '0 0 20px rgba(255,200,0,0.90)' : '0 2px 8px rgba(0,0,0,0.55)',
+                  transform: jukeActive ? 'scale(0.90)' : 'scale(1)',
+                  opacity: jukeCooldownLocal > 0 ? 0.55 : 1,
+                  flexDirection: 'column', gap: 2,
+                }}
+              >
+                <span style={{ fontSize: 16 }}>{jukeActive ? '💨' : '🔀'}</span>
+                <span style={{ fontSize: 8 }}>{jukeCooldownLocal > 0 ? 'WAIT' : 'JUKE'}</span>
+                {!isTouchDevice && (
+                  <div style={{
+                    position: 'absolute', bottom: -16, fontSize: 8,
+                    color: 'rgba(255,255,255,0.45)',
+                    fontFamily: '"Courier New",monospace', whiteSpace: 'nowrap',
+                  }}>J / L</div>
+                )}
+              </div>
+              {/* SPIN — Step 3 */}
+              <div
+                onTouchStart={isTouchDevice ? onSpinTap : undefined}
+                style={{
+                  ...btnBase,
+                  width: 60, height: 60, position: 'relative',
+                  background: spinActive
+                    ? 'rgba(140,100,255,0.95)'
+                    : spinCooldownLocal > 0
+                      ? 'rgba(50,30,80,0.60)'
+                      : 'rgba(100,60,200,0.75)',
+                  border: `2px solid ${spinActive ? 'rgba(200,160,255,1)' : spinCooldownLocal > 0 ? 'rgba(80,50,120,0.70)' : 'rgba(160,100,255,0.90)'}`,
+                  boxShadow: spinActive ? '0 0 20px rgba(150,100,255,0.90)' : '0 2px 8px rgba(0,0,0,0.55)',
+                  transform: spinActive ? 'scale(0.90)' : 'scale(1)',
+                  opacity: spinCooldownLocal > 0 ? 0.55 : 1,
+                  flexDirection: 'column', gap: 2,
+                }}
+              >
+                <span style={{ fontSize: 16 }}>{spinActive ? '🌀' : '↺'}</span>
+                <span style={{ fontSize: 8 }}>{spinCooldownLocal > 0 ? 'WAIT' : 'SPIN'}</span>
+                {!isTouchDevice && (
+                  <div style={{
+                    position: 'absolute', bottom: -16, fontSize: 8,
+                    color: 'rgba(255,255,255,0.45)',
+                    fontFamily: '"Courier New",monospace', whiteSpace: 'nowrap',
+                  }}>X KEY</div>
+                )}
+              </div>
             </div>
           ) : (isDefensePreSnap || isDefenseLive) ? (
             /* ── 3. SWITCH — defense ─────────────────────────────────────── */
@@ -577,6 +632,28 @@ export default function MobileControls({ engine, canvasRef, isTouchDevice }: Pro
               )}
             </div>
           )}
+        </div>
+      )}
+
+      {/* ── Step 2: NO-HUDDLE BUTTON (play_call phase, user on offense) ─── */}
+      {isPlayCallOffense && (
+        <div
+          onTouchStart={isTouchDevice ? onNoHuddle : undefined}
+          style={{
+            position: 'absolute', top: 14, right: 14,
+            height: 36, minWidth: 110, borderRadius: 18,
+            background: 'rgba(255,102,0,0.82)',
+            border: '2px solid rgba(255,160,60,0.90)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            pointerEvents: isTouchDevice ? 'auto' : 'none',
+            touchAction: 'none',
+            fontSize: 11, fontWeight: 'bold', gap: 4, padding: '0 14px',
+            fontFamily: '"Courier New",monospace', color: '#fff',
+            boxShadow: '0 2px 12px rgba(255,100,0,0.45)',
+            userSelect: 'none', WebkitUserSelect: 'none',
+          }}
+        >
+          ⚡ NO-HUDDLE
         </div>
       )}
 

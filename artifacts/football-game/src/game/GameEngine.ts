@@ -691,6 +691,13 @@ export class GameEngine {
   private _noHuddleMode = false;
   /** Whether CPU should spike the ball next play to stop the clock. */
   private _cpuSpikeNext = false;
+  // Step 2: Pre-snap Tell — CPU occasionally shows coverage intent before snap
+  /** Current defensive pre-snap tell ('blitz'|'zone'|'man') or null if none active. */
+  private _cpuPreSnapTell: 'blitz' | 'zone' | 'man' | null = null;
+  private _cpuPreSnapTellTimer = 0;
+  // Step 2: WR In-Motion — user presses M to send a WR in pre-snap motion
+  private _motionWrId: number | null = null;
+  private _motionWrDir = 1; // +1 = toward right, −1 = toward left
   /** s.phaseTimer at which the forced-scramble window expires (re-evaluate then). */
   private _qbScrambleEndAt = 0;
   private prevModalPhase: GamePhase = "match_prep";
@@ -1671,6 +1678,21 @@ export class GameEngine {
     }
 
     return carrier.role === 'RB' || carrier.role === 'WR' || carrier.role === 'TE';
+  }
+
+  /** Step 2: Mobile NO-HUDDLE toggle — same as pressing Q on the play call screen. */
+  public injectNoHuddle() {
+    if (this.state.phase !== 'play_call') return;
+    this._noHuddleMode = !this._noHuddleMode;
+    this.keysJP.add('Q'); // so doPlayCall sees the toggle this frame too
+  }
+
+  /** Step 3: Mobile SPIN button — fires a spin move on the user-controlled ball carrier. */
+  public injectSpin() {
+    if (this.state.phase !== 'live' && this.state.phase !== 'ball_in_air') return;
+    const carrier = this.players.find(p => p.isCarrier && !p.isTackled);
+    if (!carrier || (carrier.spinCooldown ?? 0) > 0) return;
+    this.keysJP.add('x');
   }
 
   /**
@@ -5918,6 +5940,19 @@ private finishPlayoffGame(winner: NFLTeam) {
     const userOnDefense = !userOnOffense;
     void userOnDefense;
 
+    // Step 2: CPU pre-snap tell — roll on first frame, tick timer, clear when expired
+    if (s.phaseTimer < dt * 2 && !this._cpuPreSnapTell) {
+      if (Math.random() < 0.45) {
+        const tells = ['blitz', 'zone', 'man'] as const;
+        this._cpuPreSnapTell = tells[Math.floor(Math.random() * tells.length)]!;
+        this._cpuPreSnapTellTimer = 0.9 + Math.random() * 0.8;
+      }
+    }
+    if (this._cpuPreSnapTellTimer > 0) {
+      this._cpuPreSnapTellTimer = Math.max(0, this._cpuPreSnapTellTimer - dt);
+      if (this._cpuPreSnapTellTimer <= 0) this._cpuPreSnapTell = null;
+    }
+
     // === DYNAMIC ROUTE ADJUSTMENTS & HOT ROUTES ===
     this.handlePreSnapAdjustments();
 
@@ -5928,6 +5963,41 @@ private finishPlayoffGame(winner: NFLTeam) {
       if ((s.sliders.autoSnap) && s.phaseTimer > 1.2) {
         this.snapBall();
         return;
+      }
+
+      // Step 2: WR In-Motion — M key sends/cancels the in-motion WR
+      if (this.keysJP.has("m") || this.keysJP.has("M")) {
+        if (this._motionWrId !== null) {
+          // Cancel motion — stop the moving WR
+          const wr = this.players.find(p => p.id === this._motionWrId);
+          if (wr) { wr.vx = 0; wr.vy = 0; }
+          this._motionWrId = null;
+          AudioManager.play("audible_click");
+        } else {
+          const eligible = this.players.filter(p => ['WR', 'TE'].includes(p.role) && p.isOffense);
+          if (eligible.length > 0) {
+            // Prefer widest WR (furthest from field centre) for variety
+            const sorted = eligible.slice().sort((a, b) =>
+              Math.abs(b.y - FH / 2) - Math.abs(a.y - FH / 2)
+            );
+            const target = sorted[0]!;
+            this._motionWrId = target.id;
+            // Motion direction: WR on top half moves down, bottom half moves up
+            this._motionWrDir = target.y < FH / 2 ? 1 : -1;
+            AudioManager.play("audible_click");
+          }
+        }
+      }
+      // Animate the in-motion WR each frame
+      if (this._motionWrId !== null) {
+        const motionWr = this.players.find(p => p.id === this._motionWrId && !p.isTackled);
+        if (motionWr) {
+          motionWr.vy = this._motionWrDir * 38; // walking pace lateral motion
+          // Clamp so the WR stays on-field
+          motionWr.y = clamp(motionWr.y, 30, FH - 30);
+        } else {
+          this._motionWrId = null;
+        }
       }
 
       // Manual snap (keyboard players)
@@ -6622,6 +6692,11 @@ private snapBall() {
     this.state.phaseTimer = 0;
     return;
   }
+
+  // Step 2: Clear pre-snap state — motion WR stops moving, CPU tell fades out
+  this._motionWrId = null;
+  this._cpuPreSnapTell = null;
+  this._cpuPreSnapTellTimer = 0;
 
   // Snap init — zero out all velocities so every player accelerates naturally
   // from rest. A blanket vx seed pushed CBs/safeties backward on snap (they
@@ -9078,6 +9153,8 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
       if (p.boostTimer    > 0) p.boostTimer    = Math.max(0, p.boostTimer    - dt);
       if (p.boostCooldown > 0) p.boostCooldown = Math.max(0, p.boostCooldown - dt);
       if (p.hitStickTimer > 0) p.hitStickTimer = Math.max(0, p.hitStickTimer - dt);
+      // Step 3: Spin cooldown tick
+      if ((p.spinCooldown ?? 0) > 0) p.spinCooldown = Math.max(0, (p.spinCooldown ?? 0) - dt);
       // ── Ragdoll angular decay for tackled players ─────────────────────
       if (p.isTackled && p.ragdoll && (p.angularVel ?? 0) !== 0) {
         p.rotation = ((p.rotation ?? 0) + (p.angularVel ?? 0));
@@ -9087,6 +9164,18 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
           p.rotation   = 0;
           p.ragdoll    = false;
         }
+      }
+      // Step 3: Tackle slide momentum — player slides briefly after being tackled
+      // rather than stopping dead. Gives a more realistic feel on big hits.
+      if (p.isTackled && (p.tackleSlideTimer ?? 0) > 0) {
+        p.tackleSlideTimer = Math.max(0, (p.tackleSlideTimer ?? 0) - dt);
+        p.vx *= 0.86; // decay while sliding
+        p.vy *= 0.86;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.x = clamp(p.x, 8, FW - 8);
+        p.y = clamp(p.y, 26, FH - 26);
+        continue;
       }
       if (p.isTackled) continue;
       p.vx *= fr;
@@ -9145,37 +9234,50 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
     }
   }
 
-  // ─── BALL-CARRIER MOVES (J/L juke, Space hurdle, E stiff-arm) ──
+  // ─── BALL-CARRIER MOVES (J/L juke, Space hurdle, E stiff-arm, X spin) ──
   // Called from the live phase only when the user controls the carrier.
+  // Step 3: All move power scales with career attributes when applicable.
   private doCarrierMoves(carrier: ColoredPlayer, _dt: number) {
-    // Juke L/R — velocity burst only (no instant position jump to avoid teleporting)
+    const s = this.state;
+    // Read career attributes for the locked player (null otherwise → use ratings fallback)
+    const _cAttrs = (s.careerGameActive && s.activeCareer && carrier.id === s.careerLockedPlayerId)
+      ? s.activeCareer.attributes : null;
+
+    // Juke L/R — velocity burst scaled by jukeMove attribute (Step 3)
     if (carrier.jukeCooldown <= 0) {
+      const jukeAttr = _cAttrs?.jukeMove ?? (carrier.ratings?.agi ?? 70);
+      const jukePower = 90 + (jukeAttr - 70) * 1.2; // 90–126 based on attribute
       if (this.keysJP.has("j") || this.keysJP.has("J")) {
-        carrier.vy -= 120;
+        carrier.vy -= jukePower;
         carrier.jukeCooldown = 0.4;
         this.spawnParts(carrier.x, carrier.y, 4, "#ffffff", "turf");
       } else if (this.keysJP.has("l") || this.keysJP.has("L")) {
-        carrier.vy += 120;
+        carrier.vy += jukePower;
         carrier.jukeCooldown = 0.4;
         this.spawnParts(carrier.x, carrier.y, 4, "#ffffff", "turf");
       }
     }
-    // Hurdle — 500ms of full tackle immunity (player flashes gold)
+    // Hurdle — tackle immunity duration scaled by agi attribute (Step 3)
     if ((this.keysJP.has(" ") || this.keysJP.has("Space")) && carrier.hurdleTimer <= 0) {
-      carrier.hurdleTimer = 0.5;
+      const agiAttr = _cAttrs?.agi ?? (carrier.ratings?.agi ?? 70);
+      const hurdleDur = 0.35 + (agiAttr - 70) * 0.007; // 0.35–0.56s range
+      carrier.hurdleTimer = hurdleDur;
       this.spawnParts(carrier.x, carrier.y - 4, 6, "#ffe066", "star");
     }
-    // Stiff-arm — knock-back pulse on any defender within 20px, briefly stuns them
+    // Stiff-arm — radius and power scale with str attribute (Step 3)
     if (this.keysJP.has("e") || this.keysJP.has("E")) {
+      const strAttr = _cAttrs?.str ?? (carrier.ratings?.str ?? 70);
+      const saRadius = 18 + (strAttr - 70) * 0.22; // 18–26px radius
+      const saPower  = 180 + (strAttr - 70) * 2.2;  // 180–334 knockback force
       let hit = false;
       for (const def of this.players) {
         if (def.isOffense || def.isTackled) continue;
         const dx = def.x - carrier.x, dy = def.y - carrier.y;
         const dist = Math.sqrt(dx * dx + dy * dy);
-        if (dist < 20 && dist > 0.01) {
+        if (dist < saRadius && dist > 0.01) {
           const nx = dx / dist, ny = dy / dist;
-          def.vx += nx * 220;
-          def.vy += ny * 220;
+          def.vx += nx * saPower;
+          def.vy += ny * saPower;
           def.stiffArmTimer = 0.45;
           hit = true;
         }
@@ -9184,6 +9286,27 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
         this.spawnParts(carrier.x, carrier.y, 8, "#ff6b6b", "hit");
         this.camera.shakeMag = Math.max(this.camera.shakeMag, 3);
       }
+    }
+    // Step 3: SPIN MOVE — X key (or mobile inject)
+    // Spins the carrier past a defender: perpendicular velocity burst +
+    // brief invincibility + screen spin VFX. Scales with spinMove attribute.
+    if ((this.keysJP.has("x") || this.keysJP.has("X")) && (carrier.spinCooldown ?? 0) <= 0) {
+      const spinAttr = _cAttrs?.spinMove ?? (carrier.ratings?.agi ?? 70);
+      const spinPower = 85 + (spinAttr - 70) * 1.1; // 85–127 perpendicular burst
+      // Spin perpendicular to current movement direction
+      const spd = Math.sqrt(carrier.vx ** 2 + carrier.vy ** 2) || 1;
+      const perpX = -carrier.vy / spd;
+      const perpY =  carrier.vx / spd;
+      carrier.vx += perpX * spinPower * 0.6;
+      carrier.vy += perpY * spinPower;
+      // Brief invincibility frame (shorter than hurdle — spin is a quicker move)
+      carrier.hurdleTimer = Math.max(carrier.hurdleTimer, 0.18);
+      // Visual spin via angular velocity
+      carrier.angularVel = (carrier.angularVel ?? 0) + 0.55;
+      carrier.spinCooldown = 0.85;
+      // VFX
+      this.spawnParts(carrier.x, carrier.y, 8, "#aaddff", "turf");
+      this.spawnParts(carrier.x, carrier.y - 6, 4, "#ffffff", "star");
     }
   }
 
@@ -9282,12 +9405,16 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
       carrier.angularVel = (Math.random() - 0.5) * 0.28;
       carrier.rotation   = carrier.rotation ?? 0;
       (carrier as unknown as Record<string,number>).tackleStun = 25;
+      // Step 3: Tackle slide — big hits carry more residual momentum
+      carrier.tackleSlideTimer = 0.20;
     } else if (force > resist * 1.2) {
       // Normal tackle — momentum reduction, small rotation bump
       carrier.vx *= 0.55;
       carrier.vy *= 0.58;
       (carrier as unknown as Record<string,number>).tackleStun = 10;
       carrier.rotation = (carrier.rotation ?? 0) + (Math.random() - 0.5) * 0.22;
+      // Step 3: Tackle slide — short slide on normal tackles
+      carrier.tackleSlideTimer = 0.10;
     } else {
       // Break tackle — directional burst in the carrier's current movement direction
       const spd = Math.sqrt(carrier.vx ** 2 + carrier.vy ** 2) || 1;
@@ -12896,6 +13023,32 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
       ctx.fillStyle = "#00ddff";
       ctx.font = '10px "Courier New",monospace';
       ctx.fillText("WASD: Move  ·  SHIFT: Sprint  ·  TAB: Switch", CW / 2, hasPenalty ? CH - 14 : CH - 16);
+
+      // Step 2: CPU Pre-snap Tell — floating badge above the defense line
+      if (this._cpuPreSnapTell) {
+        const tellMeta = {
+          blitz: { label: '⚡ BLITZ SHOW', color: '#ff4444', glow: 'rgba(255,60,60,0.45)' },
+          zone:  { label: '🛡 ZONE COVERAGE', color: '#44aaff', glow: 'rgba(60,160,255,0.45)' },
+          man:   { label: '🔒 MAN COVERAGE',  color: '#44ee88', glow: 'rgba(60,220,110,0.45)' },
+        }[this._cpuPreSnapTell];
+        // Fade in/out based on remaining timer
+        const fadeAlpha = Math.min(1, this._cpuPreSnapTellTimer * 3);
+        const bw = 160, bh = 26;
+        const bx = (CW - bw) / 2, by = CH - 100;
+        ctx.globalAlpha = fadeAlpha;
+        ctx.fillStyle = 'rgba(0,0,0,0.65)';
+        ctx.beginPath(); ctx.roundRect(bx - 2, by - 2, bw + 4, bh + 4, 6); ctx.fill();
+        ctx.shadowColor = tellMeta.glow;
+        ctx.shadowBlur  = 14;
+        ctx.fillStyle   = tellMeta.color;
+        ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, 5); ctx.fill();
+        ctx.shadowBlur  = 0;
+        ctx.fillStyle   = '#fff';
+        ctx.font = 'bold 11px "Courier New",monospace';
+        ctx.textAlign = "center";
+        ctx.fillText(tellMeta.label, CW / 2, by + 17);
+        ctx.globalAlpha = 1;
+      }
     }
     ctx.textAlign = "left";
   }
