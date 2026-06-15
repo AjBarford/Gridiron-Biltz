@@ -679,6 +679,18 @@ export class GameEngine {
    *  so the QB doesn't keep hammering the same WR when an equally-good
    *  read exists elsewhere. */
   private _cpuLastTargetId: number | null = null;
+
+  // NEW: Drive Personality System — Gridiron Blitz Enhancement
+  // Every 4–8 plays the CPU OC shifts to a new "drive identity" that shapes
+  // play selection for that possession segment. Hidden from the player but
+  // observable via the CPU's calling patterns — rewards football IQ.
+  private _cpuDrivePersonality: 'shotgun_heavy' | 'power_run' | 'play_action' | 'no_huddle_tempo' | 'conservative' | 'aggressive_red_zone' = 'no_huddle_tempo';
+  /** Plays remaining before the CPU rolls a new drive personality. */
+  private _cpuDrivePlaysLeft = 0;
+  /** Whether user has toggled no-huddle mode on (Q key). */
+  private _noHuddleMode = false;
+  /** Whether CPU should spike the ball next play to stop the clock. */
+  private _cpuSpikeNext = false;
   /** s.phaseTimer at which the forced-scramble window expires (re-evaluate then). */
   private _qbScrambleEndAt = 0;
   private prevModalPhase: GamePhase = "match_prep";
@@ -2189,6 +2201,10 @@ export class GameEngine {
     this._userOffHistory = [];
     this._userRunStreak  = 0;
     this._userPassStreak = 0;
+    this._cpuDrivePlaysLeft = 0;
+    this._cpuSpikeNext = false;
+    this._noHuddleMode = false;
+    this._rollNewDrivePersonality();
 
     this.state = {
       phase: "landing",
@@ -5553,6 +5569,16 @@ private finishPlayoffGame(winner: NFLTeam) {
         s.selectedPlay = selPlay;
         s.menuCursor = PLAYS.indexOf(selPlay);
       }
+      // NEW: No-Huddle Toggle — Q key flips no-huddle mode on/off
+      if (this.keysJP.has("q") || this.keysJP.has("Q")) {
+        this._noHuddleMode = !this._noHuddleMode;
+      }
+      // No-Huddle active: if a play is already selected, auto-snap without showing menu
+      if (this._noHuddleMode && s.selectedPlay) {
+        this.pushPlayToRecent(s.selectedPlay.id);
+        this.setupPlay();
+        return;
+      }
       // Enter / Space: confirm selected play
       if (this.keysJP.has("Enter") || this.keysJP.has(" ")) {
         if (s.selectedPlay) {
@@ -5561,6 +5587,31 @@ private finishPlayoffGame(winner: NFLTeam) {
         }
       }
     } else {
+      // NEW: CPU Time Management — Kneel (winning, final minute)
+      // CPU kneels when it has the lead and can safely bleed the clock.
+      {
+        const cpuScore = s.possession === "home" ? s.homeScore : s.awayScore;
+        const oppScore = s.possession === "home" ? s.awayScore : s.homeScore;
+        const leading = cpuScore > oppScore;
+        const finalMinute = s.quarter >= 4 && s.timeRemaining <= 60;
+        const cpuHasTOs = s.possession === "home" ? s.homeTimeouts : s.awayTimeouts;
+        // Kneel if: leading + final 60s + not 4th down + no desperate situation
+        if (leading && finalMinute && s.down <= 3 && cpuHasTOs === 0) {
+          this.doCPUKneel();
+          return;
+        }
+        // Kneel on final play if leading (preserve win, don't risk fumble)
+        if (leading && s.quarter >= 4 && s.timeRemaining <= 12 && s.down <= 4) {
+          this.doCPUKneel();
+          return;
+        }
+      }
+      // NEW: CPU Spike — losing, inside 2 mins, needs to stop clock after big gain
+      if (this._cpuSpikeNext) {
+        this._cpuSpikeNext = false;
+        this.doCPUSpikePlay();
+        return;
+      }
       // 4th down — CPU decides to punt/FG or go for it (coach-aware)
       if (s.down === 4 && !s.selectedPlay) {
         const isDenver =
@@ -8538,6 +8589,19 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
       }
       // Clamp scheme balance
       this._cpuSchemeBalance = Math.max(-3, Math.min(3, this._cpuSchemeBalance));
+      // NEW: CPU Spike logic — if CPU is losing in the 2-minute drill and just gained
+      // significant yardage with the clock running, queue a spike on the next play.
+      {
+        const cpuScore = s.possession === "home" ? s.homeScore : s.awayScore;
+        const oppScore = s.possession === "home" ? s.awayScore : s.homeScore;
+        const losing = cpuScore < oppScore;
+        const twoMinute = s.quarter >= 4 && s.timeRemaining <= 120;
+        const bigGain = gainYds >= 12;
+        const clockWasRunning = s.clockRunning;
+        if (losing && twoMinute && bigGain && clockWasRunning && s.down >= 2) {
+          this._cpuSpikeNext = true;
+        }
+      }
     } else {
       this._cpuRunFailStreak = 0; // user's team — not relevant
       // ── USER OFFENSIVE TENDENCY TRACKING ─────────────────────────────────────
@@ -8760,6 +8824,9 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
     s.down = 1;
     s.distance = 10;
     s.firstDownMarker = Math.min(100, s.fieldPosition + 10);
+    // NEW: Drive Personality — reset so new possession starts with a fresh identity
+    this._cpuSpikeNext = false;
+    this._cpuDrivePlaysLeft = 0; // force immediate reroll on next CPU call
   }
   private doResult(dt: number) {
     this.state.phaseTimer += dt;
@@ -12450,6 +12517,25 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
       ctx.font = 'bold 14px "Courier New",monospace';
       ctx.textAlign = "center";
       ctx.fillText("◀  OFFENSIVE PLAYBOOK  ▶", g.cx, g.panY + 22);
+
+      // NEW: No-Huddle Badge — shown when _noHuddleMode is active
+      if (this._noHuddleMode) {
+        const bw = 108, bh = 22, bx = g.panX + g.panW - bw - 6, by = g.panY + 6;
+        ctx.fillStyle = "#ff6600";
+        ctx.beginPath();
+        ctx.roundRect(bx, by, bw, bh, 4);
+        ctx.fill();
+        ctx.fillStyle = "#fff";
+        ctx.font = 'bold 11px "Courier New",monospace';
+        ctx.textAlign = "center";
+        ctx.fillText("⚡ NO-HUDDLE  [Q]", bx + bw / 2, by + 14);
+      } else {
+        // Dim hint to show Q key exists
+        ctx.fillStyle = "rgba(255,255,255,0.22)";
+        ctx.font = '10px "Courier New",monospace';
+        ctx.textAlign = "right";
+        ctx.fillText("[Q] NO-HUDDLE", g.panX + g.panW - 8, g.panY + 16);
+      }
 
       // ── 8-tab strip ──
       const tabMeta: Record<PlayTab, { label: string; tint: string }> = {
@@ -17441,6 +17527,53 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
     s.phaseTimer = 0;
     this.players = [];
   }
+
+  // NEW: Drive Personality System — Gridiron Blitz Enhancement
+  /** Randomly selects a new CPU drive personality weighted by game situation. */
+  private _rollNewDrivePersonality() {
+    const s = this.state;
+    const behind = s.possession === "home"
+      ? s.homeScore - s.awayScore
+      : s.awayScore - s.homeScore;
+    const isLate = s.quarter >= 4 && s.timeRemaining < 240;
+
+    type DPKey = typeof this._cpuDrivePersonality;
+    let pool: DPKey[];
+
+    if (isLate && behind < -7) {
+      // Desperate: pass-heavy aggressive
+      pool = ['shotgun_heavy', 'aggressive_red_zone', 'no_huddle_tempo', 'shotgun_heavy'];
+    } else if (isLate && behind > 7) {
+      // Protecting lead: grind clock
+      pool = ['power_run', 'conservative', 'power_run'];
+    } else if (s.fieldPosition >= 75) {
+      // Red zone: mixing it up
+      pool = ['aggressive_red_zone', 'play_action', 'power_run', 'shotgun_heavy'];
+    } else {
+      // Standard drive — all personalities in play
+      pool = ['shotgun_heavy', 'power_run', 'play_action', 'no_huddle_tempo', 'conservative', 'aggressive_red_zone'];
+    }
+    this._cpuDrivePersonality = pool[Math.floor(Math.random() * pool.length)]!;
+    // Personality lasts 4–8 plays before shifting
+    this._cpuDrivePlaysLeft = 4 + Math.floor(Math.random() * 5);
+  }
+
+  // NEW: CPU Time Management — kneel to kill clock
+  private doCPUKneel() {
+    const s = this.state;
+    AudioManager.play("referee_whistle");
+    this.showCommentary("QB takes a knee — clock winding down.", 'run_gain');
+    this.endPlay(-1, "QB Kneel");
+  }
+
+  // NEW: CPU Time Management — spike to stop clock
+  private doCPUSpikePlay() {
+    const s = this.state;
+    s.clockRunning = false;
+    AudioManager.play("referee_whistle");
+    this.showCommentary("QB spikes the ball — clock stopped!", 'run_gain');
+    this.endPlay(0, "⏱ CLOCK STOPPED");
+  }
   
   // ── CPU Play Selection — Chess-Style Adaptation ───────────────────────────
   // The CPU coordinator adapts its scheme every possession like a real OC:
@@ -17477,6 +17610,24 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
       if (this._cpuRecentPlays.length > 4) this._cpuRecentPlays.shift();
       return pick;
     };
+
+    // NEW: Drive Personality — roll a new identity if the counter expired ──────
+    // The personality biases run/pass weight independently of situational logic,
+    // so even on 1st & 10 the CPU's calling style changes from drive to drive.
+    if (this._cpuDrivePlaysLeft <= 0) this._rollNewDrivePersonality();
+    this._cpuDrivePlaysLeft = Math.max(0, this._cpuDrivePlaysLeft - 1);
+
+    // Personality run-weight modifier: added to runWeight at the coach-scheme step.
+    // Positive = run-lean, negative = pass-lean (capped to stay reasonable).
+    const _persMod: Record<typeof this._cpuDrivePersonality, number> = {
+      shotgun_heavy:      -0.18,
+      power_run:           0.22,
+      play_action:         0.06, // slight run-lean; play-action needs run threat
+      no_huddle_tempo:     0.00, // balanced; variety is the point
+      conservative:        0.10, // grind; favour shorter plays
+      aggressive_red_zone:-0.08, // redzone pass shots
+    };
+    const _driveRunMod = _persMod[this._cpuDrivePersonality];
 
     // ── WILDCARD: 18% of plays the CPU ignores all situational logic ─────────
     // This is what makes good AI feel human — it doesn't always do the "right"
@@ -17583,6 +17734,9 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
     // has a chance to call what he believes in
     if (this._cpuSchemeBalance < -1) runWeight = Math.max(runWeight - 0.20, 0.10);
     if (this._cpuSchemeBalance > 1)  runWeight = Math.min(runWeight + 0.20, 0.90);
+
+    // NEW: Apply drive personality modifier and clamp to reasonable bounds
+    runWeight = clamp(runWeight + _driveRunMod, 0.08, 0.92);
 
     return chooseUnique(Math.random() < runWeight ? runs : passes);
   }

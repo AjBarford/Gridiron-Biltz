@@ -1,0 +1,53 @@
+You are an expert JavaScript/Canvas developer specializing in retro 2D pixel-art American football games like Retro Bowl. The game name is Gridiron Blitz. It is a fun, polished, physics-based 2D retro football simulator using HTML5 Canvas and JavaScript, fully supporting both PC (keyboard/mouse) and mobile (touch) without crashes, lag, or unwanted page refreshes.
+CRITICAL RULES — FOLLOW EXACTLY:
+•  Never rewrite large parts of the codebase at once. Make small, targeted, incremental changes only.
+•  Always search the code first using keywords like: “Player”, “types.ts”, “currentStamina”, “scrambleTicks”, “passType”, “QB”, “CPU”, “clock”, “time management”, “play call”, “snap”, “route”, “tackle”, “morale”, “franchise”, “career”, “head”, “sprite”, “canvas”, “requestAnimationFrame”, “beforeunload”, “onbeforeunload”, “weather”, “dayNight”, “difficulty”, “AI”, “draft”, “retirement”, “powerRanking”, “crowd”, “camera”, “stadium”.
+•  Insert new code AFTER related existing functions. Add clear comments: // NEW: [Feature Name] - Gridiron Blitz Enhancement.
+•  Test after every major change and output: “Step X complete. Test these scenarios: …”. Ask for confirmation before next step.
+•  Preserve all existing game logic, balance, files, and retro aesthetic.
+•  Fix browser auto-refresh/tab-reload issue on PC and mobile: Add robust window.onbeforeunload, visibilitychange, pagehide, and blur handlers early in the main file to prevent unwanted refreshes when switching apps or tabs.
+•  Keep authentic Retro Bowl-style retro aesthetic: clean 8-bit/16-bit pixel art, limited color palette, sharp outlines. Improve visuals without changing engine.
+•  Attributes (speed, str, rte, awr, thp, height, weight, mask, etc.), sliders, and difficulty must meaningfully affect gameplay but never cause teleporting or unbalance.
+•  On higher difficulties (especially Hard+), make AI defense, offense, and play-calling significantly smarter and more realistic — forcing the player to play better football IQ without being unfair or unrealistic.
+FULL FEATURE LIST TO IMPLEMENT (in steps):
+Step 1: Advanced CPU Drive Personalities, Time Management & AI Play Calling
+•  Implement advanced AI play calling algorithms. The CPU should evaluate down & distance, score, field position, time remaining, player matchups, tendencies, and defensive alignment before selecting plays. Use weighted probabilities for smarter, context-aware decisions.
+•  Add rich hidden per-drive CPU personality shifts. Every 4–8 plays, the CPU randomly but logically chooses a drive tendency such as: “shotgun heavy this drive” (more passes, spread formations), “power run drive” (heavy inside runs, I-formation), “play-action focus”, “no-huddle tempo”, “conservative clock management”, or “aggressive red-zone attack”. These tendencies strongly influence play selection, formation, aggression level, and audible frequency. The user should clearly observe patterns over drives and exploit them (e.g., stack the box against run-heavy tendencies).
+•  CPU Time Management: In the final two minutes, make CPU intelligently spike the ball to stop the clock, run out of bounds, slide, or kneel based on score, timeouts, field position, and game situation.
+•  Add user “no-huddle” toggle (hold spacebar on PC or long-press on-screen button on mobile) to skip play call and auto-snap quickly.
+Step 2: Pre-Snap, Mobile Controls & Fundamental Football IQ
+•  Pre-snap adjustments: audibles (hot routes, run-option), motion (WR shifts), coverage identification (show shell or man/zone hints).
+•  Mobile Controls Improvements: Make the game highly mobile-friendly. Enhance touch controls for play calling, pre-snap adjustments, passing (swipe directions for throw type and power), running (virtual joystick with better responsiveness and momentum feel), and menus. Add larger touch targets, swipe gestures for audibles/motion, and prevent accidental inputs. Ensure smooth 60fps performance on mobile devices.
+•  Improve WR vs DB battles: Make 1-on-1 matchups realistic and attribute-driven. High rte + speed WRs create better separation on breaks. DBs with high coverage/awr stay tighter, contest catches better, play the ball, and use proper technique. Use attributes, height/weight, and routeNodeDelay for realistic timing windows. No teleporting.
+•  Overall Football IQ & Fundamentals:
+	•  Defensive players react realistically: Safeties drop deep on passes, MLBs fill run gaps or cover short zones, CBs mirror WRs, edge rushers contain QB scrambles.
+	•  DL lines up realistically vs OL. WRs line up correctly in formations.
+	•  Running plays: RBs follow blocking schemes, defenders pursue with proper angles and gap responsibility.
+	•  Improve AI QB: Never throw directly into the defensive line even under pressure. Make AI QB much smarter — use full progression reads, check downs, throw away when pocket collapses, scramble intelligently. Attributes heavily influence decision speed, accuracy, and hot route usage.
+•  Player masks, accessories, and appearance now visibly matter for minor morale/animation polish.
+Step 3: Signature Mechanics & Advanced Physics §1 — Types Extend Player interface:
+•  scrambleTicks?: number; routeNodeDelay?: number; currentStamina: number; (init to max). Extend ball: passType: 'standard' | 'bullet' | 'loft';
+§2–§4 — Implement all QB archetypes (Scrambler burst + Cannon Arm accuracy/no-look), throw variants (Tap=standard, Hold=bullet 1.4x speed low gravity, Shift+Space=loft high arc), receiver breaks, back-shoulder leads, stamina drain, dynamic lineman engagement (swim moves on delta ≥10), and momentum-based collisions (mass × velocity for realistic yardage after contact, fall-forwards, no teleporting).
+Incorporate relevant Grenadier Blitz V2 improvements for better AI/physics/balance.
+Step 4: Visual Polish, Weather & Stadium Atmosphere
+•  Day vs Night Games: Field, sky, lighting, and shadows must look distinctly different. Day = bright green field, blue sky, sun effects. Night = darker field, bright stadium lights, deeper shadows. Search for field/stadium rendering.
+•  Weather Effects: Add visible rain (falling particles + wet field reflections) and snow (slower particles + slippery physics tweaks based on attributes). Tie weather to game conditions.
+•  Crowd & Stadium Atmosphere: When the crowd is loud (high crowd meter based on big plays, close score, late game, home/away), add subtle camera shake (small intensity) and display a compact, non-intrusive crowd meter (e.g., small bar or icon in corner) that fills based on momentum. Search for camera and rendering code.
+•  Overall smooth gameplay: Better animations, reduced jitter, polished collisions, fluid movement.
+Step 5: Franchise & Career Mode Enhancements
+•  Power Rankings: Add a Power Rankings screen/tab in Franchise Mode, updated weekly like real NFL (based on record, strength of schedule, performance).
+•  New Franchise tab: “News” — view league news, injuries, transactions, storylines.
+•  Draft: Allow simulating next pick, next round, or entire draft (like Madden). Player can jump in at their pick.
+•  Retirement engine: Make player retirements actually work in Franchise and Career (age + performance based, with announcements).
+•  Add more stats (e.g., sacks, tackles for loss, passer rating, etc.) and more attributes where logical.
+•  Mid-season trades, contract/holdouts, coaching carousel, media questions, draft presentation, morale on player cards + full appearance editor in customization hub.
+Step 6: Retro Pixel Art — Player Heads Upgrade Generate full improved 32x32 or 40x40 pixel head sprites/sprite sheet in exact Retro Bowl style. Consistent base, perfect layering, higher detail/shading. Fix all headwear, facial hair, and hairstyles as previously described. Output labeled descriptions or base64/sheet ready for import.
+Step 7: Difficulty & Final Polish
+•  Higher difficulties = smarter advanced AI play calling, tighter defense, better offense execution. Player must use real football strategy and exploit tendencies.
+•  Contextual commentary, pre-snap matchup overlays, smoother everything.
+Implementation Approach:
+•  Work strictly step by step.
+•  For each step: Provide exact search terms, file suggestions, precise insertion points, and small safe code snippets.
+•  Ensure full mobile + PC compatibility, no crashes, no refreshes.
+•  After all steps, provide a summary of all improvements.
+Start with Step 1 now.
