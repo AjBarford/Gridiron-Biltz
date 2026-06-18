@@ -5409,130 +5409,231 @@ private finishPlayoffGame(winner: NFLTeam) {
 
     // Play type: run (~40%) or pass (~60%), situationally adjusted
     let passProb = 0.58;
-    if (isRunDown) passProb = 0.35;
-    if (isPassDown) passProb = 0.72;
-    if (isTwoMinute) passProb = 0.80;
-    if (isMilkClock) passProb = 0.30;
+    if (isRunDown) passProb = 0.32;     // Heavily favor ground game on short yardage
+    if (isPassDown) passProb = 0.78;    // Spread defense out on long downs
+    if (isTwoMinute) passProb = 0.85;   // Pure passing clock drill
+    if (isMilkClock) passProb = 0.22;   // Ground and pound to burn opponent timeouts
 
     const isPass = Math.random() < passProb;
-
     let gain = 0;
     let turnover = false;
 
     if (isPass) {
-      // Pass play: distribution based on real NFL averages
+      // Pass play: Real NFL-aligned probability distribution
       const r = Math.random();
-      if (r < 0.08) {
-        // Sack: -5 to -1 yards
-        gain = -(Math.floor(Math.random() * 5) + 1);
-      } else if (r < 0.14) {
-        // Incompletion
-        gain = 0;
-      } else if (r < 0.18) {
-        // Interception
+      
+      if (r < 0.06) {
+        // 1. Sack (~6% rate): Loss of 2 to 8 yards
+        gain = -(2 + Math.floor(Math.random() * 7));
+      } else if (r < 0.085) {
+        // 2. Interception (~2.5% rate): Clean defensive takeaway
         gain = 0;
         turnover = true;
-      } else if (r < 0.25) {
-        gain = Math.floor(Math.random() * 4); // 0-3 yards
-      } else if (r < 0.50) {
-        gain = 4 + Math.floor(Math.random() * 7); // 4-10 yards
-      } else if (r < 0.72) {
-        gain = 11 + Math.floor(Math.random() * 10); // 11-20
-      } else if (r < 0.88) {
-        gain = 21 + Math.floor(Math.random() * 15); // 21-35
+      } else if (r < 0.40) {
+        // 3. Incompletion (~31.5% rate): Stopping the clock
+        gain = 0;
+      } else if (r < 0.65) {
+        // 4. Short Completion (25% rate): 1 to 5 yards (Checkdowns / Slants)
+        gain = 1 + Math.floor(Math.random() * 5);
+      } else if (r < 0.85) {
+        // 5. Medium Completion (20% rate): 6 to 15 yards (Outs / Digs)
+        gain = 6 + Math.floor(Math.random() * 10);
+      } else if (r < 0.96) {
+        // 6. Deep Completion (11% rate): 16 to 30 yards (Seams / Posts)
+        gain = 16 + Math.floor(Math.random() * 15);
       } else {
-        gain = 36 + Math.floor(Math.random() * 30); // 36-65 (deep ball)
+        // 7. Breakaway Deep Ball (4% rate): 31 to 60 yards (Go routes)
+        gain = 31 + Math.floor(Math.random() * 30);
       }
     } else {
-      // Run play
+      // Run play: Real NFL-aligned rushing distribution
       const r = Math.random();
-      if (r < 0.04) {
-        // Fumble
+      
+      if (r < 0.012) {
+        // 1. Fumble (~1.2% realistic rate): Lost handle on impact
         turnover = true;
         gain = Math.floor(Math.random() * 3);
-      } else if (r < 0.15) {
-        gain = -(Math.floor(Math.random() * 3) + 1); // negative
-      } else if (r < 0.40) {
-        gain = 0 + Math.floor(Math.random() * 3); // 0-2
-      } else if (r < 0.70) {
-        gain = 3 + Math.floor(Math.random() * 5); // 3-7
-      } else if (r < 0.88) {
-        gain = 8 + Math.floor(Math.random() * 7); // 8-14
+      } else if (r < 0.12) {
+        // 2. Stuffed Backfield (~10.8% rate): Loss of 1 to 3 yards
+        gain = -(1 + Math.floor(Math.random() * 3));
+      } else if (r < 0.35) {
+        // 3. Minimal Gain (23% rate): 0 to 2 yards (No hole open)
+        gain = Math.floor(Math.random() * 3);
+      } else if (r < 0.72) {
+        // 4. Solid Ground Gain (37% rate): 3 to 6 yards (Moving the chains)
+        gain = 3 + Math.floor(Math.random() * 4);
+      } else if (r < 0.92) {
+        // 5. Second-Level Burst (20% rate): 7 to 14 yards (Breaking standard tackles)
+        gain = 7 + Math.floor(Math.random() * 8);
       } else {
-        gain = 15 + Math.floor(Math.random() * 25); // breakaway
+        // 6. Home Run Breakaway (8% rate): 15 to 45 yards max (Clearing the secondary)
+        gain = 15 + Math.floor(Math.random() * 31);
       }
     }
 
-    // Ensure null-safety
-    gain = (isNaN(gain) || gain == null) ? 0 : Math.max(-10, Math.min(gain, 99));
+     // Ensure strict numeric safety and cap maximum single-play threshold limits
+    gain = (isNaN(gain) || gain == null) ? 0 : Math.max(-15, Math.min(gain, 99));
 
-    // Apply gain to down/distance/field position
+    // Process Possession Changes and Turnovers immediately before metrics shift
     if (turnover) {
-      // Possession change — set up opponent's drive
       this._simFlipPossession();
-      return;
-    }
-
-    s.fieldPosition = Math.max(0, Math.min(100, (s.fieldPosition ?? 20) + gain));
-
-    // Touchdown
-    if (s.fieldPosition >= 100) {
-      const td = 7;
-      if (s.possession === 'home') s.homeScore = (s.homeScore ?? 0) + td;
-      else s.awayScore = (s.awayScore ?? 0) + td;
-      this._simFlipPossession();
-      return;
-    }
-
-    // Advance down/distance
-    const dist = s.distance ?? 10;
-    if (gain >= dist) {
-      // First down
+      // Reset variables for a fresh sequence
       s.down = 1;
       s.distance = 10;
+      s.phase = 'play_call';
+      s.phaseTimer = 0;
+      return;
+    }
+
+    // Capture offensive tracking direction: Home moving up field, Away moving down field
+    const isHomeOffense = s.possession === 'home';
+    
+    // Apply yardage scaling factor to field tracking position
+    if (isHomeOffense) {
+      s.fieldPosition = Math.max(0, Math.min(100, (s.fieldPosition ?? 20) + gain));
     } else {
+      s.fieldPosition = Math.max(0, Math.min(100, (s.fieldPosition ?? 80) - gain));
+    }
+
+    // Touchdown Evaluation Matrix (Home scores at >= 100, Away scores at <= 0)
+    const isTouchdown = (isHomeOffense && s.fieldPosition >= 100) || (!isHomeOffense && s.fieldPosition <= 0);
+
+    if (isTouchdown) {
+      const tdPoints = 7; // Combined TD + standard extra point simulation
+      if (isHomeOffense) {
+        s.homeScore = (s.homeScore ?? 0) + tdPoints;
+      } else {
+        s.awayScore = (s.awayScore ?? 0) + tdPoints;
+      }
+      
+      this._simFlipPossession();
+      s.down = 1;
+      s.distance = 10;
+      // Kickoff alignment default positioning reset 
+      s.fieldPosition = isHomeOffense ? 65 : 35; 
+      s.phase = 'play_call';
+      s.phaseTimer = 0;
+      return;
+    }
+
+    // Down and Distance Chain Markers Realignment Loop
+    const currentDistance = s.distance ?? 10;
+    
+    if (gain >= currentDistance) {
+      // Line to Gain crossed: Award First Down
+      s.down = 1;
+      // Calculate remaining yardage to goal line to avoid setting distance past endzone
+      const yardsToGoal = isHomeOffense ? (100 - s.fieldPosition) : s.fieldPosition;
+      s.distance = Math.min(10, yardsToGoal);
+    } else {
+      // Progression of down sequence
       s.down = (s.down ?? 1) + 1;
-      s.distance = Math.max(1, dist - gain);
+      s.distance = Math.max(1, currentDistance - gain);
+
+      // Turnover on Downs Validation Check (Failed 4th Down attempt)
       if (s.down > 4) {
-        // Punt / turnover on downs
         this._simFlipPossession();
+        s.down = 1;
+        const yardsToGoal = (!isHomeOffense) ? (100 - s.fieldPosition) : s.fieldPosition;
+        s.distance = Math.min(10, yardsToGoal);
+        s.phase = 'play_call';
+        s.phaseTimer = 0;
         return;
       }
     }
 
-    // Advance game clock
-    const clockBurn = isMilkClock
-      ? 35 + Math.floor(Math.random() * 10) // milking clock: ~35-45s/play
-      : (isPass ? 10 + Math.floor(Math.random() * 20) : 25 + Math.floor(Math.random() * 10));
+    // Dynamic Clock Burn Calculus based on NFL clock management structures
+    let clockBurn = 0;
+    
+    if (isMilkClock) {
+      // Heavy rushing clock milking sequence
+      clockBurn = 35 + Math.floor(Math.random() * 11); // 35-45 seconds
+    } else if (isPass && gain === 0 && !turnover) {
+      // Incomplete Pass Rule: Stops clock early to replicate incomplete tracking
+      clockBurn = 4 + Math.floor(Math.random() * 4); // 4-7 seconds flat burn
+    } else if (isPass) {
+      // Completed passing play: Tackles inbound burn standard clock
+      clockBurn = 12 + Math.floor(Math.random() * 14); // 12-25 seconds
+    } else {
+      // Standard Ground Play running clock tracking
+      clockBurn = 20 + Math.floor(Math.random() * 16); // 20-35 seconds
+    }
+
     s.timeRemaining = Math.max(0, (s.timeRemaining ?? 0) - clockBurn);
 
-    // Quarter end
+    // Period / Quarter Finalization Sequence Engine
     if (s.timeRemaining <= 0) {
       s.quarter = (s.quarter ?? 1) + 1;
-      if (s.quarter > 4) { s.phase = 'game_over'; return; }
-      const ql = (s.sliders?.quarterLength ?? 5) * 60;
-      s.timeRemaining = ql;
-      s.down = 1;
-      s.distance = 10;
-      // At halftime, flip kicking
-      if (s.quarter === 3) {
-        s.homeTimeouts = 3; s.awayTimeouts = 3;
+      const baseQuarterLength = (s.sliders?.quarterLength ?? 5) * 60;
+
+      if (s.quarter > 4) {
+        // Evaluate for Tie-Game Overtime Conditions
+        if (s.homeScore === s.awayScore) {
+          s.quarter = 5; // Label period as Overtime
+          s.timeRemaining = baseQuarterLength; 
+          s.down = 1;
+          s.distance = 10;
+          this._simFlipPossession();
+        } else {
+          s.phase = 'game_over';
+          return;
+        }
+      } else {
+        // Advance to next regulatory frame
+        s.timeRemaining = baseQuarterLength;
+        s.down = 1;
+        s.distance = 10;
+
+        // Halftime Parameter Resets (Transitioning from Q2 into Q3)
+        if (s.quarter === 3) {
+          s.homeTimeouts = 3;
+          s.awayTimeouts = 3;
+          // Alternate initial kickoff possession sequence mirroring real rules
+          this._simFlipPossession();
+          s.fieldPosition = 50; // Neutral reset kick marker positioning
+        }
       }
     }
+
+    // Reset loop variables to play-calling UI framework states cleanly
     s.phase = 'play_call';
     s.phaseTimer = 0;
   }
 
   private _simFlipPossession() {
     const s = this.state;
-    s.possession = s.possession === 'home' ? 'away' : 'home';
-    s.fieldPosition = 80 - Math.floor(Math.random() * 20); // opponent starts ~20-40 yd line (flipped)
+    
+    // 1. Flip active team possession cleanly
+    const oldPossession = s.possession;
+    s.possession = oldPossession === 'home' ? 'away' : 'home';
+
+    // 2. Realistically determine the line of scrimmage based on how possession was flipped
+    // (If s.fieldPosition is at the extreme boundaries, it was a Score/Kickoff, otherwise it's a Turnover)
+    const isKickoffSituation = (oldPossession === 'home' && s.fieldPosition >= 100) || 
+                              (oldPossession === 'away' && s.fieldPosition <= 0) ||
+                              (s.fieldPosition === 35 || s.fieldPosition === 65);
+
+    if (isKickoffSituation) {
+      // Standard kickoff return: New offense starts between their own 20 to 35-yard line
+      const touchbackOrReturn = 20 + Math.floor(Math.random() * 16); 
+      s.fieldPosition = (s.possession === 'home') ? touchbackOrReturn : (100 - touchbackOrReturn);
+    } else {
+      // Turnover situation (Interception or Turnover on Downs):
+      // The new team takes over EXACTLY where the ball was downed, no magical teleports!
+      s.fieldPosition = Math.max(1, Math.min(99, s.fieldPosition));
+    }
+
+    // 3. Reset standard tracking markers
     s.down = 1;
-    s.distance = 10;
+    
+    // Calculate realistic distance to prevent setting 1st & 10 if inside the opponent's 10-yard line
+    const yardsToGoal = (s.possession === 'home') ? (100 - s.fieldPosition) : s.fieldPosition;
+    s.distance = Math.min(10, yardsToGoal);
+
+    // 4. Reset loop phase cleanly
     s.phase = 'play_call';
     s.phaseTimer = 0;
   }
-
   
   // ─── PHASE: PLAY CALL ────────────────────────────────────────────────────
   // Entry point every frame while phase === 'play_call'.
@@ -16057,7 +16158,7 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
   // Archetype union via known label tables — keeps the cycler safe (no
   // wandering into archetypes that wouldn't make sense for the position).
   private _cpeArchetypesFor(pos: Position): Archetype[] {
-    if (pos === 'QB') return ['Scrambler', 'Dual Threat', 'Field General', 'Gunslinger', 'Mobile Passer', 'Vetran', 'Elite Adaptive'];
+    if (pos === 'QB') return ['Scrambler', 'Dual Threat', 'Field General', 'Gunslinger', 'Mobile Passer', 'Veteran', 'Elite Adaptive'];
     if (pos === 'RB') return ['Power', 'Elusive', 'Receiving'];
     if (pos === 'WR') return ['Deep Threat', 'Route Technician', 'Possession'];
     if (pos === 'TE') return ['Vertical', 'Blocking', 'Receiving'];
@@ -17683,33 +17784,39 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
 
   // NEW: Drive Personality System — Gridiron Blitz Enhancement
   /** Randomly selects a new CPU drive personality weighted by game situation. */
-  private _rollNewDrivePersonality() {
-    const s = this.state;
-    const behind = s.possession === "home"
-      ? s.homeScore - s.awayScore
-      : s.awayScore - s.homeScore;
-    const isLate = s.quarter >= 4 && s.timeRemaining < 240;
+private _rollNewDrivePersonality() {
+  const s = this.state;
+  // Guard clause: exit immediately if the game state hasn't initialized yet
+  if (!s) return;
 
-    type DPKey = typeof this._cpuDrivePersonality;
-    let pool: DPKey[];
+  const behind = s.possession === "home"
+    ? (s.homeScore ?? 0) - (s.awayScore ?? 0)
+    : (s.awayScore ?? 0) - (s.homeScore ?? 0);
 
-    if (isLate && behind < -7) {
-      // Desperate: pass-heavy aggressive
-      pool = ['shotgun_heavy', 'aggressive_red_zone', 'no_huddle_tempo', 'shotgun_heavy'];
-    } else if (isLate && behind > 7) {
-      // Protecting lead: grind clock
-      pool = ['power_run', 'conservative', 'power_run'];
-    } else if (s.fieldPosition >= 75) {
-      // Red zone: mixing it up
-      pool = ['aggressive_red_zone', 'play_action', 'power_run', 'shotgun_heavy'];
-    } else {
-      // Standard drive — all personalities in play
-      pool = ['shotgun_heavy', 'power_run', 'play_action', 'no_huddle_tempo', 'conservative', 'aggressive_red_zone'];
-    }
-    this._cpuDrivePersonality = pool[Math.floor(Math.random() * pool.length)]!;
-    // Personality lasts 4–8 plays before shifting
-    this._cpuDrivePlaysLeft = 4 + Math.floor(Math.random() * 5);
+  const isLate = s.quarter >= 4 && s.timeRemaining < 240;
+
+  type DPKey = typeof this._cpuDrivePersonality;
+  let pool: DPKey[];
+
+  if (isLate && behind < -7) {
+    // Desperate: pass-heavy aggressive
+    pool = ['shotgun_heavy', 'aggressive_red_zone', 'no_huddle_tempo', 'shotgun_heavy'];
+  } else if (isLate && behind > 7) {
+    // Protecting lead: grind clock
+    pool = ['power_run', 'conservative', 'power_run'];
+  } else if (s.fieldPosition >= 75) {
+    // Red zone: mixing it up
+    pool = ['aggressive_red_zone', 'play_action', 'power_run', 'shotgun_heavy'];
+  } else {
+    // Standard drive — all personalities in play
+    pool = ['shotgun_heavy', 'power_run', 'play_action', 'no_huddle_tempo', 'conservative', 'aggressive_red_zone'];
   }
+
+  this._cpuDrivePersonality = pool[Math.floor(Math.random() * pool.length)]!;
+  
+  // Personality lasts 4–8 plays before shifting
+  this._cpuDrivePlaysLeft = 4 + Math.floor(Math.random() * 5);
+}
 
   // NEW: CPU Time Management — kneel to kill clock
   private doCPUKneel() {
@@ -26758,7 +26865,7 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
       const _appOvr = this._appearanceOverrides.get(_appKey) ?? {};
       const playerAp: import('./staffProfile').StaffAppearance = {
         bodyType: 'average',
-        heightIn: dbPlayerEarly?.hight ?? 72,
+        heightIn: dbPlayerEarly?.height ?? 72,
         weightLb: dbPlayerEarly?.weight ?? 215,
         skinTone:  _appOvr.skinTone  ?? dbPlayerEarly?.skinTone  ?? (nameHash % 8),
         faceIdx:   _appOvr.faceIdx   ?? dbPlayerEarly?.faceIdx   ?? ((nameHash >> 3) % 8),
@@ -26835,7 +26942,7 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
     {
       const INFO2_Y = ID_Y + ID_H + 4, INFO2_H = 26;
       const age2    = dbPlayer?.age    ?? undefined;
-      const hight2  = dbPlayer?.hight  ?? undefined;   // inches (field misspelled in roster)
+      const hight2  = dbPlayer?.height  ?? undefined;   // inches (field misspelled in roster)
       const weight2 = dbPlayer?.weight ?? undefined;   // lbs
       const htStr   = hight2  ? `${Math.floor(hight2/12)}′ ${hight2%12}″` : '\u2014';
       const wtStr   = weight2 ? `${weight2} lbs`  : '\u2014';
@@ -27464,7 +27571,7 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
       // Preview portrait with current overrides applied
       const prevAp: import('./staffProfile').StaffAppearance = {
         bodyType: 'average',
-        heightIn: dbPlayer?.hight  ?? 72,
+        heightIn: dbPlayer?.height  ?? 72,
         weightLb: dbPlayer?.weight ?? 215,
         skinTone:   eff.skinTone,
         faceIdx:    eff.faceIdx,

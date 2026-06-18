@@ -1,225 +1,358 @@
-// 2026 NFL CUSTOM-CANON ROSTER DATABASE
+// ═══════════════════════════════════════════════════════════════════════════════
+// 2026 NFL CUSTOM-CANON ROSTER DATABASE — TYPE DEFINITIONS
+// ═══════════════════════════════════════════════════════════════════════════════
+//
+// ⚡ QUICK REFERENCE — what lives in this file:
+//   [ARCHETYPES]     Position-specific player archetypes
+//   [TENDENCIES]     On-field behavioral tags used by the AI engine
+//   [POSITIONS]      All valid roster positions
+//   [PLAYER]         RatedPlayer — the core player object
+//   [CAREER STATS]   Per-season stat line attached to any player
+//   [CONTRACT]       Contract details (value, years, guarantees, breakdown)
+//   [AWARDS]         Award badges shown on player cards
+//   [TENDENCY DETAIL] Advanced numeric scouting ratings
+//   [COACHING]       Full coaching staff object (HC + coordinators)
+//   [TEAM ROSTER]    Top-level team object (abbr + coaching + players)
+//
+// ── Canon overrides active in this universe ────────────────────────────────
+//   NYG / NYE  → QB Jason Dart,  RB Cam Skattebo
+//   TEN        → QB Cam Ward,    WR Wan'Dale Robinson + Carnell Tate
+//   LVR        → QB F. Mendoza (R1 #1 pick),  QB2 K. Cousins
+//   LAR        → WR Derek Vance  (fictional stand-in for Davante Adams)
+//   CIN        → DT Dex Lawton   (fictional stand-in for Dexter Lawrence)
+//   BAL        → RB Trey Hickerson
+//   IND        → QB D. Jones
+//   NOS        → QB Tyler Shough, RB Travis Etienne
+//   DEN        → WR J. Waddell   (fictional stand-in for Jaylen Waddle)
+//   ATL        → QB T. Tagoa     (fictional stand-in for Tua Tagovailoa)
+//   MIA        → QB Malik Donovan (fictional stand-in for Malik Willis)
+//   Tyreek Hill → REMOVED — unsigned free agent
+// ═══════════════════════════════════════════════════════════════════════════════
+
+
 // ─────────────────────────────────────────────────────────────────────────────
-// Single source of truth for the 2026 simulation universe used by Play Now,
-// Franchise Mode, Season Mode, the simulation engine, draft logic, depth-chart
-// auto-substitution, and AI coaching/play-call tendencies.
-//
-// Custom canon overrides honored (not real-world 2026 rosters):
-//   • NYG     QB1 Jason Dart, RB1 Cam Skattebo
-//   • TEN     QB1 Cam Ward, WRs Wan'Dale Robinson + Carnell Tate
-//   • LVR     QB1 Fernando Mendoza, QB2 Kirk Cousins
-//   • LAR     WR Davante Adams
-//   • CIN     DL Dexter Lawrence
-//   • BAL     RB Trey Hickerson
-//   • IND     QB Daniel Jones
-//   • NOS     QB1 Tyler Shough, RB Travis Etienne
-//   • DEN     WR Jaylen Waddle
-//   • ATL     QB Tua Tagovailoa
-//   • MIA     QB Malik Willis
-//   • Tyreek Hill — REMOVED (free agent)
-//
-// The light-weight `roster` field on `NFLTeam` (teams.ts) is kept in sync with
-// the featured/named players here so the existing GameEngine name-pool keeps
-// pulling correct jersey numbers + names; this DB extends it with 0-99 ratings,
-// archetypes, AI tendencies and coaching styles for the deeper modes.
+// [ARCHETYPES]
 // ─────────────────────────────────────────────────────────────────────────────
 
-export type QBArchetype  = 'Scrambler' | 'Dual Threat' | 'Field General' | 'Gunslinger' | 'Mobile Passer' | 'Vetran' | 'Game_Manager' | 'Elite Adaptive';
-export type RBArchetype  = 'Power' | 'Elusive' | 'Receiving' | 'Elusive Speedster' | 'Workhorse';
-export type WRArchetype  = 'Deep Threat' | 'Route Technician' | 'Slot' | 'Possession' | 'YAC Specialist' ;
-export type TEArchetype  = 'Vertical' | 'Blocking' | 'Receiving';
-export type OLArchetype  = 'Pass Protector' | 'Run Blocker' | 'Athletic';
-export type DefArchetype = 'Pass Rusher' | 'Run Stopper' | 'Ball Hawk' | 'Hybrid' | 'Disruptor'| 'Playmaking Safety' | 'Run-Stuffing Safety' | 'Coverage Safety' | 'Press Man' | 'Versatile Coverage LB' | 'Run-Stuffing LB' | 'Pass-Rushing LB' | 'Coverage LB' | 'Run-Stuffing LB' | 'Pass-Rushing LB' | 'Coverage LB' | 'Shutdown Corner' | 'Man Coverage Corner' | 'Nose Takele' ;
-export type STArchetype  = 'Power Leg' | 'Accuracy' | 'Directional';
+export type QBArchetype =
+  | 'Scrambler'       // run-first, elusive, designed QB runs
+  | 'Dual Threat'     // elite runner AND passer
+  | 'Field General'   // cerebral, pre-snap, accurate
+  | 'Gunslinger'      // big arm, aggressive, high upside/risk
+  | 'Mobile Passer'   // extends plays, occasional scrambles
+  | 'Veteran'         // experience-driven, situational savant
+  | 'Game_Manager'    // protect the ball, let defense win
+  | 'Elite Adaptive'; // can do everything at elite level
+
+export type RBArchetype =
+  | 'Power'            // north-south, break tackles
+  | 'Elusive'          // cuts, jukes, wiggle
+  | 'Receiving'        // pass-catcher, check-down specialist
+  | 'Elusive Speedster'// pure speed + elusiveness
+  | 'Workhorse';       // every-down, high volume back
+
+export type WRArchetype =
+  | 'Deep Threat'       // 4.3 speed, vertical routes
+  | 'Route Technician'  // crisp breaks, precise route tree
+  | 'Slot'              // inside separator, quick release
+  | 'Possession'        // contested catches, YAC after contact
+  | 'YAC Specialist';   // catches short, runs long
+
+export type TEArchetype =
+  | 'Vertical'   // seam runner, in-line pass-catcher
+  | 'Blocking'   // run-first, FB-type utility
+  | 'Receiving'; // every-route TE, mismatch weapon
+
+export type OLArchetype =
+  | 'Pass Protector' // anchor, slide, kick-step
+  | 'Run Blocker'    // drive, pull, combo blocks
+  | 'Athletic';      // versatile, mobile, can do both
+
+export type DefArchetype =
+  | 'Pass Rusher'          // edge/interior speed + power
+  | 'Run Stopper'          // gap control, two-gap, shed blocks
+  | 'Ball Hawk'            // interceptions, instincts, range
+  | 'Hybrid'               // can play multiple roles
+  | 'Disruptor'            // batted balls, disrupts passing lanes
+  | 'Playmaking Safety'    // roams deep, creates turnovers
+  | 'Run-Stuffing Safety'  // box presence, downhill tackler
+  | 'Coverage Safety'      // deep center-field, zone drops
+  | 'Press Man'            // jams WRs, tight man coverage
+  | 'Versatile Coverage LB'// drops, man, zone
+  | 'Run-Stuffing LB'      // fills gaps, takes on blockers
+  | 'Pass-Rushing LB'      // edge off linebacker
+  | 'Coverage LB'          // drops into zone or man
+  | 'Shutdown Corner'      // #1 CB, shuts down elite WRs
+  | 'Man Coverage Corner'  // press, trail, bracket
+  | 'Nose Tackle';         // massive, two-gap anchor
+
+export type STArchetype =
+  | 'Power Leg'  // 60+ yard range, kickoffs deep
+  | 'Accuracy'   // reliable 50yd and in, iced-game specialist
+  | 'Directional';// pins returners, net punting specialist
 
 export type Archetype =
   | QBArchetype | RBArchetype | WRArchetype | TEArchetype
   | OLArchetype | DefArchetype | STArchetype;
 
+
+// ─────────────────────────────────────────────────────────────────────────────
+// [TENDENCIES]  — AI engine uses these to drive play-call & player behavior
+// ─────────────────────────────────────────────────────────────────────────────
+
 export type Tendency =
-  // QB
-  | 'scramble_often' | 'pocket_passer' | 'aggressive_deep' | 'check_down'
-  | 'play_action' | 'rpo_run' | 'off_platform' | 'quick_release' | 'loves deep shots' | 'loves short shots' | 'loves medium shots' | 'excellent pocket presence' | 'poor pocket presence' | 'quick release' | 'conservative' | 'accurate distributor' | 'aggressive' | 'high pocket presence' 
-  | 'escape_pressure' | 'safe_decisions' | 'pocket_guardian' | 'Game_Manager' | 'Elite_Adaptive' | 'high variance' | 'low variance' | 'high accuracy' | 'low accuracy'
-  // RB
-  | 'break_tackles' | 'cutback' | 'pass_catcher' | 'patient_runner' 
-  | 'home_run_hitter' | 'pass_block'
-  // WR / TE
-  | 'contested_catch' | 'yac_threat' | 'deep_threat' | 'crisp_routes' | 'Vertical Threat' | 'Blocking'
-  | 'red_zone_target' | 'block_tight' | 'block_vertical' | 'block_horizontal' | 'block_inside' | 'block_outside'
-  // OL
-  | 'pull_blocker' | 'reach_block' | 'anchor' | 'bull_rush'
-  // DEF
-  | 'edge_speed' | 'bull_rush' | 'spy_qb' | 'gap_shoot' | 'two_gap'
-  | 'blitz_threat' | 'press_man' | 'zone_drop' | 'jump_routes' | 'big_hitter';
+  // ── QB ──────────────────────────────────────────────────────────────────
+  | 'scramble_often'          // tucks and runs under pressure
+  | 'pocket_passer'           // stays in pocket, trusts protection
+  | 'aggressive_deep'         // targets 20+ yards often
+  | 'check_down'              // defaults to safe short throws
+  | 'play_action'             // loves PA bootlegs + nakeds
+  | 'rpo_run'                 // reads the mesh, keeps often
+  | 'off_platform'            // throws well off-balance / sidearm
+  | 'quick_release'           // sub-2.5s release, beats blitzes
+  | 'loves_deep_shots'        // 40+ air yards, vertical aggression
+  | 'loves_short_shots'       // YAC-first, horizontal concepts
+  | 'loves_medium_shots'      // 10-20 yard strike zone preference
+  | 'excellent_pocket_presence'// rarely gets blind-sided
+  | 'poor_pocket_presence'    // takes unnecessary sacks
+  | 'conservative'            // low-risk decisions throughout
+  | 'accurate_distributor'    // high completion %, spreads ball
+  | 'aggressive'              // throws into tight windows
+  | 'high_pocket_presence'    // feels rush, steps up naturally
+  | 'escape_pressure'         // extends plays outside pocket
+  | 'safe_decisions'          // avoids turnovers, manages game
+  | 'pocket_guardian'         // protects ball near endzone
+  | 'Game_Manager'            // game-management mode tendencies
+  | 'Elite_Adaptive'          // adjusts to any look / scheme
+  | 'high_variance'           // boom/bust — big play or turnover
+  | 'low_variance'            // consistent, fewer peaks and valleys
+  | 'high_accuracy'           // above-average completion tendency
+  | 'low_accuracy'            // streaky, mechanical issues
+  // ── RB ──────────────────────────────────────────────────────────────────
+  | 'break_tackles'    // refuses first contact, falls forward
+  | 'cutback'          // patient, waits for cutback lane
+  | 'pass_catcher'     // check-down weapon, routes out of backfield
+  | 'patient_runner'   // lets blocks develop before hitting hole
+  | 'home_run_hitter'  // one cut and gone, big-play threat
+  | 'pass_block'       // picks up blitzers, stays in to protect
+  // ── WR / TE ─────────────────────────────────────────────────────────────
+  | 'contested_catch'  // wins 50/50 balls, physical at catch point
+  | 'yac_threat'       // yards after catch, broken tackles
+  | 'deep_threat'      // vertical separation specialist
+  | 'crisp_routes'     // sharp breaks, releases vs press
+  | 'Vertical_Threat'  // seam + post routes, threatens deep middle
+  | 'Blocking'         // willing blocker in run game
+  | 'red_zone_target'  // big body, back-shoulder fades
+  | 'block_tight'      // in-line run block specialist
+  | 'block_vertical'   // walls off in vertical run lanes
+  | 'block_horizontal' // cuts off pursuit in outside zone
+  | 'block_inside'     // gap-scheme run blocker
+  | 'block_outside'    // zone-stretch run blocker
+  // ── OL ──────────────────────────────────────────────────────────────────
+  | 'pull_blocker'  // excels pulling on counters / sweeps
+  | 'reach_block'   // gets to second level, seals backside
+  | 'anchor'        // holds ground vs bull rush
+  | 'bull_rush'     // drives defensive linemen off the ball
+  // ── DEF ─────────────────────────────────────────────────────────────────
+  | 'edge_speed'    // wins with burst off the snap
+  | 'spy_qb'        // assigned to QB spy duties
+  | 'gap_shoot'     // shoots gaps, penetrates backfield
+  | 'two_gap'       // controls two gaps vs blockers
+  | 'blitz_threat'  // scheming blitz package specialist
+  | 'press_man'     // jams WR at line of scrimmage
+  | 'zone_drop'     // sinks into zone, pattern matches
+  | 'jump_routes'   // baits QB, undercuts routes
+  | 'big_hitter';   // levels ball-carriers, causes fumbles
+
+
+// ─────────────────────────────────────────────────────────────────────────────
+// [POSITIONS]
+// ─────────────────────────────────────────────────────────────────────────────
 
 export type Position =
-  | 'QB' | 'RB' | 'WR' | 'TE'
-  | 'LT' | 'LG' | 'C'  | 'RG' | 'RT'
-  | 'LE' | 'DT' | 'RE'
-  | 'MLB' | 'OLB'
-  | 'CB' | 'FS' | 'SS'
-  | 'K'  | 'P';
+  | 'QB' | 'RB' | 'WR' | 'TE'          // Offense — skill
+  | 'LT' | 'LG' | 'C' | 'RG' | 'RT'   // Offense — line
+  | 'LE' | 'DT' | 'RE'                  // Defense — line
+  | 'MLB' | 'OLB'                        // Defense — linebackers
+  | 'CB' | 'FS' | 'SS'                  // Defense — secondary
+  | 'K' | 'P';                           // Special teams
 
-/** Numeric ratings are 0-99. Only fill in attributes that are meaningful for the
- *  position; the engine treats `undefined` as 70 (league-average filler). */
+
+// ─────────────────────────────────────────────────────────────────────────────
+// [CAREER STATS]  — attach to any player via careerStats[]
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface PlayerSeasonStat {
+  year: number;
+  team: string;
+  gp: number;   // games played
+  gs: number;   // games started
+  // Passing (QB)
+  cmp?: number; att?: number; pct?: number;
+  pyds?: number; ptd?: number; pint?: number; rtg?: number;
+  // Rushing (QB / RB)
+  ratt?: number; ryds?: number; rtd?: number;
+  // Receiving (WR / TE / RB)
+  rec?: number; recyds?: number; rectd?: number;
+  // Defense (DL / LB / DB)
+  sk?: number; tck?: number; int?: number; pdef?: number;
+}
+
+
+// ─────────────────────────────────────────────────────────────────────────────
+// [CONTRACT]
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface PlayerContract {
+  totalValue: number;       // total deal value in $M
+  incentiveCap: number;     // max value with all incentives hit in $M
+  yearsRemaining: number;   // seasons left including current
+  expiryYear: number;       // season the deal ends
+  noTradeClause: boolean;
+  fullyGuaranteed?: number; // fully guaranteed money in $M
+  rollingGuarantee?: number;// injury-protection rolling guarantee in $M
+  managementCamp?: string;  // mandatory camp / fine clauses
+  annualBreakdown: Array<{
+    year: number;
+    cash: number;           // cash flow that season in $M
+  }>;
+}
+
+
+// ─────────────────────────────────────────────────────────────────────────────
+// [AWARDS]
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface PlayerAward {
+  icon: string;   // emoji shown on card  e.g. '🏆'
+  label: string;  // short title          e.g. 'NFL MVP'
+  desc: string;   // detail / years       e.g. '2021, 2023'
+  year?: number;  // most recent year won
+}
+
+
+// ─────────────────────────────────────────────────────────────────────────────
+// [TENDENCY DETAIL]  — numeric scouting scores shown in advanced scout tab
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface PlayerTendencyDetail {
+  driveScramble: number;    // 0-99  likelihood to scramble / escape pocket
+  shotSelection: number;    // 0-99  deep vs check-down preference
+  contestedShot: number;    // 0-99  throws into tight coverage
+  flashyPasser: number;     // 0-99  creative / no-look / shovel passes
+  dishToOpenMan: number;    // 0-99  finds open receiver when scrambling
+  stepbackFadeaway: number; // 0-99  off-platform / fadeaway throw frequency
+}
+
+
+// ─────────────────────────────────────────────────────────────────────────────
+// [PLAYER]  — core object for every player in the database
+// ─────────────────────────────────────────────────────────────────────────────
+
 export interface RatedPlayer {
-  num: number;
-  name: string;
+  // ── Identity ──────────────────────────────────────────────────────────────
+  num: number;              // jersey number
+  name: string;             // fictional display name
   pos: Position;
-  hight?: number;
-  weight?: number;
-  ovr: number;
+  ovr: number;              // 0-99 overall rating
   arch: Archetype;
+  role?: string;            // e.g. 'Franchise Elite QB'
   age?: number;
-  clutch_factor?: number;
+  birthday?: string;        // 'YYYY-MM-DD' — engine ages on this date
+  college?: string;
+  height?: number;          // inches  e.g. 76 = 6'4"
+  weight?: number;          // lbs
   experience_years?: number;
-  // Common
-  spd?: number; acc?: number; agi?: number; str?: number; awr?: number;
-  // QB
-  thp?: number; tha?: number;
-  // Skill — route running applies to WR / RB / TE
-  cat?: number; rte?: number;
-  // Defense
-  tak?: number; psr?: number; cov?: number;
-  // Conditioning
-  sta?: number; inj?: number;
-  // ── QB advanced ───────────────────────────────────────────────────────────
-  throwOnRun?: number;          // accuracy while scrambling outside pocket
-  throwUnderPressure?: number;  // composure with pass rushers closing
-  breakSack?: number;           // evade / escape before sack is complete
-  playAction?: number;          // play-action fake sell; boosts open routes
-  // ── Receiving advanced (WR / TE / RB) ────────────────────────────────────
-  catchingTraffic?: number;     // over-the-middle / contested reliability
-  spectacularCatch?: number;    // one-handed, diving, acrobatic grabs
-  release?: number;             // off-the-line quickness vs press
-  jump?: number;                // vertical / jump ball wins
-  // ── Universal ball-carrier skills ────────────────────────────────────────
+  clutch_factor?: number;   // 0-99  performance boost in close games
+
+  // ── Draft history ─────────────────────────────────────────────────────────
+  draftYear?: number;
+  draftTeam?: string;       // team abbreviation
+  draftRound?: number;
+  draftPick?: number;       // overall pick number
+
+  // ── Core athleticism ──────────────────────────────────────────────────────
+  spd?: number;  // speed
+  acc?: number;  // acceleration
+  agi?: number;  // agility
+  str?: number;  // strength
+  awr?: number;  // awareness / football IQ
+  sta?: number;  // stamina
+  inj?: number;  // injury resistance (99 = iron man)
+
+  // ── Passing (QB) ──────────────────────────────────────────────────────────
+  thp?: number;               // throw power
+  tha?: number;               // throw accuracy
+  throwOnRun?: number;        // accuracy while scrambling
+  throwUnderPressure?: number;// composure with pass rush closing
+  breakSack?: number;         // evade / escape before sack completes
+  playAction?: number;        // PA fake sell; opens receivers
+
+  // ── Receiving (WR / TE / RB) ──────────────────────────────────────────────
+  cat?: number;               // catching
+  rte?: number;               // route running
+  catchingTraffic?: number;   // over-middle / contested reliability
+  spectacularCatch?: number;  // one-handed, diving, acrobatic grabs
+  release?: number;           // off-the-line vs press
+  jump?: number;              // vertical / jump-ball wins
+
+  // ── Ball carrier ──────────────────────────────────────────────────────────
   juke?: number;
-  playRecognition?: number;
   breakTackle?: number;
   stiffArm?: number;
   elusiveness?: number;
   changeOfDirection?: number;
-  ballCarrying?: number;        // ball security / fumble resistance
-  // ── OL-specific ───────────────────────────────────────────────────────────
+  ballCarrying?: number;      // fumble resistance
+  playRecognition?: number;
+  bsv?: number;               // ball security summary stat
+
+  // ── Blocking ──────────────────────────────────────────────────────────────
+  blk?: number;               // overall blocking summary
   leadBlocking?: number;
   impactBlocking?: number;
-  pbp?: number;   // pass block power
-  rbp?: number;   // run block power
-  pbf?: number;   // pass block finesse
-  rbf?: number;   // run block finesse
+  pbp?: number;  // pass block power
+  rbp?: number;  // run block power
+  pbf?: number;  // pass block finesse
+  rbf?: number;  // run block finesse
   powerMoves?: number;
   finesseMoves?: number;
-  // ── Blocking / ball security (summary stats) ──────────────────────────────
-  blk?: number;   // overall blocking (OL run/pass block, TE/RB lead block)
-  bsv?: number;   // ball security / fumble resistance (RB / WR primary)
-  // ── Defensive / universal ─────────────────────────────────────────────────
+
+  // ── Defense ───────────────────────────────────────────────────────────────
+  tak?: number;           // tackling
+  psr?: number;           // pass rush skill
+  cov?: number;           // coverage overall
   hitPower?: number;
   zoneCoverage?: number;
   manCoverage?: number;
-  press?: number;               // press-coverage skill vs WR release
+  press?: number;         // press-coverage skill vs WR release
+
+  // ── Development ───────────────────────────────────────────────────────────
+  potential?: number;     // 0-99 ceiling; drives growth rate
+
+  // ── Behaviors ─────────────────────────────────────────────────────────────
   tend?: Tendency[];
-  // Development
-  /** Developmental ceiling (0-99). Drives growth rate and max OVR.
-   *  Omitting lets the engine derive it from age + OVR. */
-  potential?: number;
-  // Draft history (omitting any field lets the engine derive it)
-  draftYear?: number;
-  draftTeam?: string;
-  draftRound?: number;
-  draftPick?: number;
-  // ── Extended profile ──────────────────────────────────────────────────
-  /** ISO date "YYYY-MM-DD". Engine ages the player on this date each season. */
-  birthday?: string;
-  /** College/university attended. */
-  college?: string;
-  /** Portrait image path served from /public, e.g. "/portraits/malone.png".
-   *  Renders in the top-left of the player card header when present. */
-  portrait?: string;
+  tendencyDetail?: PlayerTendencyDetail;
+
+  // ── Rich data ─────────────────────────────────────────────────────────────
   contract?: PlayerContract;
   awards?: PlayerAward[];
-  tendencyDetail?: PlayerTendencyDetail;
-  /** Franchise / league role designation (e.g. "Franchise Elite QB").
-   *  Shows in the player card identity strip below the archetype. */
-  role?: string;
+  careerStats?: PlayerSeasonStat[];
 
-  // ── Procedural portrait appearance ────────────────────────────────────────
-  // When set, overrides the hash-derived default look on the player card.
-  // All values map exactly to the palettes in staffPortrait.ts:
-  //   skinTone 0 (#f3d4b1, lightest) … 7 (#2e1808, darkest)
-  //   faceIdx  0-7 — face shapes in drawStaffPortrait()'s switch statement
-  //   hairIdx  0-25 — styles in drawHair() (0=Crew, 7=Afro, 10=Bald, 11=Dreads …)
-  //   hairColor — key in the HAIR palette object in staffPortrait.ts
-  // Leave any field undefined to let the engine derive it from the name hash.
-  skinTone?: number;
-  faceIdx?:  number;
-  hairIdx?:  number;
+  // ── Portrait / appearance ─────────────────────────────────────────────────
+  portrait?: string;      // path e.g. '/portraits/malone.png'
+  skinTone?: number;      // 0 (lightest) – 7 (darkest)
+  faceIdx?: number;       // 0-7  face shape
+  hairIdx?: number;       // 0-25 hairstyle
   hairColor?: 'black' | 'brown' | 'blonde' | 'red' | 'auburn' | 'gray' | 'white' | 'bald';
-  /** Facial hair style — matches FacialHair type in staffProfile.ts */
-  facialHair?: 'none' | 'stubble' | 'light_stubble' | 'mustache' | 'pencil_stache' | 'goatee' | 'anchor_beard' | 'fu_manchu' | 'beard' | 'boxed_beard' | 'veteran_beard' | 'chinstrap';
+  facialHair?: 'none' | 'stubble' | 'light_stubble' | 'mustache' | 'pencil_stache'
+             | 'goatee' | 'anchor_beard' | 'fu_manchu' | 'beard'
+             | 'boxed_beard' | 'veteran_beard' | 'chinstrap';
 }
 
-// ─── DEVELOPER GUIDE: Adding player-specific data ───────────────────────────
-//
-// PlayerContract — real contract shown in the CONTRACT tab of any player card.
-//   Add to any RatedPlayer in ROSTER_DB_2026 to override the generated data.
-//
-// PlayerAward    — real awards shown in the AWARDS section of any player card.
-//   Items appear in order; include icon, label, desc, and optional year.
-//
-// PlayerTendencyDetail — numeric tendency ratings (0-99) for advanced scouting.
-//
-// To add awards for a player:
-//   1. Find their entry in ROSTER_DB_2026 below.
-//   2. Add:  awards: [ { icon:'🏆', label:'MVP', desc:'2024', year:2024 }, ... ]
-//
-// To add a contract for a player:
-//   1. Add:  contract: { totalValue:200, incentiveCap:220, yearsRemaining:3,
-//              expiryYear:2028, noTradeClause:false, annualBreakdown:[...] }
-//
-// To add a role designation (shows under archetype on the player card):
-//   1. Add:  role: 'Franchise Elite QB'
-//
-// To add tendencies (numeric):
-//   1. Add:  tendencyDetail: { driveScramble:75, shotSelection:85, ... }
-//
+
 // ─────────────────────────────────────────────────────────────────────────────
-
-export interface PlayerContract {
-  totalValue: number;          // total guaranteed + non-guaranteed, in $M
-  incentiveCap: number;        // maximum with all incentives earned, in $M
-  yearsRemaining: number;
-  expiryYear: number;
-  noTradeClause: boolean;
-  /** Optional: management/training-camp attendance clause description */
-  managementCamp?: string;
-  /** Rolling guarantee — injury protection amount in $M */
-  rollingGuarantee?: number;
-  annualBreakdown: Array<{ year: number; cash: number }>; // cash in $M per season
-}
-
-export interface PlayerAward {
-  icon: string;
-  label: string;
-  desc: string;
-  year?: number;
-}
-
-export interface PlayerTendencyDetail {
-  /** Likelihood to scramble / escape pocket (0-99) */
-  driveScramble: number;
-  /** Preference for deeper passing targets vs check-downs (0-99) */
-  shotSelection: number;
-  /** Willingness to throw into tight / contested coverage (0-99) */
-  contestedShot: number;
-  /** Tendency for creative throws: no-look, behind-back, shovels (0-99) */
-  flashyPasser: number;
-  /** When scrambling, looks downfield for receiver rather than tucking (0-99) */
-  dishToOpenMan: number;
-  /** Frequency of off-platform / fadeaway throws (0-99) */
-  stepbackFadeaway: number;
-}
+// [COACHING]
+// ─────────────────────────────────────────────────────────────────────────────
 
 export type OffensiveStyle = 'Air Raid' | 'West Coast' | 'Balanced' | 'Run Heavy' | 'Vertical Attack' | 'RPO-focused';
 export type DefensiveStyle = 'Blitz Heavy' | 'Zone Coverage' | 'Man Coverage' | 'Hybrid';
@@ -227,39 +360,48 @@ export type Tempo          = 'Fast' | 'Average' | 'Slow';
 export type HeadCoachType  = 'Offensive-minded' | 'Defensive-minded' | 'Balanced' | 'Aggressive' | 'Conservative';
 
 export interface CoachingStaff {
-  hc: string;
+  // ── Head coach ────────────────────────────────────────────────────────────
+  hc: string;                   // fictional name
+  hcType?: HeadCoachType;
+  hcAggressiveness?: number;    // 0-99
+  clockMgmt?: number;           // 0-99  two-minute / late-game decisions
+  riskTolerance?: number;       // 0-99
+  playerDevelopment?: number;   // 0-99  boosts young player growth
+  gameAdjustment?: number;      // 0-99  half-time scheme changes
+
+  // ── Scheme ────────────────────────────────────────────────────────────────
   off: OffensiveStyle;
   def: DefensiveStyle;
-  /** 0-100 — drives 4th-down go-for-it AI in `setupPlay` */
-  fourthDownAggression: number;
   tempo: Tempo;
-  notes?: string;
-  // ─── Expanded staff (all optional — existing 32 entries don't need a rewrite,
-  //     and consumers fall back to derivations from the legacy fields above) ───
-  /** Head coach archetype */
-  hcType?: HeadCoachType;
-  /** 0-99 overall aggressiveness rating */
-  hcAggressiveness?: number;
-  clockMgmt?: number;          // 0-99
-  riskTolerance?: number;      // 0-99
-  playerDevelopment?: number;  // 0-99
-  gameAdjustment?: number;     // 0-99
-  // Coordinators
-  ocName?: string;
-  ocAggressiveness?: number;   // 0-99
-  dcName?: string;
-  dcAggressiveness?: number;   // 0-99
-  /** Special Teams Coordinator */
-  stcName?: string;
-  stcAggressiveness?: number;  // 0-99
-  // ── HC pixel-art portrait appearance ──────────────────────────────────────
-  // Used by drawStaffPortrait() in the coaching center and coach editor.
-  // Leave undefined to fall back to the appearance set in the coach editor UI.
-  // Palette references: staffPortrait.ts SKIN[] (0-7) and HAIR{} object.
+  fourthDownAggression: number; // 0-100  drives 4th-down go-for-it AI
+
+  // ── Coordinators ──────────────────────────────────────────────────────────
+  ocName?: string;              // offensive coordinator
+  ocAggressiveness?: number;    // 0-99
+  dcName?: string;              // defensive coordinator
+  dcAggressiveness?: number;    // 0-99
+  stcName?: string;             // special teams coordinator
+  stcAggressiveness?: number;   // 0-99
+
+  // ── HC portrait (staffPortrait.ts palette refs) ───────────────────────────
   hcSkinTone?: number;          // 0-7
-  hcFaceIdx?:  number;          // 0-7
-  hcHairIdx?:  number;          // 0-25
+  hcFaceIdx?: number;           // 0-7
+  hcHairIdx?: number;           // 0-25
   hcHairColor?: 'black' | 'brown' | 'blonde' | 'red' | 'auburn' | 'gray' | 'white' | 'bald';
+
+  notes?: string;               // scouting / flavor text
+}
+
+
+// ─────────────────────────────────────────────────────────────────────────────
+// [TEAM ROSTER]  — top-level object consumed by every game mode
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface TeamRoster2026 {
+  abbr: string;           // 3-letter team abbreviation
+  team: string;           // fictional full team name
+  coaching: CoachingStaff;
+  players: RatedPlayer[];
 }
 
 // ─── Custom 2026 canon coaching overrides ───
@@ -273,6 +415,9 @@ export const COACHING_CANON_2026: Record<string, Partial<CoachingStaff>> = {
     hcAggressiveness: 86, fourthDownAggression: 90,
     clockMgmt: 92, riskTolerance: 80, playerDevelopment: 88, gameAdjustment: 92,
     hcSkinTone: 2, hcFaceIdx: 4, hcHairIdx: 6, hcHairColor: 'gray',
+    ocName: 'Matt Nagy',
+    ocAggressiveness: 82,
+    dcName: 'Dennard Wilson',
     stcName: 'Chris Horton', stcAggressiveness: 80,
   },
   // Titans: Robert Saleh HC (defensive-minded, conservative) + Brian Daboll OC (Air Raid)
@@ -418,6 +563,14 @@ export const ROSTER_DB_2026: Record<string, TeamRoster2026> = {
         // Portrait appearance — staffPortrait.ts palette refs in comments
         skinTone: 0, faceIdx: 5, hairIdx: 4, hairColor: 'brown', facialHair: 'mustache', // tone 0=lightest/white, face Athletic, Long Flowing hair
         tend: ['aggressive_deep', "rpo_run", "escape_pressure"],
+        contract: {
+          totalValue: 330, incentiveCap: 350, yearsRemaining: 5, expiryYear: 2031, noTradeClause: true,
+          rollingGuarantee: 250,
+          annualBreakdown: [
+            { year: 2026, cash: 58 }, { year: 2027, cash: 55 }, { year: 2028, cash: 52 },
+            { year: 2029, cash: 50 }, { year: 2030, cash: 48 }
+          ]
+        },
         awards: [
           { icon: "🏆", label: "NFL MVP", desc: "2024", year: 2024 },
           { icon: "🏟️", label: "GRAND IRON CLASSIC  ×2", desc: "2020, 2023", year: 2023 },
@@ -693,8 +846,7 @@ export const ROSTER_DB_2026: Record<string, TeamRoster2026> = {
         "str": 82,
         "awr": 85
       },
-      {
-        "num": 74,
+      { num: 74,
         "name": "Austin Jackson",
         "pos": "RG",
         "ovr": 77,
@@ -819,7 +971,6 @@ export const ROSTER_DB_2026: Record<string, TeamRoster2026> = {
       { num:12, name:'R. Bateman',     pos:'WR',  ovr:78, age: 25, experience_years: 3, arch:'Route Technician', spd:84, cat:84, rte:84, awr:80, tend:['crisp_routes'] },
       { num:19, name:'N. Agholor',     pos:'WR',  ovr:72, age: 25, experience_years: 3, arch:'Possession',     spd:82, cat:80, rte:78 },
       { num:89, name:'M. Andrews',     pos:'TE',  ovr:90, age: 30, experience_years: 8, arch:'Receiving',      spd:80, str:78, cat:92, rte:90, awr:90, tend:['red_zone_target','crisp_routes'] },
-      { num:85, name:'I. Likely',      pos:'TE',  ovr:82, age: 28, experience_years: 6, arch:'Vertical',       spd:88, cat:84, rte:80, tend:['yac_threat'] },
       { num:79, name:'R. Stanley',     pos:'LT',  ovr:84, age: 26, experience_years: 4, arch:'Pass Protector', str:88, awr:86, tend:['anchor'] },
       { num:70, name:'A. Faalele',     pos:'LG',  ovr:78, age: 25, experience_years: 3, arch:'Run Blocker',    str:90, awr:74 },
       { num:64, name:'T. Linderbaum',  pos:'C',   ovr:88, age: 31, experience_years: 9, arch:'Athletic',       str:84, agi:84, awr:88, tend:['reach_block','pull_blocker'] },
@@ -844,7 +995,7 @@ export const ROSTER_DB_2026: Record<string, TeamRoster2026> = {
     abbr: 'CIN', team: 'Cincinnati B',
     coaching: { hc: 'Zac Taylor', off: 'Air Raid', def: 'Zone Coverage', fourthDownAggression: 72, tempo: 'Fast', notes: 'Spread-empty looks, Burrow quick game + shot plays' },
     players: [
-      { num: 9, name:'J. Burrow',      pos:'QB',  ovr:96, age: 32, experience_years: 5, arch:'Field General',draftPick:1, draftRound: 1, draftYear: 2020, draftTeam: 'CIN',  spd:74, awr:96, thp:88, tha:99, sta:84, inj:74, tend:['quick_release','pocket_passer','aggressive_deep'] },
+      { num: 9, name:'Ryan Caldwell',      pos:'QB',  ovr:96, age: 32, experience_years: 5, arch:'Field General',draftPick:1, draftRound: 1, draftYear: 2020, draftTeam: 'CIN',  spd:74, awr:96, thp:88, tha:99, sta:84, inj:74, tend:['quick_release','pocket_passer','aggressive_deep'] },
       { num:16, name:'J. Flaco',    pos:'QB',  ovr:76, age: 41, experience_years: 12, arch:'Field General',draftPick:1, draftRound: 18, draftYear: 2008, draftTeam: 'BAL',  spd:70, awr:80, thp:82, tha:84, tend:['safe_decisions','check_down'] },
       { num:30, name:'C. Brown',       pos:'RB',  ovr:84, age: 23, experience_years: 3, arch:'Elusive',draftPick:163, draftRound: 5, draftYear: 2023, draftTeam: 'CIN',        spd:90, acc:90, agi:90, str:80, cat:80, awr:80, sta:84, inj:80, tend:['cutback','home_run_hitter'] },
       { num:30, name:'C. Moss',        pos:'RB',  ovr:78, age: 26, experience_years: 4, arch:'Power',          spd:84, str:86, awr:80, tend:['break_tackles'] },
@@ -875,7 +1026,7 @@ export const ROSTER_DB_2026: Record<string, TeamRoster2026> = {
     abbr: 'CLE', team: 'Cleveland B',
     coaching: { hc: 'Kevin Stefanski', off: 'West Coast', def: 'Hybrid', fourthDownAggression: 74, tempo: 'Average', notes: 'Heavy 12-personnel run game when healthy' },
     players: [
-      { num: 12, name:'Sterling Sanders',      pos:'QB',  ovr:82, age: 24, experience_years: 1, arch:'Gunslinger',     spd:78, awr:88, thp:90, tha:86, tend:['aggressive_deep','pocket_passer'] },
+      { num: 2, name:'Sterling Sanders',      pos:'QB',  ovr:82, age: 24, experience_years: 1, arch:'Gunslinger',     spd:78, awr:88, thp:90, tha:86, tend:['aggressive_deep','pocket_passer'] },
       { num:4, name:'D. Watson',      pos:'QB',  ovr:78, age: 27, experience_years: 8, arch:'Mobile Passer',  spd:84, agi:84, str:84, awr:80, thp:90, tha:82, sta:84, inj:74, tend:['scramble_often','aggressive_deep'] },
       { num:27, name:'J. Ford',        pos:'RB',  ovr:80, age: 25, experience_years: 3, arch:'Power',          spd:84, str:88, awr:78, sta:84, tend:['break_tackles','patient_runner'] },
       { num:3, name:'J. Wright',      pos:'RB',  ovr:84, age: 24, experience_years: 2, arch:'Receiving',      spd:88, cat:84, agi:84, tend:['pass_catcher'] },
@@ -904,7 +1055,7 @@ export const ROSTER_DB_2026: Record<string, TeamRoster2026> = {
     ],
   },
   PIT: {
-    abbr: 'PIT', team: 'Pittsburgh S',
+    abbr: 'PIT', team: 'Ironhawks',
     coaching: { hc: 'Mike McCarthy', off: 'Run Heavy', def: 'Blitz Heavy', fourthDownAggression: 70, tempo: 'Average', notes: 'Trench-based identity, exotic pressures from Watt' },
     players: [
       { num: 2, name:'M. Rudolph',      pos:'QB',  ovr:75, age: 28, experience_years: 6, arch:'Field General',  spd:72, awr:84, thp:86, tha:85, sta:80, inj:90, tend:['aggressive_deep','play_action','pocket_passer'] },
@@ -1094,14 +1245,14 @@ export const ROSTER_DB_2026: Record<string, TeamRoster2026> = {
       { num: 4, name:'R. Dixon',       pos:'P',   ovr:78, age: 30, experience_years: 8, arch:'Power Leg',      str:84, awr:80 },
     ],
   },
-  KCC: {
-    abbr: 'KCC', team: 'Kansas City C',
+  KCM: {
+    abbr: 'KCM', team: 'Kansas City Monarchs',
     coaching: { hc: 'Andy Reid', off: 'Air Raid', def: 'Hybrid', fourthDownAggression: 80, tempo: 'Fast', notes: 'Creative passing concepts, motion-heavy West Coast variant' },
     players: [
       {
         num:15, name:'Patrick Malone', pos:'QB', ovr:99, arch:'Scrambler',
         role:'Franchise Elite QB',
-        age:30, birthday:'1995-09-17', college:'West Texas Tech', hight:74, weight:225,
+        age:30, birthday:'1995-09-17', college:'West Texas Tech', height:74, weight:225,
         draftPick:10, draftRound:1, draftYear:2017, draftTeam:'KCM',
         experience_years:9, inj:92, sta:94, clutch_factor:99,
         spd:84, agi:90, str:96, awr:96, thp:96, tha:94,
@@ -1261,14 +1412,15 @@ export const ROSTER_DB_2026: Record<string, TeamRoster2026> = {
     abbr: 'NYE', team: 'New York Empire',
     coaching: { hc: 'John Harbaugh', off: 'Vertical Attack', def: 'Hybrid', fourthDownAggression: 90, tempo: 'Fast', notes: 'Dart-led RPO + Skattebo power; Harbaugh aggressive on 4th down' },
     players: [
-      { num: 6,  name:'Jason Dart',     pos:'QB',  ovr:88, age:23, experience_years:1, arch:'Scrambler',       spd:92, agi:90, str:86, awr:81, thp:88, tha:80, sta:90, inj:88, skinTone:2, faceIdx:1, hairIdx:2, hairColor:'brown', tend:['scramble_often','rpo_run','aggressive_deep','escape_pressure'] },
-      { num:19,  name:'J. Winston',     pos:'QB',  ovr:74, age:25, experience_years:3, arch:'Mobile Passer',   spd:80, awr:76, thp:84, tha:81 },
-      { num:44,  name:'C. Skattebo',    pos:'RB',  ovr:87, age:22, experience_years:1, arch:'Power',           spd:84, acc:86, str:94, cat:78, awr:80, sta:88, inj:84, skinTone:4, faceIdx:2, hairIdx:0, hairColor:'black', tend:['break_tackles','patient_runner'] },
+      { num: 6,  name:'Jason Dart',     pos:'QB',  ovr:88, age:23, experience_years:1, arch:'Scrambler',       spd:92, agi:90, str:86, awr:81, thp:88, tha:80, sta:90, inj:88, draftYear:2025, draftTeam:'NYE', draftRound:1, draftPick:25, skinTone:2, faceIdx:1, hairIdx:2, hairColor:'brown', tend:['scramble_often','rpo_run','aggressive_deep','escape_pressure'] },
+      { num:19,  name:'J. Winston',     pos:'QB',  ovr:74, age:25, experience_years:6, arch:'Mobile Passer',   spd:80, awr:76, thp:84, tha:81 },
+      { num:44,  name:'Gage Henderson',    pos:'RB',  ovr:87, age:22, experience_years:1, arch:'Power',           spd:84, acc:86, str:94, cat:78, awr:80, sta:88, inj:84, skinTone:4, faceIdx:2, hairIdx:0, hairColor:'black', tend:['break_tackles','patient_runner'] },
       { num:26,  name:'T. Tracy',       pos:'RB',  ovr:76, age:24, experience_years:2, arch:'Power',           spd:84, str:86, awr:76, tend:['break_tackles'] },
-      { num: 1,  name:'M. Nabers',      pos:'WR',  ovr:90, age:22, experience_years:1, arch:'Route Technician',spd:92, agi:94, cat:88, rte:90, awr:84, tend:['yac_threat','crisp_routes'] },
+      { num: 1,  name:'Marcus Chase,',      pos:'WR',  ovr:90, age:23, experience_years:2, arch:'Route Technician',spd:96, acc:97, release:93, changeOfDirection:96, sta:88, str:68, agi:94, cat:88, rte:90, awr:84, draftYear:2024, draftRound:1, draftPick:6, draftTeam:'NYE', tend:['yac_threat','crisp_routes'] },
       { num:13,  name:'D. Mooney',      pos:'WR',  ovr:78, age:26, experience_years:4, arch:'Deep Threat',     spd:90, cat:80, rte:78, tend:['deep_threat'] },
       { num:16,  name:'M. Fields',      pos:'WR',  ovr:77, age:22, experience_years:0, arch:'Possession',      spd:81, cat:84, rte:78, awr:76, sta:84, inj:82 },
       { num:18,  name:'I. Hodgins',     pos:'WR',  ovr:74, age:25, experience_years:3, arch:'Possession',      spd:80, cat:84, rte:74 },
+      { num:85, name:'I. Likely',      pos:'TE',  ovr:82, age: 29, experience_years: 6, arch:'Vertical',       spd:88, cat:84, rte:80, tend:['yac_threat'] },
       { num:84,  name:'T. Johnson',     pos:'TE',  ovr:78, age:26, experience_years:4, arch:'Receiving',       spd:80, cat:84, rte:78, awr:78 },
       { num:78,  name:'A. Thomas',      pos:'LT',  ovr:90, age:30, experience_years:8, arch:'Pass Protector',  str:92, agi:80, awr:90, tend:['anchor'] },
       { num:65,  name:'J.C. Davis',     pos:'LG',  ovr:73, age:22, experience_years:0, arch:'Athletic',        spd:72, agi:74, str:82, awr:75, sta:80, inj:80 },
@@ -1279,7 +1431,7 @@ export const ROSTER_DB_2026: Record<string, TeamRoster2026> = {
       { num:55,  name:'B. Burns',       pos:'RE',  ovr:88, age:28, experience_years:6, arch:'Pass Rusher',     spd:90, str:84, psr:92, tend:['edge_speed'] },
       { num:91,  name:'R. McCloud III', pos:'DT',  ovr:78, age:25, experience_years:3, arch:'Pass Rusher',     str:84, psr:82 },
       { num:99,  name:'D. Nunez',       pos:'DT',  ovr:74, age:28, experience_years:6, arch:'Run Stopper',     str:88, tak:80 },
-      { num:57,  name:'A. Reese',       pos:'OLB', ovr:78, age:21, experience_years:0, arch:'Pass Rusher',     spd:83, str:82, tak:86, psr:80, cov:70, awr:76, sta:84, inj:82, tend:['edge_speed','blitz_threat'] },
+      { num:52,  name:'A. Reese',       pos:'OLB', ovr:78, age:21, experience_years:0, arch:'Pass Rusher',     spd:83, str:82, tak:86, psr:80, cov:70, awr:76, sta:84, inj:82, tend:['edge_speed','blitz_threat'] },
       { num:51,  name:'J. Kelly',       pos:'OLB', ovr:75, age:23, experience_years:0, arch:'Pass Rusher',     spd:84, psr:82, tak:79, cov:72, awr:74, sta:84, inj:82 },
       { num:54,  name:'B. Okereke',     pos:'MLB', ovr:80, age:29, experience_years:7, arch:'Hybrid',          spd:88, tak:84, cov:80, awr:80, tend:['zone_drop'] },
       { num:50,  name:'M. Carter',      pos:'MLB', ovr:74, age:28, experience_years:6, arch:'Hybrid',          spd:84, tak:80, cov:78 },
@@ -1646,14 +1798,14 @@ export const ROSTER_DB_2026: Record<string, TeamRoster2026> = {
 
   // ════════════════════════ NFC WEST ════════════════════════
   ARC: {
-    abbr: 'ARC', team: 'Arizona C',
-    coaching: { hc: 'Jonathan Gannon', off: 'Vertical Attack', def: 'Hybrid', fourthDownAggression: 72, tempo: 'Fast', notes: 'Murray scramble + Harrison Jr. shot plays' },
+    abbr: 'ARC', team: 'Arizona Vipers',
+    coaching: { hc: 'Jonathan Gannon', off: 'Vertical Attack', def: 'Hybrid', fourthDownAggression: 72, tempo: 'Fast', notes: ' Harrison Jr. shot plays' },
     players: [
-      { num: 1, name:'Jace Branson',      pos:'QB',  ovr:78, age: 33, experience_years: 11, arch:'Game_Manager',      spd:70, acc:74, agi:73, str:80, awr:88, thp:84, tha:82, sta:86, inj:80, tend:['excellent pocket presence', 'conservative'] },
-      { num: 15, name:'Grant Manning',      pos:'QB',  ovr:74, age: 30, experience_years: 8, arch:'Gunslinger',      spd:75, acc:77, agi:76, str:80, awr:74, thp:85, tha:82, sta:82, inj:79, tend:['loves deep shots','rpo_run','escape_pressure','off_platform'] },
-      { num: 19, name:'Carson Blake',      pos:'QB',  ovr:77, age: 23, experience_years: 1, arch:'Field General',      spd:78, acc:80, agi:79, str:82, awr:84, thp:83, tha:84, sta:84, inj:81, tend:['accurate distributor'] },
-      { num: 4, name:'Jeremiah Love',      pos:'RB',  ovr:85, age: 21, experience_years: 1, arch:'Elusive Speedster',          spd:94, acc:93, agi:92, str:78, cat:81, awr:84, sta:88, tend:['home_run_hitter'] },
-      { num: 6, name:'James Connors',      pos:'RB',  ovr:76, age: 31, experience_years: 1, arch:'Power',          spd:82, str:87, cat:78, awr:84, sta:86, tend:['break_tackles','patient_runner'] },
+      { num: 1, name:'Jace Branson',      pos:'QB',  ovr:78, age: 33, experience_years: 11, arch:'Game_Manager',      spd:70, acc:74, agi:73, str:80, awr:88, thp:84, tha:82, sta:86, inj:80, tend:['excellent_pocket_presence', 'conservative'] },
+      { num: 15, name:'Grant Manning',      pos:'QB',  ovr:74, age: 30, experience_years: 8, arch:'Gunslinger',      spd:75, acc:77, agi:76, str:80, awr:74, thp:85, tha:82, sta:82, inj:79, tend:['loves_deep_shots','rpo_run','escape_pressure','off_platform'] },
+      { num: 19, name:'Carson Blake',      pos:'QB',  ovr:77, age: 23, experience_years: 0, arch:'Field General', spd:78, acc:80, agi:79, str:82, awr:84, thp:83, tha:84, sta:84, inj:81, tend:['accurate_distributor'] },
+      { num: 4, name:'Jeremiah Love',      pos:'RB',  ovr:85, age: 21, experience_years: 1, arch:'Elusive Speedster', draftYear:2026, draftRound:1, draftPick:3, draftTeam:'ARC',  spd:94, acc:93, agi:92, str:78, cat:81, awr:84, sta:88, tend:['home_run_hitter'] },
+      { num: 6, name:'James Connors',      pos:'RB',  ovr:76, age: 31, experience_years: 7, arch:'Power',          spd:82, str:87, cat:78, awr:84, sta:86, tend:['break_tackles','patient_runner'] },
       { num:34, name:'Tyler Aldridge',      pos:'RB',  ovr:78, age: 23, experience_years: 1, arch:'Power',          spd:86, acc:85, str:88, awr:78 },
       { num:14, name:'M. Harrison Jr.',pos:'WR',  ovr:90, age: 30, experience_years: 8, arch:'Possession',     spd:90, str:84, cat:92, rte:88, awr:84, tend:['contested_catch','red_zone_target','crisp_routes'] },
       { num:13, name:'M. Wilson',      pos:'WR',  ovr:78, age: 25, experience_years: 3, arch:'Deep Threat',    spd:92, cat:80, rte:74, tend:['deep_threat'] },

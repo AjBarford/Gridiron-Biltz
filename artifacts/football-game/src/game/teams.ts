@@ -25,7 +25,7 @@ export const TEAMS: NFLTeam[] = [
   // AFC North
   { name: 'Razorwings',  tier:'Pro',   city: 'Baltimore',     abbr: 'BAL', primary: '#241773', secondary: '#9E7C0C', textColor: '#ffffff',
     roster: {
-      QB:[{num:8,name:'L. Jackson',style:'Scrambler'}], RB:[{num:22,name:'D. Henry',style:'Tank'}],
+      QB:[{num:8,name:'Logan Jones',style:'Scrambler'}], RB:[{num:22,name:'D. Henry',style:'Tank'}],
       WR:[{num:11,name:'Zay Flowers'}], TE:[{num:88,name:'Mark Andrews'}],
       DL:[{num:99,name:'J. Jones',style:'Tank'}]
   } },
@@ -60,7 +60,7 @@ export const TEAMS: NFLTeam[] = [
   // AFC West
   { name: 'Broncos', tier:'Pro',  city: 'Denver',     abbr: 'DEN', primary: '#FB4F14', secondary: '#002244', textColor: '#ffffff',
     roster: { QB:[{num:10,name:'B. Nix'}], RB:[{num:35,name:'J. McLaughlin'}], WR:[{num:17,name:'J. Waddle'},{num:14,name:'C. Sutton'}] } },
-  { name: 'Monarchs', tier:'Pro',  city: 'Kansas City',   abbr: 'KCC', primary: '#E31837', secondary: '#FFB81C', textColor: '#ffffff',
+  { name: 'Monarchs', tier:'Pro',  city: 'Kansas City',   abbr: 'KCM', primary: '#E31837', secondary: '#FFB81C', textColor: '#ffffff',
     roster: {
       QB:[{num:15,name:'P. Malone',style:'Scrambler'}],
       RB:[{num:9, name:'K. Walker III'}],
@@ -69,7 +69,7 @@ export const TEAMS: NFLTeam[] = [
     } },
   { name: 'Raiders',   tier:'Pro',  city: 'Las Vegas',     abbr: 'LVR', primary: '#000000', secondary: '#A5ACAF', textColor: '#ffffff',
     roster: { QB:[{num:15,name:'F. Mendoza'},{num:8,name:'K. Cousins'}], TE:[{num:85,name:'B. Bowers'}], DL:[{num:98,name:'M. Crosby',style:'Tank'}] } },
-  { name: 'Condors',  tier:'Pro',  city: 'Los Angeles',   abbr: 'LAC', primary: '#002A5E', secondary: '#FFC20E', textColor: '#ffffff',
+  { name: 'Strikers',  tier:'Pro',  city: 'Los Angeles',   abbr: 'LAS', primary: '#002A5E', secondary: '#FFC20E', textColor: '#ffffff',
     roster: { QB:[{num:10,name:'Jonah Hilliard',style:'Cannon Arm'}], RB:[{num:30,name:'N. Harris'}] } },
   // NFC East
   { name: 'Cowboys',    tier:'Pro',    city: 'Dallas',        abbr: 'DAL', primary: '#003594', secondary: '#869397', textColor: '#ffffff',

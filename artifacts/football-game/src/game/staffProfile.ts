@@ -80,6 +80,7 @@ export interface StaffAppearance {
   // v3B — all optional for backward compat with v1 saves
   hairColor?: HairColor;
   eyeColor?: EyeColor;
+  beardColor?: string;
   eyebrowStyle?: EyebrowStyle;
   accessory?: Accessory;
   tattoos?: TattoosLevel;
@@ -331,6 +332,7 @@ export function staffAppearanceWithDefaults(a: StaffAppearance): Required<StaffA
     eyebrowStyle: a.eyebrowStyle ?? 'natural',
     accessory:    a.accessory    ?? 'none',
     tattoos:      a.tattoos      ?? 'none',
+    beardColor:   a.beardColor   ?? '#3a2a1a',
   };
 }
 

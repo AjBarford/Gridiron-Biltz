@@ -4,9 +4,13 @@
  * Pure render function — takes an appearance object + canvas position/size,
  * draws a 32×40 pixel-grid portrait scaled to fit.
  *
- * faceIdx 8+ = image-based presets (pixel-art photo portraits).
- * The images are preloaded at module init; the render falls back to a
- * styled placeholder while the asset is still loading.
+ * faceIdx 8+ = image-based presets (pixel-art photo portraits) with adjustable layers.
+ * The images are preloaded at module init. Adjustments (skin tone, beard/hair tint,
+ * eye color, etc.) are applied on top via pixel-level or filter compositing,
+ * similar to NBA 2K face templates / morphing system.
+ *
+ * This fixes the "static image only" problem while preserving the original
+ * pixel-perfect aesthetic and fallback behavior.
  */
 
 import {
@@ -27,24 +31,122 @@ function _loadFaceImg(idx: number, src: string): void {
 // Face 8 — "Bald Goatee Coach" pixel-art portrait
 _loadFaceImg(8, '/portraits/bald-goatee.jpeg');
 
-/** Draw an image-based portrait, pixel-perfect, no smoothing. */
+/** Helper: simple pixel tint / color overlay for specific areas (skin, beard, etc.) */
+function _applyPixelTint(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  tintColor: string,
+  alpha: number = 0.4,
+  mode: GlobalCompositeOperation = 'multiply'
+): void {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.globalCompositeOperation = mode;
+  ctx.fillStyle = tintColor;
+  ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+  ctx.restore();
+}
+
+/** Helper: apply Canvas filter (hue, saturation, brightness) for broad adjustments */
+function _applyCanvasFilters(ctx: CanvasRenderingContext2D, appearance: StaffAppearance): void {
+  const filters: string[] = [];
+
+  // Skin tone adjustment (hue + saturation)
+  if (appearance.skinTone !== undefined) {
+    const hueShift = (appearance.skinTone - 50) * 1.8; // example mapping
+    filters.push(`hue-rotate(${hueShift}deg)`);
+    filters.push(`saturate(${0.7 + (appearance.skinTone / 100)})`);
+  }
+
+  // Beard / hair tint
+  if (appearance.beardColor) {
+    // Beard color can be handled via separate layer draw if needed
+  }
+
+  if (filters.length > 0) {
+    ctx.filter = filters.join(' ');
+  }
+}
+
+/** Draw an image-based portrait with NBA 2K-style adjustments */
 function _drawImgPortrait(
   ctx: CanvasRenderingContext2D,
-  x: number, y: number, w: number, h: number,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
   faceIdx: number,
-  opts: { showFrame?: boolean },
+  appearance: StaffAppearance,           // full appearance for adjustments
+  opts: { showFrame?: boolean } = {}
 ): boolean {
   const img = _faceImgs[faceIdx];
-  if (!img?.complete || img.naturalWidth === 0) return false;   // still loading
-  const prev = ctx.imageSmoothingEnabled;
+  if (!img?.complete || img.naturalWidth === 0) {
+    // Fallback while loading
+    ctx.fillStyle = '#555';
+    ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = '#ccc';
+    ctx.font = '10px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('LOADING', x + w / 2, y + h / 2);
+    return false;
+  }
+
+  const prevSmoothing = ctx.imageSmoothingEnabled;
+  const prevFilter = ctx.filter;
   ctx.imageSmoothingEnabled = false;
+
+  // 1. Draw base image (pixel perfect)
   ctx.drawImage(img, x, y, w, h);
-  ctx.imageSmoothingEnabled = prev;
+
+  // 2. Apply broad filters (skin tone, overall hue, etc.)
+  ctx.filter = 'none'; // reset before custom filters
+  _applyCanvasFilters(ctx, appearance);
+  ctx.drawImage(img, x, y, w, h); // re-draw with filters applied (or use save/restore)
+
+  ctx.filter = prevFilter;
+
+  // 3. Layer-specific adjustments (like NBA 2K templates)
+  // Example: Beard tint overlay (assumes beard area is darker in base image)
+  if (appearance.beardColor) {
+    _applyPixelTint(
+      ctx,
+      x + w * 0.3,   // approximate beard region - tune per preset
+      y + h * 0.45,
+      w * 0.4,
+      h * 0.25,
+      appearance.beardColor,
+      0.55,
+      'multiply'
+    );
+  }
+
+  // Eye color overlay (simple small rect + blend)
+  if (appearance.eyeColor) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    ctx.fillStyle = appearance.eyeColor;
+    ctx.globalAlpha = 0.6;
+    // Left eye
+    ctx.fillRect(x + w * 0.32, y + h * 0.38, w * 0.08, h * 0.06);
+    // Right eye
+    ctx.fillRect(x + w * 0.60, y + h * 0.38, w * 0.08, h * 0.06);
+    ctx.restore();
+  }
+
+  // Additional layers can be added here (hair style overlay, scars, glasses, etc.)
+  // For true NBA 2K-like system, you would have separate sprite sheets for each morph target.
+
+  // Optional subtle frame
   if (opts.showFrame !== false) {
     ctx.strokeStyle = 'rgba(255,255,255,0.35)';
     ctx.lineWidth = 1;
     ctx.strokeRect(Math.round(x) + 0.5, Math.round(y) + 0.5, Math.round(w) - 1, Math.round(h) - 1);
   }
+
+  ctx.imageSmoothingEnabled = prevSmoothing;
   return true;
 }
 
@@ -101,7 +203,7 @@ export function drawStaffPortrait(
 
   // faceIdx 8+ → image-based preset; skip procedural rendering entirely.
   if (a.faceIdx >= 8) {
-    if (_drawImgPortrait(ctx, x, y, w, h, a.faceIdx, opts)) return;
+    if (_drawImgPortrait(ctx, x, y, w, h, a.faceIdx, a, opts)) return;
     // Image still loading — draw a styled placeholder
     ctx.fillStyle = '#1a2538';
     ctx.fillRect(x, y, w, h);
@@ -524,12 +626,21 @@ function drawHair(idx: number, fill: Fill, color: string): void {
       break;
 
     // ── New styles 19-25 ────────────────────────────────────────────────
-    case 19: // Mullet — short top, long flowing back/sides
-      fill(9, 7, 14, 2, color);                           // short top
-      fill(8, 8, 1, 14, color);                           // far-left long fall
-      fill(23, 8, 1, 14, color);                          // far-right long fall
-      fill(9, 9, 2, 9, color);                            // left inner flow
-      fill(21, 9, 2, 9, color);                           // right inner flow
+    case 19: // Mullet — short top ON the skull, long flowing back/sides
+      // Crown sits at y=4–7 (same level as Crew Cut / Buzz)
+      fill(10, 4, 12, 1, color);                          // crown peak
+      fill(9,  5, 14, 3, color);                          // short top cap
+      fill(7,  7,  2, 3, color);  fill(23, 7, 2, 3, color); // temple sideburns
+      // Long mullet falls — hang behind ears, outside the face silhouette
+      fill(6,  9,  3, 18, color);                         // far-left long fall
+      fill(23, 9,  3, 18, color);                         // far-right long fall
+      fill(9,  9,  2, 12, color);                         // left inner flow
+      fill(21, 9,  2, 12, color);                         // right inner flow
+      // Texture — horizontal wave lines on the falls
+      fill(6,  13, 3, 1, dk(color));  fill(6,  17, 3, 1, dk(color));  fill(6,  21, 3, 1, dk(color));
+      fill(23, 13, 3, 1, dk(color));  fill(23, 17, 3, 1, dk(color));  fill(23, 21, 3, 1, dk(color));
+      // Short-top texture stripe
+      fill(11, 5,  2, 1, dk(color));  fill(15, 5, 2, 1, dk(color));  fill(19, 5, 2, 1, dk(color));
       break;
     case 20: // Modern Crop — structured textured top, hard fade sides (reference style)
       // Crown volume — taller block for a proper footballer crop
@@ -585,13 +696,16 @@ function drawHair(idx: number, fill: Fill, color: string): void {
       fill(20, 8, 2, 2, darken(color, 0.72));
       break;
     case 25: // Caesar Cut — very tight crop, classic Caesar horizontal rows
-      fill(10, 7, 12, 2, color);                          // crown cap
-      fill(9, 8, 14, 1, color);                           // wide base
-      fill(9, 9, 4, 1, color);                            // left taper
-      fill(19, 9, 4, 1, color);                           // right taper
-      fill(10, 7, 3, 1, darken(color, 0.68));             // texture row 1
-      fill(15, 7, 3, 1, darken(color, 0.68));             // texture row 2
-      fill(19, 7, 2, 1, darken(color, 0.68));             // texture row 3
+      fill(10, 5, 12, 1, color);                          // crown peak
+      fill(9,  6, 14, 2, color);                          // crown cap
+      fill(8,  8, 16, 1, color);                          // wide base
+      fill(8,  9,  4, 1, color);                          // left taper
+      fill(20, 9,  4, 1, color);                          // right taper
+      // Horizontal finger-wave rows (the Caesar's signature look)
+      fill(10, 5,  3, 1, darken(color, 0.68));            // texture row 1 (top)
+      fill(15, 5,  3, 1, darken(color, 0.68));            // texture row 2
+      fill(19, 5,  2, 1, darken(color, 0.68));            // texture row 3
+      fill(9,  7,  4, 1, darken(color, 0.72));            // shadow base row
       break;
   }
 }
