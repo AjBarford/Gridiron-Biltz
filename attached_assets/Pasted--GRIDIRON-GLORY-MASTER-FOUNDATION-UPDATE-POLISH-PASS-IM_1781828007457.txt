@@ -1,0 +1,1336 @@
+# GRIDIRON GLORY — MASTER FOUNDATION UPDATE & POLISH PASS
+
+## IMPORTANT RULES BEFORE CHANGING ANYTHING
+
+1. DO NOT remove any important gameplay systems unless absolutely necessary.
+2. Preserve the game's current foundation and architecture.
+3. Create checkpoints before every major change.
+4. Run TypeScript checks continuously.
+5. Fix errors cleanly instead of disabling features.
+6. Maintain backwards compatibility with saves whenever possible.
+7. Prioritize realism, fun, polish, smooth gameplay, and long-term replayability.
+8. No placeholder systems unless absolutely required.
+9. Every change must improve the game without breaking existing features.
+10. Preserve mobile compatibility.
+11. Add depth and immersion wherever possible.
+12. Keep the game easy to learn but rewarding to master.
+13. Preserve all existing portrait customization systems while improving rendering quality and visibility.
+14. Never hide accessories, facial hair, or portrait layers behind incorrect draw order.
+15. All new menus and customization screens must be polished, organized, and fully functional.
+
+---
+
+# STEP 1 — FOUNDATION & STABILITY
+
+### Section 1. Full Bug Sweep
+
+Perform a complete game-wide bug sweep:
+
+* Fix crashes
+* Fix UI glitches
+* Fix memory leaks
+* Fix animation bugs
+* Fix broken menus
+* Fix freezing
+* Fix stat tracking bugs
+* Fix incorrect game states
+* Fix duplicate rendering
+* Fix save corruption
+* Fix audio bugs
+* Fix controller and touch input issues
+
+Game must compile with:
+
+* Zero TypeScript errors
+* Zero console errors
+* Zero broken imports
+* Zero undefined variables
+
+---
+
+### Section 2. Safe Refactoring
+
+Refactor:
+
+* GameEngine.ts
+* portraitDraw.ts
+* Franchise systems
+* Career systems
+* Simulation engine
+* AI systems
+
+WITHOUT:
+
+* Removing important features
+* Breaking save files
+* Breaking menus
+* Breaking player progression
+
+---
+
+### Section 3. Performance
+
+Improve:
+
+* FPS stability
+* Mobile performance
+* Loading times
+* Portrait rendering speed
+* Simulation speed
+* Franchise processing speed
+* Memory usage
+
+Game should remain smooth:
+
+* During gameplay
+* During franchise simulation
+* During draft
+* During halftime
+* During menus
+* During weather effects
+
+---
+
+# STEP 2 — GAMEPLAY CORE FIXES
+
+### Section 4. Tipped Ball Physics
+
+Replace fake tipped ball logic.
+
+Add:
+
+* Real bounce physics
+* Deflection angles
+* Random spin
+* Multiple bounces
+* Second chance catches
+* Defensive interceptions
+
+Ball should:
+
+* Bounce naturally
+* React to hand position
+* React to speed
+* React to angle
+
+---
+
+### Section 5. Tackle Physics
+
+Fix tackle slide issues.
+
+Immediately lock:
+
+* Forward progress
+* Ball position
+* First contact spot
+
+Visual sliding:
+
+* Only cosmetic
+* Cannot award extra yards
+* Cannot award touchdowns
+
+---
+
+### Section 6. Spin Move Physics
+
+Fix:
+
+* Collision clipping
+* Boundary glitches
+* Defender overlap
+
+Spin should:
+
+* Feel smooth
+* Respect collisions
+* Stay in bounds
+* Not teleport
+
+---
+
+### Section 7. WR Motion
+
+Fix:
+
+* Motion freezes
+* Snapping issues
+* Route clipping
+
+When snapped:
+
+* Motion instantly becomes route
+* Route remains smooth
+* No teleportation
+
+---
+
+### Section 8. Cooldowns
+
+Strictly validate:
+
+* Spin cooldown
+* Juke cooldown
+* Hit stick cooldown
+
+Prevent:
+
+* Button spam
+* Animation cancel exploits
+* Input stacking
+
+---
+
+# STEP 3 — GAMEPLAY AI OVERHAUL
+
+### Section 9. CPU Play Calling
+
+STOP CPU RUN SPAM.
+
+CPU decisions must consider:
+
+* Down
+* Distance
+* Score
+* Time remaining
+* Quarter
+* Momentum
+* Previous plays
+* Weather
+* Team strengths
+
+If:
+
+2nd or 3rd down
+
+and
+
+6+ yards
+
+Then:
+
+65% minimum pass probability.
+
+---
+
+### Section 10. CPU Quarterback Logic
+
+Fix:
+
+* Throwing directly to defenders
+* Bad interceptions
+* Throwing late
+
+Improve:
+
+* Reads
+* Pocket awareness
+* Scrambling
+* Progressions
+
+QB should:
+
+* Check multiple targets
+* Throw away
+* Scramble
+* Take sacks realistically
+
+---
+
+### Section 11. Secondary Football IQ
+
+Safeties and corners should understand:
+
+PASS:
+
+* Cover routes
+* Help teammates
+* Jump passes
+* Break on throws
+
+RUN:
+
+* Fill gaps
+* Attack ball carrier
+* Contain edges
+
+SCRAMBLE:
+
+* Pursue QB
+* Close angles
+* Prevent big gains
+
+---
+
+### Section 12. Interception Logic
+
+Fix:
+
+If USER defender catches ball:
+
+It is ALWAYS:
+
+* Interception
+* User takes control instantly
+
+Never:
+
+* Count as WR catch
+* Continue offensive possession
+
+---
+
+### Section 13. Speed Balancing
+
+Fix user/CPU speed mismatch.
+
+Currently:
+
+99 speed CPU RB
+
+feels slower than
+
+70 speed user RB.
+
+Remove hidden penalties.
+
+Ensure:
+
+* Equal acceleration
+* Equal speed scaling
+* Equal stamina
+* Equal animations
+
+Applies to:
+
+* QB
+* RB
+* WR
+* TE
+* OL
+* DL
+* LB
+* CB
+* S
+
+---
+
+# STEP 4 — VISUAL POLISH
+
+### Section 14. Dynamic Lighting
+
+Add:
+
+* Sunset lighting
+* Night games
+* Stadium lights
+* Dynamic shadows
+* Weather lighting
+* Lightning flashes during storms
+
+---
+
+### Section 15. Stadium Atmosphere
+
+Improve:
+
+* Crowd movement
+* Crowd reactions
+* Signs
+* Fireworks
+* Smoke
+* Confetti
+* Team intros
+* Tunnel entrances
+* Dynamic chants
+
+---
+
+### Section 16. Field Wear
+
+Add:
+
+* Dirt buildup
+* Cleat marks
+* Snow accumulation
+* Mud
+* Grass wear
+
+Field should evolve:
+
+* By quarter
+* Weather
+* Player traffic
+
+---
+
+### Section 17. Broadcast Graphics
+
+Improve:
+
+* Score bug
+* Stats panels
+* Player cards
+* Injury updates
+* Records
+* Awards
+
+Add:
+
+* Drive summaries
+* Scoring recap
+* Team comparison
+* Halftime show graphics
+* Season milestone alerts
+
+---
+
+# STEP 5 — PLAYER HEADSHOTS
+
+### Section 18. Portrait Foundation
+
+Keep:
+
+48x49 canvas.
+
+Never exceed.
+
+Portrait rendering must:
+
+* Preserve pixel clarity
+* Avoid alpha clipping
+* Avoid flattening layers
+* Maintain consistent proportions
+* Support all customization options
+
+---
+
+### Section 19. Strict Layer Execution Order
+
+The rendering pipeline MUST execute in this exact order:
+
+1. Base Face Shape Layouts & Skin Palette Fill
+2. Real-Person Shading
+3. Facial Map Layouts
+4. Facial Hair Assets
+5. Hair Layer Styles
+6. Accessories Layouts
+
+Expanded order:
+
+1 Base skin
+
+2 Skin shading
+
+3 Eyes
+
+4 Nose
+
+5 Mouth
+
+6 Facial hair
+
+7 Hair
+
+8 Accessories
+
+Accessories must ALWAYS render last.
+
+Never:
+
+* Draw accessories under hair
+* Draw facial hair before skin shading
+* Flatten layers together
+* Skip active layers
+
+---
+
+### Section 20. Advanced Shading Grid & Realistic Human Profiles
+
+Rewrite skin processing loops to overlay multi-tiered depth matrices.
+
+Requirements:
+
+* No alpha clipping
+* No flattening
+* Preserve pixel art style
+* Maintain skin tone consistency
+
+Forehead Texture Detail:
+
+Draw:
+
+* 2-tier micro shading row
+* Near upper hair junction
+* Use:
+
+lighten(skin, 1.07)
+
+Purpose:
+
+* Authentic cranial contours
+* More realistic forehead depth
+
+---
+
+Nose Definition:
+
+Replace:
+
+* Flat single-tone spans
+
+Draw:
+
+* 2x1 bridge highlight
+
+Using:
+
+lighten(skin, 1.07)
+
+Directly beneath:
+
+High contrast shadow:
+
+darken(skin, 0.82)
+
+Purpose:
+
+* Structural nostrils
+* Better facial depth
+* More realistic profile
+
+---
+
+Mouth Shapes & Expressions:
+
+Support:
+
+* Neutral
+* Determined
+* Smirk
+
+Requirements:
+
+* Unique geometry
+* Dynamic contrast
+* Derived mathematically from skin tone
+
+Never:
+
+* Hardcode black lines
+* Use generic mouth colors
+
+---
+
+Dimensional Chin Shading:
+
+Apply:
+
+* 15% darker shadow mask
+
+Across:
+
+* Lower 2 horizontal chin rows
+
+Purpose:
+
+* Structured jawline
+* 3D facial depth
+* More realistic portraits
+
+---
+
+### Section 21. Facial Hair Rendering
+
+Fix facial hair visibility.
+
+Current issues:
+
+* Facial hair ignored
+* Incorrect layering
+* Missing color mapping
+
+Ensure:
+
+drawFacial()
+
+executes ONLY after:
+
+* Base skin
+* Skin shading
+* Eyes
+* Nose
+* Mouth
+
+Use:
+
+* cfg.facialHair
+* cfg.hairColor
+
+Support:
+
+* Stubble
+* Goatee
+* Mustache
+* Beard
+* Boxed beard
+
+Requirements:
+
+* Procedural painting
+* Correct color blending
+* Pixel-perfect alignment
+* No clipping
+* No disappearing assets
+
+---
+
+### Section 22. Hair Fixes
+
+Fix:
+
+* Long hair clipping
+* Mullet depth
+* Ponytails
+* Layering
+
+Hair behind:
+
+* Jersey
+* Shoulder pads
+
+Hair must:
+
+* Respect facial hair
+* Respect accessories
+* Preserve depth
+* Never cover glasses incorrectly
+
+---
+
+### Section 23. Accessories Visibility & Overlay System
+
+Fix accessory rendering completely.
+
+Current issues:
+
+* Accessory arrays ignored
+* Incorrect coordinates
+* Hidden behind hair
+
+Support:
+
+* Glasses
+* Sunglasses
+* Visors
+* Caps
+* Headsets
+
+Map coordinates:
+
+* Precisely to 48x49 canvas
+* Scale correctly
+* Align with facial geometry
+
+Accessories must:
+
+* Render as final overlay
+* Always remain visible
+* Never clip
+* Never render beneath hair
+* Never render beneath facial features
+
+Accessories are:
+
+ABSOLUTE TOPMOST LAYER.
+
+---
+
+### Section 24. Human Shading
+
+Add:
+
+Forehead:
+
+* Light shading
+* Cranial contour depth
+
+Nose:
+
+* Bridge highlight
+* Nostril shadows
+* Structural definition
+
+Jaw:
+
+* Darker chin
+* 3D jaw profile
+
+Mouth:
+
+* Dynamic expressions
+* Skin-tone derived shading
+
+---
+
+### Section 25. Hair Grid
+
+Staff creator:
+
+Show:
+
+All 26 hairstyles
+
+At once
+
+In a grid.
+
+No arrow cycling.
+
+---
+
+# STEP 6 — SUPERSTAR TRAITS
+
+### Section 26. Superstar Traits
+
+Replace X-Factors.
+
+Traits:
+
+* Gunslinger
+* Ankle Breaker
+* Lockdown Corner
+* Route Technician
+* Field General
+* Ball Hawk
+* Power Runner
+* Iron Wall
+
+Balanced only.
+
+No arcade boosts.
+
+---
+
+### Section 27. Trait Ranks
+
+Ranks:
+
+Bronze
+
+Silver
+
+Gold
+
+Diamond
+
+Legend
+
+Each:
+
+Small realistic boosts.
+
+Never overpowering.
+
+---
+
+### Section 28. Momentum Meter
+
+Add HUD:
+
+Momentum Meter.
+
+Charges from:
+
+* Touchdowns
+* Sacks
+* Interceptions
+* Big hits
+* Long plays
+
+Temporary bonuses:
+
+* Small speed boost
+* Small strength boost
+* Crowd boost
+
+Must feel:
+
+Fun
+
+Not overpowered.
+
+---
+
+# STEP 7 — FRANCHISE MODE
+
+### Section 29. Franchise Navigation
+
+Make easier:
+
+* Menus
+* Draft
+* Trades
+* Staff
+* Schedule
+* Stats
+
+Reduce clicks.
+
+Menus should:
+
+* Look modern
+* Be organized
+* Use team colors
+* Have smooth transitions
+* Be easy to navigate on mobile and desktop
+
+---
+
+### Section 30. Franchise Team Preview Screen
+
+Before starting Franchise Mode:
+
+After choosing:
+
+* Create Owner
+* Create Head Coach
+* Create Offensive Coordinator
+* Create Defensive Coordinator
+* Existing Owner
+* Existing Head Coach
+* Existing Offensive Coordinator
+* Existing Defensive Coordinator
+
+Show a Franchise Team Preview Screen.
+
+Display:
+
+* Team logo
+* Team name
+* User role
+* Character name
+* Created or Existing status
+* Team overall rating
+* Offensive overall
+* Defensive overall
+* Special teams overall
+
+Also show:
+
+Top 4 players:
+
+* Portrait
+* Name
+* Position
+* Overall
+
+Include 3 large buttons:
+
+1.
+
+Begin Franchise
+
+2.
+
+Start Franchise At:
+
+* Preseason
+* Week 1
+* Fantasy Draft
+
+3.
+
+Franchise Settings
+
+This screen must:
+
+* Work correctly
+* Save selections properly
+* Look polished
+* Have clean layouts
+* Use animations
+* Feel exciting before starting a franchise
+
+---
+
+### Section 31. Coaching Carousel
+
+After the Pixel Crown:
+
+Show:
+
+* Retirements
+* Coach retirements
+* Firings
+
+Allow:
+
+* Hire HC
+* Hire OC
+* Hire DC
+
+Simulate week.
+
+---
+
+### Section 32. Free Agency Timeline
+
+Timeline:
+
+Pixel Crown
+
+↓
+
+Coaching
+
+↓
+
+Retirements
+
+↓
+
+Free Agency
+
+↓
+
+Scouting
+
+↓
+
+Draft
+
+---
+
+### Section 33. Draft Simulation
+
+Add:
+
+Sim Entire Draft
+
+Sim Round
+
+Sim To User Pick
+
+Live ticker:
+
+Show:
+
+Team
+
+Player
+
+Position
+
+College
+
+Overall
+
+---
+
+### Section 34. AI Draft Logic
+
+Teams draft based on:
+
+* Need
+* Age
+* Overall
+* Depth
+* Potential
+
+No dumb selections.
+
+---
+
+### Section 35. Contracts
+
+Improve:
+
+* Extensions
+* Free agents
+* Cap space
+* Bonuses
+
+Realistic demands.
+
+---
+
+### Section 36. Staff Progression
+
+Allow:
+
+* HC progression
+* OC progression
+* DC progression
+
+Traits:
+
+* Offensive genius
+* Motivator
+* Scout
+* Developer
+
+---
+
+### Section 37. Scouting
+
+Add:
+
+* Regional scouts
+* Hidden ratings
+* Combine
+* Pro day
+* Interviews
+* Mock drafts
+* Prospect comparisons
+
+---
+
+### Section 38. Pixel Crown Presentation
+
+Rename every reference to:
+
+* Super Bowl
+* Big Game
+
+Replace with:
+
+Pixel Crown
+
+Add:
+
+* Pixel Crown logo
+* Trophy presentation
+* Championship confetti
+* MVP ceremony
+* Crowd celebrations
+* Championship history page
+* Pixel Crown records
+
+Make the Pixel Crown feel:
+
+* Prestigious
+* Exciting
+* Memorable
+* Unique to Gridiron Glory
+
+---
+
+# STEP 8 — STATS & BOX SCORES
+
+### Section 39. Box Scores
+
+Fix:
+
+Quarter scores.
+
+If team scored:
+
+7
+
+3
+
+10
+
+10
+
+Show:
+
+7
+
+3
+
+10
+
+10
+
+Never:
+
+0
+
+0
+
+0
+
+0
+
+---
+
+### Section 40. Simulated Games
+
+Sim games should generate:
+
+* Player stats
+* Team stats
+* Game logs
+* Play by play
+
+Everything viewable.
+
+---
+
+### Section 41. Player Logs
+
+Fix:
+
+Simulated games missing.
+
+Player cards should show:
+
+* Every game
+* Passing
+* Rushing
+* Receiving
+* Tackles
+* Sacks
+* INTs
+
+---
+
+### Section 42. Awards
+
+If player wins:
+
+* MVP
+* OPOY
+* DPOY
+* Rookie of Year
+* All Pro
+* Pixel Crown MVP
+
+Immediately update:
+
+Player card.
+
+---
+
+# STEP 9 — CAREER MODE
+
+### Section 43. Position Lock
+
+If:
+
+EDGE
+
+Only play:
+
+EDGE.
+
+No offense.
+
+Same for:
+
+QB
+
+RB
+
+WR
+
+CB
+
+LB
+
+S
+
+TE
+
+---
+
+### Section 44. Career Creation Improvements
+
+Add:
+
+Randomize Name button.
+
+When pressed:
+
+* Generate realistic first names
+* Generate realistic last names
+* Support many name combinations
+* Allow rerolling unlimited times
+
+Create Player customization must include:
+
+* Height slider
+* Weight slider
+
+Height:
+
+* Actually changes player model size
+* Affects reach
+* Affects animations
+* Affects gameplay realistically
+
+Weight:
+
+* Actually changes player build
+* Affects strength
+* Affects acceleration
+* Affects stamina realistically
+
+Do NOT make:
+
+* Height text only
+* Weight text only
+
+Changes must:
+
+* Visually appear in-game
+* Affect gameplay correctly
+* Save properly
+
+---
+
+### Section 45. Progression
+
+Fix:
+
+XP
+
+Skill upgrades
+
+Trait upgrades
+
+Ensure:
+
+Ratings recalculate properly.
+
+Add:
+
+* Training camps
+* Weekly goals
+* Mentor players
+* Career milestones
+
+---
+
+### Section 46. Stamina
+
+Add:
+
+Minor fatigue:
+
+* Spin moves
+* Hit sticks
+* Sprinting
+
+Must feel realistic.
+
+---
+
+# STEP 10 — FINAL POLISH
+
+### Section 47. Menus
+
+Polish:
+
+* Animations
+* Buttons
+* Sounds
+* Fonts
+* Alignment
+* Colors
+* Spacing
+
+Menus should:
+
+* Look modern
+* Feel premium
+* Be organized
+* Have smooth transitions
+* Use team branding
+* Be easy to understand
+
+Replace:
+
+GRIDIRON BLITZ
+
+with
+
+GRIDIRON GLORY
+
+everywhere.
+
+---
+
+### Section 48. Mobile Controls
+
+Improve:
+
+* Juke spacing
+* Spin spacing
+* Hit stick placement
+* Touch responsiveness
+
+Prevent:
+
+Misclicks.
+
+---
+
+### Section 49. Make The Game Better Overall
+
+Focus on:
+
+* Better immersion
+* More realistic gameplay
+* Smoother animations
+* Smarter AI
+* More franchise depth
+* Better career mode
+* More customization
+* Better presentation
+* More replayability
+
+Every update should make:
+
+GRIDIRON GLORY
+
+feel:
+
+* Fun
+* Competitive
+* Addictive
+* Realistic
+* Unique
+* Polished
+* Worth playing for years
+
+---
+
+### Section 50. Final Verification
+
+Before completion:
+
+* Full TypeScript verification
+* Full gameplay testing
+* Franchise simulation testing
+* Career testing
+* Mobile testing
+* Portrait testing
+* Facial hair testing
+* Accessory visibility testing
+* Layer order testing
+* Draft testing
+* Award testing
+* Pixel Crown testing
+* Franchise Team Preview testing
+* Height and weight testing
+* Random name generation testing
+
+Final build must be:
+
+* Bug free
+* Smooth
+* Realistic
+* Fun
+* Physics based
+* Polished
+* Mobile friendly
+* Built on a strong foundation
+* Deep and replayable
+
+DO NOT REMOVE IMPORTANT FEATURES.
+
+ONLY IMPROVE THEM.
