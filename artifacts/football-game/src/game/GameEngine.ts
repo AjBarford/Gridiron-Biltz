@@ -7367,9 +7367,9 @@ private snapBall() {
       };
       void checkDefensiveInterception;
     }
-    // ── Smart Checkdown: when every WR/TE is tightly covered and this is NOT
-    //    a desperation/4th-down throw, prefer the RB safety valve rather than
-    //    forcing a throw into coverage (stops the "bad QB throw" complaint).
+    // ── §10 Smart Checkdown + Throw-Away Logic ───────────────────────────────
+    // Priority: 1) best open receiver  2) RB checkdown if WRs covered
+    //           3) throw away if pressured and everything covered  4) scramble
     const _ckdDesperate = (() => {
       const offIsHome_ = s.possession === 'home';
       const ours = offIsHome_ ? s.homeScore : s.awayScore;
@@ -7382,20 +7382,49 @@ private snapBall() {
       if (_rbCkd) {
         let _rbSep = 999;
         for (const d of defs) _rbSep = Math.min(_rbSep, d2(d.x, d.y, _rbCkd.x, _rbCkd.y));
-        // Use the RB only if they're meaningfully more open than the best WR/TE
         if (_rbSep > best.sep + 8) { target = _rbCkd; }
       }
     }
     this._cpuLastTargetId = target.id;
 
-    // ─── Smart Scramble Decision ─────────────────────────────
+    // §10: THROW AWAY — if every eligible receiver is covered (sep < 22) and
+    // QB is pressured, throw out of bounds instead of forcing a bad throw.
+    // This eliminates the "QB throws directly to a DB" bug on non-desperate downs.
+    const _allCovered = eligible.every(wr => {
+      let _sep = 999;
+      for (const d of defs) _sep = Math.min(_sep, d2(d.x, d.y, wr.x, wr.y));
+      return _sep < 22;
+    });
+    if (_allCovered && pressured && !_ckdDesperate && s.down <= 3) {
+      // Throw out of bounds — shoot the ball to a safe sideline point
+      // Use _resolveIncompletePass so stats/commentary fire correctly
+      const _taSideY = QB.y < FH / 2 ? 8 : FH - 8;
+      this.ball.carrier = null;
+      QB.isCarrier = false;
+      QB.isUserControlled = false;
+      this.ball.inFlight = true;
+      this.ball.x = QB.x; this.ball.y = QB.y; this.ball.z = 10;
+      const _taDist = Math.hypot(120, _taSideY - QB.y) || 60;
+      const _taPow = PASS_SPD * 1.1;
+      const _taTt = _taDist / _taPow;
+      this.ball.vx = 120 / _taTt;
+      this.ball.vy = (_taSideY - QB.y) / _taTt;
+      this.ball.vz = (GRAVITY * _taTt) / 2;
+      s.activePassState = {
+        intendedReceiverId: -1, qbId: QB.id,
+        targetX: QB.x + 120, targetY: _taSideY,
+        releaseTime: s.phaseTimer, cause: 'pending',
+      };
+      s.phase = "ball_in_air"; s.phaseTimer = 0;
+      this.showCommentary("QB throws it away!");
+      return;
+    }
+
+    // ─── §10: Smart Scramble Decision ────────────────────────────────────────
     const qbSpd = rate(QB, "spd", 70);
     const isMobile = qbSpd >= 78 || arch === "Scrambler" || arch === "Dual Threat" || arch === "Mobile Passer";
 
-    // Only scramble if:
-    // - Heavily pressured
-    // - Best receiver is tightly covered
-    // - QB is actually mobile
+    // Scramble only when: pressured, covered, mobile QB — not when safe throw exists
     if (pressured && best.sep < 26 && isMobile && Math.random() < 0.7) {
       this._qbForceScramble = true;
       this._qbScrambleEndAt = s.phaseTimer + 1.4;
@@ -10047,17 +10076,11 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
           cov = cid !== null ? this.players.find((q) => q.id === cid) : null;
         if (ballInAir) {
           const [lx, ly] = this.landingZone();
-          // Only the CB assigned to the intended receiver (or already very close to
-          // the landing zone) should sprint hard to contest the catch. Other CBs hold
-          // their zones — prevents all 4 CBs chasing the same landing spot.
           const _intendedId = this.state.activePassState?.intendedReceiverId ?? null;
           const _isTargetCB = cid !== null && cid === _intendedId;
           const _nearLZ     = d2(p.x, p.y, lx, ly) < 90;
           this.moveToward(p, lx, ly, (_isTargetCB || _nearLZ) ? spd * 1.05 : spd * 0.50, dt);
         } else if (isRunPlay && carrier) {
-          // CB run pursuit — A* around obstacles once carrier clears LOS; otherwise
-          // low-prediction intercept (aim at where the carrier IS, not a future point).
-          // Fast RBs beat them to the edge; slow/east-west runners get corralled.
           const losXCB = PF_X0 + this.state.snapFieldPosition * YARD;
           const cbClearedLOS = carrier.x - losXCB > 18;
           if (cbClearedLOS && !p.isUserControlled) {
@@ -10076,43 +10099,50 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
           }
         } else if (cov) {
           if (carrier && cov.id === carrier.id) {
-            // The player I'm covering HAS THE BALL — stop trailing, close to tackle.
-            // Previously CB stayed 26px ahead (downfield) of the carrier, which meant
-            // the CB moved away from the carrier and the tackle radius was never reached.
             const ip = this.intercept(p, carrier, spd, ds.pursuit * 0.65);
             this.moveToward(p, ip.x, ip.y, spd, dt);
           } else {
-            // Trail technique: 26px downfield cushion between CB and end zone.
-            // Receiver hasn't caught yet — maintain press/off-man position.
-            const trailCushion = 26;
-            this.moveToward(p, cov.x + trailCushion, cov.y, spd * 0.92, dt);
+            // §11 CB Coverage IQ: tighter cushion on short/intermediate routes,
+            // wider cushion on deep routes to prevent getting beat over the top.
+            const routeDepth = cov.x - (PF_X0 + this.state.snapFieldPosition * YARD);
+            const trailCushion = routeDepth > 120 ? 38 : routeDepth > 60 ? 28 : 16;
+            // §11 Route-jump: if QB is in throwing stance (timer > 1.2s) and this
+            // WR is the likely target (closest to QB look direction), CB breaks early.
+            const _qbInThrow = this.state.phaseTimer > 1.2 && !carrier;
+            const _cbCov = rate(p, 'cov', 70);
+            if (_qbInThrow && _cbCov >= 75 && Math.random() < (_cbCov - 70) / 80) {
+              // Break on the ball — full speed toward receiver's current position
+              this.moveToward(p, cov.x, cov.y, spd * 0.98, dt);
+            } else {
+              this.moveToward(p, cov.x + trailCushion, cov.y, spd * 0.92, dt);
+            }
           }
         } else if (carrier) {
-          // Ball is in play (run, or pass that was caught) — pursue the carrier.
-          // Low prediction factor (0.28) keeps the outside-contain angle realistic.
           const ip = this.intercept(p, carrier, spd * 0.72, ds.pursuit * 0.28);
           this.moveToward(p, ip.x, ip.y, spd * 0.72, dt);
         } else {
-          // No carrier, no cover target: QB still dropping back.
-          // Patrol deep outside zone to cover the deep corner routes.
-          const losX = PF_X0 + this.state.snapFieldPosition * YARD;
-          const zoneX = losX + 150;
-          const zoneY = p.y < FH / 2 ? FH * 0.16 : FH * 0.84;
-          this.moveToward(p, zoneX, zoneY, spd * 0.52, dt);
+          // §11 No assignment: patrol deep outside zone + watch for QB scramble
+          const QB_cpu = this.players.find(q => q.role === 'QB' && q.isOffense && !q.isTackled);
+          const qbScrambling = QB_cpu && !QB_cpu.isCarrier === false && (QB_cpu as any).scramblingActive;
+          const losX2 = PF_X0 + this.state.snapFieldPosition * YARD;
+          if (qbScrambling && QB_cpu) {
+            // QB scrambling: CB abandons deep zone and converges to cut off edge
+            const ip = this.intercept(p, QB_cpu, spd * 0.78, ds.pursuit * 0.35);
+            this.moveToward(p, ip.x, ip.y, spd * 0.78, dt);
+          } else {
+            const zoneX = losX2 + 150;
+            const zoneY = p.y < FH / 2 ? FH * 0.16 : FH * 0.84;
+            this.moveToward(p, zoneX, zoneY, spd * 0.52, dt);
+          }
         }
       } else if (p.role === "S") {
         const losX = PF_X0 + this.state.snapFieldPosition * YARD;
         if (ballInAir) {
           const [lx, ly] = this.landingZone();
-          // Deep balls (>120px downfield): safeties over-pursue at full+ speed to
-          // prevent easy seam and post routes. Checkdowns: moderated pursuit so
-          // safeties don't vacate the middle of the field on a 5-yard dump-off.
           const _ballDepth = lx - (PF_X0 + this.state.snapFieldPosition * YARD);
           const _safeBallSpd = _ballDepth > 120 ? spd * 1.10 : spd * 0.82;
           this.moveToward(p, lx, ly, _safeBallSpd, dt);
         } else if (carrier) {
-          // Safety run pursuit — last line of defense; A* around obstacles on run plays once
-          // carrier clears LOS. Low prediction keeps natural downhill angles (no magic cutoffs).
           const sMult = isRunPlay ? 0.76 : 1.0;
           const sPursuit = isRunPlay ? ds.pursuit * 0.38 : ds.pursuit;
           if (isRunPlay) {
@@ -10137,10 +10167,17 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
             this.moveToward(p, ip.x, ip.y, spd * sMult, dt);
           }
         } else {
-          // No ball in air, no carrier.
-          // Differentiate Free Safety (even id) from Strong Safety (odd id):
-          //   FS = deep center-field; stays over the top of the deepest route.
-          //   SS = robber/intermediate zone; shades toward slot/TE crossing routes.
+          // §11 Safety differentiation: FS = deep over-top, SS = robber/intermediate
+          // §11 NEW: Both safeties rotate toward QB scramble to cut off field lanes
+          const QB_s = this.players.find(q => q.role === 'QB' && q.isOffense && !q.isTackled);
+          const qbIsScrambling = QB_s && QB_s.isCarrier && !this.state.activePassState;
+          if (qbIsScrambling && QB_s) {
+            // Safety scramble rotation: converge toward QB's run path at angle
+            const _sRotSpd = p.id % 2 === 0 ? 0.72 : 0.85; // FS conservative, SS aggressive
+            const ip = this.intercept(p, QB_s, spd * _sRotSpd, ds.pursuit * 0.50);
+            this.moveToward(p, ip.x, ip.y, spd * _sRotSpd, dt);
+            continue; // skip remaining safety logic
+          }
           const isFS = p.id % 2 === 0;
           const routeWRs = this.players.filter(
             q => q.isOffense && !q.isTackled &&
@@ -10152,7 +10189,6 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
             const deepThreat = routeWRs.sort((a, b) => b.x - a.x)[0];
             const deepX = losX + 200;
             if (deepThreat && deepThreat.x > losX + 80) {
-              // Shade ~45px behind the deepest receiver, drift to center-field y
               this.moveToward(p, deepThreat.x - 45, FH / 2, spd * 0.68, dt);
             } else {
               this.moveToward(p, deepX, FH / 2, spd * 0.42, dt);
@@ -17914,12 +17950,28 @@ private _rollNewDrivePersonality() {
       return chooseUnique(Math.random() < 0.22 ? passes : runs);
     }
 
+    // ── ANTI-RUN-SPAM: §9 hard pass floor ────────────────────────────────────
+    // Read scheme early (same logic as below) so the pass-floor check can use it.
+    const _earlyOffTeam = s.possession === "home" ? s.homeTeam : s.awayTeam;
+    const _earlyOcStyle: import('./roster2026').OffensiveStyle =
+      ROSTER_DB_2026[_earlyOffTeam.abbr]?.coaching?.off ?? "Balanced";
+    const isObviousPassingDown =
+      (s.down === 2 && s.distance >= 6) ||
+      (s.down === 3 && s.distance >= 6);
+    if (isObviousPassingDown) {
+      const passFloor = (desperate || _earlyOcStyle === "Air Raid") ? 0.82 : 0.65;
+      if (Math.random() < passFloor) return chooseUnique(passes);
+    }
+    // 3rd & very long (10+): almost always pass, even run-heavy teams
+    if (s.down === 3 && s.distance >= 10 && Math.random() < 0.88) {
+      return chooseUnique(passes);
+    }
+
     // ── ADAPTIVE COUNTER (only kicks in after sustained failure, not 1 bad play) ──
     // Require 2+ failed runs before forcing a pass — 1 is too hair-trigger and
     // makes the AI predictably pass on every 2nd-and-short after a stuff.
     if (this._cpuRunFailStreak >= 2) {
       this._cpuRunFailStreak = 0;
-      // 70% switch to pass, 30% stubbornly run a different play (stubborn coach)
       return chooseUnique(Math.random() < 0.70 ? passes : runs);
     }
     if (this._cpuPassFailStreak >= 3) {
@@ -17941,16 +17993,17 @@ private _rollNewDrivePersonality() {
       return chooseUnique(passes);
     }
     if (s.down === 3) {
-      if (s.distance >= 10) return chooseUnique(noise < 0.12 ? runs : passes); // draw sneak 12%
-      if (s.distance >= 6)  return chooseUnique(noise < 0.20 + ds2.disguise * 0.12 ? runs : passes);
-      if (s.distance <= 2)  return chooseUnique(noise < 0.72 ? runs : passes);  // mostly run
+      // Long 3rd already handled above by pass floor + 10+ override
+      if (s.distance >= 6)  return chooseUnique(noise < 0.15 + ds2.disguise * 0.08 ? runs : passes);
+      if (s.distance <= 2)  return chooseUnique(noise < 0.72 ? runs : passes);  // mostly QB sneak
       // 3rd & 3-5: genuinely balanced
-      return chooseUnique(noise < 0.48 ? runs : passes);
+      return chooseUnique(noise < 0.44 ? runs : passes);
     }
     if (s.down === 2) {
-      if (s.distance >= 9)  return chooseUnique(noise < 0.28 ? runs : passes); // throw mostly
+      // 2nd & medium/long already handled by pass floor above
+      if (s.distance >= 6)  return chooseUnique(noise < 0.28 ? runs : passes);
       if (s.distance <= 3)  return chooseUnique(noise < 0.60 ? runs : passes);  // lean run
-      // 2nd & medium: most unpredictable down in football
+      // 2nd & 4-5: most unpredictable down in football
       return chooseUnique(noise < 0.50 ? runs : passes);
     }
     // 1st down: most naturally balanced — scheme determines lean
