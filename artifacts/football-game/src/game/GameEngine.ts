@@ -128,6 +128,7 @@ import {
   currentRound,
   pickInRound,
   type Prospect,
+  type DraftClass,
   type FranchiseState,
   type FranchiseRole,
   type WeeklyFocus,
@@ -139,6 +140,7 @@ import {
   getQBTierLabel,
   getLeagueLeaders,
   awardSeasonAwards,
+  capSpaceRemaining,
 } from "./franchise";
 import { ERAS, getEra, eraTeamLabel, type EraId } from "./eras";
 import { loadSlots, saveSlot, deleteSlot, getDeviceId, type SaveSlotInfo } from "./saveSlots";
@@ -148,6 +150,7 @@ import {
   POSITION_BODY_LIMITS, baseAttrForPos, formatHeight, bodyAttrAdjust, bodyTypeLabel,
   keyRatingsForPos,
   archetypeDesc, ratingPreviewForPos, statDisplayForPos,
+  computeLifetimeStats, careerHofEligible,
   type CareerSaveSlot, type CareerSeasonStats, type CreateCareerOpts,
   type DepthChartRole, type CareerGameObjective, type CareerAttributes,
   generateCareerGameObjectives, computeDepthChartRole, depthChartRoleLabel,
@@ -889,8 +892,8 @@ export class GameEngine {
   private tdScoreToAway = 0;
   // Pause sub-navigation (in-memory — resets to 'menu' each game)
   private pauseSubView: 'menu' | 'box_score' | 'sim_options' | 'depth_chart' = 'menu';
-  private boxScoreTab: 'team' | 'passing' | 'rushing' | 'defense' | 'special' = 'team';
-  private gameOverTab: 'summary' | 'team' | 'passing' | 'rushing' | 'defense' | 'special' = 'summary';
+  private boxScoreTab: 'team' | 'passing' | 'rushing' | 'receiving' | 'defense' | 'special' = 'team';
+  private gameOverTab: 'summary' | 'team' | 'passing' | 'rushing' | 'receiving' | 'defense' | 'special' = 'summary';
   // Tracks 3rd down at time of snap (used in endplay to credit conv)
   private _snapDown = 1;
   // Menu intro / screen wipe animation state (driven from render() wrapper)
@@ -907,6 +910,8 @@ export class GameEngine {
   private kickMeterDir = 1;
   // Sideline atmosphere
   private sidelineAnimT = 0;
+  /** 0-1 crowd excitement factor; spikes on TDs/sacks, decays over ~6s */
+  private _crowdExcitement = 0;
   // Penalty tracking
   private hadEngagedBlock = false;
   /** Pass rush move type per defender id — assigned fresh each play at setupPlay() */
@@ -1506,7 +1511,7 @@ export class GameEngine {
     if (ph === "game_over") {
       // Tab bar click detection (y ≈ 95 + 78 + 5 + 26 = 204 → but render calcs vary; use ≥148)
       const TAB_Y_GO = 148;
-      const TABS_GO = ['summary','team','passing','rushing','defense','special'] as const;
+      const TABS_GO = ['summary','team','passing','rushing','receiving','defense','special'] as const;
       const TAB_W_GO = Math.floor(CW / TABS_GO.length);
       let tabHit = false;
       TABS_GO.forEach((tid, i) => {
@@ -2736,6 +2741,9 @@ export class GameEngine {
       // Speed rating now has a meaningful impact: spd=50 → −12.5%, spd=90 → +12.5%, spd=99 → +18%
       // Old divisor was 250 (±8%). 160 makes elite vs average speed actually noticeable.
       const spdBoost = ratings?.spd != null ? 1 + (ratings.spd - 70) / 160 : 1;
+      // §26 Superstar Trait — elite-OVR players get a small positional speed bonus
+      const _trait = this._computePlayerTrait(ratings ?? null, role);
+      const traitBoost = this._traitSpeedMult(_trait, false, this.state.quarter);
       return {
         id,
         name: playerName,
@@ -2747,7 +2755,7 @@ export class GameEngine {
         isOffense: isOff,
         weight: WGT[role] ?? 2,
         accelRate: BASE_ACCEL[role] ?? 0.16,
-        maxSpeed: (BASE_SPD[role] ?? 200) * speedMult * heatBoost * spdBoost * this._getWeatherSpeedMult(),
+        maxSpeed: (BASE_SPD[role] ?? 200) * speedMult * heatBoost * spdBoost * traitBoost * this._getWeatherSpeedMult(),
         isCarrier: false,
         isTackled: false,
         tackleTimer: 0,
@@ -3385,6 +3393,8 @@ export class GameEngine {
       if (ss.playerOutTimer === 0) ss.playerOutText = "";
     }
     this.sidelineAnimT += dt;
+    // Decay crowd excitement toward 0 over ~6 seconds
+    if (this._crowdExcitement > 0) this._crowdExcitement = Math.max(0, this._crowdExcitement - dt / 6);
     this.doParticles(dt);
     // Capture replay snapshots during live gameplay
     {
@@ -5259,7 +5269,7 @@ private finishPlayoffGame(winner: NFLTeam) {
     if (mx >= PX + 8 && mx <= PX + 78 && my >= PY + 8 && my <= PY + 28) {
       this.pauseSubView = 'menu'; return;
     }
-    const TABS = ['team','passing','rushing','defense','special'];
+    const TABS = ['team','passing','rushing','receiving','defense','special'];
     const TAB_Y = PY + 42, TAB_W = Math.floor(PW / TABS.length);
     TABS.forEach((tab, i) => {
       const tx = PX + i * TAB_W;
@@ -7669,6 +7679,7 @@ private snapBall() {
       AudioManager.play("sack_crowd_roar");
       AudioManager.play("hit_thud_heavy");
       this.showCommentary(getCommentary("sack"), "sack");
+      this._crowdExcitement = Math.max(this._crowdExcitement, 0.75); // sack hypes crowd
     }
     // ── QB PAST LOS: auto-exit pass mode → QB becomes a scrambler ──────────────
     // A forward pass thrown from beyond the line of scrimmage is illegal in real
@@ -7800,7 +7811,10 @@ private snapBall() {
     // Final accuracy formula (§3B spec):
     //   Accuracy_final = BaseError × (1 + PressurePenalty × (1 − ComposureFactor) × scale)
     //                  × throwOnRunMult × cleanPocketBonus × timingMult × clutchMult
-    const baseJitter = (100 - tha) * 0.07 * timingAccMult * targetingBonus * _cleanBonus * _pressureMult * _onRunMult * _clutchAccMult;
+    // §26 Gunslinger trait: elite QB arm makes throws ~12% tighter (reduced jitter)
+    const _qbRatings = lookupRatings(s.possession === 'home' ? s.homeTeam.abbr : s.awayTeam.abbr, 'QB', this.players.find(p => p.role === 'QB')?.number ?? 1) ?? null;
+    const _gunslingerMult = this._computePlayerTrait(_qbRatings, 'QB') === 'gunslinger' ? 0.88 : 1.0;
+    const baseJitter = (100 - tha) * 0.07 * timingAccMult * targetingBonus * _cleanBonus * _pressureMult * _onRunMult * _clutchAccMult * _gunslingerMult;
     void awr;
     const jx = rnd(-baseJitter, baseJitter);
     const jy = rnd(-baseJitter, baseJitter);
@@ -8205,6 +8219,21 @@ private snapBall() {
           catchProb = clamp(catchProb + 0.07, 0.04, 0.97);
         }
 
+        // ── §26 Superstar Trait modifiers ─────────────────────────────────────
+        // Ghost Route (WR/TE, rte≥88): +10% on any clean/back-shoulder/over-shoulder catch
+        // Clutch (any, awr≥88): +12% in Q4 — heroic clutch performances
+        // Lockdown (CB/S, cov≥88): -15% against their covered receiver
+        {
+          const _recTrait  = this._computePlayerTrait(bestRec?.ratings ?? null, bestRec?.role ?? '');
+          const _defTrait  = nearestDef ? this._computePlayerTrait(nearestDef.ratings ?? null, nearestDef.role) : null;
+          if (_recTrait === 'ghost_route' && !isContested)
+            catchProb = clamp(catchProb + 0.10, 0.04, 0.99);
+          if (_recTrait === 'clutch' && this.state.quarter >= 4)
+            catchProb = clamp(catchProb + 0.12, 0.04, 0.99);
+          if (_defTrait === 'lockdown' && nearestDefDist < 32)
+            catchProb = clamp(catchProb - 0.15, 0.02, 0.97);
+        }
+
         if (Math.random() < catchProb) {
           bestRec.isCarrier = true;
           // Career lock: only give user control to the receiver when career pos
@@ -8344,7 +8373,10 @@ private snapBall() {
       const carrier = this.players.find((p) => p.isCarrier);
       if (carrier?.role === "QB" && gain < 0)
         this.showCommentary(getCommentary("sack"));
-      else if (gain >= 15) this.showCommentary(getCommentary("big_run"));
+      else if (gain >= 15) {
+        this.showCommentary(getCommentary("big_run"));
+        if (gain >= 20) this._crowdExcitement = Math.max(this._crowdExcitement, 0.6); // big run excites crowd
+      }
       this.endPlay(gain, "");
     }
   }
@@ -8380,6 +8412,12 @@ private snapBall() {
     const eff: PassCause = cause ?? s.activePassState?.cause ?? 'incomplete';
     if (s.activePassState) {
       s.activePassState.cause = eff;
+    }
+
+    // Track recTgt for the intended receiver on incomplete passes
+    if (s.activePassState?.intendedReceiverId != null && s.activePassState.intendedReceiverId !== -1) {
+      const tgt = this.players.find(p => p.id === s.activePassState?.intendedReceiverId);
+      if (tgt) this.addStat(tgt, "recTgt" as any, 1);
     }
 
     // 2. Clear state variables for the current play tracking
@@ -8430,6 +8468,7 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
   
   AudioManager.play("interception_crowd_gasp");
   AudioManager.play("interception_sting");
+  this._crowdExcitement = Math.max(this._crowdExcitement, 0.85); // INT = big play
   this.addStat(defender, "ints", 1);
 
   if (s.possession === 'home') s.homeTurnovers++;
@@ -8513,6 +8552,7 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
     const s = this.state;
     AudioManager.play("fumble_crowd_gasp");
     AudioManager.play("fumble_whistle");
+    this._crowdExcitement = Math.max(this._crowdExcitement, 0.90); // fumble = max drama
     // FIX: Query the closest active opponent team member to substitute for the missing defender instance
     const activePlayers = (this as any).activePlayers || (this as any).state?.players || [];
     const realDefender = activePlayers.find((p: any) => p && !p.isOffense && p.role !== 'OL') || recoverer;
@@ -8611,17 +8651,36 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
           this.addStat(carrier, "rec", 1);
           this.addStat(carrier, "recYds", Math.max(0, gainYds));
           if (isTD) this.addStat(carrier, "recTD", 1);
+          // Track target + long reception
+          this.addStat(carrier, "recTgt" as any, 1);
+          { const _tSide = carrier.isOffense ? s.possession : (s.possession === 'home' ? 'away' : 'home');
+            const _k = `${_tSide}|${carrier.number}|${carrier.role}`;
+            const _row = s.gameStats[_k];
+            const curLng = (_row as any)?.recLng ?? 0;
+            if (gainYds > curLng) this.addStat(carrier, "recLng" as any, gainYds - curLng); }
           const qb = this.players.find((pl) => pl.role === "QB");
           if (qb) {
             this.addStat(qb, "passComp", 1);
             this.addStat(qb, "passYds", Math.max(0, gainYds));
             if (isTD) this.addStat(qb, "passTD", 1);
+            // Track longest completion
+            { const _tSide2 = qb.isOffense ? s.possession : (s.possession === 'home' ? 'away' : 'home');
+              const _k2 = `${_tSide2}|${qb.number}|${qb.role}`;
+              const _row2 = s.gameStats[_k2];
+              const curLng2 = (_row2 as any)?.passLng ?? 0;
+              if (gainYds > curLng2) this.addStat(qb, "passLng" as any, gainYds - curLng2); }
           }
         } else {
           // Rush — RB/WR/QB scramble on a designed run
           this.addStat(carrier, "rushAtt", 1);
           this.addStat(carrier, "rushYds", gainYds);
           if (isTD) this.addStat(carrier, "rushTD", 1);
+          // Track long rush
+          { const _tSide = carrier.isOffense ? s.possession : (s.possession === 'home' ? 'away' : 'home');
+            const _k = `${_tSide}|${carrier.number}|${carrier.role}`;
+            const _row = s.gameStats[_k];
+            const curLng = (_row as any)?.rushLng ?? 0;
+            if (gainYds > curLng) this.addStat(carrier, "rushLng" as any, gainYds - curLng); }
         }
         // Tackle credit on any non-sack tackled carrier
         if (!isSack && carrier.isTackled) {
@@ -9048,6 +9107,7 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
       AudioManager.play("crowd_touchdown_roar", { cooldownMs: 8000 });
       AudioManager.play("touchdown_horn",       { cooldownMs: 8000 });
       AudioManager.play("td_celebration_music", { cooldownMs: 8000 });
+      this._crowdExcitement = 1.0; // max crowd energy on TD
     }
     s.phaseTimer += dt;
     s.tdAnimTimer += dt;
@@ -9216,7 +9276,11 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
         .sort((a, b) => d2(p.x, p.y, a.x, a.y) - d2(p.x, p.y, b.x, b.y))[0];
       if (nearOL) {
         const psrR = p.ratings?.psr ?? 70;
-        const shedPow = (psrR / 100) * (p.weight / nearOL.weight) * (0.75 + Math.random() * 0.40);
+        // §46 blockShed career attribute boosts user DL shed power
+        const _bsCareer = (this.state.careerGameActive && p.id === this.state.careerLockedPlayerId)
+          ? (this.state.activeCareer?.attributes.blockShed ?? 70) : 70;
+        const _shedBase = Math.max(psrR, _bsCareer);
+        const shedPow = (_shedBase / 100) * (p.weight / nearOL.weight) * (0.75 + Math.random() * 0.40);
         if (shedPow > 0.74) {
           // Shed wins — blast through the blocker
           nearOL.vx *= -0.55; nearOL.vy *= 0.35;
@@ -9248,9 +9312,23 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
         }
       }
     }
-    if (isSprinting && (ax !== 0 || ay !== 0))
-      p.stamina = Math.max(0, p.stamina - 18 * dt);
-    else p.stamina = Math.min(100, p.stamina + 8 * dt);
+    if (isSprinting && (ax !== 0 || ay !== 0)) {
+      // §45 sta attribute: higher stamina rating = less drain per second (90→70 = 22→14 drain/s)
+      const _carLocked = this.state.careerGameActive && p.id === this.state.careerLockedPlayerId;
+      const _staRating = _carLocked
+        ? (this.state.activeCareer?.attributes.sta ?? 70)
+        : (p.ratings?.sta ?? 70);
+      const _staDrainRate = clamp(22 - (_staRating - 70) / 7, 10, 22);
+      p.stamina = Math.max(0, p.stamina - _staDrainRate * dt);
+      // Sprint drains career fatigue (sta softens it slightly)
+      if (_carLocked)
+        this.state.careerFatigue = Math.min(100, this.state.careerFatigue + clamp(1.4 - (_staRating - 70) / 200, 0.7, 1.4) * dt);
+    } else {
+      // §45 Recovery also scales with sta (90→70 = 12→8 recover/s)
+      const _staR = p.ratings?.sta ?? 70;
+      const _recoverRate = clamp(8 + (_staR - 70) / 15, 6, 14);
+      p.stamina = Math.min(100, p.stamina + _recoverRate * dt);
+    }
     // ── Acceleration-ramped movement (lerp toward target velocity) ────────
     // Replaces the old instant ACCEL impulse. Heavier/slower positions (OL=0.09)
     // take longer to reach top speed than agile skill players (WR=0.22).
@@ -10394,16 +10472,25 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
   // ratings come from the live `Player.ratings` snapshot via `rate()`,
   // defaulting to 70 when the rating is missing.
   private _passRushAdvantage(def: Player, ol: Player): number {
+    const s = this.state;
+    const _carLock = s.careerGameActive && s.activeCareer && s.careerLockedPlayerId;
+    // §46 blk attribute: career OL/TE gets blocking boost from blk attribute
+    const _carBlk = (_carLock && ol.id === s.careerLockedPlayerId)
+      ? (s.activeCareer!.attributes.blk ?? 70) : null;
+    // §46 blockShed attribute: career DE/LB gets pass-rush boost from blockShed
+    const _carBsh = (_carLock && def.id === s.careerLockedPlayerId)
+      ? (s.activeCareer!.attributes.blockShed ?? 70) : null;
+
     const power    = rate(def, 'str', 70);
-    const finesse  = rate(def, 'psr', 70);
+    const finesse  = _carBsh !== null ? _carBsh : rate(def, 'psr', 70);
     const speed    = rate(def, 'spd', 70);
     const leverage = rate(def, 'awr', 70);
-    const strength  = rate(ol, 'str', 70);
-    const technique = rate(ol, 'awr', 70);  // proxy: awareness drives technique
+    // OL strength: when career player is blocking, blk attribute replaces str
+    const strength  = _carBlk !== null ? _carBlk : rate(ol, 'str', 70);
+    const technique = rate(ol, 'awr', 70);
     const awareness = rate(ol, 'awr', 70);
-    const footwork  = rate(ol, 'spd', 70);  // proxy: speed drives footwork
-    // Normalize by 4 so the score stays in roughly the ±25 range (similar
-    // magnitude to the old blockScore formula — keeps resistFactor calibrated).
+    const footwork  = rate(ol, 'spd', 70);
+    // Normalize by 4 so the score stays in roughly the ±25 range.
     const raw = (power + finesse + speed + leverage)
               - (strength + technique + awareness + footwork);
     return raw / 4 + (def.boostTimer > 0 ? 18 : 0);
@@ -11282,10 +11369,15 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
         const spinMoveR    = _carAttrs?.spinMove    ?? 65;
         const jukeMoveR    = _carAttrs?.jukeMove    ?? 65;
         if (!isHitStick) {
+          // §26 Superstar Traits: Iron Will (+10% break chance), Truck (+8%)
+          const _carrierTrait = this._computePlayerTrait(carrier.ratings ?? null, carrier.role);
+          const _traitBreakBonus = _carrierTrait === 'iron_will' ? 0.10
+                                 : _carrierTrait === 'truck'     ? 0.08
+                                 : 0;
           // breakTackle adds ~7% extra break chance at rating 90 vs. default 65
           const breakProb = clamp(
-            (agiR - 58) / 200 + (strR - 60) / 280 + (breakTackleR - 65) / 350 - (tackle - 0.38) * 0.55,
-            0, 0.32
+            (agiR - 58) / 200 + (strR - 60) / 280 + (breakTackleR - 65) / 350 - (tackle - 0.38) * 0.55 + _traitBreakBonus,
+            0, 0.38
           );
           if (Math.random() < breakProb) {
             // spinMove: extra forward burst; jukeMove: lateral cut on break
@@ -11303,9 +11395,13 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
           // Head-on crushes are far more likely to jar the ball loose than glancing hits.
           const relImpact = clamp(closingSpeed, 0, carrier.maxSpeed) / Math.max(carrier.maxSpeed, 1);
           if (relImpact > 0.68) {
-            // fumbleRecovery reduces fumble dislodge chance (max ~15% reduction at rating 95)
-            const fumbleRecoverMult = _carAttrs ? clamp(1 - (_carAttrs.fumbleRecovery - 60) / 350, 0.85, 1.0) : 1.0;
-            const fumbleProb = relImpact * (1 - strR / 130) * 0.09 * fumbleRecoverMult;
+            // fumbleRecovery + bsv (ball security) both reduce fumble dislodge chance
+            const _frMult = _carAttrs ? clamp(1 - (_carAttrs.fumbleRecovery - 60) / 350, 0.85, 1.0) : 1.0;
+            const _bsvMult = _carAttrs ? clamp(1 - (_carAttrs.bsv - 65) / 400, 0.88, 1.0) : 1.0;
+            const fumbleRecoverMult = _frMult * _bsvMult;
+            // §26 Glass Cannon trait: speed demons have looser grip — doubled fumble chance
+            const _gcMult = this._computePlayerTrait(carrier.ratings ?? null, carrier.role) === 'glass_cannon' ? 2.0 : 1.0;
+            const fumbleProb = relImpact * (1 - strR / 130) * 0.09 * fumbleRecoverMult * _gcMult;
             if (Math.random() < fumbleProb) {
               this._resolveFumble({ carrier, recoverer: def, location: {x: carrier.x, y: carrier.y} });
               this.state.lastTackleType = 'hitstick';
@@ -11356,7 +11452,11 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
     color: string,
     type: Particle["type"],
   ) {
-    for (let i = 0; i < n; i++) {
+    // Performance guard: cap total particle pool to 300
+    const _cap = 300;
+    if (this.particles.length >= _cap) return;
+    const _toSpawn = Math.min(n, _cap - this.particles.length);
+    for (let i = 0; i < _toSpawn; i++) {
       const ang = rnd(0, Math.PI * 2),
         spd = rnd(55, 220);
       this.particles.push({
@@ -11876,6 +11976,19 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
     ctx.fillStyle = "#141a14";
     ctx.fillRect(0, 0, FW, 4);
     ctx.fillRect(0, FH - 4, FW, 4);
+    // §14 Crowd excitement glow — sideline pulse on big plays
+    if (this._crowdExcitement > 0.1) {
+      const exc = this._crowdExcitement;
+      const posTeam = s.possession === 'home' ? s.homeTeam : s.awayTeam;
+      const glowCol = posTeam.primary;
+      const pulse = exc * (0.7 + Math.sin(this.sidelineAnimT * 12) * 0.3);
+      ctx.save();
+      ctx.globalAlpha = pulse * 0.55;
+      ctx.fillStyle = glowCol;
+      ctx.fillRect(0, 0, FW, 16);
+      ctx.fillRect(0, FH - 16, FW, 16);
+      ctx.restore();
+    }
     const oTeam = s.possession === "home" ? s.homeTeam : s.awayTeam;
     const dTeam = s.possession === "home" ? s.awayTeam : s.homeTeam;
     // End zones — gradient from back (darker) to front for depth
@@ -13641,13 +13754,14 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
     ctx.fillText("► PLAY AGAIN  [CLICK]", cx + 100, BELOW + 14);
 
     // ── Tab Bar ──────────────────────────────────────────────────────────
-    const TABS: Array<{id: 'summary'|'team'|'passing'|'rushing'|'defense'|'special'; label: string}> = [
-      {id:'summary',  label:'SUMMARY'},
-      {id:'team',     label:'TEAM STATS'},
-      {id:'passing',  label:'PASSING'},
-      {id:'rushing',  label:'RUSHING'},
-      {id:'defense',  label:'DEFENSE'},
-      {id:'special',  label:'SPECIAL'},
+    const TABS: Array<{id: 'summary'|'team'|'passing'|'rushing'|'receiving'|'defense'|'special'; label: string}> = [
+      {id:'summary',   label:'SUMMARY'},
+      {id:'team',      label:'TEAM'},
+      {id:'passing',   label:'PASSING'},
+      {id:'rushing',   label:'RUSHING'},
+      {id:'receiving', label:'RECV'},
+      {id:'defense',   label:'DEFENSE'},
+      {id:'special',   label:'SPECIAL'},
     ];
     const TAB_Y = BELOW + 26;
     const TAB_W = Math.floor(CW / TABS.length);
@@ -14078,7 +14192,7 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
     ctx.fillStyle = '#667'; ctx.font = '8px "Courier New",monospace';
     ctx.fillText(`${s.homeTeam.abbr} ${s.homeScore}  –  ${s.awayTeam.abbr} ${s.awayScore}  ·  Q${s.quarter}`, cx, PY + 34);
 
-    const TABS = [{id:'team',label:'TEAM STATS'},{id:'passing',label:'PASSING'},{id:'rushing',label:'RUSHING'},{id:'defense',label:'DEFENSE'},{id:'special',label:'SPECIAL'}];
+    const TABS = [{id:'team',label:'TEAM'},{id:'passing',label:'PASSING'},{id:'rushing',label:'RUSHING'},{id:'receiving',label:'RECV'},{id:'defense',label:'DEFENSE'},{id:'special',label:'SPECIAL'}];
     const TAB_Y = PY + 42;
     const TAB_W = Math.floor(PW / TABS.length);
     TABS.forEach((tab, i) => {
@@ -14182,6 +14296,14 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
         .map(l => ({ name: l.name, abbr: l.abbr ?? '', team: l.team,
           cols: [l.name.split(' ').slice(-1)[0]!.substring(0,10), String(l.rushYds), String(l.rushAtt),
             l.rushAtt>0?(l.rushYds/l.rushAtt).toFixed(1):'0.0', String(l.rushTD), String((l as any).rushLng ?? 0)] }));
+    } else if (tab === 'receiving') {
+      headers = ['PLAYER','REC','YDS','AVG','TD','TGT','LNG'];
+      rows = allStats.filter(l => l.rec > 0 || (l as any).recTgt > 0)
+        .sort((a,b) => b.recYds - a.recYds)
+        .map(l => ({ name: l.name, abbr: l.abbr ?? '', team: l.team,
+          cols: [l.name.split(' ').slice(-1)[0]!.substring(0,10), String(l.rec), String(l.recYds),
+            l.rec>0?(l.recYds/l.rec).toFixed(1):'0.0', String(l.recTD),
+            String((l as any).recTgt ?? 0), String((l as any).recLng ?? 0)] }));
     } else if (tab === 'defense') {
       headers = ['PLAYER','TK','AST','SK','TFL','INT','PBU'];
       rows = allStats.filter(l => (l.tackles + l.sacks + l.ints) > 0)
@@ -17754,6 +17876,7 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
       s.resultText = `✅ FIELD GOAL — ${fgDist} yds — GOOD! +3 pts`;
       AudioManager.play("field_goal_good");
       AudioManager.play("crowd_touchdown_roar");
+      this._crowdExcitement = Math.max(this._crowdExcitement, 0.70); // FG good = crowd roar
       this.showCommentary("Field goal is GOOD!", "field_goal_good");
     } else {
       s.resultText = `❌ FIELD GOAL — ${fgDist} yds — NO GOOD!  ${!powerOk ? "Too short!" : "Off target!"}`;
@@ -18281,10 +18404,14 @@ private _rollNewDrivePersonality() {
     ];
     const fanCount = 80;
     ctx.lineWidth = 1;
+    // Crowd excitement: faster wave + bigger amplitude on big plays
+    const exc = this._crowdExcitement;
+    const waveSpeed = 5 + exc * 9;      // 5→14 Hz on big plays
+    const waveAmp   = 2.5 + exc * 5;    // 2.5→7.5px amplitude
 
     for (let i = 0; i < fanCount; i++) {
       const fx = 4 + (i / (fanCount - 1)) * (FW - 8);
-      const wave = Math.sin(t * 5 + i * 0.7) * 2.5;
+      const wave = Math.sin(t * waveSpeed + i * 0.7) * waveAmp;
       // Mix team colors into the crowd (60% home, 40% away + random)
       const teamFan = i % 5 < 3;
       const jerseyCol = teamFan
@@ -20016,19 +20143,43 @@ private _rollNewDrivePersonality() {
   /** Add momentum to one team. When the meter fills, trigger Heat Check. */
   private addMomentum(team: 'home' | 'away', pts: number) {
     const s = this.state;
+    // §26 Clutch trait: +25% momentum gain in Q4 when trailing
+    if (pts > 0 && s.quarter >= 4) {
+      const myScore  = team === 'home' ? s.homeScore : s.awayScore;
+      const oppScore = team === 'home' ? s.awayScore : s.homeScore;
+      if (oppScore > myScore) pts = Math.round(pts * 1.25); // comeback momentum surge
+    }
     if (team === 'home') {
+      const prev = s.momentumHome;
       s.momentumHome = clamp(s.momentumHome + pts, 0, 100);
+      if (prev < 50 && s.momentumHome >= 50) {
+        const abbr = s.homeTeam.abbr;
+        this.showCommentary(`⚡ ${abbr} IS BUILDING MOMENTUM!`);
+      } else if (prev < 75 && s.momentumHome >= 75) {
+        const abbr = s.homeTeam.abbr;
+        this.showCommentary(`🔥 ${abbr} ON FIRE — ALMOST AT HEAT CHECK!`);
+      }
       if (s.momentumHome >= 100 && s.heatCheckTeam !== 'home') {
         s.momentumHome = 0;
         s.heatCheckTeam = 'home';
-        s.heatCheckTimer = 30;     // safety cap; cleared by switchPossession
+        s.heatCheckTimer = 30;
+        this.showCommentary(`🔥🔥 ${s.homeTeam.abbr.toUpperCase()} HEAT CHECK — +5% SPD!`);
       }
     } else {
+      const prev = s.momentumAway;
       s.momentumAway = clamp(s.momentumAway + pts, 0, 100);
+      if (prev < 50 && s.momentumAway >= 50) {
+        const abbr = s.awayTeam.abbr;
+        this.showCommentary(`⚡ ${abbr} IS BUILDING MOMENTUM!`);
+      } else if (prev < 75 && s.momentumAway >= 75) {
+        const abbr = s.awayTeam.abbr;
+        this.showCommentary(`🔥 ${abbr} ON FIRE — ALMOST AT HEAT CHECK!`);
+      }
       if (s.momentumAway >= 100 && s.heatCheckTeam !== 'away') {
         s.momentumAway = 0;
         s.heatCheckTeam = 'away';
         s.heatCheckTimer = 30;
+        this.showCommentary(`🔥🔥 ${s.awayTeam.abbr.toUpperCase()} HEAT CHECK — +5% SPD!`);
       }
     }
   }
@@ -21370,8 +21521,7 @@ private _rollNewDrivePersonality() {
       return parts[0] === TEAMS[fr.userTeamIdx]?.abbr;
     }).length;
     const irCount = (fr.irSlots ?? []).length;
-    const capLeft = Math.round(255 - (fr.signings[TEAMS[fr.userTeamIdx]?.abbr ?? ''] ?? [])
-      .reduce((s, p) => s + Math.max(0.5, +((( p.ovr - 65) * 0.7 + 2).toFixed(1))), 0));
+    const capLeft = Math.round(capSpaceRemaining(fr));
     const allSt = computeStandings(fr);
     const myRec = allSt.find(r => r.teamIdx === fr.userTeamIdx);
     const myRank = myRec ? allSt.filter(r => r.wins > (myRec.wins)).length + 1 : '—';
@@ -21386,20 +21536,22 @@ private _rollNewDrivePersonality() {
     ctx.textAlign = "left";
     ctx.fillText("TEAM STATUS", LP + 12, infoY + 14);
 
-    const infoItems: [string, string, string][] = [
-      ['💰', 'CAP SPACE', `$${capLeft}M`],
-      ['🏥', 'INJURED', injuries + (irCount > 0 ? `  (${irCount} IR)` : '')],
-      ['📈', 'LEAGUE RANK', `#${myRank}`],
+    const frCoins = fr.gridironCoins ?? 0;
+    const infoItems: [string, string, string, string?][] = [
+      ['💰', 'CAP SPACE', `$${capLeft}M`, capLeft >= 30 ? '#7af68a' : capLeft >= 10 ? '#ffd700' : '#ff6666'],
+      ['🏥', 'INJURED', injuries + (irCount > 0 ? `  (${irCount} IR)` : ''), injuries > 3 ? '#ff8888' : '#fff'],
+      ['📈', 'LEAGUE RANK', `#${myRank}`, '#fff'],
+      ['🪙', 'G-COINS', frCoins.toLocaleString(), '#d4af37'],
     ];
-    const iColW = Math.floor(LW / 3);
+    const iColW = Math.floor(LW / 4);
     for (let ii = 0; ii < infoItems.length; ii++) {
-      const [ico, lbl, val] = infoItems[ii]!;
-      const ix = LP + ii * iColW + 12;
+      const [ico, lbl, val, clr] = infoItems[ii]!;
+      const ix = LP + ii * iColW + 8;
       ctx.fillStyle = "rgba(255,255,255,0.42)";
       ctx.font = "9px sans-serif";
       ctx.fillText(`${ico} ${lbl}`, ix, infoY + 34);
-      ctx.fillStyle = "#fff";
-      ctx.font = "bold 13px sans-serif";
+      ctx.fillStyle = clr ?? "#fff";
+      ctx.font = "bold 12px sans-serif";
       ctx.fillText(val, ix, infoY + 52);
     }
 
@@ -21679,6 +21831,13 @@ private _rollNewDrivePersonality() {
     ctx.font = "bold 13px sans-serif";
     const team = TEAMS[fr.userTeamIdx]!;
     ctx.fillText(`Signing for: ${team.city} ${team.name}`, 220, 36);
+    // Cap space display
+    const _capHit = capSpaceRemaining(fr);
+    const _capClr = _capHit >= 30 ? "#7af68a" : _capHit >= 10 ? "#ffd700" : "#ff6666";
+    ctx.fillStyle = _capClr;
+    ctx.font = "bold 11px sans-serif";
+    ctx.textAlign = "right";
+    ctx.fillText(`CAP SPACE: $${Math.round(_capHit)}M / $255M`, CW - 110, 36);
 
     // Back button
     ctx.fillStyle = "#3a1a1a";
@@ -22221,41 +22380,73 @@ private _rollNewDrivePersonality() {
   private rFranchiseChampion() {
     const ctx = this.ctx;
     const fr = this.state.franchise!;
-    ctx.fillStyle = "#000";
-    ctx.fillRect(0, 0, CW, CH);
     if (fr.champion === null) return;
     const t = TEAMS[fr.champion]!;
-    ctx.fillStyle = t.primary;
-    ctx.fillRect(0, CH / 2 - 80, CW, 160);
-    ctx.fillStyle = t.secondary;
-    ctx.fillRect(0, CH / 2 - 80, CW, 6);
-    ctx.fillRect(0, CH / 2 + 74, CW, 6);
-    ctx.fillStyle = "#ffd700";
-    ctx.font = "bold 26px sans-serif";
-    ctx.textAlign = "center";
-    ctx.fillText("🏆 BIG GAME CHAMPIONS 🏆", CW / 2, CH / 2 - 30);
-    ctx.fillStyle = "#fff";
-    ctx.font = "bold 38px sans-serif";
-    ctx.fillText(`${t.city} ${t.name}`, CW / 2, CH / 2 + 18);
-    if (fr.champion === fr.userTeamIdx) {
-      ctx.fillStyle = "#ffd700";
-      ctx.font = "bold 18px sans-serif";
-      ctx.fillText("YOUR TEAM HAS WON IT ALL!", CW / 2, CH / 2 + 56);
-    }
-    // START NEXT SEASON button
-    const nsW = 200, nsH = 36, nsX = CW / 2 - nsW / 2, nsY = CH - 58;
+    const T = this.menuAnimT;
     const isUserChamp = fr.champion === fr.userTeamIdx;
-    ctx.fillStyle = isUserChamp ? "#d4af37" : "rgba(255,255,255,0.18)";
+
+    // Background — dark with radial team-color glow
+    ctx.fillStyle = "#000"; ctx.fillRect(0, 0, CW, CH);
+    const glow = ctx.createRadialGradient(CW/2, CH/2, 0, CW/2, CH/2, 420);
+    glow.addColorStop(0, t.primary + '44');
+    glow.addColorStop(0.55, t.primary + '1a');
+    glow.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = glow; ctx.fillRect(0, 0, CW, CH);
+
+    // Confetti rain (simple gold/silver particles driven by animT)
+    for (let i = 0; i < 40; i++) {
+      const cx2 = ((i * 137.5 + T * 120) % CW);
+      const cy2 = ((i * 83 + T * (60 + (i % 4) * 20)) % CH);
+      const col = i % 3 === 0 ? '#ffd700' : i % 3 === 1 ? t.primary : t.secondary;
+      ctx.fillStyle = col;
+      ctx.fillRect(cx2, cy2, 4, 10);
+    }
+
+    // Champion banner
+    ctx.fillStyle = t.primary;
+    ctx.beginPath(); ctx.roundRect(CW/2 - 380, CH/2 - 100, 760, 200, 12); ctx.fill();
+    ctx.strokeStyle = t.secondary; ctx.lineWidth = 6; ctx.stroke();
+    ctx.fillStyle = t.secondary; ctx.fillRect(CW/2 - 380, CH/2 - 100, 760, 6);
+    ctx.fillRect(CW/2 - 380, CH/2 + 94, 760, 6);
+
+    const pulse = 0.88 + 0.12 * Math.sin(T * 2.4);
+    ctx.fillStyle = '#ffd700';
+    ctx.font = `bold ${Math.round(22 * pulse)}px "Arial Black"`;
+    ctx.textAlign = 'center';
+    ctx.fillText('🏆  BIG GAME CHAMPIONS  🏆', CW/2, CH/2 - 45);
+    ctx.fillStyle = t.textColor ?? '#fff';
+    ctx.font = 'bold 42px "Arial Black"';
+    ctx.fillText(`${t.city} ${t.name}`.toUpperCase(), CW/2, CH/2 + 18);
+    ctx.fillStyle = 'rgba(255,255,255,0.52)';
+    ctx.font = '14px sans-serif';
+    ctx.fillText(`${fr.season} BLF CHAMPIONS  ·  FRANCHISE SEASON ${fr.season}`, CW/2, CH/2 + 52);
+
+    if (isUserChamp) {
+      ctx.fillStyle = '#ffd700'; ctx.font = 'bold 16px "Arial Black"';
+      ctx.fillText('🎉  YOUR TEAM HAS WON IT ALL!  🎉', CW/2, CH/2 + 80);
+    }
+
+    // Season record display
+    const champRec = computeStandings(fr).find(s => s.teamIdx === fr.champion);
+    if (champRec) {
+      const recStr = champRec.ties > 0
+        ? `${champRec.wins}-${champRec.losses}-${champRec.ties}`
+        : `${champRec.wins}-${champRec.losses}`;
+      ctx.fillStyle = 'rgba(255,255,255,0.45)'; ctx.font = '12px sans-serif';
+      ctx.fillText(`Season Record: ${recStr}`, CW/2, CH/2 - 68);
+    }
+
+    // START NEXT SEASON button
+    const nsW = 220, nsH = 40, nsX = CW/2 - nsW/2, nsY = CH - 66;
+    ctx.fillStyle = isUserChamp ? '#d4af37' : 'rgba(255,255,255,0.18)';
     ctx.beginPath(); ctx.roundRect(nsX, nsY, nsW, nsH, 8); ctx.fill();
-    ctx.strokeStyle = isUserChamp ? "rgba(255,215,0,0.7)" : "rgba(255,255,255,0.25)";
+    ctx.strokeStyle = isUserChamp ? 'rgba(255,215,0,0.8)' : 'rgba(255,255,255,0.25)';
     ctx.lineWidth = 1.5; ctx.stroke();
-    ctx.fillStyle = isUserChamp ? "#000" : "rgba(255,255,255,0.85)";
-    ctx.font = "bold 14px sans-serif"; ctx.textAlign = "center";
-    ctx.fillText("▶ START NEXT SEASON", CW / 2, nsY + 24);
-    // "Main Menu" hint
-    ctx.fillStyle = "rgba(255,255,255,0.35)";
-    ctx.font = "11px sans-serif";
-    ctx.fillText("Click elsewhere for Main Menu", CW / 2, CH - 8);
+    ctx.fillStyle = isUserChamp ? '#000' : 'rgba(255,255,255,0.85)';
+    ctx.font = 'bold 14px "Arial Black"'; ctx.textAlign = 'center';
+    ctx.fillText('▶  START NEXT SEASON', CW/2, nsY + 26);
+    ctx.fillStyle = 'rgba(255,255,255,0.28)'; ctx.font = '10px sans-serif';
+    ctx.fillText('Click elsewhere for Main Menu', CW/2, CH - 8);
   }
 
   // ═══════════════════════════════════════════════════════════════════════
@@ -22589,6 +22780,22 @@ private _rollNewDrivePersonality() {
       ctx.fillText(p.pos, rx + rw - 30, y + 13);
     }
 
+    // ── Sim Round / Sim All buttons (right panel, bottom) ──
+    if (!dc.completed && this.draftStageTimer === 0) {
+      const rx2 = 605, simBW = CW - rx2 - 24;
+      const simRndY = CH - 100, simAllY = CH - 68;
+      // SIM ROUND
+      ctx.fillStyle = "#1a3a5c"; ctx.beginPath(); ctx.roundRect(rx2, simRndY, simBW, 26, 6); ctx.fill();
+      ctx.strokeStyle = "#5aaeff"; ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = "#9dd4ff"; ctx.font = 'bold 10px "Arial Black"'; ctx.textAlign = "center";
+      ctx.fillText("⏩  SIM REST OF ROUND", rx2 + simBW / 2, simRndY + 17);
+      // SIM ALL
+      ctx.fillStyle = "#2a1a3c"; ctx.beginPath(); ctx.roundRect(rx2, simAllY, simBW, 26, 6); ctx.fill();
+      ctx.strokeStyle = "#cc88ff"; ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = "#ddb8ff"; ctx.font = 'bold 10px "Arial Black"'; ctx.textAlign = "center";
+      ctx.fillText("⏭  SIM ALL REMAINING", rx2 + simBW / 2, simAllY + 17);
+    }
+
     // Completion banner
     if (dc.completed) {
       ctx.fillStyle = "rgba(0,0,0,0.7)"; ctx.fillRect(0, 0, CW, CH);
@@ -22670,6 +22877,18 @@ private _rollNewDrivePersonality() {
       if (my > boardY && my < boardY + 22) { this.draftScroll = Math.max(0, this.draftScroll - 5); return; }
       if (my > boardY + (visible - 1) * rowH && my < boardY + visible * rowH) { this.draftScroll = Math.min(list.length - visible, this.draftScroll + 5); return; }
     }
+    // Sim Round / Sim All buttons (visible when CPU is on clock)
+    if (onClock !== fr.userTeamIdx) {
+      const rx2 = 605, simBW = CW - rx2 - 24;
+      const simRndY = CH - 100, simAllY = CH - 68;
+      if (mx > rx2 && mx < rx2 + simBW && my > simRndY && my < simRndY + 26) {
+        this._simDraftInstant(fr, dc, false); return;
+      }
+      if (mx > rx2 && mx < rx2 + simBW && my > simAllY && my < simAllY + 26) {
+        this._simDraftInstant(fr, dc, true); return;
+      }
+    }
+
     // DRAFT button (only when user is on clock)
     if (onClock !== fr.userTeamIdx) return;
     const start = this.draftScroll;
@@ -22688,6 +22907,29 @@ private _rollNewDrivePersonality() {
         return;
       }
     }
+  }
+
+  /** Fast-simulate CPU picks without animation.
+   *  wholeRound=false → sim until next user pick or end of current round.
+   *  wholeRound=true  → sim all remaining picks to draft completion. */
+  private _simDraftInstant(fr: FranchiseState, dc: DraftClass, wholeRound: boolean) {
+    const targetRound = currentRound(dc);
+    let safety = 0;
+    while (!dc.completed && safety++ < 300) {
+      const oc = teamOnClock(dc);
+      if (oc === null) break;
+      // Stop when it becomes the user's turn
+      if (oc === fr.userTeamIdx) break;
+      // Stop at round boundary (simRound=false only)
+      if (!wholeRound && currentRound(dc) > targetRound) break;
+      const p = cpuPickProspect(oc, dc, fr);
+      if (!p) break;
+      makePick(fr, dc, p, oc);
+      this.draftLastPick = { prospect: p, teamIdx: oc };
+    }
+    if (dc.completed) franchisePushFeed(fr, `🎓 The ${dc.year} rookie draft is in the books.`);
+    this.draftStageTimer = 0; // skip animation after batch sim
+    saveFranchise(fr);
   }
 
   // ── DRAFT CLASS EDITOR (custom prospect tweaks) ────────────────────────
@@ -28311,9 +28553,17 @@ private _rollNewDrivePersonality() {
       }
     }
 
+    // ── 🎲 RANDOMIZE NAME button (bottom-left, same row as NEXT) ────────────
+    const nextW = 224, nextH = 36, nextX = CW - 18 - nextW, nextY = CH - 14 - nextH;
+    const rndW = 190, rndH = 36, rndX = 18, rndY = nextY;
+    ctx.fillStyle = "rgba(90,50,160,0.75)";
+    ctx.beginPath(); ctx.roundRect(rndX, rndY, rndW, rndH, 8); ctx.fill();
+    ctx.strokeStyle = "rgba(180,120,255,0.55)"; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.fillStyle = "#e8d0ff"; ctx.font = 'bold 11px "Arial Black"'; ctx.textAlign = "center";
+    ctx.fillText("🎲  RANDOMIZE NAME", rndX + rndW / 2, rndY + 24);
+
     // NEXT button
     const canNext = s.careerCreateFirstName.trim().length >= 1 && s.careerCreateLastName.trim().length >= 1;
-    const nextW = 224, nextH = 36, nextX = CW - 18 - nextW, nextY = CH - 14 - nextH;
     ctx.fillStyle = canNext ? "#1e8c42" : "rgba(30,140,66,0.22)";
     ctx.beginPath(); ctx.roundRect(nextX, nextY, nextW, nextH, 8); ctx.fill();
     if (canNext) { ctx.strokeStyle = "#40e060"; ctx.lineWidth = 1.5; ctx.stroke(); }
@@ -30055,8 +30305,25 @@ private _rollNewDrivePersonality() {
       }
     }
 
-    // NEXT button
+    // 🎲 Randomize Name button
     const nextW = 224, nextH = 36, nextX = CW - 18 - nextW, nextY = CH - 14 - nextH;
+    const rndW = 190, rndH = 36, rndX = 18, rndY = nextY;
+    if (mx > rndX && mx < rndX + rndW && my > rndY && my < rndY + rndH) {
+      const FIRST = ['Marcus','Devon','Tyler','James','Carlos','Andre','Keion','Darius',
+        'Jordan','Malik','Chris','Antoine','Zion','Jaylen','Isaiah','Brayden','Trevor',
+        'Caleb','Elijah','Nolan','Cam','Trae','Miles','Hunter','Logan','Blake'];
+      const LAST  = ['Williams','Johnson','Davis','Brown','Wilson','Garcia','Martinez',
+        'Taylor','Harris','Jackson','White','Thompson','Walker','Hall','Young','King',
+        'Scott','Green','Adams','Baker','Carter','Mitchell','Robinson','Lewis','Hill'];
+      const pick = (a: string[]) => a[Math.floor(Math.random() * a.length)]!;
+      s.careerCreateFirstName = pick(FIRST);
+      s.careerCreateLastName  = pick(LAST);
+      s.careerCreateName      = `${s.careerCreateFirstName} ${s.careerCreateLastName}`;
+      s.activeTextField = '';
+      return;
+    }
+
+    // NEXT button
     if (mx > nextX && mx < nextX + nextW && my > nextY && my < nextY + nextH) {
       if (s.careerCreateFirstName.trim().length >= 1 && s.careerCreateLastName.trim().length >= 1) {
         s.activeTextField = '';
@@ -31131,6 +31398,38 @@ private _rollNewDrivePersonality() {
     ctx.fillStyle = "#44ff88"; ctx.font = 'bold 8px Arial'; ctx.textAlign = "center";
     ctx.fillText(`◈ ${greicAmt.toLocaleString()} GreIC`, CW - 151, 75);
 
+    // §26 Superstar Trait badge (shown only when OVR ≥ 84)
+    {
+      const _trRatings = {
+        spd: career.attributes.spd ?? 70, str: career.attributes.str ?? 70,
+        awr: career.attributes.awr ?? 70, agi: career.attributes.agi ?? 70,
+        thp: career.attributes.thp ?? 70, cat: career.attributes.cat ?? 70,
+        rte: career.attributes.rte ?? 70, cov: career.attributes.cov ?? 70, ovr: career.ovr,
+      };
+      const _homeTrait = this._computePlayerTrait(_trRatings, career.position);
+      if (_homeTrait) {
+        const _trM: Record<string, { label: string; color: string; emoji: string }> = {
+          gunslinger:    { label: 'GUNSLINGER',    color: '#ff8822', emoji: '🔫' },
+          ankle_breaker: { label: 'ANKLE BREAKER', color: '#44ffcc', emoji: '💨' },
+          clutch:        { label: 'CLUTCH',        color: '#ffd700', emoji: '⏱' },
+          iron_will:     { label: 'IRON WILL',     color: '#aabbff', emoji: '🛡' },
+          ghost_route:   { label: 'GHOST ROUTE',   color: '#88ffee', emoji: '👻' },
+          lockdown:      { label: 'LOCKDOWN',      color: '#ff4488', emoji: '🔒' },
+          truck:         { label: 'TRUCK',         color: '#ff6633', emoji: '🚛' },
+          glass_cannon:  { label: 'GLASS CANNON',  color: '#88ddff', emoji: '💥' },
+        };
+        const _ti = _trM[_homeTrait];
+        if (_ti) {
+          const _tX = CW - 198, _tY = 84, _tW = 94, _tH = 14;
+          ctx.fillStyle = _ti.color + '22';
+          ctx.beginPath(); ctx.roundRect(_tX, _tY, _tW, _tH, 4); ctx.fill();
+          ctx.strokeStyle = _ti.color + '88'; ctx.lineWidth = 1; ctx.stroke();
+          ctx.fillStyle = _ti.color; ctx.font = 'bold 7px "Arial Black"'; ctx.textAlign = 'center';
+          ctx.fillText(`${_ti.emoji} ${_ti.label}`, _tX + _tW / 2, _tY + 10);
+        }
+      }
+    }
+
     // ── XP / Progression card ────────────────────────────────────────────────
     const c1X = 14, c1Y = 74, c1W = 280, c1H = 106;
     ctx.fillStyle = "rgba(255,255,255,0.05)";
@@ -31300,8 +31599,18 @@ private _rollNewDrivePersonality() {
       ctx.fillStyle = "rgba(255,255,255,0.04)";
       ctx.beginPath(); ctx.roundRect(14, histY, CW - 28, histH, 8); ctx.fill();
       ctx.strokeStyle = "rgba(255,255,255,0.07)"; ctx.lineWidth = 1; ctx.stroke();
+      // ── HOF eligibility badge ─────────────────────────────────────────────
+      const _lifetime = computeLifetimeStats(career.seasonStats);
+      const _hofReason = careerHofEligible(career.position, _lifetime);
       ctx.fillStyle = "#d4af37"; ctx.font = 'bold 9px "Arial Black"'; ctx.textAlign = "left";
       ctx.fillText("CAREER HISTORY", 26, histY + 14);
+      if (_hofReason) {
+        ctx.fillStyle = "rgba(180,100,255,0.22)";
+        ctx.beginPath(); ctx.roundRect(CW - 210, histY + 4, 196, 18, 4); ctx.fill();
+        ctx.strokeStyle = "rgba(200,150,255,0.55)"; ctx.lineWidth = 1; ctx.stroke();
+        ctx.fillStyle = "#d090ff"; ctx.font = 'bold 8px "Arial Black"'; ctx.textAlign = "right";
+        ctx.fillText(`🏅 HOF ELIGIBLE — ${_hofReason}`, CW - 18, histY + 15);
+      }
       const rh = Math.min(18, Math.floor((histH - 20) / Math.max(1, career.seasonStats.length)));
       const maxSeasons = Math.floor((histH - 20) / Math.max(rh, 1));
       const recentSeasons = career.seasonStats.slice(-maxSeasons).reverse();
@@ -32227,6 +32536,25 @@ private _rollNewDrivePersonality() {
         candidate.isUserControlled = true;
         s.careerLockedPlayerId = candidate.id;
         s.careerSimulating     = false;
+
+        // §44 — Height/Weight physique modifiers (subtle, ±8% max so gameplay stays readable)
+        // Taller players have longer strides; lighter/heavier shifts speed vs power balance.
+        const heightIn = career.height ?? 72;
+        const weightLb = career.weight ?? 215;
+
+        // Height: each inch above/below 72" = ±0.8% speed (max ±5%)
+        const heightMod = clamp((heightIn - 72) * 0.008, -0.05, 0.05);
+
+        // Weight: average per position; heavier = slower but tougher
+        const posAvgWgt: Record<string, number> = {
+          QB:180, RB:215, WR:195, TE:250, CB:190, S:200, LB:240, DL:300,
+          EDGE:270, OT:325, G:320, C:305, K:195, P:195,
+        };
+        const avgW = posAvgWgt[career.position] ?? 215;
+        // Deviation from average: lighter = faster (+), heavier = slower (-)
+        const weightMod = clamp((avgW - weightLb) * 0.0015, -0.08, 0.06);
+
+        candidate.maxSpeed *= (1.0 + heightMod + weightMod);
         return;
       }
     }
@@ -33509,6 +33837,77 @@ private _rollNewDrivePersonality() {
     return              { name: 'Rookie',   color: '#99aabb', aura: '#556677', rank: 1 };
   }
 
+  /**
+   * §26 Superstar Traits — assigned to elite players (OVR≥85) based on position + ratings.
+   * Returns a trait key string or null for non-elite players.
+   *
+   * Trait effects applied in:
+   *   - player creation    → maxSpeed (Truck, Ankle Breaker, Glass Cannon, Clutch Q4)
+   *   - catchProb          → Ghost Route, Clutch, Lockdown (via coverage CB/S)
+   *   - break tackle       → Iron Will, Truck
+   */
+  private _computePlayerTrait(ratings: { spd?: number; str?: number; awr?: number; agi?: number; thp?: number; tha?: number; cat?: number; rte?: number; cov?: number; ovr?: number } | null, role: string): string | null {
+    if (!ratings) return null;
+    const ovr = ratings.ovr ?? 70;
+    if (ovr < 84) return null; // Only elite players get traits
+    const spd = ratings.spd ?? 70;
+    const str = ratings.str ?? 70;
+    const awr = ratings.awr ?? 70;
+    const agi = ratings.agi ?? 70;
+    const thp = ratings.thp ?? 70;
+    const cat = ratings.cat ?? 70;
+    const rte = ratings.rte ?? 70;
+    const cov = ratings.cov ?? 70;
+
+    if (role === 'QB') {
+      if (thp >= 88) return 'gunslinger';
+      if (awr >= 88) return 'clutch';
+      return null;
+    }
+    if (role === 'RB') {
+      if (str >= 88) return 'truck';
+      if (agi >= 88) return 'ankle_breaker';
+      if (spd >= 92) return 'glass_cannon';
+      return null;
+    }
+    if (role === 'WR' || role === 'TE') {
+      if (rte >= 88) return 'ghost_route';
+      if (agi >= 88) return 'ankle_breaker';
+      if (spd >= 92 && cat <= 76) return 'glass_cannon';
+      if (awr >= 88) return 'clutch';
+      return null;
+    }
+    if (role === 'CB') {
+      if (cov >= 88) return 'lockdown';
+      if (spd >= 90) return 'ankle_breaker';
+      return null;
+    }
+    if (role === 'S') {
+      if (cov >= 86) return 'lockdown';
+      if (str >= 86) return 'iron_will';
+      return null;
+    }
+    if (role === 'DE' || role === 'DT' || role === 'LB' || role === 'EDGE') {
+      if (str >= 88) return 'iron_will';
+      if (awr >= 88) return 'clutch';
+      return null;
+    }
+    return null;
+  }
+
+  /** Speed multiplier granted by a player's superstar trait during player creation. */
+  private _traitSpeedMult(trait: string | null, isCarrier = false, quarter = 1): number {
+    if (!trait) return 1.0;
+    switch (trait) {
+      case 'truck':        return isCarrier ? 1.08 : 1.0;
+      case 'ankle_breaker': return 1.04;
+      case 'glass_cannon': return 1.06;
+      case 'clutch':       return quarter >= 4 ? 1.05 : 1.0;
+      case 'gunslinger':   return 1.02;
+      default: return 1.0;
+    }
+  }
+
   /** Per-frame update for forge embers + sparks + hammer countdown. */
   private _tickForge(): void {
     if (this._forgeAnimTimer > 0) this._forgeAnimTimer--;
@@ -34735,6 +35134,38 @@ private _rollNewDrivePersonality() {
     ctx.fillStyle = 'rgba(255,255,255,0.28)'; ctx.font = '9px Arial'; ctx.textAlign = 'left';
     ctx.fillText(`XP: ${career.xp.toLocaleString()} / ${career.xpToNext.toLocaleString()}`, 18, cpY + 106);
 
+    // Superstar trait badge (career pregame — left panel)
+    if (career.attributes) {
+      const _preRatings = {
+        spd: career.attributes.spd ?? 70, str: career.attributes.str ?? 70,
+        awr: career.attributes.awr ?? 70, agi: career.attributes.agi ?? 70,
+        thp: career.attributes.thp ?? 70, cat: career.attributes.cat ?? 70,
+        rte: career.attributes.rte ?? 70, cov: career.attributes.cov ?? 70, ovr: career.ovr,
+      };
+      const _preTrait = this._computePlayerTrait(_preRatings, career.position);
+      if (_preTrait) {
+        const _ptM: Record<string, { label: string; color: string; emoji: string }> = {
+          gunslinger: { label: 'GUNSLINGER', color: '#ff8822', emoji: '🔫' },
+          ankle_breaker: { label: 'ANKLE BREAKER', color: '#44ffcc', emoji: '💨' },
+          clutch: { label: 'CLUTCH', color: '#ffd700', emoji: '⏱' },
+          iron_will: { label: 'IRON WILL', color: '#aabbff', emoji: '🛡' },
+          ghost_route: { label: 'GHOST ROUTE', color: '#88ffee', emoji: '👻' },
+          lockdown: { label: 'LOCKDOWN', color: '#ff4488', emoji: '🔒' },
+          truck: { label: 'TRUCK', color: '#ff6633', emoji: '🚛' },
+          glass_cannon: { label: 'GLASS CANNON', color: '#88ddff', emoji: '💥' },
+        };
+        const _ptInfo = _ptM[_preTrait];
+        if (_ptInfo) {
+          const _ptX = 18, _ptY = cpY + 116, _ptW = 130, _ptH = 18;
+          ctx.fillStyle = _ptInfo.color + '22';
+          ctx.beginPath(); ctx.roundRect(_ptX, _ptY, _ptW, _ptH, 4); ctx.fill();
+          ctx.strokeStyle = _ptInfo.color + '88'; ctx.lineWidth = 1; ctx.stroke();
+          ctx.fillStyle = _ptInfo.color; ctx.font = 'bold 8px "Arial Black"'; ctx.textAlign = 'center';
+          ctx.fillText(`${_ptInfo.emoji} ${_ptInfo.label}`, _ptX + _ptW / 2, _ptY + 12);
+        }
+      }
+    }
+
     // ── AWAY panel (right) ───────────────────────────────────────────────────
     const rX = RP_X + 8, rW = CW - RP_X - 16;
     ctx.fillStyle = awayP + '22';
@@ -34944,6 +35375,39 @@ private _rollNewDrivePersonality() {
       ctx.fillStyle = s.careerTrustDelta > 0 ? 'rgba(68,255,136,0.90)' : 'rgba(255,85,68,0.90)';
       ctx.font = 'bold 9px "Courier New",monospace'; ctx.textAlign = 'left';
       ctx.fillText(`TRUST ${sign}${s.careerTrustDelta}`, 314, PILL_Y + 14);
+    }
+
+    // ── §26 Superstar Trait badge ────────────────────────────────────────────
+    {
+      const _traitRatings = {
+        spd: career.attributes?.spd ?? 70, str: career.attributes?.str ?? 70,
+        awr: career.attributes?.awr ?? 70, agi: career.attributes?.agi ?? 70,
+        thp: career.attributes?.thp ?? 70, tha: career.attributes?.acc ?? 70,
+        cat: career.attributes?.cat ?? 70, rte: career.attributes?.rte ?? 70,
+        cov: career.attributes?.cov ?? 70, ovr: career.ovr,
+      };
+      const _trait = this._computePlayerTrait(_traitRatings, career.position);
+      if (_trait) {
+        const _traitLabels: Record<string, { label: string; color: string; emoji: string }> = {
+          gunslinger:    { label: 'GUNSLINGER',    color: '#ff8822', emoji: '🔫' },
+          ankle_breaker: { label: 'ANKLE BREAKER', color: '#44ffcc', emoji: '💨' },
+          clutch:        { label: 'CLUTCH',        color: '#ffd700', emoji: '⏱' },
+          iron_will:     { label: 'IRON WILL',     color: '#aabbff', emoji: '🛡' },
+          ghost_route:   { label: 'GHOST ROUTE',   color: '#88ffee', emoji: '👻' },
+          lockdown:      { label: 'LOCKDOWN',      color: '#ff4488', emoji: '🔒' },
+          truck:         { label: 'TRUCK',         color: '#ff6633', emoji: '🚛' },
+          glass_cannon:  { label: 'GLASS CANNON',  color: '#88ddff', emoji: '💥' },
+        };
+        const tInfo = _traitLabels[_trait];
+        if (tInfo) {
+          const tbX = 314, tbY = PILL_Y + 16, tbW = 104, tbH = 18;
+          ctx.fillStyle = tInfo.color + '22';
+          ctx.beginPath(); ctx.roundRect(tbX, tbY, tbW, tbH, 4); ctx.fill();
+          ctx.strokeStyle = tInfo.color + '88'; ctx.lineWidth = 1; ctx.stroke();
+          ctx.fillStyle = tInfo.color; ctx.font = 'bold 8px "Arial Black"'; ctx.textAlign = 'center';
+          ctx.fillText(`${tInfo.emoji} ${tInfo.label}`, tbX + tbW / 2, tbY + 12);
+        }
+      }
     }
 
     ctx.textAlign = 'left';

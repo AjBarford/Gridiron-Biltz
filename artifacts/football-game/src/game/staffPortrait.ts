@@ -325,7 +325,20 @@ export function drawStaffPortrait(
   const browColor = hairColor === 'transparent' ? darken(skin, 0.6) : hairColor;
   drawBrows(a.eyebrowStyle, fill, browColor);
 
-  // Eyes, Nose, Mouth, etc. (keep your existing detailed blocks here)
+  // ─── Eyes, Nose, Mouth ───────────────────────────────────────────────
+  const eyeC = EYES[a.eyeColor ?? 'brown'] ?? EYES['brown']!;
+  drawEyes(eyeC, fill, skin);
+  drawNose(fill, skin);
+  drawMouth(fill, skin);
+
+  // ─── Facial Hair ─────────────────────────────────────────────────────
+  if (a.facialHair && a.facialHair !== 'none') {
+    const beardC = a.beardColor ?? darken(hairColor !== 'transparent' ? hairColor : skin, 0.72);
+    drawFacial(a.facialHair, fill, beardC);
+  }
+
+  // ─── Accessory (drawn last — on top of everything) ───────────────────
+  drawAccessory(a.accessory ?? 'none', fill);
 
   // Frame
   if (opts.showFrame !== false) {
@@ -524,24 +537,106 @@ function drawFacial(style: string, fill: Fill, color: string): void {
   }
 }
 
+function drawEyes(eyeCol: string, fill: Fill, skin: string): void {
+  const white = '#f2f0ea';
+  const pupil = darken(eyeCol, 0.50);
+  const lash  = '#181410';
+  const sock  = darken(skin, 0.78);
+  const lid   = darken(skin, 0.86);
+
+  // Eye sockets (slight shadow under brow)
+  fill(12, 17, 10, 6, sock);
+  fill(26, 17, 10, 6, sock);
+
+  // Whites
+  fill(13, 18, 8,  4, white);
+  fill(27, 18, 8,  4, white);
+
+  // Iris
+  fill(15, 18, 4,  4, eyeCol);
+  fill(29, 18, 4,  4, eyeCol);
+
+  // Pupil
+  fill(16, 19, 2,  2, pupil);
+  fill(30, 19, 2,  2, pupil);
+
+  // Shine dot
+  fill(15, 18, 1,  1, '#ffffff');
+  fill(29, 18, 1,  1, '#ffffff');
+
+  // Top eyelash line
+  fill(13, 17, 8,  1, lash);
+  fill(27, 17, 8,  1, lash);
+
+  // Lower lid crease
+  fill(13, 22, 8,  1, lid);
+  fill(27, 22, 8,  1, lid);
+}
+
+function drawNose(fill: Fill, skin: string): void {
+  const bridge = darken(skin, 0.83);
+  const shadow = darken(skin, 0.70);
+  const tip    = darken(skin, 0.77);
+
+  // Bridge line (runs down center)
+  fill(22, 20, 4,  4, bridge);
+  // Nostril wings
+  fill(18, 24, 4,  3, shadow);
+  fill(27, 24, 4,  3, shadow);
+  // Tip
+  fill(20, 24, 8,  3, tip);
+  // Slight highlight on nose tip
+  fill(22, 24, 4,  2, darken(skin, 0.88));
+}
+
+function drawMouth(fill: Fill, skin: string): void {
+  const upper  = darken(skin, 0.70);
+  const lower  = darken(skin, 0.74);
+  const line   = darken(skin, 0.55);
+  const inside = '#6a1520';
+  const chinSh = darken(skin, 0.84);
+
+  // Upper lip
+  fill(16, 28, 16, 2, upper);
+  // Philtrum dip
+  fill(22, 27, 4,  1, darken(skin, 0.80));
+  // Mouth seam
+  fill(16, 30, 16, 1, line);
+  // Lower lip (slightly lighter)
+  fill(17, 31, 14, 3, lower);
+  // Inner mouth glimpse
+  fill(18, 30, 12, 1, inside);
+  // Chin crease
+  fill(20, 34, 8,  1, chinSh);
+}
+
 function drawAccessory(style: string, fill: Fill): void {
   switch (style) {
     case 'glasses':
-      fill(11, 16, 10, 3, '#111');
-      fill(27, 16, 10, 3, '#111');
-      fill(21, 17, 1, 1, '#111'); // bridge
+      fill(11, 17, 10, 4, 'rgba(40,40,40,0.9)');
+      fill(27, 17, 10, 4, 'rgba(40,40,40,0.9)');
+      fill(21, 18, 6,  2, '#333'); // bridge
+      fill(12, 18, 8,  2, 'rgba(100,200,255,0.12)'); // left lens tint
+      fill(28, 18, 8,  2, 'rgba(100,200,255,0.12)'); // right lens tint
       break;
     case 'sunglasses':
-      fill(11, 15, 10, 4, '#0a0a0a');
-      fill(27, 15, 10, 4, '#0a0a0a');
+      fill(11, 16, 10, 5, '#0d0d0d');
+      fill(27, 16, 10, 5, '#0d0d0d');
+      fill(21, 17, 6,  3, '#151515'); // bridge
+      fill(12, 17, 8,  3, 'rgba(0,0,0,0.7)'); // tint
+      fill(28, 17, 8,  3, 'rgba(0,0,0,0.7)');
       break;
     case 'cap':
-      fill(9, 6, 30, 9, '#a02030');
+      fill(9, 5, 30,  9, '#a02030');
       fill(7, 13, 34, 4, '#111');
+      fill(22, 6, 4,  3, '#cc0000'); // logo accent
       break;
     case 'headset':
-      fill(9, 7, 30, 2, '#222');
-      fill(7, 11, 5, 6, '#333'); fill(36, 11, 5, 6, '#333');
+      fill(9, 7, 30,  2, '#2a2a2a');
+      fill(7, 10, 5,  7, '#383838');
+      fill(36, 10, 5, 7, '#383838');
+      fill(8, 12, 3,  3, '#555');    // ear cup left
+      fill(37, 12, 3, 3, '#555');   // ear cup right
       break;
     default: break;
   }
