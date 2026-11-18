@@ -1,4 +1,10 @@
 import type { RatedPlayer, Position, Tendency, Archetype } from './roster2026';
+import {
+  normalizeCatalogIndex,
+  normalizeFaceIndex,
+  normalizeFacialHairId,
+  normalizeHairIndex,
+} from './appearanceCatalog';
 
 export type RatingOverride = Partial<Omit<RatedPlayer, 'num' | 'pos'>>;
 
@@ -8,6 +14,63 @@ type OverrideMap = Record<string, TeamOverrides>;
 const KEY = 'gridiron_player_ratings_v1';
 
 let cache: OverrideMap | null = null;
+let draftBaseline: OverrideMap | null = null;
+
+const PLAYER_HAIR_COLORS = [
+  'black', 'light_brown', 'dark_brown', 'brown', 'blonde',
+  'red', 'auburn', 'gray', 'white', 'bald',
+] as const;
+const MOUTHGUARDS = ['clear', 'white', 'team', 'black'] as const;
+const VISORS = ['clear', 'gold', 'blue', 'smoke', 'holo'] as const;
+const ARM_SLEEVES = ['white', 'black', 'team', 'carbon'] as const;
+
+function cloneMap(value: OverrideMap): OverrideMap {
+  return JSON.parse(JSON.stringify(value)) as OverrideMap;
+}
+
+function pick<T>(value: unknown, values: readonly T[], fallback: T): T {
+  return values.includes(value as T) ? value as T : fallback;
+}
+
+/** Sanitize the appearance/equipment portion of an override while preserving
+ * every rating and future field. This is used at both load and write
+ * boundaries so old local saves cannot produce an unstable portrait. */
+export function normalizePlayerAppearanceOverride(input: RatingOverride): RatingOverride {
+  const out: RatingOverride = { ...input };
+  if ('skinTone' in out) {
+    out.skinTone = normalizeCatalogIndex(out.skinTone, 8, 2);
+  }
+  if ('faceIdx' in out) out.faceIdx = normalizeFaceIndex(out.faceIdx);
+  if ('hairIdx' in out) out.hairIdx = normalizeHairIndex(out.hairIdx);
+  if ('hairColor' in out) out.hairColor = pick(out.hairColor, PLAYER_HAIR_COLORS, 'black');
+  if ('facialHair' in out) out.facialHair = normalizeFacialHairId(out.facialHair);
+  if ('gear' in out) {
+    const gear = out.gear;
+    if (gear && typeof gear === 'object') {
+      out.gear = {
+        mouthguard: gear.mouthguard === null ? null : pick(gear.mouthguard, MOUTHGUARDS, 'clear'),
+        visor: gear.visor === null ? null : pick(gear.visor, VISORS, 'clear'),
+        armSleeves: gear.armSleeves === null ? null : pick(gear.armSleeves, ARM_SLEEVES, 'white'),
+      };
+    }
+  }
+  return out;
+}
+
+function normalizeMap(value: OverrideMap): OverrideMap {
+  const out: OverrideMap = {};
+  for (const [abbr, team] of Object.entries(value)) {
+    if (!team || typeof team !== 'object') continue;
+    out[abbr] = {};
+    for (const [playerKey, override] of Object.entries(team)) {
+      if (override && typeof override === 'object') {
+        out[abbr]![playerKey] = normalizePlayerAppearanceOverride(override);
+      }
+    }
+    if (Object.keys(out[abbr]!).length === 0) delete out[abbr];
+  }
+  return out;
+}
 
 function load(): OverrideMap {
   if (cache) return cache;
@@ -17,16 +80,46 @@ function load(): OverrideMap {
     const raw = localStorage.getItem(KEY);
     if (!raw) return cache;
     const parsed = JSON.parse(raw);
-    if (parsed && typeof parsed === 'object') cache = parsed as OverrideMap;
+    if (parsed && typeof parsed === 'object') cache = normalizeMap(parsed as OverrideMap);
   } catch { /* ignore */ }
   return cache!;
 }
 
 function persist() {
+  if (draftBaseline !== null) return;
   try {
     if (typeof localStorage === 'undefined') return;
     localStorage.setItem(KEY, JSON.stringify(cache ?? {}));
   } catch { /* ignore */ }
+}
+
+/** Begin an in-memory edit session. Writes remain visible to the game but are
+ * not persisted until commitOverrideDraft is called. */
+export function beginOverrideDraft(): void {
+  draftBaseline = cloneMap(load());
+}
+
+/** Commit the current in-memory edits to the existing local roster store. */
+export function commitOverrideDraft(): void {
+  if (draftBaseline === null) return;
+  draftBaseline = null;
+  persist();
+}
+
+/** Restore the override map that was present when the edit session began. */
+export function discardOverrideDraft(): void {
+  if (draftBaseline === null) return;
+  cache = cloneMap(draftBaseline);
+  draftBaseline = null;
+}
+
+export function overrideDraftActive(): boolean {
+  return draftBaseline !== null;
+}
+
+export function overrideDraftDirty(): boolean {
+  if (draftBaseline === null) return false;
+  return JSON.stringify(load()) !== JSON.stringify(draftBaseline);
 }
 
 function k(pos: Position, num: number): string {
@@ -45,7 +138,7 @@ export function setOverride(
   if (!m[abbr]) m[abbr] = {};
   const key = k(pos, num);
   const cur = m[abbr][key] ?? {};
-  m[abbr][key] = { ...cur, ...patch };
+  m[abbr][key] = normalizePlayerAppearanceOverride({ ...cur, ...patch });
   persist();
 }
 
@@ -103,6 +196,9 @@ const RELEVANT: Record<Position, (keyof RatingOverride)[]> = {
   LE:  ['str', 'psr', 'awr', 'tak', 'spd', 'acc'],
   DT:  ['str', 'psr', 'awr', 'tak', 'spd', 'acc'],
   RE:  ['str', 'psr', 'awr', 'tak', 'spd', 'acc'],
+  EDGE:['str', 'psr', 'awr', 'tak', 'spd', 'acc'],
+  FB:  ['str', 'awr', 'acc', 'agi', 'cat', 'spd'],
+  LB:  ['tak', 'awr', 'psr', 'cov', 'spd', 'str'],
   MLB: ['tak', 'awr', 'psr', 'cov', 'spd', 'str'],
   OLB: ['tak', 'awr', 'psr', 'cov', 'spd', 'str'],
   CB:  ['cov', 'spd', 'agi', 'awr', 'acc', 'tak'],
@@ -116,6 +212,53 @@ export function relevantRatings(pos: Position): (keyof RatingOverride)[] {
   return RELEVANT[pos] ?? ['spd', 'awr', 'str', 'agi', 'acc'];
 }
 
+const AUTHORED_DEFENSIVE_POSITIONS = new Set<Position>([
+  'LE', 'DT', 'RE', 'EDGE', 'MLB', 'OLB', 'LB', 'CB', 'FS', 'SS',
+]);
+
+const AUTHORED_RATING_BIAS: Partial<Record<keyof RatingOverride, number>> = {
+  acc: -1,
+  agi: 1,
+  psr: -1,
+  tak: 1,
+};
+
+function clampAuthoredRating(value: number): number {
+  return Math.max(30, Math.min(99, Math.round(value)));
+}
+
+/**
+ * Compact authored rosters historically supplied only the ratings most useful
+ * for gameplay. The editor's OVR calculation needs the complete position
+ * contract, so fill only missing defensive inputs from that player's authored
+ * OVR and the ratings already present. Existing fields and the stored OVR are
+ * never changed.
+ */
+export function backfillAuthoredDefensiveRatings(players: Iterable<RatedPlayer>): void {
+  for (const player of players) {
+    if (!AUTHORED_DEFENSIVE_POSITIONS.has(player.pos)) continue;
+
+    const keys = relevantRatings(player.pos);
+    const missing = keys.filter(key => typeof player[key] !== 'number');
+    if (missing.length === 0) continue;
+
+    const presentSum = keys.reduce((sum, key) => {
+      const value = player[key];
+      return sum + (typeof value === 'number' ? value : 0);
+    }, 0);
+    let remaining = player.ovr * keys.length - presentSum;
+
+    for (let index = 0; index < missing.length; index += 1) {
+      const key = missing[index]!;
+      const slotsRemaining = missing.length - index;
+      const bias = AUTHORED_RATING_BIAS[key] ?? 0;
+      const value = clampAuthoredRating(remaining / slotsRemaining + bias);
+      (player as unknown as Record<string, unknown>)[key] = value;
+      remaining -= value;
+    }
+  }
+}
+
 export function computeOvr(p: Pick<RatedPlayer, 'pos' | 'spd' | 'acc' | 'agi' | 'str' | 'awr' | 'thp' | 'tha' | 'cat' | 'rte' | 'tak' | 'psr' | 'cov' | 'sta' | 'inj'>): number {
   const keys = relevantRatings(p.pos);
   let sum = 0, n = 0;
@@ -125,7 +268,7 @@ export function computeOvr(p: Pick<RatedPlayer, 'pos' | 'spd' | 'acc' | 'agi' | 
     sum += num; n += 1;
   }
   if (n === 0) return 70;
-  return Math.max(40, Math.min(99, Math.round(sum / n)));
+  return Math.max(0, Math.min(99, Math.round(sum / n)));
 }
 
 /** Full editable rating list (in display order) for the editor UI. Returns
@@ -154,10 +297,11 @@ export function editableRatings(pos: Position): (keyof RatingOverride)[] {
       'powerMoves', 'finesseMoves', 'sta', 'inj',
     ];
   }
-  if (pos === 'LE' || pos === 'DT' || pos === 'RE') {
+  if (pos === 'FB') return [...common, 'cat', 'leadBlocking', 'impactBlocking', 'sta', 'inj'];
+  if (pos === 'LE' || pos === 'DT' || pos === 'RE' || pos === 'EDGE') {
     return [...common, 'tak', 'psr', 'hitPower', 'powerMoves', 'finesseMoves', 'sta', 'inj'];
   }
-  if (pos === 'MLB' || pos === 'OLB') {
+  if (pos === 'MLB' || pos === 'OLB' || pos === 'LB') {
     return [
       ...common, 'tak', 'psr', 'cov', 'hitPower',
       'zoneCoverage', 'manCoverage', 'playRecognition', 'sta', 'inj',
@@ -165,7 +309,8 @@ export function editableRatings(pos: Position): (keyof RatingOverride)[] {
   }
   if (pos === 'CB' || pos === 'FS' || pos === 'SS') {
     return [
-      ...common, 'cov', 'tak', 'press', 'manCoverage', 'zoneCoverage',
+      ...common, 'cov', 'tak', ...(pos === 'FS' || pos === 'SS' ? ['psr' as const] : []),
+      'press', 'manCoverage', 'zoneCoverage',
       'hitPower', 'jump', 'playRecognition', 'sta', 'inj',
     ];
   }

@@ -1,0 +1,80 @@
+import type { NFLTeam } from './types';
+
+type ScorebugTeam = Pick<NFLTeam, 'abbr' | 'primary' | 'secondary' | 'textColor'>;
+
+const MARK_CACHE_LIMIT = 64;
+const markImages = new Map<string, HTMLImageElement>();
+
+function safeSvgColor(value: string, fallback: string): string {
+  if (/^#[\da-f]{3,8}$/i.test(value)) return value;
+  if (/^hsl\(\s*[\d.]+\s*,\s*[\d.]+%\s*,\s*[\d.]+%\s*\)$/i.test(value)) return value;
+  return fallback;
+}
+
+function escapeXml(value: string): string {
+  return value.replace(/[&<>"']/g, (character) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&apos;',
+  })[character] ?? character);
+}
+
+function makeTeamMark(team: ScorebugTeam): HTMLImageElement {
+  const abbr = escapeXml(team.abbr.slice(0, 3).toUpperCase());
+  const primary = safeSvgColor(team.primary, '#14203a');
+  const secondary = safeSvgColor(team.secondary, '#e6c64a');
+  const textColor = safeSvgColor(team.textColor, '#ffffff');
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 32 32" shape-rendering="crispEdges">
+    <path d="M3 2h26v16L16 30 3 18z" fill="${secondary}" stroke="${textColor}" stroke-width="1"/>
+    <path d="M6 5h20v12L16 26 6 17z" fill="${primary}"/>
+    <path d="M16 6v16" stroke="${secondary}" stroke-width="2"/>
+    <text x="16" y="17" text-anchor="middle" fill="${textColor}" font-family="monospace" font-size="7" font-weight="900">${abbr}</text>
+  </svg>`;
+  const image = new Image();
+  image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  return image;
+}
+
+/** Draws a cached, team-colored SVG shield at pixel-art HUD scale. */
+export function drawScorebugMark(
+  ctx: CanvasRenderingContext2D,
+  team: ScorebugTeam,
+  x: number,
+  y: number,
+  size: number,
+): void {
+  const key = `${team.abbr}|${team.primary}|${team.secondary}|${team.textColor}`;
+  let image = markImages.get(key);
+
+  if (!image) {
+    image = makeTeamMark(team);
+    markImages.set(key, image);
+    if (markImages.size > MARK_CACHE_LIMIT) {
+      const oldest = markImages.keys().next().value;
+      if (oldest !== undefined) markImages.delete(oldest);
+    }
+  }
+
+  if (image.complete && image.naturalWidth > 0) {
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(image, x, y, size, size);
+    ctx.restore();
+    return;
+  }
+
+  // Keep the scoreboard complete while the SVG is loading.
+  ctx.save();
+  ctx.fillStyle = safeSvgColor(team.secondary, '#e6c64a');
+  ctx.fillRect(x, y, size, size);
+  ctx.fillStyle = safeSvgColor(team.primary, '#14203a');
+  ctx.fillRect(x + 2, y + 2, size - 4, size - 4);
+  ctx.fillStyle = safeSvgColor(team.textColor, '#ffffff');
+  ctx.font = `bold ${Math.max(7, Math.floor(size * 0.28))}px monospace`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(team.abbr.slice(0, 3).toUpperCase(), x + size / 2, y + size / 2);
+  ctx.restore();
+}

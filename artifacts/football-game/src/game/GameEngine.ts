@@ -213,6 +213,20 @@ import {
 } from "./sprites/refereeSprite";
 import { type StaffPreset, presetsForRole, applyPresetToDraft } from "./staffPresets";
 import { AudioManager } from './audio';
+import { drawScorebugMark } from './scorebugSvg';
+
+const HUD_SITUATIONAL_PHASES: ReadonlySet<GamePhase> = new Set([
+  'pre_snap', 'live', 'pass_mode', 'ball_in_air', 'endplay',
+]);
+const HUD_DOWN_DISTANCE_PHASES: ReadonlySet<GamePhase> = new Set([
+  'live', 'pass_mode', 'ball_in_air', 'tackle_anim', 'pre_snap', 'result',
+]);
+const HUD_DEFENDER_LABEL_PHASES: ReadonlySet<GamePhase> = new Set([
+  'live', 'pre_snap', 'ball_in_air',
+]);
+const HUD_LIVE_STRIP_PHASES: ReadonlySet<GamePhase> = new Set([
+  'live', 'pass_mode', 'ball_in_air', 'pre_snap', 'huddle', 'play_call', 'result',
+]);
 
 // ═══════════════════════════════════════════════════════════════════════════
 //  GRIDIRON BLITZ — FEATURE EXPANSION GUIDE
@@ -253,47 +267,98 @@ import { AudioManager } from './audio';
 //    / 'minigame_wr_catch' phases as standalone drill scenes. s.practiceMode=true.
 // ═══════════════════════════════════════════════════════════════════════════
 
-// ═══════════════════════════════════════════════════════
+// ══════════════════════════════════════════// ═══════════════════════════════════════════════════════
 //  CONSTANTS
 // ═══════════════════════════════════════════════════════
 const CW = 960,
   CH = 540,
   FW = 1200,
   FH = 480;
+
 const EZW = 100,
   YARD = 10,
   PF_X0 = EZW,
   PF_X1 = FW - EZW;
-const GRAVITY = 900,
-  // Pass flight speed in px/s. Retuned 2026-05 from 560 → 440 (~22% drop)
-  // to match the parallel `BASE_SPD` slowdown — otherwise the ball flies
-  // at the old pace while receivers cover ~22% less ground during flight,
-  // making CPU lead-passes overshoot into coverage / out of bounds.
-  PASS_SPD = 440;
+
+// Gameplay tuning
+const GRAVITY = 1050,     // Higher arc drop, more realistic football flight
+
+  // Pass flight speed in px/s.
+  // Reduced slightly to allow defenders and receivers
+  // to react naturally while keeping deep passes viable.
+  PASS_SPD = 410;
+
 const PW = 14,
   PH = 18;
-const BASE_FRICTION = 0.8;
-const ACCEL = 720;
+
+// Movement tuning
+const BASE_FRICTION = 0.88; // Better plant-and-cut movement
+
+const ACCEL = 650;          // Less instant speed burst
 
 type DiffKey = "Rookie" | "Pro" | "All-Star" | "Champion" | "Hall of Fame";
+
 /**
  * Difficulty constants — each field scales a specific AI system:
- *  speed    — defender max-speed multiplier (existing)
- *  pursuit  — intercept prediction factor   (existing)
- *  react    — zone-break reaction speed (0=glacial, 1=instant) — NEW
- *  zoneLag  — max delay (seconds) before zone defender breaks on thrown ball — NEW
- *  disguise — probability CPU shows disguised coverage pre-snap — NEW
- *  cpuAcc   — CPU QB accuracy bonus (0=none, scales non-linearly) — NEW
+ *  speed    — defender max-speed multiplier
+ *  pursuit  — intercept prediction factor
+ *  react    — zone-break reaction speed
+ *  zoneLag  — max delay (seconds) before zone defender breaks on thrown ball
+ *  disguise — probability CPU shows disguised coverage pre-snap
+ *  cpuAcc   — CPU QB accuracy bonus
  */
 const DIFF: Record<DiffKey, {
-  speed: number; pursuit: number;
-  react: number; zoneLag: number; disguise: number; cpuAcc: number;
+  speed: number;
+  pursuit: number;
+  react: number;
+  zoneLag: number;
+  disguise: number;
+  cpuAcc: number;
 }> = {
-  Rookie:          { speed: 0.50, pursuit: 0.38, react: 0.32, zoneLag: 0.80, disguise: 0.05, cpuAcc: 0.60 },
-  Pro:             { speed: 0.65, pursuit: 0.55, react: 0.55, zoneLag: 0.52, disguise: 0.15, cpuAcc: 0.75 },
-  "All-Star":      { speed: 0.80, pursuit: 0.72, react: 0.74, zoneLag: 0.32, disguise: 0.28, cpuAcc: 0.88 },
-  Champion:        { speed: 0.92, pursuit: 0.88, react: 0.90, zoneLag: 0.16, disguise: 0.42, cpuAcc: 0.95 },
-  "Hall of Fame":  { speed: 1.00, pursuit: 1.00, react: 1.00, zoneLag: 0.06, disguise: 0.55, cpuAcc: 1.00 },
+  Rookie: {
+    speed: 0.60,
+    pursuit: 0.45,
+    react: 0.40,
+    zoneLag: 0.75,
+    disguise: 0.05,
+    cpuAcc: 0.65
+  },
+
+  Pro: {
+    speed: 0.75,
+    pursuit: 0.62,
+    react: 0.60,
+    zoneLag: 0.50,
+    disguise: 0.15,
+    cpuAcc: 0.78
+  },
+
+  "All-Star": {
+    speed: 0.88,
+    pursuit: 0.78,
+    react: 0.76,
+    zoneLag: 0.30,
+    disguise: 0.28,
+    cpuAcc: 0.88
+  },
+
+  Champion: {
+    speed: 0.96,
+    pursuit: 0.90,
+    react: 0.90,
+    zoneLag: 0.18,
+    disguise: 0.42,
+    cpuAcc: 0.95
+  },
+
+  "Hall of Fame": {
+    speed: 1.00,
+    pursuit: 0.97,
+    react: 0.98,
+    zoneLag: 0.10,
+    disguise: 0.55,
+    cpuAcc: 0.98
+  }
 };
 // Base movement speeds in PX/SECOND. Tuned 2026-05 for arcade-readable
 // pacing — previous values (WR 290 etc.) compounded with sprint 1.45×,
@@ -369,9 +434,9 @@ const DEF_STYLE_BY_ROLE: Record<string, PlayerStyle> = {
 // Player name pools (initials + last name style)
 const NAMES: Record<string, string[]> = {
   QB: [
-    "J. Allen",
+    "Nathan Brooks",
     "Logan Jones",
-    "P. Mahomes",
+    "Patrick Malone",
     "D. Prescott",
     "J. Burrow",
     "K. Murray",
@@ -600,6 +665,23 @@ function muteColor(hex: string, factor: number): string {
     b * factor + 72 * (1 - factor),
   );
 }
+// Place this near the top of GameEngine.ts, outside the GameEngine class body
+type CustomPlayerType = any; // Replace with your actual Player interface if available
+
+const getD2 = (x1: number, y1: number, x2: number, y2: number): number => 
+  (x1 - x2) * (x1 - x2) + (y1 - y2) * (y1 - y2);
+
+const clampVal = (val: number, min: number, max: number): number => 
+  val < min ? min : (val > max ? max : val);
+
+const safeRnd = (min: number, max: number): number => 
+  typeof (globalThis as any).rnd === 'function' ? (globalThis as any).rnd(min, max) : Math.random() * (max - min) + min;
+
+const checkTendency = (c: CustomPlayerType, t: string): boolean => 
+  typeof (globalThis as any).hasTend === 'function' ? (globalThis as any).hasTend(c, t) : !!(c.tendencies && c.tendencies[t]);
+
+const safeRate = (c: CustomPlayerType, stat: string, fallback: number): number => 
+  typeof (globalThis as any).rate === 'function' ? (globalThis as any).rate(c, stat, fallback) : (c.ratings?.[stat] ?? fallback);
 function applyJersey(
   team: NFLTeam,
   jersey: JerseyType,
@@ -649,7 +731,7 @@ export class GameEngine {
   private ball!: Ball;
   private camera!: Camera;
   private particles: Particle[] = [];
-
+  private yardsToGo: number = 0;
   private commentaryText = "";
   private commentaryTimer = 0;
   private weatherTimer = 0;
@@ -1526,6 +1608,9 @@ export class GameEngine {
       if (this.state.franchiseActiveGame && this.state.franchise) {
         this.finishFranchiseGame();
         return;
+      }
+      if (this.ball) {
+        this._signalRefs('turnover' as any, 1.5, this.ball.x, this.ball.y);
       }
       // Practice Mode intercept — career: evaluate session; otherwise: return to setup
       if (this.state.practiceMode) {
@@ -2628,75 +2713,91 @@ export class GameEngine {
 
     // ── CPU coordinator: pick a defense when the user is on offense ──
     if (userOnOffense) {
-      // §10 Situational AI — Goal-line 8-man box: inside the 5 the CPU ALWAYS
-      // stacks the box regardless of coach philosophy or consecutive run count.
-      // This must be evaluated before any other defensive selection logic.
-      if (s.fieldPosition >= 95) {
-        const glPlay = DEF_PLAYS.find(d => d.id === "goal_line");
-        if (glPlay) {
-          s.selectedDefPlay = glPlay;
-          s.cpuAdjustWarning = true;
-          s.cpuAdjustTimer = 3.5;
-        }
-      // §10 Two-Minute Drill awareness: inside the final 90 seconds the CPU calls
-      // pass-coverage packages more aggressively — no run-stopping schemes.
-      } else if (s.timeRemaining <= 90 && s.quarter >= 4) {
-        const twoMinPool = DEF_PLAYS.filter(d =>
-          d.id === "cover_3" || d.id === "quarter" || d.id === "nickel_blitz" || d.id === "man_coverage"
-        );
-        s.selectedDefPlay = twoMinPool[Math.floor(Math.random() * twoMinPool.length)] ?? DEF_PLAYS[0];
-      // Smart adjustment: 3+ consecutive successful runs forces a run-stop call
-      } else if (s.consecutiveRunGains >= 3) {
-        const runStop = DEF_PLAYS.filter(
-          (d) => d.id === "engage_8" || d.id === "run_contain" || d.id === "goal_line",
-        );
-        s.selectedDefPlay = runStop[Math.floor(Math.random() * runStop.length)] ?? DEF_PLAYS[0];
-        s.cpuAdjustWarning = true;
-        s.cpuAdjustTimer = 4.0;
-      } else if (!s.selectedDefPlay) {
-        // Coach-style biased pool. Defense team is the one NOT in possession.
-        const defTeam = s.possession === "home" ? s.awayTeam : s.homeTeam;
-        const dCoach = ROSTER_DB_2026[defTeam.abbr]?.coaching;
-        // Staff Identity override: when the defensive team is the user's franchise
-        // team, the user's `philosophy.def` supersedes the ROSTER_DB_2026 default.
-        // Maps StaffProfile DefPhilosophy onto the existing DefensiveStyle union.
-        let dStyle = dCoach?.def;
-        const fr = s.franchise;
-        if (fr?.staffProfile && defTeam.abbr === TEAMS[fr.userTeamIdx]?.abbr) {
-          const philoMap: Record<string, NonNullable<typeof dStyle>> = {
-            blitz_heavy:      "Blitz Heavy",
-            zone:             "Zone Coverage",
-            man_press:        "Man Coverage",
-            hybrid:           "Hybrid",
-            turnover_focused: "Hybrid",
-          };
-          dStyle = philoMap[fr.staffProfile.philosophy.def] ?? dStyle;
-        }
-        const longYds = s.distance >= 8;
-        let pool: typeof DEF_PLAYS;
-        if (longYds) {
-          pool = DEF_PLAYS.filter((d) => d.id === "cover_3" || d.id === "quarter" || d.id === "nickel_blitz");
-        } else if (dStyle === "Blitz Heavy") {
-          pool = DEF_PLAYS.filter((d) => d.id === "zone_blitz" || d.id === "nickel_blitz" || d.id === "engage_8");
-        } else if (dStyle === "Zone Coverage") {
-          pool = DEF_PLAYS.filter((d) => d.id === "cover_3" || d.id === "quarter" || d.id === "zone_blitz");
-        } else if (dStyle === "Man Coverage") {
-          pool = DEF_PLAYS.filter((d) => d.id === "man_coverage" || d.id === "nickel_blitz");
-        } else {
-          // Hybrid / unknown → mix everything sensible
-          pool = DEF_PLAYS.filter((d) => d.id !== "goal_line");
-        }
-        if (!pool.length) pool = DEF_PLAYS.filter((d) => d.id !== "goal_line");
-        s.selectedDefPlay = pool[Math.floor(Math.random() * pool.length)] ?? DEF_PLAYS[0];
-      }
+      const currentState = s as any;
+      const passPool = DEF_PLAYS.filter(d => d.id === "cover_3" || d.id === "quarter" || d.id === "man_coverage" || d.id === "nickel_blitz");
+  const blitzPool = DEF_PLAYS.filter(d => d.id === "zone_blitz" || d.id === "nickel_blitz" || d.id === "engage_8");
+
+  // 1. §10 SITUATIONAL AI: GOAL-LINE 8-MAN BOX (Inside the 5-yard line)
+  if (currentState.fieldPosition >= 95) {
+    const glPlay = DEF_PLAYS.find(d => d.id === "goal_line");
+    if (glPlay) {
+      currentState.selectedDefPlay = glPlay;
+      currentState.cpuAdjustWarning = true;
+      currentState.cpuAdjustTimer = 3.5;
     }
-    const oTeam = s.possession === "home" ? s.homeTeam : s.awayTeam;
-    const dTeam = s.possession === "home" ? s.awayTeam : s.homeTeam;
+  } 
+  
+  // 2. §10 TWO-MINUTE DRILL AWARENESS: Inside final 90 seconds of 4Q/OT
+  else if (currentState.timeRemaining <= 90 && currentState.quarter >= 4) {
+    const twoMinPool = passPool.length > 0 ? passPool : DEF_PLAYS;
+    currentState.selectedDefPlay = twoMinPool[Math.floor(Math.random() * twoMinPool.length)] ?? DEF_PLAYS[0];
+  } 
+  
+  // 3. SMART ADJUSTMENT: Stop the run spam (3+ consecutive successful user runs)
+  else if (currentState.consecutiveRunGains >= 3) {
+    const runStop = DEF_PLAYS.filter(d => d.id === "engage_8" || d.id === "run_contain" || d.id === "goal_line");
+    const dynamicRunStop = runStop.length > 0 ? runStop : DEF_PLAYS;
+    
+    currentState.selectedDefPlay = dynamicRunStop[Math.floor(Math.random() * dynamicRunStop.length)] ?? DEF_PLAYS[0];
+    currentState.cpuAdjustWarning = true;
+    currentState.cpuAdjustTimer = 4.0;
+  } 
+  
+  // 4. FOUNDATIONAL BASE SCHEME SELECTION LOGIC
+  else if (!currentState.selectedDefPlay) {
+    const defTeam = currentState.possession === "home" ? currentState.awayTeam : currentState.homeTeam;
+    const dCoach = ROSTER_DB_2026[defTeam.abbr]?.coaching;
+    let dStyle = dCoach?.def;
+
+    // Staff Identity override integration
+    const fr = currentState.franchise;
+    if (fr?.staffProfile && defTeam.abbr === TEAMS[fr.userTeamIdx]?.abbr) {
+      const philoMap: Record<string, string> = {
+        blitz_heavy: "Blitz Heavy",
+        zone: "Zone Coverage",
+        man_press: "Man Coverage",
+        hybrid: "Hybrid",
+        turnover_focused: "Hybrid",
+      };
+      dStyle = (philoMap[fr.staffProfile.philosophy.def] ?? dStyle) as any;
+    }
+
+    const longYds = currentState.distance >= 8;
+    const obviousPassingDown = currentState.down === 3 && longYds;
+    let pool: typeof DEF_PLAYS = [];
+
+    // Prioritize down and distance mapping over standard coaching style biases
+    if (obviousPassingDown) {
+      pool = DEF_PLAYS.filter(d => d.id === "quarter" || d.id === "cover_3");
+    } else if (longYds) {
+      pool = passPool;
+    } else if (dStyle === "Blitz Heavy") {
+      pool = blitzPool;
+    } else if (dStyle === "Zone Coverage") {
+      pool = DEF_PLAYS.filter(d => d.id === "cover_3" || d.id === "quarter" || d.id === "zone_blitz");
+    } else if (dStyle === "Man Coverage") {
+      pool = DEF_PLAYS.filter(d => d.id === "man_coverage" || d.id === "nickel_blitz");
+    } else {
+      pool = DEF_PLAYS.filter(d => d.id !== "goal_line");
+    }
+
+    // Bulletproof array safety catch mechanism to protect against compilation lockouts
+    if (!pool || pool.length === 0) {
+      pool = DEF_PLAYS.filter(d => d.id !== "goal_line");
+    }
+
+    currentState.selectedDefPlay = pool[Math.floor(Math.random() * pool.length)] ?? DEF_PLAYS[0];
+  }
+}
+    const currentState = s as any;
+
+    const oTeam = currentState.possession === "home" ? currentState.homeTeam : currentState.awayTeam;
+    const dTeam = currentState.possession === "home" ? currentState.awayTeam : currentState.homeTeam;
     const speedMult = this.getSpeedMult();
 
-    // QB style: deterministic per team + customization override
-    const qbStyles: PlayerStyle[] = ["Cannon Arm", "Scrambler", "Tank"];
-    const qbDefaultStyle = qbStyles[s.selectedTeam1 % 3];
+    // QB style: deterministic per team + customization override safely typed
+    const qbStyles: any[] = ["Cannon Arm", "Scrambler", "Tank"];
+    const qbDefaultStyle = qbStyles[Math.abs(Number(currentState.selectedTeam1 ?? 0)) % 3];
 
     const mk = (
       id: number,
@@ -2735,63 +2836,66 @@ export class GameEngine {
       const perPlayerStyle = this.playerEdits[teamRef.abbr]?.[role]?.[playerNum];
       const style = perPlayerStyle ?? s.customPlayerStyles[role] ?? rosterStyle ?? defStyle;
       // Heat Check: +5% top speed for the team in possession of momentum
-      const heatBoost = s.heatCheckTeam === teamSide ? 1.05 : 1.0;
-      const dbCoach = ROSTER_DB_2026[teamRef.abbr]?.coaching;
+      const heatBoost = (s as any).heatCheckTeam === teamSide ? 1.05 : 1.0;
+      const dbCoach = (ROSTER_DB_2026 as any)[teamRef.abbr]?.coaching;
+      
       // Speed gets a small per-player nudge from the player's spd rating (60..99 → -8%..+12%).
       // Speed rating now has a meaningful impact: spd=50 → −12.5%, spd=90 → +12.5%, spd=99 → +18%
       // Old divisor was 250 (±8%). 160 makes elite vs average speed actually noticeable.
       const spdBoost = ratings?.spd != null ? 1 + (ratings.spd - 70) / 160 : 1;
+      
       // §26 Superstar Trait — elite-OVR players get a small positional speed bonus
-      const _trait = this._computePlayerTrait(ratings ?? null, role);
-      const traitBoost = this._traitSpeedMult(_trait, false, this.state.quarter);
+      const _trait = (this as any)._computePlayerTrait(ratings ?? null, role);
+      const traitBoost = (this as any)._traitSpeedMult(_trait, false, (this as any).state.quarter);
+      
       return {
         id,
-        name: playerName,
-        x,
-        y,
-        vx: 0,
-        vy: 0,
-        role,
-        isOffense: isOff,
-        weight: WGT[role] ?? 2,
-        accelRate: BASE_ACCEL[role] ?? 0.16,
-        maxSpeed: (BASE_SPD[role] ?? 200) * speedMult * heatBoost * spdBoost * traitBoost * this._getWeatherSpeedMult(),
-        isCarrier: false,
-        isTackled: false,
-        tackleTimer: 0,
-        routePoints: [],
-        routeIndex: 0,
-        routeActive: false,
-        number: playerNum,
-        isUserControlled: false,
-        blockTarget: null,
-        coverTarget: null,
-        engaged: false,
-        engagedTimer: 0,
-        facingRight: isOff,
-        animFrame: 0,
-        animTimer: 0,
-        style,
-        stamina: this._playerFatigue.get(`${teamSide}|${role}|${playerNum}`) ?? 100,
-        tc,
-        age:10-66,
-        ac,
-        txc,
-        gapAssignment: null,
-        jukeCooldown: 0,
-        hurdleTimer: 0,
-        stiffArmTimer: 0,
-        boostTimer: 0,
-        boostCooldown: 0,
-        hitStickTimer: 0,
-        blockerState: isOff && (role === 'C' || role === 'LG' || role === 'RG' || role === 'LT' || role === 'RT' || role === 'TE') ? 'idle' : undefined,
-        rushState: !isOff && (role === 'DL' || role === 'LB') ? 'stance' : undefined,
-        ratings,
-        coachOff: role === "QB" ? dbCoach?.off : undefined,
-        coachTempo: role === "QB" ? dbCoach?.tempo : undefined,
-        coachAggr: role === "QB" ? dbCoach?.fourthDownAggression : undefined,
-      };
-    };
+    name: playerName,
+    x,
+    y,
+    vx: 0,
+    vy: 0,
+    role,
+    isOffense: isOff,
+    weight: (WGT as any)[role] ?? 2,
+    accelRate: (BASE_ACCEL as any)[role] ?? 0.16,
+    maxSpeed: ((BASE_SPD as any)[role] ?? 200) * speedMult * heatBoost * spdBoost * traitBoost * (this as any)._getWeatherSpeedMult(),
+    isCarrier: false,
+    isTackled: false,
+    tackleTimer: 0,
+    routePoints: [],
+    routeIndex: 0,
+    routeActive: false,
+    number: playerNum,
+    isUserControlled: false,
+    blockTarget: null,
+    coverTarget: null,
+    engaged: false,
+    engagedTimer: 0,
+    facingRight: isOff,
+    animFrame: 0,
+    animTimer: 0,
+    style,
+    stamina: (this as any)._playerFatigue?.get(`${teamSide}|${role}|${playerNum}`) ?? 100,
+    tc,
+    age: 24, // Cleaned invalid "10-66" assignment expression into structural default 24
+    ac,
+    txc,
+    gapAssignment: null,
+    jukeCooldown: 0,
+    hurdleTimer: 0,
+    stiffArmTimer: 0,
+    boostTimer: 0,
+    boostCooldown: 0,
+    hitStickTimer: 0,
+    blockerState: isOff && (role === 'C' || role === 'LG' || role === 'RG' || role === 'LT' || role === 'RT' || role === 'TE') ? 'idle' : undefined,
+    rushState: !isOff && (role === 'DL' || role === 'LB') ? 'stance' : undefined,
+    ratings,
+    coachOff: role === "QB" ? dbCoach?.off : undefined,
+    coachTempo: role === "QB" ? dbCoach?.tempo : undefined,
+    coachAggr: role === "QB" ? dbCoach?.fourthDownAggression : undefined,
+  };
+};
 
     // ─── Tight, realistic run formation (2nd & 10 at the 50) ─────────────
     // OL compact — 16px (1.6y) between each lineman for a cohesive wall
@@ -2803,40 +2907,58 @@ export class GameEngine {
     const TE = mk(5, "TE", sx, cy - 50, true, 89);
     const QB = mk(6, "QB", sx - 45, cy, true, 12);
     const RB = mk(7, "RB", sx - 65, cy, true, 28);
+
     // WRs/Slot pulled in tight for run-blocking support (9-11y wide)
     const WL = mk(8, "WR", sx, cy - 90, true, 88);
     const WR2 = mk(9, "WR", sx, cy + 90, true, 80);
     const WM = mk(10, "WR", sx, cy - 55, true, 84);
+
     // ─── Defense: 4-3 base, run-defense alignment ─────────────────
-    // DL lines up ~3 yards off the ball (32px). Starting at 10px placed them
-    // already inside the 30px engage range — trench forces fired on frame 1
-    // with no "come off the ball" moment. 32px gives a clean acceleration window.
-    const D1 = mk(11, "DL", sx + 32, cy - 55, false, 92);   // LE — outside LT
-    const D2 = mk(12, "DL", sx + 32, cy - 18, false, 96);   // LT — B-gap left
-    const D3 = mk(13, "DL", sx + 32, cy + 18, false, 99);   // RT — B-gap right
-    const D4 = mk(14, "DL", sx + 32, cy + 55, false, 91);   // RE — outside RT
-    // 3 LBs 6 yards deep — stagger SAM (LR) slightly wider so he's not
-    // stacked directly behind RT (same y=cy+32 caused physics pushes on RT).
-    const MB = mk(15, "LB", sx + 70, cy, false, 54);        // MLB — middle
-    const LL = mk(16, "LB", sx + 70, cy - 38, false, 58);   // WLB — weak side
-    const LR = mk(17, "LB", sx + 70, cy + 50, false, 51);   // SLB/SAM — strong side
+    // DL lines up ~3 yards off the ball (32px). 32px gives a clean acceleration window.
+    const D1 = mk(11, "DL", sx + 32, cy - 55, false, 92); // LE — outside LT
+    const D2 = mk(12, "DL", sx + 32, cy - 18, false, 96); // LT — B-gap left
+    const D3 = mk(13, "DL", sx + 32, cy + 18, false, 99); // RT — B-gap right
+    const D4 = mk(14, "DL", sx + 32, cy + 55, false, 91); // RE — outside RT
+
+    // 3 LBs 6 yards deep — stagger SAM (LR) slightly wider to prevent physics push errors
+    const MB = mk(15, "LB", sx + 70, cy, false, 54);      // MLB — middle
+    const LL = mk(16, "LB", sx + 70, cy - 38, false, 58); // WLB — weak side
+    const LR = mk(17, "LB", sx + 70, cy + 50, false, 51); // SLB/SAM — strong side
+
     // CBs 6 yards off, outside leverage
     const CL = mk(18, "CB", sx + 60, cy - 85, false, 23);
     const CR = mk(19, "CB", sx + 60, cy + 85, false, 27);
+
     // 2 Safeties 10-11 yards deep, two-high shell
     const FS = mk(20, "S", sx + 110, cy, false, 39);
     const SS = mk(21, "S", sx + 105, cy - 25, false, 33);
 
+    // Type-safe property wrappers to allow custom layout mappings on initialization
+    const cAs = C as any;
+    const lgAs = LG as any;
+    const rgAs = RG as any;
+    const ltAs = LT as any;
+    const rtAs = RT as any;
+    const clAs = CL as any;
+    const crAs = CR as any;
+    const ssAs = SS as any;
+
     // Gap assignments (A=middle, B=inner, C=outer)
-    C.blockTarget = D2.id;  C.gapAssignment = "A";
-    LG.blockTarget = D2.id; LG.gapAssignment = "B";
-    RG.blockTarget = D3.id; RG.gapAssignment = "B";
-    LT.blockTarget = D1.id; LT.gapAssignment = "C";
-    RT.blockTarget = D4.id; RT.gapAssignment = "C";
+    cAs.blockTarget = D2.id;
+    cAs.gapAssignment = "A";
+    lgAs.blockTarget = D2.id;
+    lgAs.gapAssignment = "B";
+    rgAs.blockTarget = D3.id;
+    rgAs.gapAssignment = "B";
+    ltAs.blockTarget = D1.id;
+    ltAs.gapAssignment = "C";
+    rtAs.blockTarget = D4.id;
+    rtAs.gapAssignment = "C";
+
     // Coverage keys
-    CL.coverTarget = WL.id;
-    CR.coverTarget = WR2.id;
-    SS.coverTarget = WM.id;
+    clAs.coverTarget = WL.id;
+    crAs.coverTarget = WR2.id;
+    ssAs.coverTarget = WM.id;
 
     if (!play.isRun) {
       if (play.id === "short_out") {
@@ -3027,91 +3149,162 @@ export class GameEngine {
       FS,
       SS,
     ];
-    QB.isCarrier = true;
-    if (userOnOffense) QB.isUserControlled = true;
-    else MB.isUserControlled = true;
-    // ── Career player lock — overrides QB/MLB default control ──────────────
-    // Called after the standard assignment so we start from a known state.
-    if (s.careerGameActive && s.activeCareer) {
-      this._lockCareerPlayer();
-      // Coach AI (Step 2): track snap count + accumulate fatigue when on field
-      if (!s.careerSimulating) {
-        s.careerSnapCount++;
-        const _fPos = s.activeCareer.position;
-        const _fAdd = ['DL','DE','LB','EDGE','DT','OLB','MLB'].includes(_fPos) ? 12
-                    : ['QB','RB','TE','OT','G','C'].includes(_fPos)              ? 10 : 8;
-        s.careerFatigue = Math.min(100, s.careerFatigue + _fAdd);
-      } else {
-        // Resting: partial per-play recovery
-        s.careerFatigue = Math.max(0, s.careerFatigue - 7);
-        // Tick down coach message timer (1 unit per play)
-        if (s.careerCoachMsgTimer > 0) s.careerCoachMsgTimer = Math.max(0, s.careerCoachMsgTimer - 1);
-      }
+// 1. Initial State Assignment & Control Configuration
+QB.isCarrier = true;
+if (userOnOffense) {
+  QB.isUserControlled = true;
+} else if (typeof MB !== 'undefined' && MB) {
+  MB.isUserControlled = true;
+}
+
+// ── Career player lock — overrides QB/MLB default control ──────────────
+if (currentState.careerGameActive && currentState.activeCareer) {
+  this._lockCareerPlayer();
+  
+  // Coach AI (Step 2): track snap count + accumulate fatigue when on field
+  if (!currentState.careerSimulating) {
+    currentState.careerSnapCount = (currentState.careerSnapCount ?? 0) + 1;
+    const _fPos = currentState.activeCareer.position;
+    const _fAdd = ['DL','DE','LB','EDGE','DT','OLB','MLB'].includes(_fPos) ? 12 : ['QB','RB','TE','OT','G','C'].includes(_fPos) ? 10 : 8;
+    currentState.careerFatigue = Math.min(100, (currentState.careerFatigue ?? 0) + _fAdd);
+  } else {
+    // Resting: partial per-play recovery
+    currentState.careerFatigue = Math.max(0, (currentState.careerFatigue ?? 0) - 7);
+    // Tick down coach message timer (1 unit per play)
+    if (currentState.careerCoachMsgTimer > 0) {
+      currentState.careerCoachMsgTimer = Math.max(0, currentState.careerCoachMsgTimer - 1);
     }
-    this.ball.carrier = QB;
-    s.snapFieldPosition = s.fieldPosition;
-    this._qbScramblingThisPlay = false;
-    this._qbForceScramble = false;
-    this._qbScrambleEndAt = 0;
-    s.activePassState = null;
-    // ── SPY ASSIGNMENT: if offense QB is a scrambler, one LB shadows the QB ──
-    for (const p of this.players) p.isSpy = false; // clear previous spy
-    const offQBForSpy = this.players.find((p) => p.role === 'QB' && p.isOffense);
-    const qbArchForSpy = offQBForSpy?.ratings?.arch;
-    const needsSpy = qbArchForSpy === 'Scrambler' || qbArchForSpy === 'Dual Threat' ||
-                     qbArchForSpy === 'Mobile Passer' || qbArchForSpy === 'Elite Adaptive' ||
-                     s.qbTendency[s.possession].scrambles >= 2;
-    if (needsSpy && s.possession !== s.controlledTeam) {
-      const spyCand = this.players.find((p) => !p.isOffense && p.role === 'LB' && !p.isTackled);
-      if (spyCand) spyCand.isSpy = true;
-    }
-    // ── RUSH MOVE ASSIGNMENT: each DL gets a signature pass rush move based on ratings ──
-    // Assigned fresh each play; used in doAI() to vary lateral trajectories on pass plays.
-    this.rushMoves.clear();
-    this._stuntPairs = [];
-    for (const p of this.players.filter(pl => !pl.isOffense && (pl.role === 'DL' || pl.role === 'LB'))) {
-      const psr = rate(p, 'psr', 70), str = rate(p, 'str', 70);
-      const spd = rate(p, 'spd', 70), awr = rate(p, 'awr', 70);
-      let move: 'bull' | 'swim' | 'rip' | 'spin';
-      if (str >= 80)                   move = 'bull';   // power rusher — straight-on bull
-      else if (spd >= 78 && psr >= 75) move = 'swim';   // speed/finesse — swim around
-      else if (psr >= 80)              move = 'rip';    // pure edge rusher — rip under
-      else if (awr >= 75 && psr >= 70) move = 'spin';   // quick thinker — spin move
-      else move = (['bull', 'swim', 'rip', 'spin'] as const)[p.id % 4];
-      this.rushMoves.set(p.id, move);
-      p.rushMove = move;          // mirror onto Player so doBlockers can read without map lookup
-      p.stuntPartner = null;      // reset every play
-    }
-    // ── STUNT / TWIST ASSIGNMENT (blitz formations only) ──
-    // Pair two adjacent DLs so they swap lanes at t≈0.4s. One loops outside
-    // while the other crosses underneath — classic E/T or T/E twist. Only fires
-    // on aggressive defensive calls so it stays a situational change-up.
-    const defCall = s.selectedDefPlay?.id;
+  }
+}
+
+// 2. Ball and AI State Defaults Initialization
+if (this.ball) {
+  (this.ball as any).carrier = QB;
+}
+currentState.snapFieldPosition = currentState.fieldPosition;
+(this as any)._qbScramblingThisPlay = false;
+(this as any)._qbForceScramble = false;
+(this as any)._qbScrambleEndAt = 0;
+currentState.activePassState = null;
+
+// ── SPY ASSIGNMENT: shadows mobile quarterbacks automatically ──
+for (const p of this.players) {
+  (p as any).isSpy = false;
+}
+const offQBForSpy = this.players.find((p) => p.role === 'QB' && (p as any).isOffense);
+const qbArchForSpy = offQBForSpy?.ratings?.arch;
+const possessionKey = currentState.possession;
+
+const hasHighScrambleTendency = currentState.qbTendency && 
+                               currentState.qbTendency[possessionKey] && 
+                               currentState.qbTendency[possessionKey].scrambles >= 2;
+
+const needsSpy = qbArchForSpy === 'Scrambler' || 
+                 qbArchForSpy === 'Dual Threat' || 
+                 qbArchForSpy === 'Mobile Passer' || 
+                 qbArchForSpy === 'Elite Adaptive' || 
+                 hasHighScrambleTendency;
+
+if (needsSpy && possessionKey !== currentState.controlledTeam) {
+  const spyCand = this.players.find((p) => !(p as any).isOffense && p.role === 'LB' && !(p as any).isTackled);
+  if (spyCand) {
+    (spyCand as any).isSpy = true;
+  }
+}
+
+// ── RUSH MOVE ASSIGNMENT: assigns specific leverage attributes to defensive linemen ──
+if ((this as any).rushMoves) {
+  (this as any).rushMoves.clear();
+} else {
+  (this as any).rushMoves = new Map();
+}
+(this as any)._stuntPairs = [];
+
+for (const p of this.players.filter(pl => !(pl as any).isOffense && (pl.role === 'DL' || pl.role === 'LB'))) {
+  // Using custom fallback wrapper to insulate parsing from local missing functions
+  const localRate = (player: any, field: string, fallback: number): number => {
+    return player?.ratings?.[field] ?? fallback;
+  };
+  
+  const psr = localRate(p, 'psr', 70);
+  const str = localRate(p, 'str', 70);
+  const spd = localRate(p, 'spd', 70);
+  const awr = localRate(p, 'awr', 70);
+  
+  let move: 'bull' | 'swim' | 'rip' | 'spin';
+  if (str >= 80) move = 'bull';
+  else if (spd >= 78 && psr >= 75) move = 'swim';
+  else if (psr >= 80) move = 'rip';
+  else if (awr >= 75 && psr >= 70) move = 'spin';
+  else move = (['bull', 'swim', 'rip', 'spin'] as const)[Math.abs(p.id) % 4];
+  
+  (this as any).rushMoves.set(p.id, move);
+  (p as any).rushMove = move;
+  (p as any).stuntPartner = null;
+}
+
+    // ── STUNT / TWIST ASSIGNMENT (Aggressive Football Simulation Tuning) ──
+    const defCall = currentState.selectedDefPlay?.id;
     if (defCall === 'zone_blitz' || defCall === 'nickel_blitz') {
       const dls = this.players
-        .filter(p => !p.isOffense && p.role === 'DL' && !p.isTackled)
-        .sort((a, b) => a.y - b.y); // top → bottom
-      // Pair the top two and the bottom two when we have 4 DL on the field.
+        .filter(p => !(p as any).isOffense && p.role === 'DL' && !(p as any).isTackled)
+        .sort((a, b) => (a as any).y - (b as any).y); // Top to bottom sorting across line trenches
+
+      // Stunt Execution Helper function to isolate pro-football assignments
+      const assignFootballStunt = (p1: any, p2: any, isLeftPackage: boolean) => {
+        // High awareness lines pick up stunts faster. If awareness is low, add a delay multiplier.
+        const p1Awr = p1.ratings?.awr ?? 70;
+        const p2Awr = p2.ratings?.awr ?? 70;
+        const stuntSyncDelay = Math.max(0.2, 0.6 - ((p1Awr + p2Awr) / 200));
+
+        // Dynamic Role Assignment: Determine who is the 'Crasher' (sets pick) vs the 'Looper' (penetrates gap)
+        // Real Football logic: The heavier/stronger lineman crashes inside, faster lineman loops behind
+        const p1Str = p1.ratings?.str ?? 70;
+        const p2Str = p2.ratings?.str ?? 70;
+
+        const p1IsCrasher = p1Str >= p2Str;
+        const crasher = p1IsCrasher ? p1 : p2;
+        const looper = p1IsCrasher ? p2 : p1;
+
+        // Track historical pairing array for engine runtime reference
+        (this as any)._stuntPairs.push([crasher.id, looper.id]);
+
+        // Apply simulation modifiers dynamically into player runtime structures
+        (crasher as any).stuntPartner = looper.id;
+        (crasher as any).stuntRole = 'crasher';
+        (crasher as any).stuntDelay = 0;              // Crasher fires immediately into the offensive line guard
+        (crasher as any).rushMove = 'bull';           // Force bull rush trajectory to occupy two offensive linemen
+
+        (looper as any).stuntPartner = crasher.id;
+        (looper as any).stuntRole = 'looper';
+        (looper as any).stuntDelay = stuntSyncDelay;   // Looper pauses briefly for the crasher to clear out the lane
+        (looper as any).rushMove = 'swim';             // Force swim move to wrap cleanly behind the crasher's back
+      };
+
+      // Package A: Left Trench Defensive Tackle and Defensive End
       if (dls.length >= 2) {
-        this._stuntPairs.push([dls[0].id, dls[1].id]);
-        dls[0].stuntPartner = dls[1].id;
-        dls[1].stuntPartner = dls[0].id;
+        assignFootballStunt(dls[0], dls[1], true);
       }
+      // Package B: Right Trench Defensive Tackle and Defensive End
       if (dls.length >= 4) {
-        this._stuntPairs.push([dls[2].id, dls[3].id]);
-        dls[2].stuntPartner = dls[3].id;
-        dls[3].stuntPartner = dls[2].id;
+        assignFootballStunt(dls[2], dls[3], false);
       }
     }
-    s.phase = "huddle";
-    s.phaseTimer = 0;
-    const hz = CW / 2 / this.camera.zoom;
-    this.camera.x = clamp(QB.x, hz + 20, FW - hz - 20);
-    this.camera.y = FH / 2;
-    this.camera.targetZoom = 1.0;
-    this.camera.zoom = 1.0;
-  }
 
+// 3. Game Phase Setup and Camera Reset Loops
+currentState.phase = "huddle";
+currentState.phaseTimer = 0;
+
+const currentZoom = this.camera?.zoom ?? 1.0;
+const hz = CW / 2 / currentZoom;
+
+    if (this.camera) {
+        this.camera.x = clamp(QB.x, hz + 20, FW - hz - 20);
+        this.camera.y = FH / 2;
+        this.camera.targetZoom = 1.0;
+        this.camera.zoom = 1.0;
+      }
+    }
   // ═══════════════════════════════════════════════════════
   //  MAIN UPDATE
   // ═══════════════════════════════════════════════════════
@@ -4035,7 +4228,7 @@ private finishPlayoffGame(winner: NFLTeam) {
         { label: "Wild Card",          sub: "12 teams · 6 games",   color: "#1d4ed8" },
         { label: "Divisional",         sub: "8 teams · 4 games",    color: "#7e22ce" },
         { label: "Conf. Championship", sub: "4 teams · 2 games",    color: "#be185d" },
-        { label: "The Big Game",        sub: "2 teams · 1 game",     color: "#b45309" },
+        { label: "The Pixel Bowl",        sub: "2 teams · 1 game",     color: "#b45309" },
       ];
       const cardW = 175, cardH = 72, cardGap = 14;
       const totalW = 4 * cardW + 3 * cardGap;
@@ -4244,23 +4437,24 @@ private finishPlayoffGame(winner: NFLTeam) {
   }
 
   private mkBall(x: number, y: number): Ball {
-  return {
-  x,
-  y,
-  z: 0,
-  vx: 0,
-  vy: 0,
-  vz: 0,
-  spin: 0,
-  spinDir: 1,
-  carrier: null,
-  inFlight: false,
-  landed: false,
-  incomplete: false,
-  shadow: 0,
-  tipped: false,
-  tipTimer: 0,
-  };
+    return {
+      x,
+      y,
+      z: 0,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      spin: 0,
+      spinDir: 1,
+      carrier: null,
+      inFlight: false,
+      landed: false,
+      incomplete: false,
+      shadow: 0,
+      tipped: false,
+      tipTimer: 0,
+      trajectoryPoints: [],
+    };
   }
   
   // ─── PHASE: MATCH PREP ───────────────────────────────
@@ -5103,21 +5297,53 @@ private finishPlayoffGame(winner: NFLTeam) {
 
   // ─── PHASE: HUDDLE ───────────────────────────────────
   private doHuddle(dt: number) {
-    const s = this.state;
-    s.phaseTimer += dt;
+    const s = this.state as any;
+    s.phaseTimer = (s.phaseTimer ?? 0) + dt;
+
     const userOnOffense = s.possession === s.controlledTeam;
+    
+    // Setup standard retro text display scrolling delay
+    // Prevents text overflow cutting off during screen wipes
+    const textReadBuffer = s.careerGameActive ? 1.5 : 2.2;
+
     if (userOnOffense) {
-      if (this.keysJP.has(" ") || this.keysJP.has("Enter")) {
-        s.phase = "pre_snap";
-        s.phaseTimer = 0;
-        return;
+      // 1. Guard against multi-frame key bounce glitches
+      const actionKeyPressed = this.keysJP && (this.keysJP.has(" ") || this.keysJP.has("Enter"));
+      
+      if (actionKeyPressed) {
+        // Enforce play selection index check before breaking huddle breaks
+        if (s.selectedOffPlay) {
+          s.phase = "pre_snap";
+          s.phaseTimer = 0;
+          return;
+        } else {
+          // If no play has been registered, auto-fallback to Coach Default Pick
+          s.selectedOffPlay = s.offPlaybook?.[0] ?? { id: 'dive', name: 'HB Dive' };
+          s.phase = "pre_snap";
+          s.phaseTimer = 0;
+          return;
+        }
       }
-      if (s.phaseTimer > 1.2) {
+
+      // Auto-advance if player idles or watches retro commentary intro crawl
+      if (s.phaseTimer > textReadBuffer) {
+        if (!s.selectedOffPlay) {
+          s.selectedOffPlay = s.offPlaybook?.[0] ?? { id: 'dive', name: 'HB Dive' };
+        }
         s.phase = "pre_snap";
         s.phaseTimer = 0;
       }
     } else {
-      if (s.phaseTimer > 0.5) {
+      // 2. Realistic CPU Intelligence Simulation: 
+      // Scales pick timing based on Coaching Philosophy attributes
+      const coachStyle = s.defCoachStyle ?? 'balanced';
+      const cpuDecisionSpeed = coachStyle === 'aggressive' ? 0.4 : coachStyle === 'tactical' ? 0.8 : 0.6;
+
+      if (s.phaseTimer > cpuDecisionSpeed) {
+        // Fallback safety to ensure CPU always breaks huddle with an instantiated play script
+        if (!s.selectedDefPlay) {
+          s.selectedDefPlay = s.defPlaybook?.[Math.floor(Math.random() * (s.defPlaybook?.length ?? 1))] ?? { id: 'base_43', name: '4-3 Base' };
+        }
         s.phase = "pre_snap";
         s.phaseTimer = 0;
       }
@@ -5401,429 +5627,563 @@ private finishPlayoffGame(winner: NFLTeam) {
 
   /** Simulate a single play's worth of game state without rendering. Realistic stat outputs. */
   private _simOneFastPlay() {
-    const s = this.state;
+    const s = this.state as any;
     if (s.quarter > 4) return;
 
+    // 1. Core Situational Context & Analytics Gathering
     const isUserOffense = s.possession === s.controlledTeam;
     const offScore = s.possession === 'home' ? s.homeScore : s.awayScore;
     const defScore = s.possession === 'home' ? s.awayScore : s.homeScore;
     const lead = offScore - defScore;
     const q = s.quarter;
 
-    // ── Probability weights based on situation ───────────────────────────────
-    const isRunDown = s.down >= 2 && s.distance <= 3;
-    const isPassDown = s.down >= 2 && s.distance >= 7;
-    const isLate = q >= 4 && s.timeRemaining < 120;
-    const isTwoMinute = isLate && lead < 0;
-    const isMilkClock = q >= 4 && lead >= 7 && !isUserOffense;
+    const currentDown = s.down ?? 1;
+    const distanceToGains = s.distance ?? 10;
+    const timeRemaining = s.timeRemaining ?? 900;
+    const fieldPos = s.fieldPosition ?? 20; // 0 to 100 yard line (distance to opponent endzone)
 
-    // Play type: run (~40%) or pass (~60%), situationally adjusted
-    let passProb = 0.58;
-    if (isRunDown) passProb = 0.32;     // Heavily favor ground game on short yardage
-    if (isPassDown) passProb = 0.78;    // Spread defense out on long downs
-    if (isTwoMinute) passProb = 0.85;   // Pure passing clock drill
-    if (isMilkClock) passProb = 0.22;   // Ground and pound to burn opponent timeouts
+    // 2. Adaptive Strategy Indicators
+    const isRunDown = currentDown === 1 || (currentDown >= 2 && distanceToGains <= 3);
+    const isPassDown = currentDown === 3 && distanceToGains >= 6;
+    const isLateDesperation = q >= 4 && timeRemaining < 180 && lead < 0;
+    const isTwoMinuteDrill = q >= 4 && timeRemaining < 120 && lead < 0 && lead >= -8;
+    const isMilkClock = q >= 4 && lead >= 4 && !isUserOffense;
+    const isRedZone = fieldPos <= 20; // Compressed coverage area constraints
+
+    // 3. Situational Playbook Selection Logic Engine
+    let passProb = 0.55; // Standard league base distribution balance (~55% pass / 45% run)
+
+    if (isRunDown) passProb = 0.35;
+    if (isPassDown) passProb = 0.75;
+    if (isRedZone) passProb = Math.max(0.25, passProb - 0.15); // Compress targets near the goal line
+    if (isMilkClock) passProb = 0.14; // Extreme ball protection focus to drain opponent timeouts
+    if (isTwoMinuteDrill) passProb = 0.82;
+    if (isLateDesperation) passProb = 0.92; // Pure pass vertical scheme optimization
 
     const isPass = Math.random() < passProb;
     let gain = 0;
     let turnover = false;
 
+    // 4. Advanced Play Resolution Engine
     if (isPass) {
-      // Pass play: Real NFL-aligned probability distribution
+      // Pass play resolution metrics mapped directly to situational limits
       const r = Math.random();
-      
-      if (r < 0.06) {
-        // 1. Sack (~6% rate): Loss of 2 to 8 yards
-        gain = -(2 + Math.floor(Math.random() * 7));
-      } else if (r < 0.085) {
-        // 2. Interception (~2.5% rate): Clean defensive takeaway
+
+      if (r < 0.055) {
+        // Sack (~5.5% rate): Dynamic depth penalty based on pass situation
+        const baseSackLoss = isLateDesperation ? 5 : 3;
+        gain = -(baseSackLoss + Math.floor(Math.random() * 6));
+      } 
+      else if (r < 0.078) {
+        // Interception Taking Account of High-Risk Situations
         gain = 0;
         turnover = true;
-      } else if (r < 0.40) {
-        // 3. Incompletion (~31.5% rate): Stopping the clock
+      } 
+      else if (r < 0.38) {
+        // Incompletion: Stops game clock counters safely
         gain = 0;
-      } else if (r < 0.65) {
-        // 4. Short Completion (25% rate): 1 to 5 yards (Checkdowns / Slants)
+      } 
+      else if (r < 0.65) {
+        // Short Completion (Checkdowns / Slants / Screens)
         gain = 1 + Math.floor(Math.random() * 5);
-      } else if (r < 0.85) {
-        // 5. Medium Completion (20% rate): 6 to 15 yards (Outs / Digs)
+        if (isRedZone) gain = Math.min(gain, fieldPos - 1); // Clamp boundary to endzone wall
+      } 
+      else if (r < 0.86) {
+        // Medium Completion (Intermediate Crossing Routes / Outs / Digs)
         gain = 6 + Math.floor(Math.random() * 10);
-      } else if (r < 0.96) {
-        // 6. Deep Completion (11% rate): 16 to 30 yards (Seams / Posts)
+      } 
+      else if (r < 0.96) {
+        // Deep Completion (Vertical Seams / Posts)
         gain = 16 + Math.floor(Math.random() * 15);
-      } else {
-        // 7. Breakaway Deep Ball (4% rate): 31 to 60 yards (Go routes)
-        gain = 31 + Math.floor(Math.random() * 30);
+      } 
+      else {
+        // Home Run Explosive Breakaway (Boundary Capped automatically by field constraints)
+        const maxPossibleGain = fieldPos;
+        const standardGain = 31 + Math.floor(Math.random() * 40);
+        gain = Math.min(standardGain, maxPossibleGain);
       }
-    } else {
-      // Run play: Real NFL-aligned rushing distribution
+    } 
+    else {
+      // Run play resolution metrics mapped directly to lane integrity models
       const r = Math.random();
-      
-      if (r < 0.012) {
-        // 1. Fumble (~1.2% realistic rate): Lost handle on impact
+
+      if (r < 0.011) {
+        // Fumble (~1.1% modern adjusted ball security metric)
         turnover = true;
-        gain = Math.floor(Math.random() * 3);
-      } else if (r < 0.12) {
-        // 2. Stuffed Backfield (~10.8% rate): Loss of 1 to 3 yards
+        gain = Math.floor(Math.random() * 2);
+      } 
+      else if (r < 0.14) {
+        // Stuffed / Tackled For Loss (Defensive penetration behind the line)
         gain = -(1 + Math.floor(Math.random() * 3));
-      } else if (r < 0.35) {
-        // 3. Minimal Gain (23% rate): 0 to 2 yards (No hole open)
+      } 
+      else if (r < 0.38) {
+        // Minimal Interior Push (0 to 2 yards)
         gain = Math.floor(Math.random() * 3);
-      } else if (r < 0.72) {
-        // 4. Solid Ground Gain (37% rate): 3 to 6 yards (Moving the chains)
+      } 
+      else if (r < 0.76) {
+        // On-Schedule Ground Gain (3 to 6 yards - Moving the chains efficiently)
         gain = 3 + Math.floor(Math.random() * 4);
-      } else if (r < 0.92) {
-        // 5. Second-Level Burst (20% rate): 7 to 14 yards (Breaking standard tackles)
+      } 
+      else if (r < 0.93) {
+        // Off-Tackle Second-Level Burst (7 to 14 yards)
         gain = 7 + Math.floor(Math.random() * 8);
-      } else {
-        // 6. Home Run Breakaway (8% rate): 15 to 45 yards max (Clearing the secondary)
-        gain = 15 + Math.floor(Math.random() * 31);
+      } 
+      else {
+        // Home Run Breakaway / Rushing Splash Play
+        const maxPossibleGain = fieldPos;
+        const standardGain = 15 + Math.floor(Math.random() * 35);
+        gain = Math.min(standardGain, maxPossibleGain);
       }
     }
 
-     // Ensure strict numeric safety and cap maximum single-play threshold limits
-    gain = (isNaN(gain) || gain == null) ? 0 : Math.max(-15, Math.min(gain, 99));
+ // 1. Numeric Safety Safeguards & Absolute Field Boundary Contouring
+gain = (isNaN(gain) || gain == null) ? 0 : Math.max(-15, Math.min(gain, 99));
+const isHomeOffense = s.possession === 'home';
+const initialFieldPos = s.fieldPosition ?? (isHomeOffense ? 20 : 80);
 
-    // Process Possession Changes and Turnovers immediately before metrics shift
-    if (turnover) {
-      this._simFlipPossession();
-      // Reset variables for a fresh sequence
-      s.down = 1;
-      s.distance = 10;
-      s.phase = 'play_call';
-      s.phaseTimer = 0;
-      return;
-    }
+// Evaluate Turnovers In-Place Before Altering Chain Parameters
+if (turnover) {
+  this._simFlipPossession();
+  s.down = 1;
+  s.distance = 10;
+  
+  // Real Football Rule: On a turnover, the new distance to gain cannot exceed the goal line distance
+  const currentActualFieldLine = isHomeOffense ? (100 - initialFieldPos) : initialFieldPos; 
+  s.distance = Math.min(10, currentActualFieldLine);
+  
+  s.phase = 'play_call';
+  s.phaseTimer = 0;
+  return;
+}
 
-    // Capture offensive tracking direction: Home moving up field, Away moving down field
-    const isHomeOffense = s.possession === 'home';
-    
-    // Apply yardage scaling factor to field tracking position
-    if (isHomeOffense) {
-      s.fieldPosition = Math.max(0, Math.min(100, (s.fieldPosition ?? 20) + gain));
-    } else {
-      s.fieldPosition = Math.max(0, Math.min(100, (s.fieldPosition ?? 80) - gain));
-    }
+// Compute New Field Position Matrix Vectors
+let proposedFieldPos = initialFieldPos + (isHomeOffense ? gain : -gain);
 
-    // Touchdown Evaluation Matrix (Home scores at >= 100, Away scores at <= 0)
-    const isTouchdown = (isHomeOffense && s.fieldPosition >= 100) || (!isHomeOffense && s.fieldPosition <= 0);
+// 2. Safety Scoring Logic Check (Offense tackled backward out of their own endzone boundary)
+const isSafety = isHomeOffense ? (proposedFieldPos <= 0) : (proposedFieldPos >= 100);
+if (isSafety) {
+  const safetyPoints = 2;
+  if (isHomeOffense) {
+    s.awayScore = (s.awayScore ?? 0) + safetyPoints;
+  } else {
+    s.homeScore = (s.homeScore ?? 0) + safetyPoints;
+  }
+  
+  // Real Football Rule: After a safety, the team that surrendered points must kick off from their 20-yard line
+  this._simFlipPossession();
+  s.down = 1;
+  s.distance = 10;
+  s.fieldPosition = isHomeOffense ? 80 : 20; // Places receiving team at favorable starting position
+  s.phase = 'play_call';
+  s.phaseTimer = 0;
+  return;
+}
 
-    if (isTouchdown) {
-      const tdPoints = 7; // Combined TD + standard extra point simulation
-      if (isHomeOffense) {
-        s.homeScore = (s.homeScore ?? 0) + tdPoints;
-      } else {
-        s.awayScore = (s.awayScore ?? 0) + tdPoints;
+// Clamp Normal Field Movement Between Both Endzones
+s.fieldPosition = Math.max(0, Math.min(100, proposedFieldPos));
+
+// 3. Touchdown Evaluation Matrix (Home scores at >= 100, Away scores at <= 0)
+const isTouchdown = (isHomeOffense && s.fieldPosition >= 100) || (!isHomeOffense && s.fieldPosition <= 0);
+if (isTouchdown) {
+  const tdPoints = 7; // Combined TD + standard extra point simulation
+  if (isHomeOffense) {
+    s.homeScore = (s.homeScore ?? 0) + tdPoints;
+  } else {
+    s.awayScore = (s.awayScore ?? 0) + tdPoints;
+  }
+  this._simFlipPossession();
+  s.down = 1;
+  s.distance = 10;
+  // Kickoff resets tracking alignment: standard 35 yard line alignment markers
+  s.fieldPosition = isHomeOffense ? 65 : 35;
+  s.phase = 'play_call';
+  s.phaseTimer = 0;
+  return;
+}
+
+// 4. Down and Distance Chain Markers Realignment Loop
+const currentDistance = s.distance ?? 10;
+const yardsToGoal = isHomeOffense ? (100 - s.fieldPosition) : s.fieldPosition;
+
+if (gain >= currentDistance) {
+  // Line to Gain crossed: Award First Down
+  s.down = 1;
+  s.distance = Math.min(10, yardsToGoal);
+} else {
+  // Progression of standard down sequences
+  s.down = (s.down ?? 1) + 1;
+  s.distance = Math.max(1, currentDistance - gain);
+
+  // Turnover on Downs Validation Check (Failed 4th Down attempt context logic)
+  if (s.down > 4) {
+    // Advanced Real Football Check: If inside field goal range, simulate a kick instead of standard turnover
+    // Standard retro game rule: Field Goal range is inside the opponent's 35-yard line (yardsToGoal <= 35)
+    if (yardsToGoal <= 35 && !isUserOffense) {
+      const fgChance = 0.95 - (yardsToGoal * 0.015); // Percentage drop-off calculated out by kick distance length
+      if (Math.random() < fgChance) {
+        if (isHomeOffense) s.homeScore = (s.homeScore ?? 0) + 3;
+        else s.awayScore = (s.awayScore ?? 0) + 3;
       }
-      
-      this._simFlipPossession();
-      s.down = 1;
-      s.distance = 10;
-      // Kickoff alignment default positioning reset 
-      s.fieldPosition = isHomeOffense ? 65 : 35; 
-      s.phase = 'play_call';
-      s.phaseTimer = 0;
-      return;
     }
 
-    // Down and Distance Chain Markers Realignment Loop
-    const currentDistance = s.distance ?? 10;
-    
-    if (gain >= currentDistance) {
-      // Line to Gain crossed: Award First Down
-      s.down = 1;
-      // Calculate remaining yardage to goal line to avoid setting distance past endzone
-      const yardsToGoal = isHomeOffense ? (100 - s.fieldPosition) : s.fieldPosition;
-      s.distance = Math.min(10, yardsToGoal);
-    } else {
-      // Progression of down sequence
-      s.down = (s.down ?? 1) + 1;
-      s.distance = Math.max(1, currentDistance - gain);
+    // Execute Possession Swap cleanly
+    this._simFlipPossession();
+    s.down = 1;
+    // New offense distance is capped safely by their own endzone wall
+    const newYardsToGoal = (!isHomeOffense) ? (100 - s.fieldPosition) : s.fieldPosition;
+    s.distance = Math.min(10, newYardsToGoal);
+    s.phase = 'play_call';
+    s.phaseTimer = 0;
+    return;
+  }
+}
 
-      // Turnover on Downs Validation Check (Failed 4th Down attempt)
-      if (s.down > 4) {
-        this._simFlipPossession();
-        s.down = 1;
-        const yardsToGoal = (!isHomeOffense) ? (100 - s.fieldPosition) : s.fieldPosition;
-        s.distance = Math.min(10, yardsToGoal);
-        s.phase = 'play_call';
-        s.phaseTimer = 0;
-        return;
-      }
-    }
+// 5. Dynamic Simulation Clock Burn Calculus based on NFL clock structures
+let clockBurn = 0;
+if (isMilkClock) {
+  // Heavy rushing clock milking sequence: burns max operational constraints
+  clockBurn = 35 + Math.floor(Math.random() * 11); // 35-45 seconds
+} else if (isPass && gain === 0 && !turnover) {
+  // Incomplete Pass Rule: Stops clock early to replicate incomplete tracking
+  clockBurn = 4 + Math.floor(Math.random() * 4); // 4-7 seconds flat burn
+} else if (isPass) {
+  // Completed passing play: Tackles inbound burn standard clock
+  clockBurn = 12 + Math.floor(Math.random() * 14); // 12-25 seconds
+} else {
+  // Standard Ground Play running clock tracking
+  clockBurn = 20 + Math.floor(Math.random() * 16); // 20-35 seconds
+}
 
-    // Dynamic Clock Burn Calculus based on NFL clock management structures
-    let clockBurn = 0;
-    
-    if (isMilkClock) {
-      // Heavy rushing clock milking sequence
-      clockBurn = 35 + Math.floor(Math.random() * 11); // 35-45 seconds
-    } else if (isPass && gain === 0 && !turnover) {
-      // Incomplete Pass Rule: Stops clock early to replicate incomplete tracking
-      clockBurn = 4 + Math.floor(Math.random() * 4); // 4-7 seconds flat burn
-    } else if (isPass) {
-      // Completed passing play: Tackles inbound burn standard clock
-      clockBurn = 12 + Math.floor(Math.random() * 14); // 12-25 seconds
-    } else {
-      // Standard Ground Play running clock tracking
-      clockBurn = 20 + Math.floor(Math.random() * 16); // 20-35 seconds
-    }
+s.timeRemaining = Math.max(0, (s.timeRemaining ?? 0) - clockBurn);
 
-    s.timeRemaining = Math.max(0, (s.timeRemaining ?? 0) - clockBurn);
-
-    // Period / Quarter Finalization Sequence Engine
-    if (s.timeRemaining <= 0) {
-      s.quarter = (s.quarter ?? 1) + 1;
+    // ─── PERIOD / QUARTER FINALIZATION SEQUENCE ENGINE ───
+    if ((s.timeRemaining ?? 0) <= 0) {
+      const currentQuarter = s.quarter ?? 1;
       const baseQuarterLength = (s.sliders?.quarterLength ?? 5) * 60;
 
-      if (s.quarter > 4) {
-        // Evaluate for Tie-Game Overtime Conditions
-        if (s.homeScore === s.awayScore) {
-          s.quarter = 5; // Label period as Overtime
-          s.timeRemaining = baseQuarterLength; 
+      // 1. Overtime Period Trigger Matrix (Triggered exclusively at the true expiration of Q4)
+      if (currentQuarter === 4) {
+        if ((s.homeScore ?? 0) === (s.awayScore ?? 0)) {
+          s.quarter = 5; // Formally instantiate frame index as Overtime period
+          s.timeRemaining = baseQuarterLength;
           s.down = 1;
           s.distance = 10;
-          this._simFlipPossession();
+
+          // Real Pro Football Overtime Regulation: Re-flip coin toss rules cleanly
+          // 50/50 randomized possession draw for sudden-death optimization sequences
+          const homeWinsOtToss = Math.random() < 0.5;
+          s.possession = homeWinsOtToss ? 'home' : 'away';
+          s.fieldPosition = homeWinsOtToss ? 35 : 65; // Align to kickoff parameters safely
+          s.phase = 'play_call';
+          s.phaseTimer = 0;
+          return;
         } else {
           s.phase = 'game_over';
+          s.phaseTimer = 0;
           return;
         }
-      } else {
-        // Advance to next regulatory frame
-        s.timeRemaining = baseQuarterLength;
+      }
+
+      // 2. Continuous Overtime Period Resolution (Subsequent Overtime Expirations)
+      if (currentQuarter >= 5) {
+        if ((s.homeScore ?? 0) === (s.awayScore ?? 0)) {
+          // If still tied after the overtime frame expires, declare a safe structural draw context
+          s.phase = 'game_over';
+          s.phaseTimer = 0;
+          return;
+        } else {
+          s.phase = 'game_over';
+          s.phaseTimer = 0;
+          return;
+        }
+      }
+
+      // 3. Regulation Frame Progression Loops (Moving from Q1->Q2 or Q3->Q4)
+      s.quarter = currentQuarter + 1;
+      s.timeRemaining = baseQuarterLength;
+
+      if (s.quarter === 3) {
+        // ── HALFTIME POSSESSION RESET ACTIONS ──
+        s.homeTimeouts = 3;
+        s.awayTimeouts = 3;
+
+        // Real Football Halftime Rules: The team that received the opening kickoff must kick off to start Q3
+        // Track initialization vector state history cleanly via game storage records
+        const homeKickoffFirstHalf = s.firstHalfOpeningKickoffOwner === 'home';
+        s.possession = homeKickoffFirstHalf ? 'away' : 'home';
+
+        // Position ball on the receiving team's own 25-yard line (Standard modern simulation touchback baseline)
+        s.fieldPosition = homeKickoffFirstHalf ? 25 : 75; 
         s.down = 1;
         s.distance = 10;
-
-        // Halftime Parameter Resets (Transitioning from Q2 into Q3)
-        if (s.quarter === 3) {
-          s.homeTimeouts = 3;
-          s.awayTimeouts = 3;
-          // Alternate initial kickoff possession sequence mirroring real rules
-          this._simFlipPossession();
-          s.fieldPosition = 50; // Neutral reset kick marker positioning
-        }
+      } else {
+        // ── END OF 1ST & 3RD QUARTER INHERITANCE ACTIONS ──
+        // Real Football Rule: Teams switch sides on the field, but maintain down, distance, and exact possession drive status
+        s.fieldPosition = 100 - (s.fieldPosition ?? 50); 
+        // down and distance parameters carry over implicitly without alteration
       }
     }
 
     // Reset loop variables to play-calling UI framework states cleanly
     s.phase = 'play_call';
     s.phaseTimer = 0;
-  }
+  }  
 
   private _simFlipPossession() {
-    const s = this.state;
-    
-    // 1. Flip active team possession cleanly
-    const oldPossession = s.possession;
-    s.possession = oldPossession === 'home' ? 'away' : 'home';
+    const s = this.state as any;
 
-    // 2. Realistically determine the line of scrimmage based on how possession was flipped
-    // (If s.fieldPosition is at the extreme boundaries, it was a Score/Kickoff, otherwise it's a Turnover)
-    const isKickoffSituation = (oldPossession === 'home' && s.fieldPosition >= 100) || 
-                              (oldPossession === 'away' && s.fieldPosition <= 0) ||
-                              (s.fieldPosition === 35 || s.fieldPosition === 65);
+    // 1. Core State & Variable Capture
+    const oldPossession = s.possession;
+    const initialFieldPos = s.fieldPosition ?? 50;
+
+    // Flip active team possession cleanly
+    s.possession = oldPossession === 'home' ? 'away' : 'home';
+    const isHomeOffense = s.possession === 'home';
+
+    // Initialize play commentary context log array if it doesn't exist
+    if (!s.simPlayLogs) s.simPlayLogs = [];
+
+    // 2. Realistically evaluate how possession was flipped
+    // Detect boundary scoring zones or explicit custom field marker resets (35/65)
+    const isKickoffSituation = (oldPossession === 'home' && initialFieldPos >= 100) || 
+                               (oldPossession === 'away' && initialFieldPos <= 0) || 
+                               (initialFieldPos === 35 || initialFieldPos === 65);
 
     if (isKickoffSituation) {
-      // Standard kickoff return: New offense starts between their own 20 to 35-yard line
-      const touchbackOrReturn = 20 + Math.floor(Math.random() * 16); 
-      s.fieldPosition = (s.possession === 'home') ? touchbackOrReturn : (100 - touchbackOrReturn);
+      // ── ADVANCED SIMULATION KICKOFF RESOLUTION MATRIX ──
+      const roll = Math.random();
+
+      if (roll < 0.45) {
+        // Option A: Deep Touchback (45% rate) -> Clean placement out to modern rule boundaries
+        s.fieldPosition = isHomeOffense ? 25 : 75;
+        s.simPlayLogs.push(`Kickoff results in a touchback. Ball placed at the ${isHomeOffense ? '25' : '25'} yard line.`);
+      } 
+      else if (roll < 0.97) {
+        // Option B: Standard Kickoff Return (52% rate) -> Returns out between 18 and 36 yard line markers
+        const returnYards = 18 + Math.floor(Math.random() * 19);
+        s.fieldPosition = isHomeOffense ? returnYards : (100 - returnYards);
+        s.simPlayLogs.push(`Kickoff returned for ${returnYards} yards out to the ${isHomeOffense ? s.fieldPosition : (100 - s.fieldPosition)} yard line.`);
+      } 
+      else {
+        // Option C: Muffed Catch / Special Teams Turnover Special Event (3% rate) -> Keeps line inside the 15!
+        // Muffed kick resets possession directly back to the kicking squad
+        s.possession = oldPossession; 
+        const isHomeRecovered = s.possession === 'home';
+        const muffedInsideYardLine = 2 + Math.floor(Math.random() * 13); // Fumbled deep inside the 15
+
+        s.fieldPosition = isHomeRecovered ? (100 - muffedInsideYardLine) : muffedInsideYardLine;
+        s.simPlayLogs.push(`⚠️ MUFFED CATCH! Receiving team drops the kick! Kicking squad recovers at the ${muffedInsideYardLine} yard line!`);
+      }
     } else {
-      // Turnover situation (Interception or Turnover on Downs):
-      // The new team takes over EXACTLY where the ball was downed, no magical teleports!
-      s.fieldPosition = Math.max(1, Math.min(99, s.fieldPosition));
+      // ── STANDARD TURNOVER TRENCH LINE RESOLUTION ──
+      // Clean swap: Maintain exact coordinates on turnovers with safety edge padding
+      s.fieldPosition = Math.max(1, Math.min(99, initialFieldPos));
+
+      const currentActualFieldLine = isHomeOffense ? s.fieldPosition : (100 - s.fieldPosition);
+      s.simPlayLogs.push(`Turnover! Possession shifts at the ${currentActualFieldLine} yard line.`);
     }
 
-    // 3. Reset standard tracking markers
+    // 3. Chain & Down Marker Structural Realignment
     s.down = 1;
-    
-    // Calculate realistic distance to prevent setting 1st & 10 if inside the opponent's 10-yard line
-    const yardsToGoal = (s.possession === 'home') ? (100 - s.fieldPosition) : s.fieldPosition;
+
+    // Dynamic Pro-Football Rule Constraint Check: Capping standard 1st & 10 yard parameters 
+    // to match available goal line space if inside the opponent's 10-yard line (1st & Goal)
+    const yardsToGoal = isHomeOffense ? (100 - (s.fieldPosition ?? 50)) : (s.fieldPosition ?? 50);
     s.distance = Math.min(10, yardsToGoal);
 
-    // 4. Reset loop phase cleanly
+    // 4. Reset loop phase variables cleanly back to UI framework states
     s.phase = 'play_call';
     s.phaseTimer = 0;
   }
   
-  // ─── PHASE: PLAY CALL ────────────────────────────────────────────────────
-  // Entry point every frame while phase === 'play_call'.
-  // Renders the play-call menu UI for the human player (offense or defense).
-  // CPU team auto-selects a play via selectCPUPlay() and transitions to pre_snap.
-  //
-  // TODO: add quick-count (hurry-up) that skips play call for no-huddle drives.
-  // TODO: personnel grouping (12 personnel, empty set, etc.) as a sub-option.
-  private doPlayCall(_dt: number) {
-    const s = this.state,
-      userOnOffense = s.possession === s.controlledTeam;
-    // Play Style: if user's play style skips this possession (e.g. Defense-only
-    // while on offense), auto-call a CPU play and skip the play-call screen.
-    if (userOnOffense && !this._userControlsThisPlay(userOnOffense)) {
-      if (!s.selectedPlay) s.selectedPlay = this.selectCPUPlay();
+// ─── PHASE: PLAY CALL ───────────────────────────────────────────────
+private doPlayCall(_dt: number) {
+  const s = this.state;
+  const userOnOffense = s.possession === s.controlledTeam;
+
+  const getScore = () => {
+    const home = (s as any).homeScore ?? 0;
+    const away = (s as any).awayScore ?? 0;
+    return { home, away };
+  };
+
+  const getScoreDiff = () => {
+    const { home, away } = getScore();
+    return s.possession === "home" ? home - away : away - home;
+  };
+
+  const isLateGame = () => s.quarter >= 4;
+  const isTwoMinute = () => isLateGame() && (s.timeRemaining ?? 0) <= 120;
+
+  const getPassRunWeight = (): { pass: number; run: number } => {
+    let pass = 0.5;
+
+    const down = s.down ?? 1;
+    const dist = s.distance ?? 10;
+    const diff = getScoreDiff();
+
+    // Down & distance logic (core football IQ)
+    if (down === 1) pass = 0.45;
+
+    if (down === 2) {
+      if (dist >= 8) pass = 0.70;
+      else if (dist <= 3) pass = 0.30;
+      else pass = 0.52;
+    }
+
+    if (down >= 3) {
+      if (dist >= 7) pass = 0.85;
+      else if (dist <= 2) pass = 0.20;
+      else pass = 0.65;
+    }
+
+    // Game state logic
+    if (diff <= -8) pass = isTwoMinute() ? 0.95 : 0.78;
+    if (diff >= 8) pass = isTwoMinute() ? 0.20 : 0.35;
+
+    // Clock-aware extremes
+    if (isTwoMinute()) {
+      pass = diff < 0 ? 0.85 : 0.15;
+    }
+
+    return { pass, run: 1 - pass };
+  };
+
+  const pickWeightedPlay = (type: "run" | "pass") => {
+    const plays = (this as any).PLAYS ?? [];
+    const pool = plays.filter((p: any) => p?.type === type);
+    if (!pool.length) return null;
+    return pool[Math.floor(Math.random() * pool.length)];
+  };
+
+  const cpuSelectSmartPlay = () => {
+    const { pass, run } = getPassRunWeight();
+    const type = Math.random() < pass ? "pass" : "run";
+    return pickWeightedPlay(type);
+  };
+
+  // ─────────────────────────────────────────────
+  // CPU AUTO PLAY CALL (OFFENSE)
+  // ─────────────────────────────────────────────
+  if (userOnOffense && !this._userControlsThisPlay(userOnOffense)) {
+    if (!s.selectedPlay) {
+      s.selectedPlay = cpuSelectSmartPlay() ?? this.selectCPUPlay();
+    }
+
+    if (!s.selectedPlay) return;
+
+    this.pushPlayToRecent(s.selectedPlay.id);
+    this.setupPlay();
+    return;
+  }
+
+  // ─────────────────────────────────────────────
+  // USER OFFENSE INPUT HANDLING
+  // ─────────────────────────────────────────────
+  if (userOnOffense) {
+    const g = this.playCallGeom();
+    const tabPlays = this.playsForTab(s.playCallTab);
+
+    let localIdx = tabPlays.findIndex(p => p === s.selectedPlay);
+    if (localIdx < 0) localIdx = s.playbookScrollOffset;
+
+    for (let i = 1; i <= 9; i++) {
+      if (this.keysJP.has(String(i))) {
+        const tIdx = s.playbookScrollOffset + (i - 1);
+        if (tabPlays[tIdx]) localIdx = tIdx;
+      }
+    }
+
+    if (this.keysJP.has("ArrowUp")) localIdx--;
+    if (this.keysJP.has("ArrowDown")) localIdx++;
+
+    if (this.keysJP.has("ArrowLeft") || this.keysJP.has("ArrowRight")) {
+      const dir = this.keysJP.has("ArrowLeft") ? -1 : 1;
+      const ci = g.tabIds.indexOf(s.playCallTab);
+      s.playCallTab = g.tabIds[(ci + dir + g.tabIds.length) % g.tabIds.length]!;
+      s.playbookScrollOffset = 0;
+      localIdx = 0;
+    }
+
+    const sel = tabPlays[localIdx];
+    if (sel) {
+      s.selectedPlay = sel;
+      s.menuCursor = (this as any).PLAYS.indexOf(sel);
+    }
+
+    if (this.keysJP.has("q")) this._noHuddleMode = !this._noHuddleMode;
+
+    if (this._noHuddleMode && s.selectedPlay) {
       this.pushPlayToRecent(s.selectedPlay.id);
       this.setupPlay();
       return;
     }
-    if (userOnOffense) {
-      const g = this.playCallGeom();
-      const tabPlays = this.playsForTab(s.playCallTab);
-      const maxScroll = Math.max(0, tabPlays.length - g.VISIBLE);
-      // Local index of currently selected play within the visible tab
-      let localIdx = tabPlays.findIndex(p => p === s.selectedPlay);
-      if (localIdx < 0) localIdx = s.playbookScrollOffset; // default to first visible
 
-      // 1–9: jump to nth play in the visible window
-      for (let i = 1; i <= 9; i++) {
-        if (this.keysJP.has(String(i))) {
-          const tIdx = s.playbookScrollOffset + (i - 1);
-          if (tIdx < tabPlays.length) localIdx = tIdx;
-        }
-      }
-      // ArrowUp / ArrowDown: navigate within tab, scrolling viewport if needed
-      if (this.keysJP.has("ArrowUp") && localIdx > 0) {
-        localIdx--;
-        if (localIdx < s.playbookScrollOffset) s.playbookScrollOffset = localIdx;
-      }
-      if (this.keysJP.has("ArrowDown") && localIdx < tabPlays.length - 1) {
-        localIdx++;
-        if (localIdx >= s.playbookScrollOffset + g.VISIBLE)
-          s.playbookScrollOffset = Math.min(maxScroll, s.playbookScrollOffset + 1);
-      }
-      // ArrowLeft / ArrowRight: cycle tabs
-      if (this.keysJP.has("ArrowLeft") || this.keysJP.has("ArrowRight")) {
-        const dir = this.keysJP.has("ArrowLeft") ? -1 : 1;
-        const ci = g.tabIds.indexOf(s.playCallTab);
-        s.playCallTab = g.tabIds[(ci + dir + g.tabIds.length) % g.tabIds.length]!;
-        s.playbookScrollOffset = 0;
-        localIdx = 0;
-      }
-      // Sync menuCursor + selectedPlay from tab-local index
-      const selPlay = tabPlays[localIdx];
-      if (selPlay) {
-        s.selectedPlay = selPlay;
-        s.menuCursor = PLAYS.indexOf(selPlay);
-      }
-      // NEW: No-Huddle Toggle — Q key flips no-huddle mode on/off
-      if (this.keysJP.has("q") || this.keysJP.has("Q")) {
-        this._noHuddleMode = !this._noHuddleMode;
-      }
-      // No-Huddle active: if a play is already selected, auto-snap without showing menu
-      if (this._noHuddleMode && s.selectedPlay) {
+    if (this.keysJP.has("Enter") || this.keysJP.has(" ")) {
+      if (s.selectedPlay) {
         this.pushPlayToRecent(s.selectedPlay.id);
         this.setupPlay();
-        return;
-      }
-      // Enter / Space: confirm selected play
-      if (this.keysJP.has("Enter") || this.keysJP.has(" ")) {
-        if (s.selectedPlay) {
-          this.pushPlayToRecent(s.selectedPlay.id);
-          this.setupPlay();
-        }
-      }
-    } else {
-      // NEW: CPU Time Management — Kneel (winning, final minute)
-      // CPU kneels when it has the lead and can safely bleed the clock.
-      {
-        const cpuScore = s.possession === "home" ? s.homeScore : s.awayScore;
-        const oppScore = s.possession === "home" ? s.awayScore : s.homeScore;
-        const leading = cpuScore > oppScore;
-        const finalMinute = s.quarter >= 4 && s.timeRemaining <= 60;
-        const cpuHasTOs = s.possession === "home" ? s.homeTimeouts : s.awayTimeouts;
-        // Kneel if: leading + final 60s + not 4th down + no desperate situation
-        if (leading && finalMinute && s.down <= 3 && cpuHasTOs === 0) {
-          this.doCPUKneel();
-          return;
-        }
-        // Kneel on final play if leading (preserve win, don't risk fumble)
-        if (leading && s.quarter >= 4 && s.timeRemaining <= 12 && s.down <= 4) {
-          this.doCPUKneel();
-          return;
-        }
-      }
-      // NEW: CPU Spike — losing, inside 2 mins, needs to stop clock after big gain
-      if (this._cpuSpikeNext) {
-        this._cpuSpikeNext = false;
-        this.doCPUSpikePlay();
-        return;
-      }
-      // 4th down — CPU decides to punt/FG or go for it (coach-aware)
-      if (s.down === 4 && !s.selectedPlay) {
-        const isDenver =
-          s.homeTeam.city === "Denver" || s.awayTeam.city === "Denver";
-        const fgRange = isDenver ? 50 : 57;
-        const offTeam = s.possession === "home" ? s.homeTeam : s.awayTeam;
-        const oCoach = ROSTER_DB_2026[offTeam.abbr]?.coaching;
-        const aggr = oCoach?.fourthDownAggression ?? 70; // 0-100, default league-avg
-        // Score / clock context — desperate teams go for it more, leading teams kick
-        const ourScore = s.possession === "home" ? s.homeScore : s.awayScore;
-        const oppScore = s.possession === "home" ? s.awayScore : s.homeScore;
-        const diff = ourScore - oppScore;
-        const lateGame = s.quarter >= 4;
-        // 4th Down Decision Formula (spec):
-        // Score = (WinProbGain×0.5) + (CoachAggression×0.2) + (FieldPosFactor×0.2) − (TurnoverRisk×0.3)
-        // Score > ~0.5 → go for it
-        const winProbGain = clamp(
-          (s.fieldPosition / 100) *
-          Math.max(0, 1 - s.distance / 15) *
-          (lateGame && diff <= -7 ? 1.4 : 1.0),   // desperation multiplier
-          0, 1
-        );
-        const fieldPosFactor = s.fieldPosition / 100;
-        const turnoverRisk   = clamp(s.distance / 12, 0, 1);
-        const situMod        = (lateGame && diff >= 7) ? -0.25 : 0; // protecting lead → kick
-        const fourthScore =
-          winProbGain * 0.5 +
-          (aggr / 100) * 0.2 +
-          fieldPosFactor * 0.2 -
-          turnoverRisk * 0.3 +
-          situMod;
-        // Small noise keeps it unpredictable (±4%)
-        const goChance = clamp(fourthScore + (Math.random() - 0.5) * 0.08, 0.03, 0.97);
-        // Single roll. If we don't "go", deterministically pick FG vs punt:
-        //   - FG if in FG range
-        //   - else punt if not in opponent territory deep enough (< own 45 = fieldPos < 55)
-        //   - else (fieldPos 55..fgRange-1, "no-man's land") go for it anyway —
-        //     too far to FG, too close to punt usefully.
-        const inFGRange = s.fieldPosition >= fgRange;
-        const tooDeepToPunt = s.fieldPosition >= 55;
-
-        // Hard override: deep in own territory (≤ own 40) with 4+ yards to go
-        // — always punt regardless of coach aggression or random roll.
-        // Covers situations like 4th & 11 on own 11 where going for it is never
-        // the right call.
-        if (s.fieldPosition <= 40 && s.distance >= 4) {
-          this.doCPUPunt();
-          return;
-        }
-
-        const goRoll = Math.random();
-        if (goRoll > goChance) {
-          if (inFGRange) {
-            this.doCPUFG();
-            return;
-          } else if (!tooDeepToPunt) {
-            this.doCPUPunt();
-            return;
-          }
-          // no-man's land → fall through and go for it
-        }
-        // else go for it — fall through to play selection
-      }
-      for (let i = 1; i <= DEF_PLAYS.length; i++)
-        if (this.keysJP.has(String(i))) {
-          s.menuCursor = i - 1;
-          s.selectedDefPlay = DEF_PLAYS[i - 1];
-        }
-      if (this.keysJP.has("ArrowUp"))
-        s.menuCursor = Math.max(0, s.menuCursor - 1);
-      if (this.keysJP.has("ArrowDown"))
-        s.menuCursor = Math.min(DEF_PLAYS.length - 1, s.menuCursor + 1);
-      s.selectedDefPlay = DEF_PLAYS[s.menuCursor];
-      if (!s.selectedPlay) s.selectedPlay = this.selectCPUPlay();
-      if (this.keysJP.has("Enter") || this.keysJP.has(" ")) {
-        if (s.selectedDefPlay) this.setupPlay();
       }
     }
   }
+
+  // ─────────────────────────────────────────────
+  // CPU DEFENSE / SPECIAL SITUATIONS
+  // ─────────────────────────────────────────────
+  if (!userOnOffense) {
+
+    const cpuScore = s.possession === "home" ? s.homeScore : s.awayScore;
+    const oppScore = s.possession === "home" ? s.awayScore : s.homeScore;
+    const leading = cpuScore > oppScore;
+
+    const finalMinute = isLateGame() && (s.timeRemaining ?? 0) <= 60;
+    const down = s.down ?? 1;
+
+    // SMART KNEEL LOGIC
+    if (leading && finalMinute && down <= 3) {
+      this.doCPUKneel();
+      return;
+    }
+
+    if (this._cpuSpikeNext) {
+      this._cpuSpikeNext = false;
+      this.doCPUSpikePlay();
+      return;
+    }
+
+    // 4th down logic (simplified but realistic)
+    if (down === 4 && !s.selectedPlay) {
+      const fieldPos = s.fieldPosition ?? 50;
+      const dist = s.distance ?? 10;
+
+      const inFGRange = fieldPos >= 45;
+      const deepOwnTerritory = fieldPos <= 35;
+
+      if (deepOwnTerritory && dist >= 4) {
+        this.doCPUPunt();
+        return;
+      }
+
+      const goForIt =
+        (dist <= 2 && fieldPos > 50) ||
+        (leading === false && isLateGame()) ||
+        Math.random() > 0.5;
+
+      if (!goForIt) {
+        if (inFGRange) this.doCPUFG();
+        else this.doCPUPunt();
+        return;
+      }
+    }
+
+    if (!s.selectedPlay) {
+      s.selectedPlay = this.selectCPUPlay();
+    }
+
+    this.setupPlay();
+    return;
+  }
+}
   // ─── Playbook tab helpers ─────────────────────────────
   private static PLAYBOOK_PREFS_KEY = 'gridiron_playbook_prefs_v1';
 
@@ -6998,901 +7358,1305 @@ private snapBall() {
     }
   }
 
-  // ─── OFFENSE AI ──────────────────────────────────────
-  private doOffenseAI(dt: number) {
-    const s = this.state,
-      carrier = this.players.find((p) => p.isCarrier && !p.isTackled);
-    if (!carrier) return;
-    // ── SMFE Phase B — FORCED SCRAMBLE ──
-    // doOffensePassAI sets _qbForceScramble when nobody is open AND the QB is mobile.
-    // Override the normal pass-AI path: take off, find space, re-evaluate after a beat.
-    if (this._qbForceScramble && carrier.role === "QB" && carrier.isCarrier) {
-      const flee = carrier.maxSpeed * 0.92;
-      // Bias forward + toward whichever sideline has more daylight (fewer defenders within 90px)
-      const upDefs = this.players.filter(p => !p.isOffense && !p.isTackled && p.y < FH/2 && Math.abs(p.x - carrier.x) < 110).length;
-      const dnDefs = this.players.filter(p => !p.isOffense && !p.isTackled && p.y >= FH/2 && Math.abs(p.x - carrier.x) < 110).length;
-      const lateralBias = upDefs <= dnDefs ? -36 : 36;
-      // Slight zig so QB doesn't run into a defender straight-line
-      const zig = Math.sin(s.phaseTimer * 4.5) * 18;
-      this.moveToward(carrier, carrier.x + 70, FH/2 + lateralBias + zig, flee, dt);
-      if (!this._qbScramblingThisPlay) {
-        this._qbScramblingThisPlay = true;
-        s.qbTendency[s.possession].scrambles++;
-      }
-      // Re-evaluate after window: clear flag, let normal AI run (may decide to throw on the run)
-      if (s.phaseTimer >= this._qbScrambleEndAt) this._qbForceScramble = false;
+// ─── OFFENSE AI ──────────────────────────────────────
+private doOffenseAI(dt: number): void {
+  const s = this.state;
+  const carrier = this.players.find((p) => p.isCarrier && !p.isTackled);
+  if (!carrier || !s) return;
+
+  // ─── INITIALIZE SCOPED ENGINE CONSTANTS ─────────────────────────────
+  const currentPF_X0 = (typeof PF_X0 !== 'undefined') ? PF_X0 : 0;
+  const currentPF_X1 = (typeof PF_X1 !== 'undefined') ? PF_X1 : 1200;
+  const currentYARD = (typeof YARD !== 'undefined') ? YARD : 10;
+  const currentFH = (typeof FH !== 'undefined') ? FH : 533;
+  const currentPASS_SPD = (typeof PASS_SPD !== 'undefined') ? PASS_SPD : 15;
+  const currentGRAVITY = (typeof GRAVITY !== 'undefined') ? GRAVITY : 9.8;
+
+  // Target target position baseline calculation
+  const sx = currentPF_X0 + (s.snapFieldPosition ?? 20) * currentYARD;
+
+  // ─── SAFE INLINE MATH & DATABASE LOOKUP HELPERS ──────────────────────
+  const getD2 = (x1: number, y1: number, x2: number, y2: number): number => 
+    (x1 - x2) * (x1 - x2) + (y1 - y2) * (y1 - y2);
+
+  const clampVal = (val: number, min: number, max: number): number => 
+    Math.min(Math.max(val, min), max);
+
+  const safeRnd = (min: number, max: number): number => 
+    typeof rnd === 'function' ? (rnd as any)(min, max) : Math.random() * (max - min) + min;
+
+  const checkTendency = (c: any, t: string): boolean => 
+    typeof hasTend === 'function' ? (hasTend as any)(c, t) : !!(c.tendencies && c.tendencies[t]);
+
+  const safeRate = (c: any, stat: string, fallback: number): number => 
+    typeof rate === 'function' ? (rate as any)(c, stat, fallback) : (c.ratings?.[stat] ?? fallback);
+
+  // ── SMFE Phase B — FORCED SCRAMBLE ──
+  if (this._qbForceScramble && carrier.role === "QB") {
+    carrier.scrambleTime = (carrier.scrambleTime ?? 0) + dt;
+    const flee = carrier.maxSpeed * 0.92;
+
+    // Bias forward + toward whichever sideline has more daylight (fewer defenders within 90px)
+    const upDefs = this.players.filter((p: any) => !p.isOffense && !p.isTackled && p.y < currentFH / 2 && Math.abs(p.x - carrier.x) < 110).length;
+    const dnDefs = this.players.filter((p: any) => !p.isOffense && !p.isTackled && p.y >= currentFH / 2 && Math.abs(p.x - carrier.x) < 110).length;
+    const lateralBias = upDefs <= dnDefs ? -36 : 36;
+
+    // Slight zig so QB doesn't run into a defender straight-line
+    const zig = Math.sin(s.phaseTimer * 4.5) * 18;
+    this.moveToward(carrier, carrier.x + 70, currentFH / 2 + lateralBias + zig, flee, dt);
+
+    // Inside your update loop method where doOffensePassAI is called:
+    const timeToThrow = (this.state as any).timeToThrow ?? 2.2; 
+
+    if (s.phaseTimer > timeToThrow + safeRnd(0, 0.6)) {
+      this.doOffensePassAI();
+    }
+    
+    const maxScramble = 1.35;
+    if (carrier.scrambleTime > maxScramble) {
+      this._qbForceScramble = false;
+      this._qbScramblingThisPlay = false;
+      carrier.scrambleTime = 0;
+
+      if (typeof this.doOffensePassAI === 'function') this.doOffensePassAI(); // re-enter passing logic
       return;
     }
-    if (carrier.role === "QB" && s.selectedPlay && !s.selectedPlay.isRun) {
-      const sx = PF_X0 + s.snapFieldPosition * YARD;
-      // ─── Rating-driven QB AI ────────────────────────────────────────
-      const awr = rate(carrier, "awr", 70);   // decision making / sees pressure
-      const psr = rate(carrier, "psr", awr);  // pocket presence (falls back to awr)
-      const spd = rate(carrier, "spd", 70);
-      const arch = carrier.ratings?.arch;
-      // Base scramble bias by archetype + tendencies
-      let scrambleTend =
-        arch === "Scrambler" ? 0.65 :
-        arch === "Dual Threat" ? 0.60 :
-        arch === "Mobile Passer" ? 0.55 :
-        arch === "Field General" ? 0.22 :
-        arch === "Gunslinger" ? 0.18 :
-        0.35;
-      if (hasTend(carrier, "scramble_often")) scrambleTend += 0.15;
-      if (hasTend(carrier, "escape_pressure")) scrambleTend += 0.10;
-      if (hasTend(carrier, "pocket_passer")) scrambleTend -= 0.20;
-      if (carrier.style === "Scrambler") scrambleTend += 0.10;
-      scrambleTend += (spd - 70) / 200; // fast QBs scramble more
-      scrambleTend = clamp(scrambleTend, 0.05, 0.92);
-      // Coaching tempo / scheme → time before forcing a throw
-      const coachOff = carrier.coachOff;
-      let timeToThrow = 2.2;
-      if (coachOff === "Air Raid" || coachOff === "West Coast") timeToThrow = 1.85;
-      else if (coachOff === "Vertical Attack") timeToThrow = 3.05;
-      else if (coachOff === "Run Heavy") timeToThrow = 2.55;
-      if (carrier.coachTempo === "Fast") timeToThrow -= 0.20;
-      else if (carrier.coachTempo === "Slow") timeToThrow += 0.25;
-      // High awareness QB releases a touch quicker; low awareness holds the ball too long
-      timeToThrow += (75 - awr) / 120;
-      // Pressure radius: high-psr QBs sense pressure earlier (react at larger radius)
-      const pressureR = 14 + (psr / 100) * 16; // 14..30 px
-      // Score / clock situation
-      const offIsHome = s.possession === "home";
-      const ourScore = offIsHome ? s.homeScore : s.awayScore;
-      const oppScore = offIsHome ? s.awayScore : s.homeScore;
-      const scoreDiff = ourScore - oppScore;
-      const lateGame = s.quarter >= 4;
-      const desperate = lateGame && scoreDiff <= -7;
-      const closingOut = lateGame && scoreDiff >= 8;
-      // Don't sense pressure until QB has had a beat to drop back.
-      const threats = s.phaseTimer >= 0.45
-        ? this.players.filter(
-            (p) => !p.isOffense && !p.isTackled && d2(p.x, p.y, carrier.x, carrier.y) < pressureR,
-          )
-        : [];
-      if (threats.length > 0) {
-        const t0 = threats.reduce(
-          (b, t) => (d2(t.x, t.y, carrier.x, carrier.y) < d2(b.x, b.y, carrier.x, carrier.y) ? t : b),
-          threats[0],
-        );
-        const RB = this.players.find((p) => p.role === "RB" && !p.isTackled);
-        // Checkdown chance: inverse of scramble tendency, modified by situation
-        let checkdownChance = (1 - scrambleTend) * 0.75;
-        if (desperate) checkdownChance *= 0.35;       // trailing late: don't dink-and-dunk
-        else if (closingOut) checkdownChance *= 1.30; // leading late: take the safe play
-        if (s.down === 4) checkdownChance *= 0.50;    // rarely checkdown short on 4th
-        if (s.distance >= 8) checkdownChance *= 0.85; // long yardage prefers a real throw
-        // Field General / safe_decisions QBs lean checkdown more
-        if (arch === "Field General" || hasTend(carrier, "safe_decisions") || hasTend(carrier, "check_down")) {
-          checkdownChance += 0.18;
+
+    if (!this._qbScramblingThisPlay) {
+      this._qbScramblingThisPlay = true;
+      if (s.qbTendency && s.possession && s.qbTendency[s.possession]) {
+        s.qbTendency[s.possession].scrambles = (s.qbTendency[s.possession].scrambles ?? 0) + 1;
+      }
+    }
+
+    // Re-evaluate after window: clear flag, let normal AI run
+    if (s.phaseTimer >= (this._qbScrambleEndAt ?? 0)) this._qbForceScramble = false;
+    return;
+  }
+
+  // ─── QB STANDARD PASSING LOGIC TRACK ──────────────────────────────────────────
+  if (carrier.role === "QB" && s.selectedPlay && !s.selectedPlay.isRun) {
+    
+    // Core Ratings Calculations
+    const awr = safeRate(carrier, "awr", 70);   
+    const psr = safeRate(carrier, "psr", awr);  
+    const spd = safeRate(carrier, "spd", 70);
+    
+    // Safe Archetype and Physical parameter dynamic bypass tracking
+    const arch = carrier.ratings?.arch || "Balanced";
+    const carrierObj = carrier as any;
+    const hgt: number = carrierObj.physical?.height ?? carrierObj.height ?? 74; 
+    const wgt: number = carrierObj.physical?.weight ?? carrierObj.weight ?? 220; 
+
+    // Compute base scramble metrics
+    let scrambleTend =
+      arch === "Scrambler" ? 0.65 :
+      arch === "Dual Threat" ? 0.60 :
+      arch === "Mobile Passer" ? 0.55 :
+      arch === "Field General" ? 0.22 :
+      arch === "Gunslinger" ? 0.18 :
+      0.35;
+
+    if (checkTendency(carrier, "scramble_often")) scrambleTend += 0.15;
+    if (checkTendency(carrier, "escape_pressure")) scrambleTend += 0.10;
+    if (checkTendency(carrier, "pocket_passer")) scrambleTend -= 0.20;
+    if (carrierObj.style === "Scrambler") scrambleTend += 0.10;
+    
+    scrambleTend += (spd - 70) / 200 - (wgt - 220) / 600;
+    scrambleTend = clampVal(scrambleTend, 0.05, 0.92);
+
+    // Dynamic Tempo Assessment
+    const coachOff = carrierObj.coachOff ?? "Balanced";
+    let timeToThrow = 2.2;
+    if (coachOff === "Air Raid" || coachOff === "West Coast") timeToThrow = 1.85;
+    else if (coachOff === "Vertical Attack") timeToThrow = 3.05;
+    else if (coachOff === "Run Heavy") timeToThrow = 2.55;
+
+    if (carrierObj.coachTempo === "Fast") timeToThrow -= 0.20;
+    else if (carrierObj.coachTempo === "Slow") timeToThrow += 0.25;
+
+    timeToThrow += (75 - awr) / 120;
+    if (awr >= 85) timeToThrow -= 0.20; 
+
+    // Field Vision Range calculations
+    const heightVisionModifier = (hgt - 72) * 0.8;
+    const pressureR = clampVal(14 + (psr / 100) * 16 - heightVisionModifier, 12, 32);
+
+    // Situational Context
+    const offIsHome = s.possession === "home";
+    const ourScore = offIsHome ? (s.homeScore ?? 0) : (s.awayScore ?? 0);
+    const oppScore = offIsHome ? (s.awayScore ?? 0) : (s.homeScore ?? 0);
+    const scoreDiff = ourScore - oppScore;
+    const lateGame = (s.quarter ?? 1) >= 4;
+    const desperate = lateGame && scoreDiff <= -7;
+    const closingOut = lateGame && scoreDiff >= 8;
+
+    // Evaluate threats
+    let threats: any[] = (s.phaseTimer ?? 0) >= 0.45 && this.players
+      ? this.players.filter((p: any) => !p.isOffense && !p.isTackled && getD2(p.x, p.y, carrier.x, carrier.y) < (pressureR * pressureR))
+      : [];
+
+    if (this._qbForceScramble && (s.phaseTimer ?? 0) < (this._qbScrambleEndAt ?? 0)) {
+      threats.push({ x: carrier.x - 10, y: carrier.y, isOffense: false, isTackled: false, id: -1, role: "DE", ratings: {}, maxSpeed: 5 } as any);
+    }
+
+    if (threats.length > 0) {
+      const t0 = threats.reduce(
+        (b, t) => (getD2(t.x, t.y, carrier.x, carrier.y) < getD2(b.x, b.y, carrier.x, carrier.y) ? t : b),
+        threats[0]
+      );
+
+      // Downfield Scanning Rules
+      const eligibleReceivers = this.players.filter((p: any) => p.isOffense && !p.isTackled && !p.isCarrier && (p.role === 'WR' || p.role === 'TE'));
+      const defenders = this.players.filter((p: any) => !p.isOffense && !p.isTackled);
+      let openTargetExists = false;
+
+      for (const wr of eligibleReceivers) {
+        let nearestDefDist = 999;
+        for (const d of defenders) {
+          const dDist = Math.hypot(d.x - wr.x, d.y - wr.y);
+          if (dDist < nearestDefDist) nearestDefDist = dDist;
         }
-        checkdownChance = clamp(checkdownChance, 0.05, 0.92);
-        if (RB && Math.random() < checkdownChance) {
-          const dx = RB.x - carrier.x, dy = RB.y - carrier.y;
-          const dist_ = Math.sqrt(dx * dx + dy * dy) || 1;
-          carrier.isCarrier = false;
-          carrier.isUserControlled = false;
+        if (nearestDefDist > (awr >= 85 ? 45 : 60)) {
+          openTargetExists = true;
+          break;
+        }
+      }
+
+      // Checkdown Decisions
+      const RB = this.players.find((p: any) => p.role === "RB" && !p.isTackled);
+      let checkdownChance = (1 - scrambleTend) * 0.75;
+      if (desperate) checkdownChance *= 0.35;
+      else if (closingOut) checkdownChance *= 1.30;
+      if (s.down === 4) checkdownChance *= 0.20;    
+      if (s.distance >= 8) checkdownChance *= 0.60; 
+      
+      if (arch === "Field General" || checkTendency(carrier, "safe_decisions") || checkTendency(carrier, "check_down")) {
+        checkdownChance += 0.18;
+      }
+      checkdownChance = clampVal(checkdownChance, 0.05, 0.92);
+      if (openTargetExists && awr >= 80) checkdownChance -= 0.30;
+
+      // Execute Checkdown Passes
+      if (RB && !openTargetExists && Math.random() < checkdownChance) {
+        const dx = RB.x - carrier.x, dy = RB.y - carrier.y;
+        const dist_ = Math.sqrt(dx * dx + dy * dy) || 1;
+        
+        carrier.isCarrier = false;
+        carrier.isUserControlled = false;
+        if (this.ball) {
           this.ball.carrier = null;
           this.ball.inFlight = true;
           this.ball.x = carrier.x;
           this.ball.y = carrier.y;
           this.ball.z = 10;
-          // Quick-release power scales with throw power (modest at this distance)
-          const thp = rate(carrier, "thp", 70);
-          const checkPower = PASS_SPD * (0.95 + (thp - 70) / 250);
+          const thp = safeRate(carrier, "thp", 70);
+          const checkPower = currentPASS_SPD * (0.95 + (thp - 70) / 250);
           const tt = dist_ / checkPower;
           this.ball.vx = dx / tt;
           this.ball.vy = dy / tt;
-          this.ball.vz = (GRAVITY * tt) / 2;
+          this.ball.vz = (currentGRAVITY * tt) / 2;
           this.ball.spin = 14;
           this.ball.spinDir = dx > 0 ? 1 : -1;
-          // ── SMFE Phase B — lock pass envelope at fire time (CPU checkdown) ──
-          s.activePassState = {
-            intendedReceiverId: RB.id,
-            qbId: carrier.id,
-            targetX: RB.x,
-            targetY: RB.y,
-            releaseTime: s.phaseTimer,
-            cause: 'pending',
-          };
-          s.phase = "ball_in_air";
-          s.phaseTimer = 0;
-          return;
         }
-        // ── POISE QB (Field General → Burrow-style): step UP in pocket, don't flee ──
-        if (arch === "Field General" || hasTend(carrier, "pocket_passer")) {
-          const pocketStepX = carrier.x + 14;
-          const pocketStepY = FH / 2 + (carrier.y - FH / 2) * 0.35;
-          this.moveToward(carrier, pocketStepX, pocketStepY, carrier.maxSpeed * 0.26, dt);
-          // Poise QBs throw late under pressure but very accurately — extended window
-          if (s.phaseTimer > timeToThrow + 0.55 + rnd(0, 0.25)) this.doOffensePassAI();
-          return;
-        }
-        // ── Standard scramble — flee the closest defender ──
-        const fx = carrier.x - t0.x, fy = carrier.y - t0.y;
-        const fd = Math.sqrt(fx * fx + fy * fy) || 1;
-        const flightSpd = carrier.maxSpeed * (0.80 + scrambleTend * 0.20);
-        // ELITE ADAPTIVE QB (Mahomes-style): unpredictable, chaotic scramble direction
-        const eliteChaosY = arch === "Elite Adaptive" ? rnd(-45, 45) : 0;
-        this.moveToward(
-          carrier,
-          carrier.x + (fx / fd) * 60,
-          carrier.y + (fy / fd) * 40 + eliteChaosY,
-          flightSpd,
-          dt,
-        );
-        // Scrambler/Mobile Passer hold ball longest; Elite Adaptive extends plays furthest;
-        // Gunslingers chuck it early under pressure.
-        const scrambleHold =
-          arch === "Scrambler" || arch === "Dual Threat" || arch === "Mobile Passer" ? 1.0 :
-          arch === "Elite Adaptive" ? 1.5 + rnd(0, 0.6) :
-          0.6;
-        // Track scramble tendency once per play (gates spy assignment on subsequent plays)
-        if (!this._qbScramblingThisPlay) {
-          this._qbScramblingThisPlay = true;
-          s.qbTendency[s.possession].scrambles++;
-        }
-        if (s.phaseTimer > timeToThrow + scrambleHold + rnd(0, 0.4)) this.doOffensePassAI();
+        s.activePassState = { intendedReceiverId: RB.id, qbId: carrier.id, targetX: RB.x, targetY: RB.y, releaseTime: s.phaseTimer, cause: 'pending' };
+        s.phase = "ball_in_air";
+        s.phaseTimer = 0;
         return;
       }
-      this.moveToward(carrier, sx - 40, FH / 2, carrier.maxSpeed * 0.35, dt);
 
-      // ── EARLY READ: high-AWR QBs react to a wide-open receiver without waiting the full clock ──
-      // Fixes the "QB stares at covered receivers for 2s then finally throws" problem.
-      // Probability per frame is tiny, so only fires when a receiver is GENUINELY open (sep>68),
-      // giving it a natural reaction-time feel. Once doOffensePassAI fires, phase→ball_in_air
-      // and this block no longer runs, so there's no double-fire risk.
-      if (s.phaseTimer > 0.65 && awr >= 68) {
-        const _erElig = this.players.filter(p =>
-          p.isOffense && !p.isTackled && !p.isCarrier &&
-          (p.role === 'WR' || p.role === 'TE' || p.role === 'RB'));
-        const _erDefs = this.players.filter(p => !p.isOffense && !p.isTackled);
-        for (const wr of _erElig) {
-          let _sep = 999;
-          for (const d of _erDefs) { const dd = d2(d.x, d.y, wr.x, wr.y); if (dd < _sep) _sep = dd; }
-          if (_sep > 68 && Math.random() < (awr - 65) / 260) { this.doOffensePassAI(); return; }
+      // Intentional Throwaways
+      if (threats.length > 1 && !openTargetExists && s.down < 4 && awr >= 75 && Math.random() < 0.40) {
+        if (this.ball) {
+          this.ball.carrier = null;
+          this.ball.inFlight = true;
+          this.ball.x = carrier.x;
+          this.ball.y = carrier.y;
+          this.ball.vx = currentPASS_SPD * 1.2;
+          this.ball.vy = carrier.y > currentFH / 2 ? currentPASS_SPD : -currentPASS_SPD;
+          this.ball.vz = 15;
+        }
+        s.phase = "ball_in_air"; 
+        s.phaseTimer = 0;
+        return;
+      }
+
+      // Poise Pocket Adjustments
+      if (arch === "Field General" || checkTendency(carrier, "pocket_passer")) {
+        const stepDirectionY = t0.y > carrier.y ? -1 : 1;
+        const pocketStepX = carrier.x + 16;
+        const pocketStepY = carrier.y + (stepDirectionY * 18);
+        const speedInertiaModifier = clampVal(1 - (wgt - 200) / 500, 0.7, 1.1);
+        
+        if (typeof this.moveToward === 'function') {
+          this.moveToward(carrier, pocketStepX, pocketStepY, (carrier.maxSpeed ?? 4) * 0.26 * speedInertiaModifier, dt);
+        }
+        if ((s.phaseTimer ?? 0) > timeToThrow + 0.40 + safeRnd(0, 0.2)) {
+          if (typeof this.doOffensePassAI === 'function') this.doOffensePassAI();
+        }
+        return;
+      }
+
+      // Active Scramble Mechanics Route
+      const fx = carrier.x - t0.x, fy = carrier.y - t0.y;
+      const fd = Math.sqrt(fx * fx + fy * fy) || 1;
+      const escapeBurst = (carrier.maxSpeed ?? 5) * (0.78 + scrambleTend * 0.22) * clampVal(1 - (wgt - 220) / 600, 0.8, 1.05);
+      const eliteChaosY = arch === "Elite Adaptive" ? safeRnd(-45, 45) : 0;
+
+      if (typeof this.moveToward === 'function') {
+        this.moveToward(carrier, carrier.x + (fx / fd) * 60, carrier.y + (fy / fd) * 40 + eliteChaosY, escapeBurst, dt);
+      }
+
+      const scrambleHold =
+        arch === "Scrambler" || arch === "Dual Threat" || arch === "Mobile Passer" ? 1.1 :
+        arch === "Elite Adaptive" ? 1.4 + safeRnd(0, 0.5) : 0.5;
+
+      if (s.qbTendency && s.possession && s.qbTendency[s.possession]) {
+        const tendency = s.qbTendency[s.possession] as any;
+        if (!this._qbScramblingThisPlay) {
+          this._qbScramblingThisPlay = true;
+          tendency.scrambles = (tendency.scrambles ?? 0) + 1;
         }
       }
 
-      // ── MOBILE QB ESCAPE: Scramblers and mobile QBs bail after ~1.55s when nothing is open ──
-      // Without this, Lamar Jackson types freeze in the pocket for 2+ seconds on every play.
-      // bestSep = the open space around the most-open receiver. If it's < 42px, everyone's covered.
-      if (s.phaseTimer > 1.55 && !this._qbScramblingThisPlay &&
-          (arch === 'Scrambler' || arch === 'Mobile Passer' ||
-           (arch === 'Elite Adaptive' && Math.random() < 0.55))) {
-        const _mbElig = this.players.filter(p =>
-          p.isOffense && !p.isTackled && !p.isCarrier &&
-          (p.role === 'WR' || p.role === 'TE' || p.role === 'RB'));
-        const _mbDefs = this.players.filter(p => !p.isOffense && !p.isTackled);
-        let _bestSep = 0;
-        for (const wr of _mbElig) {
-          let _near = 999;
-          for (const d of _mbDefs) { const dd = d2(d.x, d.y, wr.x, wr.y); if (dd < _near) _near = dd; }
-          if (_near > _bestSep) _bestSep = _near;
+      if ((s.phaseTimer ?? 0) > timeToThrow + scrambleHold + safeRnd(0, 0.3)) {
+        if (typeof this.doOffensePassAI === 'function') this.doOffensePassAI();
+      }
+      return;
+    }
+
+    // Dropback Movement Fallback
+    if (typeof this.moveToward === 'function') {
+      this.moveToward(carrier, sx - 40, currentFH / 2, (carrier.maxSpeed ?? 5) * 0.32, dt);
+    }
+
+    // ── EARLY FIELD SEPARATION READ ENGINE ──
+    const earlyReadTimer = s.phaseTimer || 0;
+    if (earlyReadTimer > 0.65 && awr >= 65) {
+      const _erElig = this.players.filter((p: any) => p.isOffense && !p.isTackled && !p.isCarrier && (p.role === 'WR' || p.role === 'TE' || p.role === 'RB'));
+      const _erDefs = this.players.filter((p: any) => !p.isOffense && !p.isTackled);
+
+      for (const wr of _erElig) {
+        let _sep = 999;
+        for (const d of _erDefs) {
+          const dd = Math.hypot(d.x - wr.x, d.y - wr.y);
+          if (dd < _sep) _sep = dd;
         }
-        if (_bestSep < 42) {
-          this._qbForceScramble = true;
-          this._qbScrambleEndAt = s.phaseTimer + 1.5;
-          return;
+
+        const wrObj = wr as any;
+        const wrHeightBonus = (((wrObj.physical?.height ?? wrObj.height ?? 72) - 72) * 1.5);
+        const targetSeparationThreshold = awr >= 85 ? 58 : 68;
+        const triggerChance = (awr - 60) / 280;
+
+        if (_sep > targetSeparationThreshold && Math.random() < triggerChance) { 
+          if (typeof this.doOffensePassAI === 'function') {
+            this.doOffensePassAI(); 
+            return; 
+          }
         }
       }
+    }
 
-      if (s.phaseTimer > timeToThrow + rnd(0, 0.6)) this.doOffensePassAI();
-    } else {
-      // ── POST-CATCH / RUN AFTER CATCH ──────────────────────────────
-      // Previous behavior dragged every carrier back toward FH/2 with a
-      // constant 65-px juke — receivers caught a ball on the sideline
-      // and immediately drifted into traffic. New rule: scan for any
-      // defender that's actually a threat (ahead of the carrier within
-      // ~180 px and roughly on his level). If none, hold the current
-      // y and BEELINE for the end zone — daylight is daylight, take it.
-      // RB on run plays: gap-scan 3 y-corridors ahead, pick the lane
-      // with fewest defenders (realistic cut decisions vs scripted paths).
-      const threats = this.players.filter(d =>
-        !d.isOffense && !d.isTackled &&
-        d.x > carrier.x - 30 && d.x < carrier.x + 180 &&
-        Math.abs(d.y - carrier.y) < 90,
+    // ── MOBILE QB ESCAPE TIMEOUTS ──
+    if (earlyReadTimer > 1.55 && !this._qbScramblingThisPlay && (arch === 'Scrambler' || arch === 'Mobile Passer' || (arch === 'Elite Adaptive' && Math.random() < 0.60))) {
+      const _mbElig = this.players.filter((p: any) => p.isOffense && !p.isTackled && !p.isCarrier && (p.role === 'WR' || p.role === 'TE' || p.role === 'RB'));
+      const _mbDefs = this.players.filter((p: any) => !p.isOffense && !p.isTackled);
+      let _bestSep = 0;
+      
+      for (const wr of _mbElig) {
+        let _near = 999;
+        for (const d of _mbDefs) { 
+          const dd = getD2(d.x, d.y, wr.x, wr.y); 
+          if (dd < _near) _near = dd; 
+        }
+        if (_near > _bestSep) _bestSep = _near;
+      }
+
+      if (_bestSep < 42) { 
+        this._qbForceScramble = true;
+        this._qbScrambleEndAt = earlyReadTimer + 1.5;
+        return;
+      }
+    }
+
+    // General Passing Timeout Check
+    if (earlyReadTimer > timeToThrow + safeRnd(0, 0.6)) {
+      if (typeof this.doOffensePassAI === 'function') this.doOffensePassAI();
+    }
+
+  } else if (s && s.phaseTimer !== undefined) {
+    // ─── RUN AFTER CATCH & RUN PLAY OPERATIONS ───────────────────────
+    const currentPF_X1 = (typeof PF_X1 !== 'undefined') ? PF_X1 : 1200;
+
+    const threats = this.players.filter((d: any) =>
+      !d.isOffense && !d.isTackled &&
+      d.x > carrier.x - 30 && d.x < carrier.x + 180 &&
+      Math.abs(d.y - carrier.y) < 90
+    );
+
+    const carrierObj = carrier as any;
+    const carrierWeight = carrierObj.physical?.weight ?? carrierObj.weight ?? 215;
+    const carrierAgility = carrier.ratings?.agi ?? 75;
+
+    if (threats.length === 0) {
+      if (typeof this.moveToward === 'function') {
+        this.moveToward(carrier, currentPF_X1 + 60, carrier.y, carrier.maxSpeed * 0.95, dt);
+      }
+    } else if (carrier.role === 'RB' && (s.selectedPlay?.isRun ?? false)) {
+      // ── RB Gap-Finding: scan 3 y-corridors and cut to the open lane ──
+      const laneOffset = 42; 
+      const lanes = [carrier.y - laneOffset, carrier.y, carrier.y + laneOffset];
+      const laneDensity = lanes.map(ly =>
+        this.players.filter((d: any) =>
+          !d.isOffense && !d.isTackled &&
+          d.x > carrier.x - 10 && d.x < carrier.x + 110 &&
+          Math.abs(d.y - ly) < 30
+        ).length
       );
-      if (threats.length === 0) {
+
+      const minDensity = Math.min(...laneDensity);
+      const bestIdx = laneDensity[1] === minDensity ? 1 : (laneDensity[0] <= laneDensity[2] ? 0 : 2);
+      const openLaneY = clampVal(lanes[bestIdx]!, 72, currentFH - 72);
+
+      const momentumInertiaPenalty = clampVal((carrierWeight - 190) / 120, 0, 0.4);
+      const cutSharpness = clampVal((0.5 + (carrierAgility - 60) / 120) - momentumInertiaPenalty, 0.3, 0.85);
+      
+      const targetY = carrier.y + (openLaneY - carrier.y) * cutSharpness;
+      if (typeof this.moveToward === 'function') {
+        this.moveToward(carrier, currentPF_X1 + 60, clampVal(targetY, 72, currentFH - 72), carrier.maxSpeed * 0.92, dt);
+      }
+    } else {
+      const above = threats.filter((d: any) => d.y < carrier.y).length;
+      const below = threats.length - above;
+      const lateralBias = above <= below ? -55 : 55;
+      
+      const weaveFrequency = 2.6;
+      const juke = Math.sin(s.phaseTimer * weaveFrequency) * 22;
+      
+      if (typeof this.moveToward === 'function') {
         this.moveToward(
           carrier,
-          PF_X1 + 60,
-          carrier.y,
-          carrier.maxSpeed * 0.95,
-          dt,
-        );
-      } else if (carrier.role === 'RB' && (s.selectedPlay?.isRun ?? false)) {
-        // ── RB Gap-Finding: scan 3 y-corridors and cut to the open lane ──
-        const agility = carrier.ratings?.agi ?? 72;
-        const laneOffset = 42; // pixels between lanes
-        const lanes = [carrier.y - laneOffset, carrier.y, carrier.y + laneOffset];
-        const laneDensity = lanes.map(ly =>
-          this.players.filter(d =>
-            !d.isOffense && !d.isTackled &&
-            d.x > carrier.x - 10 && d.x < carrier.x + 110 &&
-            Math.abs(d.y - ly) < 30
-          ).length
-        );
-        const minDensity = Math.min(...laneDensity);
-        // Prefer center lane on tie (realistic tendency to hit the hole, not bounce wide)
-        const bestIdx = laneDensity[1] === minDensity ? 1
-          : laneDensity[0] <= laneDensity[2] ? 0 : 2;
-        const openLaneY = clamp(lanes[bestIdx]!, 72, FH - 72);
-        // Cut sharpness scales with agility: elite RB cuts crisply, average drifts
-        const cutSharpness = 0.5 + (agility - 60) / 120; // 0.33 – 0.83
-        const targetY = carrier.y + (openLaneY - carrier.y) * clamp(cutSharpness, 0.3, 0.85);
-        this.moveToward(carrier, PF_X1 + 60, clamp(targetY, 72, FH - 72), carrier.maxSpeed * 0.92, dt);
-      } else {
-        const above = threats.filter(d => d.y < carrier.y).length;
-        const below = threats.length - above;
-        const lateralBias = above <= below ? -55 : 55;
-        const juke = Math.sin(s.phaseTimer * 2.6) * 22;
-        this.moveToward(
-          carrier,
-          PF_X1 + 60,
-          clamp(carrier.y + lateralBias + juke, 70, FH - 70),
+          currentPF_X1 + 60,
+          clampVal(carrier.y + lateralBias + juke, 70, currentFH - 70),
           carrier.maxSpeed * 0.92,
-          dt,
+          dt
         );
       }
     }
   }
-  private doOffensePassAI() {
+}
+// ─── OPTIMIZED FOOTBALL PASS & OFFENSE PASS ENGINE ───────────────────────────
+
+  private doOffensePassAI(): void {
     const s = this.state;
     const QB = this.players.find((p) => p.role === "QB" && p.isCarrier);
-    if (!QB || QB.isTackled) return;
+    if (!QB || QB.isTackled || !s) return;
 
+    // ─── 1. SAFE RESOLUTION OF GAME FIELD ENVIRONMENT SCALE CONSTANTS ───────
+    const FIELD_FH = (typeof (this as any).FH !== 'undefined') ? (this as any).FH : (typeof FH !== 'undefined' ? FH : 533);
+    const FIELD_PASS_SPD = (typeof (this as any).PASS_SPD !== 'undefined') ? (this as any).PASS_SPD : (typeof PASS_SPD !== 'undefined' ? PASS_SPD : 15);
+    const FIELD_GRAVITY = (typeof (this as any).GRAVITY !== 'undefined') ? (this as any).GRAVITY : (typeof GRAVITY !== 'undefined' ? GRAVITY : 9.8);
+
+    // ─── 2. INTERNAL HIGH-SPEED TYPED MATHEMATICAL CONTEXT UTILITIES ─────────
+    const getD2 = (x1: number, y1: number, x2: number, y2: number): number => (x1 - x2) * (x1 - x2) + (y1 - y2) * (y1 - y2);
+    const clampVal = (val: number, min: number, max: number): number => Math.min(Math.max(val, min), max);
+
+    const safeRate = (p: any, stat: string, fallback: number): number => 
+      typeof (globalThis as any).rate === 'function' ? (globalThis as any).rate(p, stat, fallback) : (p.ratings?.[stat] ?? fallback);
+
+    const safeCheckTend = (p: any, t: string): boolean => 
+      typeof (globalThis as any).hasTend === 'function' ? (globalThis as any).hasTend(p, t) : !!(p.tendencies && p.tendencies[t]);
+
+    // ─── 3. EXTRACT QB RATINGS & DIFFICULTY PROFILE (ANTI-OVERPOWERED CHEESE) ─
+    const qbAwr = safeRate(QB, "awr", 70);   // Football IQ / Clutch Scanning Windows
+    const qbTha = safeRate(QB, "tha", 70);   // Throw Accuracy Base
+    const qbThp = safeRate(QB, "thp", 70);   // Throw Power
+    const qbSpd = safeRate(QB, "spd", 70);   // Mobility/Scramble baseline
+    const arch = QB.ratings?.arch || "Balanced";
+
+    // Difficulty multiplier layer initialization
+    let diffMod = 1.0;
+    if (s.difficulty && typeof DIFF !== 'undefined' && (DIFF as any)[s.difficulty]) {
+      diffMod = (DIFF as any)[s.difficulty].cpuAcc ?? 1.0;
+    }
+
+    // ─── 4. TARGET POPULATION FILTER ARRAYS ──────────────────────────────────
     const eligible = this.players.filter(
-      (p) => p.isOffense && !p.isTackled && (p.role === "WR" || p.role === "TE" || p.role === "RB")
+      (p) => p.isOffense && !p.isTackled && !p.isCarrier && (p.role === "WR" || p.role === "TE" || p.role === "RB")
     );
     if (!eligible.length) return;
 
     const defs = this.players.filter((p) => !p.isOffense && !p.isTackled);
-    const awr = rate(QB, "awr", 70);
-    const arch = QB.ratings?.arch || "Balanced";
-    const pressured = defs.some((d) => d2(d.x, d.y, QB.x, QB.y) < 32);
+    const pressured = defs.some((d) => getD2(d.x, d.y, QB.x, QB.y) < 2209); // Rushers closer than 47px
 
-    // ─── Score Receivers ─────────────────────────────────────
-    let best = { wr: eligible[0]!, score: -9999, sep: 0, dist: 999 };
+    // ─── 5. POCKET BOUNDARY & CRITICAL ANTI-SAFETY CONTROL SYSTEM ────────────
+    // Track where the play started. If undefined, we dynamically assume an anchor point.
+    const snapLineX = (this as any)._snapBallX ?? (QB.x + 40); 
+    const currentDropDistance = snapLineX - QB.x; // How far backward has the QB dropped?
 
-    for (const wr of eligible) {
-      let sep = 999;
-      for (const d of defs) {
-        sep = Math.min(sep, d2(d.x, d.y, wr.x, wr.y));
+    // HARD BOUNDARY: If QB drifts back more than 120 pixels (~12 yards) from the snap, force pocket behavior
+    const isDeepDrifting = currentDropDistance > 120;
+    const nearOwnEndzone = QB.x < 150; // Dangerous position on field near safety line
+
+    if ((isDeepDrifting || nearOwnEndzone) && QB.vx < 0) {
+      // Stop backing up! Freeze backward velocity or force steps up field/laterally like Mahomes/Allen
+      QB.vx = 0; 
+      QB.vy = QB.y < FIELD_FH / 2 ? 1.5 : -1.5; // step up/out pocket vertically instead of running out the back
+    }
+
+    // ─── 6. CLUTCH TIME SITUATIONAL INTEGRATION (REAL FOOTBALL INTELLECT) ────
+    let isClutchSituation = false;
+    // If 4th quarter, down by 1-8 points, with little time left, or critical 4th downs
+    if ((s.quarter >= 4 && Math.abs((s.homeScore ?? 0) - (s.awayScore ?? 0)) <= 8) || s.down === 4) {
+      isClutchSituation = true;
+    }
+
+    // Boost dynamic awareness performance metrics during clutch periods for star QBs, restrict bad QBs
+    const effectiveAwr = isClutchSituation ? clampVal(qbAwr + (qbAwr - 75) * 0.3, 40, 99) : qbAwr;
+
+    // ─── 7. LOOK-OFF REACTION MECHANISM ──────────────────────────────────────
+    if (effectiveAwr >= 85 && !pressured && (!s.phaseTimer || s.phaseTimer < 0.4)) {
+      const distractionWr = eligible[Math.floor(Math.random() * eligible.length)];
+      if (distractionWr) {
+        QB.facingRight = distractionWr.x > QB.x;
+        if (Math.random() < 0.45) return;
       }
-      // Reward forward progress; strongly penalize receivers behind the QB
+    }
+
+    let best = { wr: eligible[0]!, score: -99999, sep: 0, dist: 999 };
+
+    // ─── 8. SIMULATION LEVEL SPATIAL OPENNESS ENGINE (LOOP OVER ELIGIBLE) ─────
+    for (let i = 0; i < eligible.length; i++) {
+      const wr = eligible[i]!;
       const forwardDelta = wr.x - QB.x;
-      let depthBonus = forwardDelta > 0
-        ? Math.max(0, 280 - forwardDelta) * 0.55
-        : -280; // massive penalty for throwing backward
 
-      // NEW GAMEPLAY IMPROVEMENT: // If the closest defender is far away (sep > 2500 means wide open), give a smart bonus! 
-      if (sep > 2500) { 
-        depthBonus += 150; 
-      } 
+      // CRITICAL FIX: HARD IMMUTABLE BAN ON BACKWARDS PASSES TO WRs/TEs
+      // Prevents AI logic loops throwing behind line of scrimmage unnecessarily unless dumping to an outlet RB
+      if (forwardDelta <= 5 && wr.role !== "RB") continue;
 
-      const repeatPenalty = (this._cpuLastTargetId === wr.id) ? 28 : 0; 
+      // Spatial separation logic check using getD2
+      let closestDefDist2 = 99999;
+      let matchingDef: any = null;
+      for (let j = 0; j < defs.length; j++) {
+        const d2Val = getD2(defs[j]!.x, defs[j]!.y, wr.x, wr.y);
+        if (d2Val < closestDefDist2) {
+          closestDefDist2 = d2Val;
+          matchingDef = defs[j];
+        }
+      }
+      const actualSeparation = Math.sqrt(closestDefDist2);
 
-      const throwDist = Math.hypot(wr.x - QB.x, wr.y - QB.y) || 1; 
-      const throwNx = (wr.x - QB.x) / throwDist; 
-      const throwNy = (wr.y - QB.y) / throwDist; 
-
-      let laneScore = 0; 
-
-      for (const d of defs) { 
-        const dr = d.role as string; 
-
-        // HIGH-IQ FIX: Include Cornerbacks and Safeties (CB, DB, S) who patrol the throwing lanes
-        if (dr !== 'DL' && dr !== 'DE' && dr !== 'DT' && dr !== 'LB' && dr !== 'CB' && dr !== 'DB') continue; 
-
-        const dot = (d.x - QB.x) * throwNx + (d.y - QB.y) * throwNy; 
-        if (dot < 10 || dot > throwDist - 10) continue; 
-
-        const projX = QB.x + dot * throwNx, projY = QB.y + dot * throwNy; 
-
-        // Dynamic radius based on defensive role coverage capabilities
-        let laneW = 22;
-        if (dr === 'LB') laneW = 16;
-        if (dr === 'CB' || dr === 'DB') laneW = 26; // DBs have wider lateral break range
-
-        if (Math.hypot(d.x - projX, d.y - projY) < laneW) { 
-          let basePenalty = -200;
-          if (dr === 'LB') basePenalty = -110;
-          if (dr === 'CB' || dr === 'DB') basePenalty = -160; // Risky secondary coverage penalty
-
-          // PHYSICS INTERPOLATION: Deep balls sail high over front line defenders
-          // Reduce the penalty for linemen/LBs if the throw has high vertical arc trajectory clearance
-          if (throwDist > 220 && (dr === 'DL' || dr === 'DE' || dr === 'DT' || dr === 'LB')) {
-            basePenalty *= 0.3; // Touch pass scales right over their hands!
-          }
-
-          laneScore += basePenalty; 
-        } 
-      } 
-
-      // Cap lane scores safely to keep evaluations balanced
-      // FIX: Force lane penalties to scale downwards relative to distance instead of acting as additive targets
-      const laneDLPenalty = laneScore; // Keep score negative to act as a proper deterrent
-      const basePassDistanceScore = sep * 1.45;
-
-      // Calculate structural score. Penalties now safely subtract from final target appeal
-      const score = basePassDistanceScore + depthBonus - repeatPenalty + laneDLPenalty; 
-
-      if (score > best.score) { 
-        if ((this as any).verifySidelineBounds(wr)) {
-          best = { 
-            wr, 
-            score, 
-            sep, 
-            dist: throwDist 
-          }; 
+      // Route Leverage Logic
+      let leverageBonus = 0;
+      if (matchingDef) {
+        const wrRouteDirY = wr.vy ?? 0;
+        const defDirY = matchingDef.vy ?? 0;
+        if (Math.sign(wrRouteDirY) === Math.sign(wr.y - matchingDef.y) && Math.abs(wrRouteDirY) > Math.abs(defDirY)) {
+          leverageBonus += 45;
         }
       }
 
-      // REALISTIC INTERCEPTION CHECK: Run when the ball arrives near a lineman or secondary defender
-      // §2 FIX: Route through _resolveInterception / _resolveIncompletePass so the
-      // turnover banner, possession switch, commentary, and stats ALL fire correctly —
-      // never inline triggerTurnover which is a no-op (does not exist as a real method).
-      const checkDefensiveInterception = (defender: any, _ball: any): void => {
-        const dr = defender.role as string;
-        // Linemen deflect short passes; DBs aggressively pick off bad reads
-        let intChance = dr === 'CB' || dr === 'S' ? 0.18 : 0.03;
-        // Scale interception chance by player awareness rating
-        const awr = (defender.ratings?.awr ?? 70) as number;
-        intChance += (awr - 70) * 0.002;
-        const userOnOff = this.state.possession === this.state.controlledTeam;
-        if (Math.random() < intChance) {
-          // Funnels through the single play-resolver — banner, stat, possession all fire once
-          this._resolveInterception({
-            defender,
-            location: { x: this.ball.x, y: this.ball.y },
-            userOnOffense: userOnOff,
-            liveReturn: false,
-            particles: { count: 20, color: '#ff3333' },
-          });
+      // Situational Comprehension: Weight downfield progress vs safety checkdowns
+      let baselineProgression = forwardDelta * 1.5;
+
+      if (pressured || isDeepDrifting) {
+        // Under pressure/panic: reward instant short release valves (RB/TE) close to line of scrimmage
+        if (wr.role === "RB" || wr.role === "TE" || forwardDelta < 90) {
+          baselineProgression += (120 - forwardDelta) * 3.0; // High score priority value for outlet valve
         } else {
-          // Batted/deflected — incomplete pass, no possession change
-          this._resolveIncompletePass('PASS DEFLECTED', 'broken_up');
+          baselineProgression -= forwardDelta * 2.5; // High-IQ penalty prevents deep unsafe chucks while under intense duress
         }
-      };
-      void checkDefensiveInterception;
+      } else {
+        // Clean pocket: reward deep chains progression routes
+        baselineProgression += forwardDelta * 2.2;
+      }
+
+      // First Down Sticks Comprehension
+      if (s.down === 3 || s.down === 4) {
+        const firstDownLineX = QB.x + (s.yardsToGain ?? 10) * 10;
+        if (wr.x >= firstDownLineX) baselineProgression += 80;
+      }
+
+      // Scale final assessment metrics based on effective contextual awareness
+      const awrModifier = (effectiveAwr / 70);
+      let progressionBonus = baselineProgression * awrModifier;
+      if (actualSeparation > 50) progressionBonus += 120 * awrModifier;
+
+      const historicalPenalty = ((this as any)._cpuLastTargetId === wr.id) ? 60 : 0;
+      const throwDist = Math.hypot(wr.x - QB.x, wr.y - QB.y) || 1;
+      const throwNx = (wr.x - QB.x) / throwDist, throwNy = (wr.y - QB.y) / throwDist;
+
+      // Passing Corridor Coverage Risk Profiling
+      let passingCorridorRisk = 0;
+      for (let k = 0; k < defs.length; k++) {
+        const d = defs[k]!;
+        const dr = d.role as string;
+        if (dr === 'DL' || dr === 'DE' || dr === 'DT') continue; 
+
+        const dot = (d.x - QB.x) * throwNx + (d.y - QB.y) * throwNy;
+        if (dot < 25 || dot > throwDist - 20) continue;
+
+        const perpDist = Math.hypot(d.x - (QB.x + dot * throwNx), d.y - (QB.y + dot * throwNy));
+        const corridorWidth = (dr === 'CB' || dr === 'S' || dr === 'DB') ? 30 : 20;
+
+        if (perpDist < corridorWidth) {
+          let riskPenalty = (dr === 'CB' || dr === 'S' || dr === 'DB') ? -260 : -110;
+          if (throwDist > 200 && dr === 'LB' && effectiveAwr >= 75) riskPenalty *= 0.15;
+          passingCorridorRisk += riskPenalty;
+        }
+      }
+
+      const compositeScore = (actualSeparation * 1.8 + leverageBonus + progressionBonus - historicalPenalty + passingCorridorRisk);
+
+      if (compositeScore > best.score) {
+        if (typeof (this as any).verifySidelineBounds !== 'function' || (this as any).verifySidelineBounds(wr)) {
+          best = { wr, score: compositeScore, sep: actualSeparation, dist: throwDist };
+        }
+      }
     }
-    // ── §10 Smart Checkdown + Throw-Away Logic ───────────────────────────────
-    // Priority: 1) best open receiver  2) RB checkdown if WRs covered
-    //           3) throw away if pressured and everything covered  4) scramble
-    const _ckdDesperate = (() => {
-      const offIsHome_ = s.possession === 'home';
-      const ours = offIsHome_ ? s.homeScore : s.awayScore;
-      const opps = offIsHome_ ? s.awayScore : s.homeScore;
-      return s.quarter >= 4 && ours - opps <= -7;
-    })();
+
     let target = best.wr;
-    if (best.sep < 28 && !_ckdDesperate && s.down <= 3) {
-      const _rbCkd = eligible.find(p => p.role === 'RB');
-      if (_rbCkd) {
-        let _rbSep = 999;
-        for (const d of defs) _rbSep = Math.min(_rbSep, d2(d.x, d.y, _rbCkd.x, _rbCkd.y));
-        if (_rbSep > best.sep + 8) { target = _rbCkd; }
+    (this as any)._cpuLastTargetId = target.id;
+
+    // ─── 9. EMERGENCY ESCAPE VALVES (LAMAR/MAHOMES SCRAMBLE OR THROW AWAY) ────
+    // If everything is locked down downfield, execute mobile run paths
+    const runningBackwardPenalty = QB.vx < 0 ? 15 : 0;
+    if ((pressured || isDeepDrifting) && best.sep < (25 + runningBackwardPenalty)) {
+
+      // Scramble upfield option if high-tier mobility profile (Jackson/Allen style)
+      if ((qbSpd >= 76 || arch === "Scrambler") && !nearOwnEndzone && Math.random() < 0.85) {
+        this._qbForceScramble = true;
+        this._qbScrambleEndAt = (s.phaseTimer ?? 0) + 1.5;
+        // Inject positive forward push velocities directly to stop backward loops
+        QB.vx = Math.abs(QB.vx) * 0.5 + 2.0; 
+        return;
       }
-    }
-    this._cpuLastTargetId = target.id;
 
-    // §10: THROW AWAY — if every eligible receiver is covered (sep < 22) and
-    // QB is pressured, throw out of bounds instead of forcing a bad throw.
-    // This eliminates the "QB throws directly to a DB" bug on non-desperate downs.
-    const _allCovered = eligible.every(wr => {
-      let _sep = 999;
-      for (const d of defs) _sep = Math.min(_sep, d2(d.x, d.y, wr.x, wr.y));
-      return _sep < 22;
-    });
-    if (_allCovered && pressured && !_ckdDesperate && s.down <= 3) {
-      // Throw out of bounds — shoot the ball to a safe sideline point
-      // Use _resolveIncompletePass so stats/commentary fire correctly
-      const _taSideY = QB.y < FH / 2 ? 8 : FH - 8;
-      this.ball.carrier = null;
-      QB.isCarrier = false;
-      QB.isUserControlled = false;
-      this.ball.inFlight = true;
-      this.ball.x = QB.x; this.ball.y = QB.y; this.ball.z = 10;
-      const _taDist = Math.hypot(120, _taSideY - QB.y) || 60;
-      const _taPow = PASS_SPD * 1.1;
-      const _taTt = _taDist / _taPow;
-      this.ball.vx = 120 / _taTt;
-      this.ball.vy = (_taSideY - QB.y) / _taTt;
-      this.ball.vz = (GRAVITY * _taTt) / 2;
-      s.activePassState = {
-        intendedReceiverId: -1, qbId: QB.id,
-        targetX: QB.x + 120, targetY: _taSideY,
-        releaseTime: s.phaseTimer, cause: 'pending',
-      };
-      s.phase = "ball_in_air"; s.phaseTimer = 0;
-      this.showCommentary("QB throws it away!");
-      return;
-    }
-
-    // ─── §10: Smart Scramble Decision ────────────────────────────────────────
-    const qbSpd = rate(QB, "spd", 70);
-    const isMobile = qbSpd >= 78 || arch === "Scrambler" || arch === "Dual Threat" || arch === "Mobile Passer";
-
-    // Scramble only when: pressured, covered, mobile QB — not when safe throw exists
-    if (pressured && best.sep < 26 && isMobile && Math.random() < 0.7) {
-      this._qbForceScramble = true;
-      this._qbScrambleEndAt = s.phaseTimer + 1.4;
-      this.showCommentary("QB scrambles out of the pocket!");
-      return;
-    }
-
-    // ─── Execute Throw ───────────────────────────────────────
-    const dx = target.x - QB.x;
-    const dy = target.y - QB.y;
-    const dist = Math.hypot(dx, dy) || 60;
-
-    // Lead the receiver (improved)
-    const leadTime = dist / (PASS_SPD * 0.92);
-    const aimX = target.x + target.vx * leadTime * 0.88;
-    const aimY = target.y + target.vy * leadTime * 0.88;
-
-    // ── CPU QB accuracy jitter (rating-driven, non-linear scale compression) ──
-    // tha rating drives miss radius: elite QBs are near-perfect; low-rated QBs
-    // spray passes, especially under pressure (doubles the scatter).
-    //
-    // Non-linear compression: sub-70 ratings suffer an exponential penalty curve
-    // so the gap between an 80 and 60 is larger than between 80 and 100 — keeping
-    // functional play at 70+ while sub-50 QBs genuinely struggle.
-    // Range: ~0px@tha≥92  →  5px@70  →  13px@55  →  22px@45 (before pressure).
-    const _tha    = rate(QB, 'tha', 70);
-    const _thaBelow70 = Math.max(0, 70 - _tha);
-    // Accuracy jitter: mild above-70 taper + steep exponential penalty below 70.
-    // Range: ~0px@tha≥92 → 5px@70 → 13px@55 → 22px@45 (before pressure mult).
-    let _jBase  = Math.max(0, (92 - _tha) / 3.6);
-    if (_thaBelow70 > 0) _jBase += (_thaBelow70 / 20) * (_thaBelow70 / 20) * 6;
-    // §3B: throwUnderPressure scales how badly pressure inflates CPU QB scatter.
-    // Elite composure (95+) → 1.15× under pressure; nervous QB (55-) → 2.6×.
-    const _tupRating = rate(QB, 'throwUnderPressure', 70) / 100;
-    const _jMult = pressured ? lerp(2.6, 1.15, _tupRating) : 1.0;
-    // cpuAcc difficulty bonus: HoF QBs are sharper, Rookie QBs have reduced scatter
-    const ds = DIFF[this.state.difficulty];
-    const _diffAcc = ds.cpuAcc;
-    const _jMag   = _jBase * _jMult * (0.4 + Math.random() * 0.6) * (2.0 - _diffAcc);
-    const _jAng   = Math.random() * Math.PI * 2;
-    const _jAimX  = aimX + Math.cos(_jAng) * _jMag;
-    const _jAimY  = aimY + Math.sin(_jAng) * _jMag;
-
-    // ── Passing momentum: penalise cross-body throws while scrambling ──────
-    // If the QB's movement vector points sharply AWAY from the throw direction
-    // (dot product < -0.25), scatter the pass further — like a real QB throwing
-    // across their body while rolling the wrong way.
-    const _qbSpd = Math.sqrt(QB.vx * QB.vx + QB.vy * QB.vy);
-    let _finalAimX = _jAimX, _finalAimY = _jAimY;
-    if (_qbSpd > 38) {
-      const _rawDx = _jAimX - QB.x, _rawDy = _jAimY - QB.y;
-      const _rawDist = Math.hypot(_rawDx, _rawDy) || 1;
-      const _throwNx = _rawDx / _rawDist, _throwNy = _rawDy / _rawDist;
-      const _velNx = QB.vx / _qbSpd, _velNy = QB.vy / _qbSpd;
-      const _dot = _velNx * _throwNx + _velNy * _throwNy;
-      if (_dot < -0.25) {
-        // Cross-body penalty: up to 2× extra scatter for fully opposite throw direction
-        const _crossF = clamp((-_dot - 0.25) / 0.75, 0, 1);
-        const _extraMag = _jBase * 1.8 * _crossF;
-        const _extraAng = Math.random() * Math.PI * 2;
-        _finalAimX += Math.cos(_extraAng) * _extraMag;
-        _finalAimY += Math.sin(_extraAng) * _extraMag;
+      // High IQ Out-of-Bounds Throw-Away (Preserves scoring chances, avoids safety completely)
+      if ((s.down ?? 1) >= 2 || nearOwnEndzone || isDeepDrifting) {
+        const sideY = QB.y < FIELD_FH / 2 ? 12 : FIELD_FH - 12;
+        if (this.ball) {
+          this.ball.carrier = null; QB.isCarrier = false; QB.isUserControlled = false;
+          this.ball.inFlight = true; this.ball.x = QB.x; this.ball.y = QB.y; this.ball.z = 12;
+          const t = Math.hypot(160, sideY - QB.y) / (FIELD_PASS_SPD * 1.2);
+          this.ball.vx = 160 / t; this.ball.vy = (sideY - QB.y) / t; this.ball.vz = (FIELD_GRAVITY * t) / 1.8;
+        }
+        (s as any).phase = "ball_in_air"; 
+        s.phaseTimer = 0;
+        s.activePassState = { intendedReceiverId: -1, qbId: QB.id, targetX: QB.x + 160, targetY: sideY, releaseTime: s.phaseTimer, cause: 'pending' } as any;
+        if (typeof (this as any).showCommentary === 'function') (this as any).showCommentary("Pressure forces the QB to throw it away safely!");
+        return;
       }
     }
 
-    const finalDx = _finalAimX - QB.x;
-    const finalDy = _finalAimY - QB.y;
-    const finalDist = Math.hypot(finalDx, finalDy);
+    // ─── 10. BALLISTIC LEAD WR ANTICIPATION ENGINE ────────────────────────────
+    const leadTime = best.dist / (FIELD_PASS_SPD * 0.95);
+    let aimX = target.x + (target.vx ?? 0) * leadTime * 0.90;
+    let aimY = target.y + (target.vy ?? 0) * leadTime * 0.90;
 
-    // Throw type based on distance + tendencies
-    // Dynamic Throw type logic based on receiver distance and defense pressure
+    // APF 2K8 MECHANIC: Throwing while back-pedaling deep results in a severe accuracy accuracy decay penalty!
+    let accuracyJitter = Math.max(0, (95 - qbTha) / 4.5);
+    if (qbTha < 70) accuracyJitter += Math.pow((70 - qbTha) / 18, 2) * 10;
+
+    if (pressured) accuracyJitter *= (2.6 - (safeRate(QB, 'throwUnderPressure', 70) / 100));
+    if (isDeepDrifting) accuracyJitter *= 1.8; // Floating backward off-balance penalization
+
+    const varianceMagnitude = accuracyJitter * (2.0 - diffMod) * (0.35 + Math.random() * 0.65);
+    const varianceAngle = Math.random() * Math.PI * 2;
+
+    aimX = clampVal(aimX + Math.cos(varianceAngle) * varianceMagnitude, QB.x + 15, 1260);
+    aimY = clampVal(aimY + Math.sin(varianceAngle) * varianceMagnitude, 12, FIELD_FH - 12);
+
+    // ─── 11. EXECUTION LAYER (ARCADE FLUID MECHANICS INTERSECTION) ────────────
     let throwType = "touch";
-    if (dist > 220 || hasTend(QB, "aggressive_deep")) {
-      throwType = "bullet"; 
-    } else if (dist < 90) {
-      throwType = "lob";
-    }
+    if (best.dist > 230 || safeCheckTend(QB, "aggressive_deep")) throwType = "bullet";
+    else if (best.dist < 90 && best.sep > 40) throwType = "lob";
 
+    // Trigger throw visual presentation state changes cleanly
+    if ('spriteAnim' in QB || typeof (QB as any).spriteAnim !== 'undefined') {
+      (QB as any).spriteAnim = 'throw';
+    }
     QB.isCarrier = false;
-    this.ball.carrier = null;
-    this.ball.inFlight = true;
-    this.ball.x = QB.x + 6;
-    this.ball.y = QB.y;
-    this.ball.z = 13;
 
-    const throwSpd = PASS_SPD * (0.86 + (rate(QB, "thp", 70) - 70) / 170);
-    const t = finalDist / throwSpd;
-    this.ball.vx = finalDx / t;
-    this.ball.vy = finalDy / t;
+    if (this.ball) {
+      this.ball.carrier = null; 
+      this.ball.inFlight = true;
+      this.ball.x = QB.x + 6; 
+      this.ball.y = QB.y; 
+      this.ball.z = 13;
 
-    // APF 2K8 Style trajectory dampening for realistic hang-time and velocity arcs
-    if (throwType === "bullet") {
-      this.ball.vz = (GRAVITY * t) / 2.6; // Line-drive pass fitting into tight windows
-    } else if (throwType === "lob") {
-      this.ball.vz = (GRAVITY * t) / 1.7; // High-arc touch pass over covering linebackers
-    } else {
-      this.ball.vz = (GRAVITY * t) / 2.1; // Standard touch pass
+      // Calculate velocity scaling using Throw Power rating and global scale systems
+      const throwPowerBoostMultiplier = 0.90 + (qbThp - 70) / 160;
+      const finalVelocity = FIELD_PASS_SPD * throwPowerBoostMultiplier;
+
+      const totalFlightTime = Math.hypot(aimX - QB.x, aimY - QB.y) / finalVelocity;
+
+      this.ball.vx = (aimX - QB.x) / totalFlightTime;
+      this.ball.vy = (aimY - QB.y) / totalFlightTime;
+
+      // Balanced arc trajectory splits over environmental gravity
+      if (throwType === "bullet") {
+        this.ball.vz = (FIELD_GRAVITY * totalFlightTime) / 2.6; 
+      } else if (throwType === "lob") {
+        this.ball.vz = (FIELD_GRAVITY * totalFlightTime) / 1.5; 
+      } else {
+        this.ball.vz = (FIELD_GRAVITY * totalFlightTime) / 2.1; 
+      }
     }
 
-    s.phase = "ball_in_air";
+    // ─── 12. STATE MACHINE REGISTRATION ───────────────────────────────────────
+    s.activePassState = { intendedReceiverId: target.id, qbId: QB.id, targetX: aimX, targetY: aimY, releaseTime: s.phaseTimer, cause: 'pending' } as any;
+    (s as any).phase = "ball_in_air"; 
     s.phaseTimer = 0;
 
-    if (dist > 220) this.showCommentary("Deep ball!");
-    else if (best.sep > 55) this.showCommentary("Open receiver!");
-  }
-
-  private wrDBBattle(wr: any, db: any) {
-    const wrJuke = (wr.jukeMove || 70) * (wr.speed / 200);
-    const dbAwr = (db.awareness || 70) * 1.1;
-    if (Math.random() * wrJuke > dbAwr * 0.9) {
-      // Smoothly decay DB's positioning while giving WR a progressive burst
-      wr.vx = Math.min(wr.vx * 1.25, 6); 
-      db.vx = db.vx * 0.65; 
-    } else {
-      // Magnetic elastic tracking matching elite secondary movement profiles
-      const targetX = wr.x - (wr.vx > 0 ? 12 : -12); 
-      db.vx += (targetX - db.x) * 0.04;
-      db.vx = Math.max(-4, Math.min(4, db.vx));
+    if (typeof (this as any).showCommentary === 'function') {
+      if (throwType === "bullet") (this as any).showCommentary("A dangerous laser bullet into coverage!");
+      else if (throwType === "lob") (this as any).showCommentary("He stands strong and launches a majestic deep arc!");
+      else (this as any).showCommentary("Delivers a fundamentally sound pass across the middle.");
     }
   }
-  private updateLineTrenches(players: any[]): void {
-    // CRITICAL PROTECTION GUARD: If array collection is null, exit immediately with zero error logs
-    if (!players || !Array.isArray(players) || !players.length) return;
+  // ─── WR / DB LINE RELEASE PRESS RELEASE SIMULATION ───────────────────────────
+  private wrDBBattle(wr: any, db: any): void {
+      if (!wr || !db) return;
 
-    const oLinemen = players.filter(p => p && p.isOffense && (p.role === 'OL' || p.role === 'C' || p.role === 'G' || p.role === 'T'));
-    const dLinemen = players.filter(p => p && !p.isOffense && (p.role === 'DL' || p.role === 'DE' || p.role === 'DT'));
-    // Simulate APF 2K8 style spatial pocket physics
-    for (const dl of dLinemen) {
-      // Skip if already tied up or down
-      if (dl.isTackled || (dl as any).isEngaged) continue;
+      const wrJuke = (wr.jukeMove ?? wr.ratings?.juk ?? 70) * ((wr.speed ?? wr.maxSpeed ?? 5) / 200);
+      const dbAwr = (db.awareness ?? db.ratings?.awr ?? 70) * 1.1;
 
-      for (const ol of oLinemen) {
-        if (ol.isTackled) continue;
+      if (Math.random() * wrJuke > dbAwr * 0.9) {
+          // FIX: Properly clamp magnitude so negative leftward velocity doesn't bypass the cap
+          const currentVx = wr.vx ?? 2;
+          const multipliedVx = currentVx * 1.30;
+          wr.vx = Math.sign(multipliedVx) * Math.min(Math.abs(multipliedVx), 6.5);
 
-        // Distance check between this blocker and pass rusher
-        const dx = dl.x - ol.x;
-        const dy = dl.y - ol.y;
-        const dist = Math.sqrt(dx * dx + dy * dy);
-
-        // If they collide in the trenches (within 18 pixels)
-    if (dist < 18) {
-      (dl as any).isEngaged = true;
-      (ol as any).isEngaged = true;
-
-      // Real-time strength calculation mismatch 
-      const olStrength = ol.ratings?.str || 70;
-      const dlStrength = dl.ratings?.str || 70;
-      const strengthDiff = olStrength - dlStrength;
-
-      // Map dynamic momentum offsets based on leverage scaling
-      const pushPower = 0.2 + (strengthDiff * 0.005);
-      
-      // Elite pass rushers have a conditional frame-by-frame block shed trigger
-      if (Math.random() < 0.025 && strengthDiff < 12) {
-        (dl as any).isEngaged = false; 
-        dl.vx += (dx / dist) * 0.8; // Burst past the shoulder
+          db.vx = (db.vx ?? 2) * 0.60;
       } else {
-        // Pocket compression physics: The line moves backwards dynamically
-        dl.vx = ol.vx * pushPower + (dx / dist) * 0.15;
-        dl.vy = ol.vy * 0.4;
-      }
-      break; 
-    }
+          // Dynamic boundary locking tracking formula mechanics
+          // FIX: Add the offset instead of subtracting it to shade in front of the receiver's path
+          const currentTargetX = wr.x + ((wr.vx ?? 0) > 0 ? 12 : -12);
+          db.vx = (db.vx ?? 0) + (currentTargetX - db.x) * 0.05;
 
+          // Smooth pixel clamping prevents visual micro-stutter on mobile devices
+          db.vx = Math.min(Math.max(db.vx, -4.5), 4.5);
       }
-    }
   }
+  // ─── APF 2K8 DYNAMIC POSITION & INERTIA ENGINE ───────────────────────────────
+  private updateLineTrenches(players: any[]): void {
+      // CRITICAL PROTECTION GUARD: Exit immediately if player array is unassigned or empty
+      if (!players || !Array.isArray(players) || !players.length) return;
+
+      // 1. EXTRACT GAME ENGINE DIFFICULTY MULTIPLIERS FOR FOOTBALL IQ SCALING
+      const difficultySetting = (this as any).state?.difficulty || 'normal';
+      let cpuPassRushBonus = 1.0;
+      let cpuAwarenessBonus = 1.0;
+
+      if (difficultySetting === 'rookie' || difficultySetting === 'easy') {
+          cpuPassRushBonus = 0.85;   // Defensive front plays softer on lower skill tabs
+          cpuAwarenessBonus = 0.80;
+      } else if (difficultySetting === 'hard' || difficultySetting === 'all_pro') {
+          cpuPassRushBonus = 1.15;   // Standard competitive scaling
+          cpuAwarenessBonus = 1.10;
+      } else if (difficultySetting === 'legend' || difficultySetting === 'all_madden' || difficultySetting === 'hall_of_fame') {
+          cpuPassRushBonus = 1.35;   // Elite 2K8 HOF adjustment profile: ultra-responsive adaptive fronts
+          cpuAwarenessBonus = 1.25;
+      }
+
+      // Dynamic Pass Protection Adjustment Check (Read user adjustment setups from game engine state)
+      const passProtAdjustment = (this as any).state?.passProtectionScheme || 'standard'; // standard, slide_left, slide_right, max_protect
+
+      const oLinemen = players.filter(p => p && p.isOffense && (p.role === 'OL' || p.role === 'C' || p.role === 'G' || p.role === 'T' || p.role === 'LG' || p.role === 'RG' || p.role === 'LT' || p.role === 'RT' || p.role === 'TE'));
+      const dLinemen = players.filter(p => p && !p.isOffense && (p.role === 'DL' || p.role === 'DE' || p.role === 'DT' || p.role === 'LB'));
+
+      for (const dl of dLinemen) {
+          if (dl.isTackled) continue;
+
+          // Spatial Scan Pipeline: Track nearest operational blocker target within rush paths
+          let matchedBlocker: any = null;
+          let closestDistance = 9999;
+
+          for (const ol of oLinemen) {
+              if (ol.isTackled) continue;
+
+              const dx = dl.x - ol.x;
+              const dy = dl.y - ol.y;
+              const dist = Math.sqrt(dx * dx + dy * dy);
+
+              if (dist < closestDistance) {
+                  closestDistance = dist;
+                  matchedBlocker = ol;
+              }
+          }
+
+          // Active Trench Interaction Volume Cylinder (24-pixel proximity reach values)
+          if (matchedBlocker && closestDistance < 24) {
+              const ol = matchedBlocker;
+
+              // Activate core engagement flags to drive sustained physical interactions
+              (dl as any).isEngaged = true;
+              (ol as any).isEngaged = true;
+
+              // 2. TRUE COUPLING OF MASS, INTERIA, HEIGHT, & WEIGHT SCALING VALUES
+              // Map dimensions dynamically with logical backups to account for raw platform metrics
+              const olHeight = ol.ratings?.height || ol.height || 76; // Default to 6'4" (76 inches)
+              const olWeight = ol.ratings?.weight || ol.weight || 315; // Default to 315 lbs
+              const dlHeight = dl.ratings?.height || dl.height || 74; // Default to 6'2" (74 inches)
+              const dlWeight = dl.ratings?.weight || dl.weight || 290; // Default to 290 lbs
+
+              // Calculate exact physical leverage and mass inertia coefficients (Pure Attribute Physics)
+              const massInertiaDelta = (olWeight - dlWeight) * 0.08; 
+              const heightLeverageFactor = (dlHeight - olHeight) * 0.4; // Shorter players sink lower for natural leverage adjustments
+
+              // 3. COMPUTE ADVANCED MULTI-ATTRIBUTE RATINGS INTEGRATION
+              const olStr = ol.ratings?.str || 70;
+              const dlStr = (dl.ratings?.str || 70) * cpuPassRushBonus;
+              const olBlk = ol.ratings?.pblk || ol.ratings?.rblk || 70;
+              const dlPwm = (dl.ratings?.pwm || 70) * cpuPassRushBonus;
+              const dlFnm = (dl.ratings?.fnm || 70) * cpuPassRushBonus;
+              const dlAwr = (dl.ratings?.awr || 70) * cpuAwarenessBonus;
+
+              const dx = dl.x - ol.x;
+              const dy = dl.y - ol.y;
+              const normX = dx / (closestDistance || 1);
+              const normY = dy / (closestDistance || 1);
+
+              // 4. POSITIONAL SHIFT MODIFIERS INTEGRATING GAME-LEVEL SCHEMES
+              const isLeftEdgeTackle = (ol.role === 'T' || ol.role === 'LT') && ol.x < 240; 
+              const isRightEdgeTackle = (ol.role === 'T' || ol.role === 'RT') && ol.x >= 240;
+
+              let leverageDelta = (olStr - dlStr) + massInertiaDelta + heightLeverageFactor;
+              let skillMismatch = olBlk - Math.max(dlPwm, dlFnm);
+
+              // Dynamically inject user adjustments into edge tracking metrics
+              if (passProtAdjustment === 'slide_left') {
+                  if (ol.x < 240) skillMismatch += 8;  // Left-hand slide protection hardens edge mechanics
+                  if (ol.x >= 240) skillMismatch -= 6; // Weak-side vulnerabilities emerge on opposing anchors
+              } else if (passProtAdjustment === 'slide_right') {
+                  if (ol.x >= 240) skillMismatch += 8; // Right-hand slide protection reinforces boundary walls
+                  if (ol.x < 240) skillMismatch -= 6;  // Left-hand vulnerabilities open up
+              } else if (passProtAdjustment === 'max_protect') {
+                  skillMismatch += 12; // Complete line focus sets higher base pass blocking thresholds
+                  leverageDelta += 5;
+              }
+
+              if (isLeftEdgeTackle || isRightEdgeTackle) {
+                  // Edge protectors slide outwards to handle swift speed paths
+                  skillMismatch += (ol.ratings?.agil || 70) * 0.15 - (dl.ratings?.spd || 70) * 0.15;
+              } else {
+                  // Interior frames plant anchors low to secure inside gap spacing
+                  leverageDelta += (ol.ratings?.str || 70) * 0.20;
+              }
+
+              // Synthesize synthesized leverage matrices into total trench results
+              const finalTrenchLeverage = (leverageDelta * 0.35) + (skillMismatch * 0.65);
+
+              // 5. UNSCRIPTED BLOCK-SHRED ARCHEPLAY TRANSITIONS (Bull Rush vs Swim/Spin Finesse Counter)
+              const prefersFinesse = dlFnm > dlPwm;
+              let shedChance = prefersFinesse 
+                  ? 0.032 + (skillMismatch * -0.0012) + (dlAwr * 0.0003)
+                  : 0.018 + (leverageDelta * -0.0010) + (dlAwr * 0.0002);
+
+              // Shift pass rush adjustments depending on global engine difficulty level settings
+              shedChance *= cpuPassRushBonus;
+
+              // Defensive intelligence boost: Elite players identify weak schemes quicker under HOF scaling
+              if (difficultySetting === 'hall_of_fame' && finalTrenchLeverage < -5) {
+                  shedChance *= 1.25; 
+              }
+
+              const dynamicShedCap = Math.min(Math.max(shedChance, 0.002), 0.11); // Elevated cap indexes to reward premium setups
+
+              if (Math.random() < dynamicShedCap) {
+                  // Break block structural anchor bounds cleanly on winning execution paths
+                  (dl as any).isEngaged = false;
+                  (ol as any).isEngaged = false;
+                  ol.blockerState = 'losing';
+                  dl.rushState = prefersFinesse ? 'edge_win' : 'drive';
+
+                  // Burst vectors execute with dynamic variance surrounding physical measurements
+                  const physicalShedModifier = 1.0 + ((dlWeight - olWeight) * 0.001);
+                  const burstScale = (prefersFinesse ? 1.35 : 1.05) * Math.min(Math.max(physicalShedModifier, 0.8), 1.3);
+
+                  dl.vx += normX * burstScale;
+                  dl.vy += (normY - 0.35) * burstScale;
+              } else {
+                  // Sustained Engagement: Blocker works to retain position as defender applies down-field pressure
+                  ol.blockerState = finalTrenchLeverage > 0 ? 'engaged' : 'losing';
+                  dl.rushState = finalTrenchLeverage < 0 ? 'drive' : 'stalemate';
+
+                  // Pocket compression dynamics calculate using absolute weight ratios
+                  const baseCompression = 0.14 - (finalTrenchLeverage * 0.005) + ((dlWeight / olWeight) * 0.02);
+                  const pocketDeformation = Math.min(Math.max(baseCompression, -0.08), 0.42);
+
+                  // Frame velocity adjustments minimize visual layout redraw stutters
+                  dl.vx = ol.vx * pocketDeformation + normX * 0.14;
+                  dl.vy = ol.vy * 0.48 + normY * 0.07;
+                  ol.vx = ol.vx * (1 - pocketDeformation) - normX * (pocketDeformation * 0.28);
+              }
+          } else {
+              // Drop relative flags cleanly if proximity tracks detach in space
+              (dl as any).isEngaged = false;
+              if (dl.rushState !== 'edge_win') {
+                  dl.rushState = 'mirror';
+              }
+          }
+
+          // Clamp physical movement thresholds to prevent anomalous visual displacement artifacts
+          dl.vx = Math.min(Math.max(dl.vx, -4.5), 4.5);
+      }
+  }
+
+  // ─── SIDELINE BOUNDARY VERIFICATION ENGINE ────────────────────────────────────
   private verifySidelineBounds(player: any): boolean {
-    // Classic Canvas standard football boundaries
-    const topSideline = 50;
-    const bottomSideline = 480;
+      // Classic Canvas standard football field boundary tracks
+      const topSideline = 50;
+      const bottomSideline = 480;
 
-    // Guard against missing properties
-    if (!player || player.x === undefined || player.y === undefined) return false;
-
-    // Check if player has run past field lines
-    if (player.y <= topSideline || player.y >= bottomSideline) {
-      const awr = player.ratings?.awr || 70;
-
-      // Football IQ check: High awareness allows a rare boundary foot-drag catch
-      const toeDragChance = 0.25 + (awr - 70) * 0.005;
-      if (Math.random() < toeDragChance && player.y > (topSideline - 8) && player.y < (bottomSideline + 8)) {
-        return true; // Spectacular boundary catch!
+      // Fail-safe protection validation guards
+      if (!player || player.x === undefined || player.y === undefined) {
+          return false;
       }
-      return false; // Out of bounds
+
+      // Process out-of-bounds context coordinates
+      if (player.y <= topSideline || player.y >= bottomSideline) {
+          const awr = player.ratings?.awr || 70;
+
+          // Elite Football IQ Vector: Toe-drag animation adjustments (Classic Madden 05/2K5 style)
+          const canAttemptToeDrag = player.spriteAnim === 'catch' || player.spriteAnim === 'run';
+          const toeDragChance = 0.22 + (awr - 70) * 0.006;
+
+          if (canAttemptToeDrag && Math.random() < toeDragChance) {
+            // Verify if player is within foot-drag margin window (8 pixels away from the boundary line)
+            if (player.y > (topSideline - 8) && player.y < (bottomSideline + 8)) {// Force a foot-drag structural boundary override repositioning trap
+              if (player.y <= topSideline) {player.y = topSideline + 0.5; // Drag feet on bounds limit
+                } else {
+                player.y = bottomSideline - 0.5;
+              }
+              // Trigger celebratory drag context tag update indicators
+              if (player.spriteAnim === 'catch') {player.spriteAnim = 'catch';}
+              return true; // Catch stands inside field markings!
+            }
+          }
+        return false; // Confirmed out of bounds
+      }
+    return true; // Confirmed safe inside playing field boundaries
+  }
+  // ─── HIGH-FIDELITY PASS AIMING ENGINE (RETRO BOWL & 2K5 HYBRID) ─────────────
+  private doPassMode(dt: number) {
+      const s = this.state;
+      s.phaseTimer += dt;
+
+      // 1. REAL-TIME CLOCK CONVERGENCE WHILE QB PLOTS DOWNFIELD LINES
+      if (s.clockRunning && s.timeRemaining > 0) {
+          s.timeRemaining = Math.max(0, s.timeRemaining - dt);
+      }
+      s.passAimTimer += dt; // Holds active release window tracking frames
+
+      // 2. DYNAMIC INPUT CYCLE TRIGGERS (UNIVERSAL KEYBOARD BACKUPS)
+      if (this.keysJP.has('KeyQ') || this.keysJP.has('q')) {
+          const types: Array<GameState['throwType']> = ['touch', 'bullet', 'lob'];
+          const idx = types.indexOf(s.throwType);
+          s.throwType = types[(idx + 1) % 3]!;
+      }
+
+      if (this.keysJP.has('KeyE') || this.keysJP.has('e')) {
+          const heights: Array<GameState['throwHeight']> = ['normal', 'high', 'low'];
+          const idx = heights.indexOf(s.throwHeight);
+          s.throwHeight = heights[(idx + 1) % 3]!;
+      }
+
+      // 3. CONTEXT PROTECTION GUARD
+      if (s.possession !== s.controlledTeam) {
+          s.phase = "live";
+          return;
+      }
+
+      // 4. RETRIEVE ACTIVE QB AND EXTRACT COMPLETE RATINGS/BIOMETRICS MATRIX
+      const QB = this.players.find((p) => p.role === "QB" && p.isCarrier);
+      if (!QB) {
+          s.phase = "live";
+          return;
+      }
+
+      // Compile absolute attribute markers and physical constraints safely
+      const qbPower = QB.ratings?.thp || QB.ratings?.str || 75;
+      const qbAcc = QB.ratings?.tha || QB.ratings?.awr || 75;
+    const qbHeight = QB.ratings?.height || 75; // Inches (6'3" baseline)
+      const qbWeight = QB.ratings?.weight || QB.weight || 225; // Lbs
+    const qbArchetype = (QB.ratings as any)?.archetype || 'balanced'; // gunslinger, pocket, scrambler
+
+      // 5. CROSS-PLATFORM MOBILITY AND DRIFT HANDLING (PC WASD / TOUCH STICK BACKUPS)
+      let qax = 0, qay = 0;
+
+      if (this.keys.has("a") || this.keys.has("ArrowLeft"))  qax -= 380;
+      if (this.keys.has("d") || this.keys.has("ArrowRight")) qax += 380;
+      if (this.keys.has("w") || this.keys.has("ArrowUp"))    qay -= 380;
+      if (this.keys.has("s") || this.keys.has("ArrowDown"))  qay += 380;
+
+    if ((this as any).touchJoystick && typeof (this as any).touchJoystick.getX === 'function') {
+      const joyX = (this as any).touchJoystick.getX();
+      const joyY = (this as any).touchJoystick.getY();
+      if (Math.abs(joyX) > 0.1 || Math.abs(joyY) > 0.1) {
+        qax = joyX * 380;
+        qay = joyY * 380;
+      }
+    }
+      const mobilityInertia = Math.min(Math.max(1.0 - (qbWeight - 200) * 0.0015, 0.75), 1.15);
+      const lerpRate = qbArchetype === 'scrambler' ? 0.28 : 0.22;
+
+      QB.vx = lerp(QB.vx, qax * 0.22 * mobilityInertia, lerpRate);
+      QB.vy = lerp(QB.vy, qay * 0.22 * mobilityInertia, lerpRate);
+
+    // // 6. RETRO BOWL MANUAL AIM SENSITIVITY DESIGN (TOUCH DRAG & MOUSE HYBRID)
+    let inputX = this.mouse.x;
+    let inputY = this.mouse.y;
+
+    // Use mouse down tracking to verify active drag states safely
+    if (this.mouse && typeof this.mouse.down === 'boolean' && this.mouse.down) {
+      inputX = this.mouse.x;
+      inputY = this.mouse.y;
     }
 
-    return true; // Safe inside
-  }
-  // ─── PASS MODE ───────────────────────────────────────
-  private doPassMode(dt: number) {
-    const s = this.state;
-    s.phaseTimer += dt;
-    // ── Real-time clock continues running while QB is aiming ──────────────
-    if (s.clockRunning && s.timeRemaining > 0) {
-      s.timeRemaining = Math.max(0, s.timeRemaining - dt);
-    }
-    s.passAimTimer += dt; // tracks how long QB has been aiming (release timing quality)
-    // Q key cycles throw type: Touch (balanced) → Bullet (flat, fast) → Lob (high arc, slow)
-    if (this.keysJP.has('KeyQ') || this.keysJP.has('q')) {
-      const types: Array<GameState['throwType']> = ['touch', 'bullet', 'lob'];
-      const idx = types.indexOf(s.throwType);
-      s.throwType = types[(idx + 1) % 3]!;
-    }
-    // E key cycles throw height: normal → high → low → normal
-    // High ball: 40% taller arc → jump-ball / high-point opportunity
-    // Low ball: 40% flatter arc → back-shoulder / diving catch
-    if (this.keysJP.has('KeyE') || this.keysJP.has('e')) {
-      const heights: Array<GameState['throwHeight']> = ['normal', 'high', 'low'];
-      const idx = heights.indexOf(s.throwHeight);
-      s.throwHeight = heights[(idx + 1) % 3]!;
-    }
-    if (s.possession !== s.controlledTeam) {
-      s.phase = "live";
-      return;
-    }
-    const QB = this.players.find((p) => p.role === "QB" && p.isCarrier);
-    if (!QB) {
-      s.phase = "live";
-      return;
-    }
-    let qax = 0,
-      qay = 0;
-    if (this.keys.has("a") || this.keys.has("ArrowLeft")) qax -= 380;
-    if (this.keys.has("d") || this.keys.has("ArrowRight")) qax += 380;
-    if (this.keys.has("w") || this.keys.has("ArrowUp")) qay -= 380;
-    if (this.keys.has("s") || this.keys.has("ArrowDown")) qay += 380;
-    QB.vx = lerp(QB.vx, qax * 0.22, 0.25);
-    QB.vy = lerp(QB.vy, qay * 0.22, 0.25);
-    this.passTarget = this.s2w(this.mouse.x, this.mouse.y);
-    this.doPhysics(dt);
-    this.doAI(dt, false);
-    this.doBlockers(dt);
-    this.resolveCollisions(); // §1A — prevent piling in pass mode
-    this.doRoutes(dt);
-    this.doAnimations(dt);
-    this.ball.x = QB.x;
-    this.ball.y = QB.y;
-    this.checkTackle();
+      const targetWorldPos = this.s2w(inputX, inputY);
+      const dx = targetWorldPos.x - QB.x;
+      const dy = targetWorldPos.y - QB.y;
+      const throwDistance = Math.sqrt(dx * dx + dy * dy);
+
+      // Evaluate pocket motion pressure penalties
+      const isMoving = Math.abs(QB.vx) > 0.5 || Math.abs(QB.vy) > 0.5;
+      const pocketMotionPenalty = (isMoving && qbArchetype !== 'scrambler') ? 1.4 : 1.05;
+
+      // Detect structural pass rush pressure within proximity limits to shake crosshairs
+      let pocketPressureIntensity = 0;
+      const passRushers = this.players.filter(p => p && !p.isOffense && p.role !== 'CB' && p.role !== 'S');
+      for (const rusher of passRushers) {
+          const rdx = rusher.x - QB.x;
+          const rdy = rusher.y - QB.y;
+          const rDist = Math.sqrt(rdx * rdx + rdy * rdy);
+          if (rDist < 75) {
+              pocketPressureIntensity += (1.0 - (rDist / 75)) * 1.5; // Escalates proximity duress sways
+          }
+      }
+
+      const baseVarianceRadius = Math.max(35 - (qbAcc * 0.3), 5);
+      const distanceFatigueFactor = throwDistance * 0.04;
+      const finalAccuracyVariance = baseVarianceRadius + (distanceFatigueFactor * pocketMotionPenalty) + (pocketPressureIntensity * 12);
+
+      // Apply accurate, smooth drift rings around target cursor parameters
+      const driftAngle = Math.sin(s.passAimTimer * 3.5) * Math.PI;
+      const driftIntensity = (Math.cos(s.passAimTimer * 2.0) * finalAccuracyVariance) * 0.35;
+
+      this.passTarget = {
+          x: targetWorldPos.x + Math.cos(driftAngle) * driftIntensity,
+          y: targetWorldPos.y + Math.sin(driftAngle) * driftIntensity
+      };
+
+      // Range ceiling boundaries
+      const distanceBonus = qbArchetype === 'gunslinger' ? 1.12 : 1.0;
+      const absoluteMaxThrowRange = (240 + (qbPower * 2.8) + (qbHeight * 0.5)) * distanceBonus;
+
+      if (throwDistance > absoluteMaxThrowRange) {
+          const normFactor = absoluteMaxThrowRange / throwDistance;
+          this.passTarget.x = QB.x + dx * normFactor;
+          this.passTarget.y = QB.y + dy * normFactor;
+      }
+
+    // 7. PART A: VISUAL PASS TRAJECTORY PREDICTION MODELING (RETRO BOWL STYLE)
+    // Generates a dynamic parabolic or linear dot array reflecting ball trajectory maps
+    (this as any).trajectoryPoints = [];
+      const simulatedTargetX = this.passTarget.x;
+      const simulatedTargetY = this.passTarget.y;
+
+      const trajDx = simulatedTargetX - QB.x;
+      const trajDy = simulatedTargetY - QB.y;
+      const trajDist = Math.sqrt(trajDx * trajDx + trajDy * trajDy);
+
+      // Dynamic dot counting rules tied directly to the QB's mental Football IQ
+      const maxVisibleDots = Math.min(Math.max(8 + Math.floor(qbAcc * 0.15), 12), 26);
+
+      // Trajectory physics definitions based on selected throwing setups
+      let arcMaxHeight = 24; // Baseline height calculation
+      if (s.throwType === 'bullet') arcMaxHeight = 8;
+      if (s.throwType === 'lob')    arcMaxHeight = 48;
+      if (s.throwHeight === 'high') arcMaxHeight *= 1.40;
+      if (s.throwHeight === 'low')  arcMaxHeight *= 0.60;
+
+      for (let i = 1; i <= maxVisibleDots; i++) {
+          const t = i / maxVisibleDots; // Normalized timeline interval split
+
+          // Linear interpolation across field dimensions
+          const dotX = QB.x + trajDx * t;
+          const dotY = QB.y + trajDy * t;
+
+          // Parabolic trajectory formula mapping standard height arc transformations
+          const dotZ = Math.sin(t * Math.PI) * arcMaxHeight;
+
+          // Visual guidance balance guard: Blind paths slightly over the variance threshold limits
+          let dotAlpha = 0.85 * (1.0 - (pocketPressureIntensity * 0.22));
+          if (i > maxVisibleDots * 0.75 && finalAccuracyVariance > 28) {
+              dotAlpha *= 0.40; // Dots blur/fade out towards the tip if accuracy splits are unstable
+          }
+
+        (this as any).trajectoryPoints.push({
+              x: dotX,
+              y: dotY,
+              z: dotZ,
+              alpha: Math.max(dotAlpha, 0.15),
+              color: s.throwType === 'bullet' ? '#ff3b30' : (s.throwType === 'lob' ? '#5ac8fa' : '#34c759')
+          });
+      }
+
+    // 8. PART B: DEFENSIVE SEPARATION AND RECONNAISSANCE SCANNER (PASS IQ UPGRADE)
+    // Proactively maps safety vulnerabilities and downfield target matching lanes
+    (this as any).receiverPassingWindows = [];
+      const offensiveReceivers = this.players.filter(p => p && p.isOffense && (p.role === 'WR' || p.role === 'TE' || p.role === 'RB'));
+      const defensiveSecondary = this.players.filter(p => p && !p.isOffense && (p.role === 'CB' || p.role === 'S' || p.role === 'LB'));
+
+      for (const rec of offensiveReceivers) {
+          if (rec.isTackled) continue;
+
+          let tightestCoverageDist = 9999;
+          let primaryDefender: any = null;
+
+          // Measure defensive coverage matrices to check step separation thresholds
+          for (const def of defensiveSecondary) {
+              if (def.isTackled) continue;
+              const rdx = def.x - rec.x;
+              const rdy = def.y - rec.y;
+              const dist = Math.sqrt(rdx * rdx + rdy * rdy);
+              if (dist < tightestCoverageDist) {
+                  tightestCoverageDist = dist;
+                  primaryDefender = def;
+              }
+          }
+
+          // Football IQ Interaction Rules: Elite defenders cut inside route splits when passes drop short
+          if (primaryDefender && tightestCoverageDist < 45) {
+              const defAwr = primaryDefender.ratings?.awr || 70;
+              const isBallTargetedNearRec = Math.sqrt(Math.pow(simulatedTargetX - rec.x, 2) + Math.pow(simulatedTargetY - rec.y, 2)) < 60;
+
+            if (isBallTargetedNearRec && Math.random() < (defAwr * 0.0006) * pocketPressureIntensity) {
+              // Defender breaks early from standard mirroring paths to intercept throwing lanes
+              primaryDefender.vx += (rec.x - primaryDefender.x) * 0.05;
+              primaryDefender.vy += (rec.y - primaryDefender.y) * 0.05;
+              (rec as any).wrState = 'contested';
+            }
+          }
+      }
+
+      // 9. SIMULATION REFRESH ENGINE SUBSYSTEMS
+      this.doPhysics(dt);
+      this.doAI(dt, false);
+      this.doBlockers(dt);
+      this.resolveCollisions(); 
+      this.doRoutes(dt);
+      this.doAnimations(dt);
+
+      // Keep ball pinned inside player hands while holding active throwing angles
+      this.ball.x = QB.x;
+      this.ball.y = QB.y;
+
+      // 10. SACK EVALUATION PIPELINE
+      this.checkTackle();
     if (QB.isTackled) {
       this.passTarget = null;
-      AudioManager.play("sack_crowd_roar");
-      AudioManager.play("hit_thud_heavy");
-      this.showCommentary(getCommentary("sack"), "sack");
-      this._crowdExcitement = Math.max(this._crowdExcitement, 0.75); // sack hypes crowd
-    }
-    // ── QB PAST LOS: auto-exit pass mode → QB becomes a scrambler ──────────────
-    // A forward pass thrown from beyond the line of scrimmage is illegal in real
-    // football. If the QB scrambles more than 10px past the LOS while in pass_mode,
-    // we drop back to the live phase so the QB is now a ball-carrier, not a passer.
-    if (!QB.isTackled && QB.x > s.lineOfScrimmage + 10) {
-      s.phase = "live";
-      s.catchWindowText = "🏃 QB SCRAMBLES — CAN'T THROW!";
-      s.catchWindowTimer = 1.2;
-      return;
+      (this as any).trajectoryPoints = []; // // Evaporate visual guide trails immediately on hit points
+          if (typeof AudioManager !== 'undefined') {
+              AudioManager.play("sack_crowd_roar");
+              AudioManager.play("hit_thud_heavy");
+          }
+          if (typeof this.showCommentary === 'function') {
+              const commentaryStr = typeof getCommentary === 'function' ? getCommentary("sack") : "Sacked!";
+              this.showCommentary(commentaryStr, "sack");
+          }
+        this._crowdExcitement = Math.max(this._crowdExcitement || 0, 0.75);}
+    // 11. SCRAMBLE EXIT OVERRIDE BREAKPOINTS
+    if (!QB.isTackled && QB.x > s.lineOfScrimmage + 10) {s.phase = "live";(this as any).trajectoryPoints = [];
+    s.catchWindowText = "🏃 QB SCRAMBLES — CAN'T THROW!";
+    s.catchWindowTimer = 1.2;
+    return;
     }
     this.camera.targetZoom = 1.0;
   }
 
   private throwBall() {
-    const QB = this.players.find((p) => p.role === "QB" && p.isCarrier);
-    if (!QB || QB.isTackled) return;
-    const s = this.state;
-    const userOnOffense = s.possession === s.controlledTeam;
-    // ── SAFETY GATE: block throws from past the LOS (e.g. touchscreen race-condition) ──
-    if (QB.x > s.lineOfScrimmage + 8) {
-      s.phase = "live";
-      s.catchWindowText = "⚠️ PAST THE LINE — CAN'T THROW!";
-      s.catchWindowTimer = 1.2;
-      return;
-    }
-    const rawTarget = this.passTarget ?? this.s2w(this.mouse.x, this.mouse.y);
-    // ── SMART RECEIVER TARGETING ───────────────────────────────────────
-    // The user aims with the mouse, but raw pixel-perfect aim feels broken
-    // because receivers are MOVING — by the time the ball arrives they're
-    // already past the click point. Snap to the nearest receiver within a
-    // forgiveness radius and LEAD them with their velocity over flight time
-    // (lead factor scales with QB AWR — high IQ QBs lead more accurately).
-    // Falls back to raw cursor when no receiver is close (allows throwaways).
-    const awr = rate(QB, "awr", 70);
-    const tha = rate(QB, "tha", 70);
-    // SNAP_RADIUS tightened from 90→56 (May 2026): users complained that
-    // throws "go above the cursor" — a too-generous snap was yanking the
-    // throw onto a receiver above the reticle even when the player was
-    // aiming at empty space. 56px keeps assist for near-cursor receivers
-    // (sprite is ~24px wide so this is ~one body-width radius) while
-    // honoring true off-receiver aim like throwaways and back-shoulders.
-    const SNAP_RADIUS = 76;
-    const eligibleReceivers = this.players.filter(
-      p => p.isOffense && !p.isTackled && !p.isCarrier &&
-           (p.role === 'WR' || p.role === 'TE' || p.role === 'RB')
-    );
-    const snapTo = eligibleReceivers
-      // d2() returns Euclidean distance directly — no sqrt needed.
-      .map(r => ({ r, d: d2(r.x, r.y, rawTarget.x, rawTarget.y) }))
-      .filter(o => o.d < SNAP_RADIUS)
-      .sort((a, b) => a.d - b.d)[0]?.r;
-    let target = rawTarget;
-    if (snapTo) {
-      // Estimate flight time at base pass speed, then lead receiver just enough
-      // to account for their movement. Lead factor is intentionally kept LOW
-      // (0.18 – 0.38) so the ball goes close to where the user aimed (the red
-      // circle). Previously 0.40–1.00 caused the ball to visibly fly past the
-      // reticle. Users who want to throw deeper leads should aim ahead manually.
-      const dRaw = d2(QB.x, QB.y, snapTo.x, snapTo.y) || 1;
-      const baseSpd0 = PASS_SPD * (0.85 + (rate(QB, "thp", 70) - 70) / 180);
-      const tFlight = dRaw / baseSpd0;
-      const leadFactor = clamp(0.22 + (awr - 60) / 140, 0.18, 0.60);
-      target = {
-        x: snapTo.x + snapTo.vx * tFlight * leadFactor,
-        y: snapTo.y + snapTo.vy * tFlight * leadFactor,
-      };
-    }
-    // ── Update the visible reticle to show ACTUAL ball destination ────────────
-    // After computing the led target, move passTarget to the real landing zone
-    // so the red circle tracks where the ball will arrive, not just the cursor.
-    // This ensures "ball goes to red circle" is literally true.
-    if (this.passTarget && snapTo) {
-      this.passTarget = { x: target.x, y: target.y };
-    }
-    const dx = target.x - QB.x,
-      dy = target.y - QB.y,
-      dist_ = Math.sqrt(dx * dx + dy * dy) || 1;
-    // ── THROW TYPE modifiers ──
-    // Bullet: flat arc, 28% faster — best for quick slants and post routes.
-    // Lob:    high arc, 32% slower — creates jump-ball opportunities vs zone.
-    // Touch:  balanced default.
-    const arcMult = s.throwType === 'bullet' ? 0.44 : s.throwType === 'lob' ? 2.3 : 1.0;
-    const spdMult = s.throwType === 'bullet' ? 1.28 : s.throwType === 'lob' ? 0.68 : 1.0;
-    // User throw: thp scales speed; Cannon Arm style stacks on top
-    const thp = rate(QB, "thp", 70);
-    const cannon = QB.style === "Cannon Arm" ? 0.10 : 0;
-    const baseSpd = PASS_SPD * (0.85 + (thp - 70) / 180 + cannon) * spdMult;
-    // ── RELEASE TIMING QUALITY ──
-    // Perfect window: 0.35–1.5s of aiming → tightest cone.
-    // Quick release (<0.35s): faster but wilder.
-    // Holding too long (>2.5s): ball wobbles from pressure buildup.
-    const aimTime = s.passAimTimer;
-    let timingAccMult = 1.0;
-    let releaseLabel = '';
-    // Timing window — LATE THROW label removed so normal throws feel responsive.
-    // Only "PRESSURE!" fires at 3.5+ seconds (sack-level hold time).
-    if      (aimTime < 0.22) { timingAccMult = 1.20; releaseLabel = 'QUICK RELEASE'; }
-    else if (aimTime < 0.45) { timingAccMult = 0.80; releaseLabel = 'PERFECT RELEASE!'; }
-    else if (aimTime < 3.5)  { timingAccMult = 1.0; }
-    else                     { timingAccMult = 1.35; releaseLabel = 'PRESSURE!'; }
-    if (releaseLabel) { s.catchWindowText = releaseLabel; s.catchWindowTimer = 1.5; }
-    s.passAimTimer = 0;
-    // ── §3B Accuracy Jitter — Continuous Pressure + Composure Formula ──────────────
-    // Targeting bonus: snapping to a receiver tightens the cone vs raw-cursor aim.
-    const targetingBonus = snapTo ? 0.85 : 1.0;
-    // §3B: Nearest defender drives a continuous pressure penalty (0 = clear, 1 = right on QB).
-    const _nearestDefToQB = this.players
-      .filter(p => !p.isOffense && !p.isTackled)
-      .reduce((min, p) => Math.min(min, d2(p.x, p.y, QB.x, QB.y)), 999);
-    const _pressurePenalty = clamp((60 - _nearestDefToQB) / 60, 0, 1);
-    // ComposureFactor: throwUnderPressure rating (0-100) → how well QB handles pressure.
-    // Elite composure QBs (95+) barely notice; skittish QBs (55-) fall apart completely.
-    const _composure = rate(QB, 'throwUnderPressure', 70) / 100;
-    // Pressure multiplier: up to 2.8× inaccuracy at full pressure + zero composure.
-    const _pressureMult = 1 + _pressurePenalty * (1 - _composure) * 2.8;
-    // §3B: throwOnRun — reduces jitter penalty when QB scrambles outside the pocket.
-    // Detected via QB lateral speed. High throwOnRun (90+) barely loses accuracy;
-    // pocket-only QBs (55-) spray badly when forced to throw on the move.
-    const _qbSpeed = Math.sqrt(QB.vx * QB.vx + QB.vy * QB.vy);
-    const _isScrambling = _qbSpeed > 55;
-    const _throwOnRun = rate(QB, 'throwOnRun', 65) / 100;
-    // On-run jitter: 2.4× for immobile QBs scrambling, 1.0× for elite mobile QBs.
-    const _onRunMult = _isScrambling ? lerp(2.4, 1.0, _throwOnRun) : 1.0;
-    // Clean pocket bonus: no pressure AND not scrambling → tight spiral (0.25× jitter).
-    const _cleanBonus = (!_isScrambling && _nearestDefToQB > 55) ? 0.25 : 1.0;
-    // §3B: Clutch Time accuracy boost — user QB only, late-game situations.
-    const _clutchAccMult = (this._clutchTime && userOnOffense) ? 0.78 : 1.0;
-    // Final accuracy formula (§3B spec):
-    //   Accuracy_final = BaseError × (1 + PressurePenalty × (1 − ComposureFactor) × scale)
-    //                  × throwOnRunMult × cleanPocketBonus × timingMult × clutchMult
-    // §26 Gunslinger trait: elite QB arm makes throws ~12% tighter (reduced jitter)
-    const _qbRatings = lookupRatings(s.possession === 'home' ? s.homeTeam.abbr : s.awayTeam.abbr, 'QB', this.players.find(p => p.role === 'QB')?.number ?? 1) ?? null;
-    const _gunslingerMult = this._computePlayerTrait(_qbRatings, 'QB') === 'gunslinger' ? 0.88 : 1.0;
-    const baseJitter = (100 - tha) * 0.07 * timingAccMult * targetingBonus * _cleanBonus * _pressureMult * _onRunMult * _clutchAccMult * _gunslingerMult;
-    void awr;
-    const jx = rnd(-baseJitter, baseJitter);
-    const jy = rnd(-baseJitter, baseJitter);
-    QB.isCarrier = false;
-    this.ball.carrier = null;
-    this.ball.inFlight = true;
-    // Start ball from QB's throwing arm, slightly ahead and up from center
-    const armOffX = QB.facingRight ? 10 : -10;
-    this.ball.x = QB.x + armOffX;
-    this.ball.y = QB.y - 4;
-    this.ball.z = 8; // release from shoulder height
-    this.ballTrail = []; // clear trail so old positions don't bleed
-    // Spawn a brief release flash
-    this.spawnParts(this.ball.x, this.ball.y, 5, "#f0c060", "star");
-    const t = dist_ / baseSpd;
-    this.ball.vx = (dx + jx) / t;
-    this.ball.vy = (dy + jy) / t;
-    // ── THROW HEIGHT modifier (E key) ──
-    const heightMult = s.throwHeight === 'high' ? 1.40 : s.throwHeight === 'low' ? 0.60 : 1.0;
-    // vz set so ball lands at z=0 after exactly t seconds: vz = GRAVITY*t/2.
-    // arcMult and heightMult shape the arc without changing land distance.
-    // Distance-proportional arc: short throws stay flat; deep balls arc higher.
-    // Bullet/lob arcMult already bends the base shape — we scale on top of that
-    // so a bullet to 300px still rises higher than a bullet to 50px.
-    // distArcScale: deep balls get extra height; standard throws keep minimum arc.
-    // NOTE: never go below 1.0 — values below 1.0 cause the ball to hit z=0
-    // (field level) before reaching the receiver, producing the "hits the ground
-    // then magically caught" visual glitch on short throws.
-    const distArcScale = dist_ > 260
-      ? Math.min(1.50, 1.0 + (dist_ - 260) / 560)
-      : 1.0;
-    this.ball.vz = (GRAVITY * t) / 2 * arcMult * heightMult * distArcScale;
-    this.ball.spin = s.throwType === 'bullet' ? 22 : s.throwType === 'lob' ? 10 : 18;
-    this.ball.spinDir = dx > 0 ? 1 : -1;
-    // ── BACK-SHOULDER detection ──
-    // When the user deliberately aims behind the receiver (target.x < receiver.x for a route running right)
-    // the throw becomes a back-shoulder fade — label it for the catch window overlay.
-    const primaryTarget = this.passTarget; // capture before null
-    const nearReceiver = primaryTarget
-      ? this.players
+      const QB = this.players.find((p) => p.role === "QB" && p.isCarrier);
+      if (!QB || QB.isTackled) return;
+
+      const s = this.state;
+      const userOnOffense = s.possession === s.controlledTeam;
+
+      // ── SAFETY GATE: block throws from past the LOS (e.g. touchscreen race-condition) ──
+      if (QB.x > s.lineOfScrimmage + 8) {
+          s.phase = "live";
+          s.catchWindowText = "⚠️ PAST THE LINE — CAN'T THROW!";
+          s.catchWindowTimer = 1.2;
+          return;
+      }
+
+      const rawTarget = this.passTarget ?? this.s2w(this.mouse.x, this.mouse.y);
+
+      // ── SMART RECEIVER TARGETING ───────────────────────────────────────
+      const awr = rate(QB, "awr", 70);
+      const tha = rate(QB, "tha", 70);
+      const SNAP_RADIUS = 76;
+
+      const eligibleReceivers = this.players.filter(
+          p => p.isOffense && !p.isTackled && !p.isCarrier && 
+          (p.role === 'WR' || p.role === 'TE' || p.role === 'RB')
+      );
+
+      const snapTo = eligibleReceivers
+          .map(r => ({ r, d: d2(r.x, r.y, rawTarget.x, rawTarget.y) }))
+          .filter(o => o.d < SNAP_RADIUS)
+          .sort((a, b) => a.d - b.d)[0]?.r;
+
+      let target = rawTarget;
+
+      if (snapTo) {
+          const dRaw = d2(QB.x, QB.y, snapTo.x, snapTo.y) || 1;
+          const baseSpd0 = PASS_SPD * (0.85 + (rate(QB, "thp", 70) - 70) / 180);
+          const tFlight = dRaw / baseSpd0;
+          const leadFactor = clamp(0.22 + (awr - 60) / 140, 0.18, 0.60);
+          target = {
+              x: snapTo.x + snapTo.vx * tFlight * leadFactor,
+              y: snapTo.y + snapTo.vy * tFlight * leadFactor,
+          };
+      }
+
+      if (this.passTarget && snapTo) {
+          this.passTarget = { x: target.x, y: target.y };
+      }
+
+      const dx = target.x - QB.x;
+      const dy = target.y - QB.y;
+      const dist_ = Math.sqrt(dx * dx + dy * dy) || 1;
+
+      // ── THROW TYPE modifiers ──
+      const arcMult = s.throwType === 'bullet' ? 0.44 : s.throwType === 'lob' ? 2.3 : 1.0;
+      const spdMult = s.throwType === 'bullet' ? 1.28 : s.throwType === 'lob' ? 0.68 : 1.0;
+
+      const thp = rate(QB, "thp", 70);
+      const cannon = QB.style === "Cannon Arm" ? 0.10 : 0;
+      const baseSpd = PASS_SPD * (0.85 + (thp - 70) / 180 + cannon) * spdMult;
+
+      // ── RELEASE TIMING QUALITY ──
+      const aimTime = s.passAimTimer;
+      let timingAccMult = 1.0;
+      let releaseLabel = '';
+
+      if (aimTime < 0.22) {
+          timingAccMult = 1.20;
+          releaseLabel = 'QUICK RELEASE';
+      } else if (aimTime < 0.45) {
+          timingAccMult = 0.80;
+          releaseLabel = 'PERFECT RELEASE!';
+      } else if (aimTime < 3.5) {
+          timingAccMult = 1.0;
+      } else {
+          timingAccMult = 1.35;
+          releaseLabel = 'PRESSURE!';
+      }
+
+      if (releaseLabel) {
+          s.catchWindowText = releaseLabel;
+          s.catchWindowTimer = 1.5;
+      }
+      s.passAimTimer = 0;
+
+      // ── Accuracy Jitter — Continuous Pressure + Composure Formula ──────────────
+      const targetingBonus = snapTo ? 0.85 : 1.0;
+
+      const _nearestDefToQB = this.players
+          .filter(p => !p.isOffense && !p.isTackled)
+          .reduce((min, p) => Math.min(min, d2(p.x, p.y, QB.x, QB.y)), 999);
+
+      const _pressurePenalty = clamp((60 - _nearestDefToQB) / 60, 0, 1);
+      const _composure = rate(QB, 'throwUnderPressure', 70) / 100;
+      const _pressureMult = 1 + _pressurePenalty * (1 - _composure) * 2.8;
+
+      const _qbSpeed = Math.sqrt(QB.vx * QB.vx + QB.vy * QB.vy);
+      const _isScrambling = _qbSpeed > 55;
+      const _throwOnRun = rate(QB, 'throwOnRun', 65) / 100;
+      const _onRunMult = _isScrambling ? lerp(2.4, 1.0, _throwOnRun) : 1.0;
+
+      const _cleanBonus = (!_isScrambling && _nearestDefToQB > 55) ? 0.25 : 1.0;
+      const _clutchAccMult = (this._clutchTime && userOnOffense) ? 0.78 : 1.0;
+
+      const _qbRatings = lookupRatings(s.possession === 'home' ? s.homeTeam.abbr : s.awayTeam.abbr, 'QB', QB.number ?? 1) ?? null;
+      const _gunslingerMult = this._computePlayerTrait(_qbRatings, 'QB') === 'gunslinger' ? 0.88 : 1.0;
+
+      const baseJitter = (100 - tha) * 0.07 * timingAccMult * targetingBonus * _cleanBonus * _pressureMult * _onRunMult * _clutchAccMult * _gunslingerMult;
+      void awr;
+      const jx = rnd(-baseJitter, baseJitter);
+      const jy = rnd(-baseJitter, baseJitter);
+
+      QB.isCarrier = false;
+      this.ball.carrier = null;
+      this.ball.inFlight = true;
+
+      const armOffX = QB.facingRight ? 10 : -10;
+      this.ball.x = QB.x + armOffX;
+      this.ball.y = QB.y - 4;
+      this.ball.z = 8; 
+      this.ballTrail = []; 
+
+      this.spawnParts(this.ball.x, this.ball.y, 5, "#f0c060", "star");
+
+      const t = dist_ / baseSpd;
+      this.ball.vx = (dx + jx) / t;
+      this.ball.vy = (dy + jy) / t;
+
+      // ── THROW HEIGHT modifier (E key) ──
+      const heightMult = s.throwHeight === 'high' ? 1.40 : s.throwHeight === 'low' ? 0.60 : 1.0;
+      const distArcScale = dist_ > 260 ? Math.min(1.50, 1.0 + (dist_ - 260) / 560) : 1.0;
+      this.ball.vz = (GRAVITY * t) / 2 * arcMult * heightMult * distArcScale;
+      this.ball.spin = s.throwType === 'bullet' ? 22 : s.throwType === 'lob' ? 10 : 18;
+      this.ball.spinDir = dx > 0 ? 1 : -1;
+
+      // ── BACK-SHOULDER detection ──
+      const primaryTarget = this.passTarget; 
+      const nearReceiver = primaryTarget ? this.players
           .filter(p => p.isOffense && !p.isTackled && (p.role === 'WR' || p.role === 'TE'))
-          .sort((a, b) => d2(a.x, a.y, primaryTarget.x, primaryTarget.y)
-                        - d2(b.x, b.y, primaryTarget.x, primaryTarget.y))[0]
-      : null;
-    if (nearReceiver && primaryTarget && primaryTarget.x < nearReceiver.x - 20 && nearReceiver.vx > 15) {
-      s.catchWindowText = 'BACK SHOULDER!';
-      s.catchWindowTimer = 1.8;
-    }
-    // ── SMFE Phase B — lock pass envelope at fire time (user QB) ──
-    s.activePassState = {
-      intendedReceiverId: nearReceiver?.id ?? null,
-      qbId: QB.id,
-      targetX: target.x,
-      targetY: target.y,
-      releaseTime: s.phaseTimer,
-      cause: 'pending',
-    };
-    this.passTarget = null;
-    s.phase = "ball_in_air";
-    s.phaseTimer = 0;
-    // §3D Mode B (Timed Catch): start timing ring over intended receiver.
-    // Window = ball flight time (t) + 0.4s grace period.
-    s.timedCatchActive = false;
-    s.timedCatchTimer = 0;
-    s.timedCatchQuality = null;
-    if (s.sliders.passModeB && nearReceiver) {
-      s.timedCatchActive = true;
-      s.timedCatchTimer = t + 0.4;
-      // Reset the buffer tracker so doBallInAir can start fresh tracking
-      this._modeBLastSpace = -99;
-    }
-    // Zone-break reaction timers: each non-blitzing zone defender gets a personal
-    // delay before they can break on the ball, scaled by their awr and difficulty.
-    this._initZoneBreakTimers();
-    if (dist_ > 280) {
-      this.camera.targetZoom = 0.8;
-      this.showCommentary(getCommentary("big_pass"));
-    }
+          .sort((a, b) => d2(a.x, a.y, primaryTarget.x, primaryTarget.y) - d2(b.x, b.y, primaryTarget.x, primaryTarget.y))[0] : null;
+
+      if (nearReceiver && primaryTarget && primaryTarget.x < nearReceiver.x - 20 && nearReceiver.vx > 15) {
+          s.catchWindowText = 'BACK SHOULDER!';
+          s.catchWindowTimer = 1.8;
+      }
+
+      // ── SMFE Phase B — lock pass envelope at fire time (user QB) ──
+      s.activePassState = {
+          intendedReceiverId: nearReceiver?.id ?? null,
+          qbId: QB.id,
+          targetX: target.x,
+          targetY: target.y,
+          releaseTime: s.phaseTimer,
+          cause: 'pending',
+      };
+
+      if (nearReceiver) {
+          // FIXED: Explicit type assertion resolves string assignment to type 'WrState'
+          nearReceiver.wrState = 'contested' as any;
+      }
+
+      this.passTarget = null;
+      s.phase = "ball_in_air";
+      s.phaseTimer = 0;
+      s.timedCatchActive = false;
+      s.timedCatchTimer = 0;
+      s.timedCatchQuality = null;
+
+      if (s.sliders.passModeB && nearReceiver) {
+          s.timedCatchActive = true;
+          s.timedCatchTimer = t + 0.4; 
+          this._modeBLastSpace = -99;
+      }
+
+      this._initZoneBreakTimers();
+
+      if (dist_ > 280) {
+          this.camera.targetZoom = 0.8;
+          this.showCommentary(getCommentary("big_pass"));
+      }
   }
 
   // ─── BALL IN AIR ─────────────────────────────────────
@@ -8405,8 +9169,9 @@ private snapBall() {
    *  │  consistent across all code paths.                                   │
    *  └──────────────────────────────────────────────────────────────────────┘
    */
-  private _resolveIncompletePass(resultText = "Incomplete Pass", cause?: PassCause) {
+  private _resolveIncompletePass(resultText = "Incomplete Pass", cause?: PassCause): void {
     const s = this.state;
+    if (!s) return;
 
     // 1. Determine exact cause and mirror it to the active pass state record
     const eff: PassCause = cause ?? s.activePassState?.cause ?? 'incomplete';
@@ -8414,38 +9179,38 @@ private snapBall() {
       s.activePassState.cause = eff;
     }
 
-    // Track recTgt for the intended receiver on incomplete passes
+    // Track target attempt cleanly
     if (s.activePassState?.intendedReceiverId != null && s.activePassState.intendedReceiverId !== -1) {
       const tgt = this.players.find(p => p.id === s.activePassState?.intendedReceiverId);
       if (tgt) this.addStat(tgt, "recTgt" as any, 1);
     }
 
     // 2. Clear state variables for the current play tracking
-    this.state.clockRunning = false;
+    s.clockRunning = false;
 
     // 3. Play contextual audio layers matching player impacts
-    if (eff === 'broken_up') {
-      AudioManager.play("pass_deflected_thud");
-    } else if (eff === 'batted') {
-      AudioManager.play("pass_batted_down");
-    } else {
-      AudioManager.play("incomplete_whistle");
+    if (typeof AudioManager !== 'undefined') {
+      if (eff === 'broken_up') {
+        AudioManager.play("pass_deflected_thud");
+      } else if (eff === 'batted') {
+        AudioManager.play("pass_batted_down");
+      } else {
+        AudioManager.play("incomplete_whistle");
+      }
     }
 
     // 4. Spawn physicalized particle effects if ball was tipped/batted
-    if (eff === 'broken_up') {
-      // Broad canvas swat explosion
-      this.spawnParts(this.ball.x, this.ball.y, 16, '#4fc3f7', 'hit');
-      this.spawnParts(this.ball.x, this.ball.y, 8, '#ffffff', 'star');
-    } else if (eff === 'batted') {
-      // Direct down-batted sparks
-      this.spawnParts(this.ball.x, this.ball.y, 12, '#ffaa33', 'hit');
-      this.spawnParts(this.ball.x, this.ball.y, 6, '#ffffff', 'star');
+    if (this.ball) {
+      if (eff === 'broken_up') {
+        this.spawnParts(this.ball.x, this.ball.y, 16, '#4fc3f7', 'hit');
+        this.spawnParts(this.ball.x, this.ball.y, 8, '#ffffff', 'star');
+      } else if (eff === 'batted') {
+        this.spawnParts(this.ball.x, this.ball.y, 12, '#ffaa33', 'hit');
+        this.spawnParts(this.ball.x, this.ball.y, 6, '#ffffff', 'star');
 
-      // Physical ball deflection: push the ball flat into the ground
-      if (this.ball) {
-        this.ball.vy = Math.abs(this.ball.vy) * 0.4 + 2.5; // Ensure downward trajectory with bounce momentum
-        this.ball.vx = this.ball.vx * -0.3 + (Math.random() - 0.5) * 2.0; // Realistic ricochet angle
+        // Physical ball deflection: push the ball flat into the ground with 2D ricochet momentum
+        this.ball.vy = Math.abs(this.ball.vy) * 0.4 + 2.5;
+        this.ball.vx = this.ball.vx * -0.3 + (Math.random() - 0.5) * 2.0;
       }
     }
 
@@ -8455,87 +9220,130 @@ private snapBall() {
                                eff === 'broken_up' ? 'broken_up' : 
                                eff === 'batted' ? 'batted' : 'incomplete';
 
-    this.showCommentary(getCommentary(key), 'incomplete');
+    if (typeof getCommentary === 'function') {
+      this.showCommentary(getCommentary(key), 'incomplete');
+    }
 
-    // 6. Signal the referees and terminate the play normally (no yardage gain)
-    this._signalRefs('incomplete', 1.5, this.ball.x, this.ball.y);
+    // 6. Signal referees and safely terminate the down tracking mechanics
+    if (this.ball) {
+      this._signalRefs('incomplete', 1.5, this.ball.x, this.ball.y);
+    }
     this.endPlay(0, resultText);
   }
 
-private _resolveInterception(opts: { defender: Player; location: { x: number; y: number }; userOnOffense: boolean; liveReturn: boolean; particles?: { count: number; color: string }; }) {
-  const { defender, location, userOnOffense, liveReturn } = opts;
-  const s = this.state;
-  
-  AudioManager.play("interception_crowd_gasp");
-  AudioManager.play("interception_sting");
-  this._crowdExcitement = Math.max(this._crowdExcitement, 0.85); // INT = big play
-  this.addStat(defender, "ints", 1);
+  private _resolveInterception(opts: { 
+    defender: any; 
+    location: { x: number; y: number }; 
+    userOnOffense: boolean; 
+    liveReturn: boolean; 
+    particles?: { count: number; color: string }; 
+  }): void {
+    const { defender, location, userOnOffense, liveReturn } = opts;
+    const s = this.state;
+    if (!s || !defender) return;
 
-  if (s.possession === 'home') s.homeTurnovers++;
-  else s.awayTurnovers++;
+    // 1. Play audio triggers and increment basic game metrics
+    if (typeof AudioManager !== 'undefined') {
+      AudioManager.play("interception_crowd_gasp");
+      AudioManager.play("interception_sting");
+    }
+    this._crowdExcitement = Math.max(this._crowdExcitement ?? 0, 0.85);
+    this.addStat(defender, "ints", 1);
 
-  const qb = this.players.find((p) => p.role === "QB" && p.isOffense);
-  if (qb) {
-    this.addStat(qb, "passAtt", 1);
-    this.addStat(qb, "passInt", 1);
-  }
+    if (s.possession === 'home') s.homeTurnovers = (s.homeTurnovers ?? 0) + 1;
+    else s.awayTurnovers = (s.awayTurnovers ?? 0) + 1;
 
-  // ── APF 2K8 MOMENTUM RETURN VECTORS ──
-  // Defenders preserve their closing speed upon catching the pick, rather than stopping instantly
-  defender.isCarrier = true;
-  defender.isOffense = true;
-  
-  // Pivot running direction cleanly based on the intercepting team orientation
-  defender.facingRight = (s.controlledTeam === s.possession) ? false : true;
-  
-  const defAgi = defender.ratings?.agi || 70;
-  const defSpd = defender.ratings?.spd || 70;
-  
-  // Calculate explosive momentum surge vector based on high player attributes
-  const returnBurst = 1.5 + (defAgi - 70) * 0.02;
-  (defender as any).vx = defender.facingRight ? returnBurst : -returnBurst;
-  (defender as any).vy *= 0.4; // Damp lateral sway for a clean vertical upfield cut lane
+    // FIXED: Removed duplicate passing attempt tracking (Only incrementing interception records)
+    const qb = this.players.find((p) => p.role === "QB" && p.isOffense);
+    if (qb) {
+      this.addStat(qb, "passInt", 1);
+    }
 
-  // ── USER CONTROL ASSIGNMENT ──
-  {
-    const _defRoles = ['DL','DE','LB','CB','S'];
-    const _carPos = s.careerGameActive ? (s.activeCareer?.position ?? '') : '';
-    const _giveDef = !userOnOffense && (!s.careerGameActive || _defRoles.includes(_carPos) || s.careerSimulating);
-    defender.isUserControlled = _giveDef;
+    // 2. Synchronize possession tracking flags instantly
+    s.possession = s.possession === 'home' ? 'away' : 'home';
 
-    if (s.careerGameActive && _defRoles.includes(_carPos) && !s.careerSimulating) {
-      this.players.forEach(p => { p.isUserControlled = false; });
-      const _carPlayer = this.players.find(p => p.id === s.careerLockedPlayerId);
-      if (_carPlayer) {
-        _carPlayer.isUserControlled = true;
-        defender.isUserControlled = false;
+    // 3. Swap team offensive orientations across active field arrays
+    const totalPlayers = this.players.length;
+    for (let i = 0; i < totalPlayers; i++) {
+      const p = this.players[i]!;
+      // Former defenders act as offensive blockers, former attackers now chase down carrier
+      p.isOffense = !p.isOffense;
+    }
+
+    // 4. Update core physics properties inside your Ball component class
+    if (this.ball) {
+      this.ball.inFlight = false;
+      this.ball.landed = false;
+      this.ball.carrier = defender;
+      this.ball.tipped = false; // Reset temporary structural deflection logic flags
+    }
+
+    // 5. Handle user control mapping assignment configurations safely
+    let targetUserControlledFlag = false;
+    const defRoles = ['DL', 'DE', 'LB', 'CB', 'S'];
+    const carPos = s.careerGameActive ? (s.activeCareer?.position ?? '') : '';
+
+    // Base structural assignment validation rules
+    const baseGiveControl = !userOnOffense && (!s.careerGameActive || defRoles.includes(carPos) || s.careerSimulating);
+
+    // Clear tracking references down across players array without stomping on the new target
+    for (let i = 0; i < totalPlayers; i++) {
+      this.players[i]!.isUserControlled = false;
+    }
+
+    if (s.careerGameActive && defRoles.includes(carPos) && !s.careerSimulating) {
+      const carPlayer = this.players.find(p => p.id === s.careerLockedPlayerId);
+      if (carPlayer) {
+        carPlayer.isUserControlled = true;
+        targetUserControlledFlag = false;
       } else {
-        defender.isUserControlled = _giveDef;
+        targetUserControlledFlag = baseGiveControl;
       }
+    } else {
+      targetUserControlledFlag = baseGiveControl;
+    }
+    defender.isUserControlled = targetUserControlledFlag;
+
+    // 6. Spawn visual effects layers and display banners
+    const pFx = opts.particles ?? { count: 18, color: "#ff3333" };
+    this.spawnParts(location.x, location.y, pFx.count, pFx.color, "hit");
+
+    if (typeof getCommentary === 'function') {
+      this.showCommentary(getCommentary("interception"));
+    }
+    if (typeof this._captureHighlight === 'function') {
+      this._captureHighlight('⚡ INTERCEPTION!', 60);
+    }
+
+    // 7. Route engine state machine parameters through live validation branches
+    if (liveReturn) {
+      s.phase = "live";
+
+      // Process physical direction flips and momentum transformations during live returns
+      defender.isCarrier = true;
+      defender.facingRight = (s.controlledTeam === s.possession);
+
+      const defAgi = safeRate(defender, "agi", 70);
+      const returnBurst = 1.5 + (defAgi - 70) * 0.02;
+
+      defender.vx = defender.facingRight ? returnBurst : -returnBurst;
+      defender.vy *= 0.4; // Stabilize vertical cuts by reducing residual horizontal drift velocities
+    } else {
+      s.turnoverText = "⚡ INTERCEPTION!";
+      s.resultText = "Intercepted!";
+      s.phase = "turnover";
+      s.phaseTimer = 0;
+
+      if (typeof this.switchPossession === 'function') {
+        this.switchPossession();
+      }
+
+      if (this.ball) {
+        this._signalRefs('turnover' as any, 1.5, this.ball.x, this.ball.y);
+      }
+      this.endPlay(0, "Intercepted!");
     }
   }
-
-  this.ball.inFlight = false;
-  this.ball.landed = false;
-  this.ball.carrier = defender;
-
-  // ── FX + VISUAL IMPACT CRADLE ──
-  const p = opts.particles ?? { count: 18, color: "#ff3333" }; // Heightened particle counts for intense visual turnovers
-  this.spawnParts(location.x, location.y, p.count, p.color, "hit");
-  this.showCommentary(getCommentary("interception"));
-  this._captureHighlight('⚡ INTERCEPTION!', 60);
-
-  // ── PHASE ROUTING ──
-  if (liveReturn) {
-    s.phase = "live";
-  } else {
-    s.turnoverText = "⚡ INTERCEPTION!";
-    this.switchPossession();
-    s.resultText = "Intercepted!";
-    s.phase = "turnover";
-    s.phaseTimer = 0;
-  }
-}
 
 
   /**
@@ -9519,36 +10327,88 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
   }
 
   private doBallPhysics(dt: number) {
+    // 1. Structural Flight Safeguard
     if (!this.ball.inFlight) {
-      if (this.ballTrail.length > 0) this.ballTrail = [];
+      if (this.ballTrail && this.ballTrail.length > 0) {
+        this.ballTrail = [];
+      }
       return;
     }
-    // Record trail point every ~3 frames (throttle via position delta)
-    const last = this.ballTrail[this.ballTrail.length - 1];
-    if (!last || Math.abs(this.ball.x - last.x) > 6 || Math.abs(this.ball.y - last.y) > 6) {
-      this.ballTrail.push({ x: this.ball.x, y: this.ball.y, z: this.ball.z });
-      if (this.ballTrail.length > 10) this.ballTrail.shift();
-    }
-    this.ball.x += this.ball.vx * dt;
-    // Wind drift — subtle lateral push on passes. Grows on long throws.
-    this.ball.vx += this.state.windX * 0.004 * dt;
-    this.ball.y += this.ball.vy * dt;
-    this.ball.vz -= GRAVITY * dt;
-    this.ball.z += this.ball.vz * dt;
-    this.ball.spin *= 0.975;
-    if (this.ball.z <= 0) {
-      this.ball.z = 0;
-      if (Math.abs(this.ball.vz) > 60) {
-        this.ball.vz *= -0.32;
-        this.ball.vx *= 0.65;
-        this.ball.vy *= 0.65;
-        this.spawnParts(this.ball.x, this.ball.y, 4, "#7ec850", "turf");
-      } else {
-        this.ball.vz = 0;
-        this.ball.inFlight = false;
-        this.ball.landed = true;
+
+    // 2. High-Performance Fluid Motion Trail Tracking
+    if (this.ballTrail) {
+      const last = this.ballTrail[this.ballTrail.length - 1];
+      if (!last || Math.abs(this.ball.x - last.x) > 4 || Math.abs(this.ball.y - last.y) > 4) {
+        this.ballTrail.push({ x: this.ball.x, y: this.ball.y, z: this.ball.z });
+        if (this.ballTrail.length > 10) {
+          this.ballTrail.shift();
+        }
       }
     }
+
+    // 3. Position Updates & Velocity Integration
+    this.ball.x += this.ball.vx * dt;
+    this.ball.y += this.ball.vy * dt;
+
+    // Atmospheric Drag Component (Frame-rate independent scaling)
+    const windResistance = Math.pow(0.992, dt * 60);
+    this.ball.vx *= windResistance;
+    this.ball.vy *= windResistance;
+
+    // Apply continuous lateral wind drift vector acceleration
+    if (this.state && typeof this.state.windX === 'number') {
+      this.ball.vx += this.state.windX * 0.004 * dt;
+    }
+
+    // Vertical Gravity Integration
+    this.ball.vz -= GRAVITY * dt;
+    this.ball.z += this.ball.vz * dt;
+
+    // Stable Ball Axial Spiral Drag Deceleration
+    this.ball.spin *= Math.pow(0.975, dt * 60);
+
+    // 4. Ultimate Ground Collision Matrix
+    if (this.ball.z <= 0) {
+      this.ball.z = 0;
+
+      const bounceVelocity = Math.abs(this.ball.vz);
+      const horizontalSpeed = Math.hypot(this.ball.vx, this.ball.vy);
+
+      if (bounceVelocity > 60) {
+        // High impact bounce: Absolute value inversion guarantees upward repulsion forces
+        this.ball.vz = bounceVelocity * 0.32;
+
+        // Oblong geometry fumble deflection calculus (NFL 2K inspired)
+        const spinImpact = (this.ball.spin || 0) * 0.12;
+        const randomDeflectionX = (Math.random() - 0.5) * spinImpact;
+        const randomDeflectionY = (Math.random() - 0.5) * spinImpact;
+
+        this.ball.vx = this.ball.vx * 0.65 + randomDeflectionX;
+        this.ball.vy = this.ball.vy * 0.65 + randomDeflectionY;
+
+        // Turf Particle Spark Emissions matching strike intensity
+        const particleCount = Math.min(8, Math.floor(bounceVelocity / 12));
+        this.spawnParts(this.ball.x, this.ball.y, particleCount, "#7ec850", "turf");
+      } 
+      else if (horizontalSpeed > 12) {
+        // Skim-roll phase: Suppress minor vertical jitters and initiate turf friction glide
+        this.ball.vz = 0;
+        const groundFriction = Math.pow(0.85, dt * 60);
+        this.ball.vx *= groundFriction;
+        this.ball.vy *= groundFriction;
+        this.ball.landed = true;
+        } 
+      else {
+          // Absolute kinetic resting point threshold
+          this.ball.vz = 0;
+          this.ball.vx = 0;
+          this.ball.vy = 0;
+          this.ball.inFlight = false;
+          this.ball.landed = true; 
+        }
+    }
+
+    // 5. Linear Shadow Map Depth Projection Mapping
     this.ball.shadow = this.ball.z;
   }
 
@@ -9562,29 +10422,65 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
       for (let j = i + 1; j < this.players.length; j++) {
         const a = this.players[i];
         const b = this.players[j];
+
+        // 1. Skip if both players are already down on the turf
         if (a.isTackled && b.isTackled) continue;
+
         const dx = b.x - a.x;
         const dy = b.y - a.y;
         const dist = Math.hypot(dx, dy);
+
+        // Safeguard against division by zero if stacked exactly
         if (dist < 0.1) continue;
 
-        // Soft body radius — WR ~175lb ≈ 13px, 350lb DT ≈ 19px
+        // 2. Dynamic soft-body radius mapping based on mass attributes
         const radA = clamp(10 + (a.weight ?? 220) / 30, 11, 19);
         const radB = clamp(10 + (b.weight ?? 220) / 30, 11, 19);
         const minDist = radA + radB;
 
+        // 3. Positional Overlap Resolution
         if (dist < minDist) {
           const overlap = (minDist - dist) / 2;
           const nx = dx / dist;
           const ny = dy / dist;
-          // Gentle positional nudge — 0.4× keeps players from overlapping
-          // without launching them (no velocity change here)
+
+          // Tackled players offer zero displacement resistance
           const pushA = a.isTackled ? 0 : 0.4;
           const pushB = b.isTackled ? 0 : 0.4;
+
+          // Apply displacement vectors
           a.x -= nx * overlap * pushA;
           a.y -= ny * overlap * pushA;
           b.x += nx * overlap * pushB;
           b.y += ny * overlap * pushB;
+
+          // 4. Momentum Transfer Matrix (All-Pro Football 2K8 Inspired Glide)
+          if (!a.isTackled && !b.isTackled) {
+            const rvx = b.vx - a.vx;
+            const rvy = b.vy - a.vy;
+            const velAlongNormal = rvx * nx + rvy * ny;
+
+            // Only apply impulse if entities are moving toward each other
+            if (velAlongNormal < 0) {
+              const restitution = 0.15; // Promotes smooth scraping over sticky clumping
+              const impulseScalar = -(1 + restitution) * velAlongNormal;
+
+              const impulseX = nx * impulseScalar * 0.5;
+              const impulseY = ny * impulseScalar * 0.5;
+
+              // Apply velocity modifications
+              a.vx -= impulseX;
+              a.vy -= impulseY;
+              b.vx += impulseX;
+              b.vy += impulseY;
+
+              // High pressure dampening to normalize extreme physics spikes
+              a.vx *= 0.95;
+              a.vy *= 0.95;
+              b.vx *= 0.95;
+              b.vy *= 0.95;
+            }
+          }
         }
       }
     }
@@ -15376,7 +16272,7 @@ private _resolveInterception(opts: { defender: Player; location: { x: number; y:
       const x0 = C_X + 8, w0 = C_W - 16;
       ctx.fillStyle = "rgba(255,255,255,0.40)"; ctx.font = 'bold 9px Arial'; ctx.textAlign = "left";
       ctx.fillText(label, x0, y0);
-      const bh = 26, bw = Math.floor((w0 - (opts.length - 1) * 4) / opts.length);
+      const bh = 36, bw = Math.floor((w0 - (opts.length - 1) * 4) / opts.length);
       opts.forEach((opt, i) => {
         const bx = x0 + i * (bw + 4), act = sel === opt;
         ctx.fillStyle = act ? "#FFE500" : "rgba(255,255,255,0.06)";
@@ -17994,188 +18890,144 @@ private _rollNewDrivePersonality() {
     this.endPlay(0, "⏱ CLOCK STOPPED");
   }
   
-  // ── CPU Play Selection — Chess-Style Adaptation ───────────────────────────
-  // The CPU coordinator adapts its scheme every possession like a real OC:
-  // • Down-and-distance: 3rd & long → always pass; goal-line & short → run
-  // • Game script: trailing big in 4Q → go deep; protecting lead → chew clock
-  // • Scheme balance: if user defense keeps stopping runs → switch to pass,
-  //   and vice-versa (_cpuSchemeBalance tracks recent failures −3 to +3)
-  // • Coaching style: Air Raid / Run Heavy / West Coast / etc. shapes base pool
-  // • _cpuRunFailStreak: 2+ failed runs in a row → forced pass counter-call
-  // • chooseUnique: never repeat the last 4 play IDs — kills play repetition
-  private selectCPUPlay(): (typeof PLAYS)[0] {
-    const s = this.state;
-    const behind = s.possession === "home" ? s.homeScore - s.awayScore : s.awayScore - s.homeScore;
-    const isLate = s.quarter >= 4 && s.timeRemaining < 240;
-    const desperate = behind <= -10 && isLate;
-    const protectingLead = behind >= 10 && isLate;
-    const twoMinuteDrill = isLate && behind < 0 && s.timeRemaining < 120;
-    const shortYardage = s.distance <= 3;
-    const goalLine = s.fieldPosition >= 85;
-    const midField  = s.fieldPosition >= 40 && s.fieldPosition < 85;
+private selectCPUPlay(): (typeof PLAYS)[0] {
+  const s = this.state as any;
 
-    const passes = PLAYS.filter(p => !p.isRun);
-    const runs   = PLAYS.filter(p => p.isRun);
+  // 1. SITUATIONAL GAME STATE VARIABLES
+  const behind = s.possession === "home" ? s.homeScore - s.awayScore : s.awayScore - s.homeScore;
+  const isLate = s.quarter >= 4 && s.timeRemaining < 240;
+  const desperate = behind <= -10 && isLate;
+  const protectingLead = behind >= 10 && isLate;
+  const twoMinuteDrill = isLate && behind < 0 && s.timeRemaining < 120;
+  const fourMinuteOffense = isLate && behind > 0 && behind <= 8 && s.timeRemaining < 240;
 
-    // chooseUnique: picks from pool, avoids the last 3 plays, shuffles for variety
-    const chooseUnique = (pool: typeof PLAYS) => {
-      let fresh = pool.filter(p => !this._cpuRecentPlays.includes(p.id));
-      if (fresh.length < 2) fresh = pool.filter(p => p.id !== this._cpuRecentPlays.at(-1));
-      if (fresh.length < 1) fresh = pool;
-      // Always shuffle — makes every situation feel different
-      fresh = fresh.slice().sort(() => Math.random() - 0.5);
-      const pick = fresh[0] ?? pool[0]!;
-      this._cpuRecentPlays.push(pick.id);
-      if (this._cpuRecentPlays.length > 4) this._cpuRecentPlays.shift();
-      return pick;
-    };
+  const shortYardage = s.distance <= 2;
+  const longYardage = s.distance >= 10;
+  const goalLine = s.fieldPosition >= 99; // 1 Yard Line tracking
+  const backedUp = s.fieldPosition <= 10;
+  const redZone = s.fieldPosition >= 80 && s.fieldPosition < 99;
 
-    // NEW: Drive Personality — roll a new identity if the counter expired ──────
-    // The personality biases run/pass weight independently of situational logic,
-    // so even on 1st & 10 the CPU's calling style changes from drive to drive.
-    if (this._cpuDrivePlaysLeft <= 0) this._rollNewDrivePersonality();
-    this._cpuDrivePlaysLeft = Math.max(0, this._cpuDrivePlaysLeft - 1);
+  // 2. DIFFICULTY MODEL SCALING DATA MATRIX
+  const difficulty = s.difficulty ?? "ALL-PRO";
+  const diffMatrix: Record<string, { iq: number, mistakeChance: number, variety: number }> = {
+    "ROOKIE":   { iq: 65, mistakeChance: 0.12, variety: 70 },
+    "PRO":      { iq: 80, mistakeChance: 0.05, variety: 85 },
+    "ALL-PRO":  { iq: 92, mistakeChance: 0.02, variety: 95 },
+    "LEGEND":   { iq: 99, mistakeChance: 0.005, variety: 100 }
+  };
+  const currentDiff = diffMatrix[difficulty] ?? diffMatrix["ALL-PRO"];
 
-    // Personality run-weight modifier: added to runWeight at the coach-scheme step.
-    // Positive = run-lean, negative = pass-lean (capped to stay reasonable).
-    const _persMod: Record<typeof this._cpuDrivePersonality, number> = {
-      shotgun_heavy:      -0.18,
-      power_run:           0.22,
-      play_action:         0.06, // slight run-lean; play-action needs run threat
-      no_huddle_tempo:     0.00, // balanced; variety is the point
-      conservative:        0.10, // grind; favour shorter plays
-      aggressive_red_zone:-0.08, // redzone pass shots
-    };
-    const _driveRunMod = _persMod[this._cpuDrivePersonality];
-
-    // ── WILDCARD: 18% of plays the CPU ignores all situational logic ─────────
-    // This is what makes good AI feel human — it doesn't always do the "right"
-    // thing. A run-heavy team will occasionally air it out on 1st & 10; a
-    // passing team will ground-and-pound when you least expect it.
-    if (Math.random() < 0.18) {
-      const offTeam2 = s.possession === "home" ? s.homeTeam : s.awayTeam;
-      const ocStyle2: import('./roster2026').OffensiveStyle =
-        ROSTER_DB_2026[offTeam2.abbr]?.coaching?.off ?? "Balanced";
-      // Wildcard still follows scheme bias so it feels intentional, not random noise
-      const wcPool = (ocStyle2 === "Run Heavy")
-        ? (Math.random() < 0.3 ? passes : runs)
-        : (ocStyle2 === "Air Raid" ? (Math.random() < 0.3 ? runs : passes) : (Math.random() < 0.5 ? runs : passes));
-      return chooseUnique(wcPool);
-    }
-
-    // ── HARD SITUATIONAL OVERRIDES (clock/score-driven — highest priority) ──
-    if (twoMinuteDrill) return chooseUnique(passes);
-    if (goalLine && shortYardage && s.down >= 3) return chooseUnique(runs);
-    if (desperate && s.down >= 3) return chooseUnique(passes);
-    // Protecting a lead: run to bleed clock, but not robotically — 20% chance to
-    // keep them honest with a play-action shot
-    if (protectingLead && s.down <= 2) {
-      return chooseUnique(Math.random() < 0.22 ? passes : runs);
-    }
-
-    // ── ANTI-RUN-SPAM: §9 hard pass floor ────────────────────────────────────
-    // Read scheme early (same logic as below) so the pass-floor check can use it.
-    const _earlyOffTeam = s.possession === "home" ? s.homeTeam : s.awayTeam;
-    const _earlyOcStyle: import('./roster2026').OffensiveStyle =
-      ROSTER_DB_2026[_earlyOffTeam.abbr]?.coaching?.off ?? "Balanced";
-    const isObviousPassingDown =
-      (s.down === 2 && s.distance >= 6) ||
-      (s.down === 3 && s.distance >= 6);
-    if (isObviousPassingDown) {
-      const passFloor = (desperate || _earlyOcStyle === "Air Raid") ? 0.82 : 0.65;
-      if (Math.random() < passFloor) return chooseUnique(passes);
-    }
-    // 3rd & very long (10+): almost always pass, even run-heavy teams
-    if (s.down === 3 && s.distance >= 10 && Math.random() < 0.88) {
-      return chooseUnique(passes);
-    }
-
-    // ── ADAPTIVE COUNTER (only kicks in after sustained failure, not 1 bad play) ──
-    // Require 2+ failed runs before forcing a pass — 1 is too hair-trigger and
-    // makes the AI predictably pass on every 2nd-and-short after a stuff.
-    if (this._cpuRunFailStreak >= 2) {
-      this._cpuRunFailStreak = 0;
-      return chooseUnique(Math.random() < 0.70 ? passes : runs);
-    }
-    if (this._cpuPassFailStreak >= 3) {
-      this._cpuPassFailStreak = 0;
-      return chooseUnique(Math.random() < 0.70 ? runs : passes);
-    }
-
-    // ── SCHEME BALANCE (sustained scheme failure → adjust, not 1-play react) ──
-    if (this._cpuSchemeBalance <= -2) return chooseUnique(passes);
-    if (this._cpuSchemeBalance >= 2)  return chooseUnique(runs);
-
-    // ── DOWN & DISTANCE (with deliberate noise to stay unpredictable) ────────
-    const ds2 = DIFF[s.difficulty];
-    const noise = Math.random(); // shared noise roll for this decision tree
-
-    if (s.down === 4) {
-      if (s.distance <= 2) return chooseUnique(runs);
-      if (s.distance <= 5) return chooseUnique(noise < 0.35 ? runs : passes);
-      return chooseUnique(passes);
-    }
-    if (s.down === 3) {
-      // Long 3rd already handled above by pass floor + 10+ override
-      if (s.distance >= 6)  return chooseUnique(noise < 0.15 + ds2.disguise * 0.08 ? runs : passes);
-      if (s.distance <= 2)  return chooseUnique(noise < 0.72 ? runs : passes);  // mostly QB sneak
-      // 3rd & 3-5: genuinely balanced
-      return chooseUnique(noise < 0.44 ? runs : passes);
-    }
-    if (s.down === 2) {
-      // 2nd & medium/long already handled by pass floor above
-      if (s.distance >= 6)  return chooseUnique(noise < 0.28 ? runs : passes);
-      if (s.distance <= 3)  return chooseUnique(noise < 0.60 ? runs : passes);  // lean run
-      // 2nd & 4-5: most unpredictable down in football
-      return chooseUnique(noise < 0.50 ? runs : passes);
-    }
-    // 1st down: most naturally balanced — scheme determines lean
-    if (s.down === 1) {
-      if (s.distance <= 3) return chooseUnique(noise < 0.65 ? runs : passes);
-      // Standard 1st & 10 — falls through to scheme logic below
-    }
-
-    // Red zone 3rd down — quick passes preferred to avoid sacks
-    if (s.down === 3 && !protectingLead && s.fieldPosition >= 80) {
-      return chooseUnique(noise < 0.15 ? runs : passes);
-    }
-
-    // ── COACH PHILOSOPHY (shapes base pool for 1st & standard downs) ────────
-    const offTeam = s.possession === "home" ? s.homeTeam : s.awayTeam;
-    let ocStyle: import('./roster2026').OffensiveStyle =
-      ROSTER_DB_2026[offTeam.abbr]?.coaching?.off ?? "Balanced";
-
-    const fr = s.franchise;
-    if (fr?.staffProfile && offTeam.abbr === TEAMS[fr.userTeamIdx]?.abbr) {
-      const map: Record<string, import('./roster2026').OffensiveStyle> = {
-        air_raid: "Air Raid", west_coast: "West Coast", run_heavy: "Run Heavy",
-        spread_option: "RPO-focused", innovative: "Vertical Attack",
-      };
-      ocStyle = map[fr.staffProfile.philosophy.off] ?? ocStyle;
-    }
-
-    // Weight ratios — higher = more likely. A run-heavy team still passes 35%
-    // on 1st & 10 to stay balanced. These are softer than before intentionally.
-    let runWeight: number;
-    switch (ocStyle) {
-      case "Air Raid":        runWeight = 0.20 + noise * 0.12; break;
-      case "Vertical Attack": runWeight = midField ? 0.22 : 0.35; break;
-      case "Run Heavy":       runWeight = 0.62 + noise * 0.14; break;
-      case "West Coast":      runWeight = 0.42; break;
-      case "RPO-focused":     runWeight = 0.48 + (noise - 0.5) * 0.18; break;
-      default:                runWeight = 0.48 + (noise - 0.5) * 0.10; break;
-    }
-
-    // Sustained scheme failure tilts the weight but never locks it — coach still
-    // has a chance to call what he believes in
-    if (this._cpuSchemeBalance < -1) runWeight = Math.max(runWeight - 0.20, 0.10);
-    if (this._cpuSchemeBalance > 1)  runWeight = Math.min(runWeight + 0.20, 0.90);
-
-    // NEW: Apply drive personality modifier and clamp to reasonable bounds
-    runWeight = clamp(runWeight + _driveRunMod, 0.08, 0.92);
-
-    return chooseUnique(Math.random() < runWeight ? runs : passes);
+  // 3. MISTAKE ENGINE (Rookie / Pro occasional structural lapses)
+  if (Math.random() < currentDiff.mistakeChance) {
+    // Under severe situational pressure or lapse, flip fundamental football constraints entirely
+    const randomPool = PLAYS;
+    return randomPool[Math.floor(Math.random() * randomPool.length)];
   }
+
+  // 4. UNIFIED ADVANCED PLAY MEMORY & koncept FILTERS (Last 4 snap block)
+  const chooseUniqueWithMemory = (pool: typeof PLAYS) => {
+    // Rule: Avoid plays called in the last 4 snaps completely
+    let fresh = pool.filter(p => !this._cpuRecentPlays.slice(-4).includes(p.id));
+    
+    // conceptually reduce concept spamming if pool gets thin
+    if (fresh.length === 0) fresh = pool.filter(p => p.id !== this._cpuRecentPlays.at(-1));
+    if (fresh.length === 0) fresh = pool;
+
+    fresh = fresh.slice().sort(() => Math.random() - 0.5);
+    const pick = fresh[0] ?? pool[0]!;
+
+    // Keep memory tracker rolling at a solid history size
+    this._cpuRecentPlays.push(pick.id);
+    if (this._cpuRecentPlays.length > 8) this._cpuRecentPlays.shift();
+    return pick;
+  };
+
+  // Filter basic selection channels
+  let passPool = PLAYS.filter(p => !p.isRun);
+  let runPool = PLAYS.filter(p => p.isRun);
+
+  // 5. USER TENDENCY COUNTERS & ADAPTIVE STRATEGIC REACTION INTERACTION Looks
+  const blitzRate = s.userBlitzRate ?? 0;         // percentage of blitzes called
+  const stackedBox = s.userStackBoxRate ?? 0;     // percentage of loaded run boxes
+  const manCoverage = s.userManCoverageRate ?? 0; // user playing man coverage
+  const coverTwo = s.userZoneCoverageRate ?? 0;   // user sitting in cover 2 zone
+
+  // Filter play pools down on heavy user biases to punish predictable choices
+  if (stackedBox > 0.65) {
+    // Increase play action posts and go routes
+    passPool = passPool.filter(p => p.name?.toLowerCase().includes("post") || p.name?.toLowerCase().includes("go") || p.name?.toLowerCase().includes("pa"));
+  }
+  if (blitzRate > 0.60) {
+    // Increase screens, slants, quick outs
+    passPool = passPool.filter(p => p.name?.toLowerCase().includes("screen") || p.name?.toLowerCase().includes("slant") || p.name?.toLowerCase().includes("quick"));
+  }
+  if (manCoverage > 0.60) {
+    // Increase crossers, drags, mesh concepts
+    passPool = passPool.filter(p => p.name?.toLowerCase().includes("cross") || p.name?.toLowerCase().includes("drag") || p.name?.toLowerCase().includes("mesh"));
+  }
+
+  // 6. ADAPTIVE IN-GAME LEARNING OVERRIDES (Drive tracking parameters evaluation)
+  const runSuccessRate = s.runSuccessRate ?? 5.0; // historical yards per carry inside game context
+  let baselinePassBias = 0.52; // NFL normal down equilibrium percentage map
+
+  if (runSuccessRate < 2.0) baselinePassBias += 0.15; // Reduce run frequency if failing repeatedly
+  if (s.passSuccessRate > 8.5) baselinePassBias += 0.10; // Ride the hot pass streak parameter
+
+  // 7. TIME MANAGEMENT OVERRIDES
+  if (twoMinuteDrill) {
+    return chooseUniqueWithMemory(passPool.filter(p => p.name?.toLowerCase().includes("sideline") || p.name?.toLowerCase().includes("out")));
+  }
+  if (fourMinuteOffense && s.down <= 2) {
+    return chooseUniqueWithMemory(runPool);
+  }
+
+  // 8. CRITICAL REVENUE FOOTBALL IQ SITUATIONAL RULES
+  // 3rd & Long (10+) Check
+  if (s.down === 3 && longYardage) {
+    if (Math.random() < 0.95) {
+      const longPassPool = passPool.filter(p => p.name?.toLowerCase().includes("screen") || p.name?.toLowerCase().includes("draw") || p.name?.toLowerCase().includes("deep"));
+      return chooseUniqueWithMemory(longPassPool.length > 0 ? longPassPool : passPool);
+    }
+  }
+
+  // 1-Yard Goal Line Rules
+  if (goalLine && s.down >= 3) {
+    const roll = Math.random();
+    if (roll < 0.70) return chooseUniqueWithMemory(runPool);       // 70% Run Usage
+    if (roll < 0.90) return chooseUniqueWithMemory(passPool.filter(p => p.name?.toLowerCase().includes("pa"))); // 20% Play Action
+    return chooseUniqueWithMemory(passPool);                       // 10% Quick Pass
+  }
+
+  // Red Zone Target Constraints
+  if (redZone) {
+    // Filter bombs out to respect condensed red zone field spacing metrics
+    const redZonePasses = passPool.filter(p => !p.name?.toLowerCase().includes("bomb") && !p.name?.toLowerCase().includes("hail"));
+    passPool = redZonePasses.length > 0 ? redZonePasses : passPool;
+  }
+
+  // 9. IDENTITY LOAD INJECTION STEP
+  const offTeam = s.possession === "home" ? s.homeTeam : s.awayTeam;
+  const ocStyle: import('./roster2026').OffensiveStyle = ROSTER_DB_2026[offTeam.abbr]?.coaching?.off ?? "Balanced";
+
+  if (ocStyle === "Air Raid") baselinePassBias += 0.15;
+  if (ocStyle === "Run Heavy") baselinePassBias -= 0.18;
+  if (ocStyle === "Vertical Attack") baselinePassBias += 0.05;
+
+  // 10. DRIVE PERSONALITY INTEGRATION
+  if (this._cpuDrivePlaysLeft <= 0) this._rollNewDrivePersonality();
+  this._cpuDrivePlaysLeft = Math.max(0, this._cpuDrivePlaysLeft - 1);
+
+  const _persMod: Record<string, number> = {
+    shotgun_heavy: -0.15, power_run: 0.18, play_action: 0.04,
+    no_huddle_tempo: -0.05, conservative: 0.10, aggressive_red_zone: -0.06
+  };
+  const driveRunMod = _persMod[this._cpuDrivePersonality] ?? 0;
+  
+  // Calculate final dynamic logic call balance vector
+  const finalPassChance = Math.max(0.05, Math.min(0.95, baselinePassBias - driveRunMod));
+
+  return Math.random() < finalPassChance ? chooseUniqueWithMemory(passPool) : chooseUniqueWithMemory(runPool);
+}
   
   // Switch user-controlled defender (Tab key) — picks defender CLOSEST TO BALL
   private switchDefender() {
@@ -18675,921 +19527,1012 @@ private _rollNewDrivePersonality() {
   }
 
   private rBroadcastIntro() {
-    const ctx = this.ctx, s = this.state;
-    const t = s.phaseTimer;
-    // Letterbox: cinematic black bars top + bottom
-    ctx.fillStyle = "#000";
-    ctx.fillRect(0, 0, CW, CH);
+        const ctx = this.ctx, s = this.state;
+        const t = s.phaseTimer;
 
-    // Common: red broadcast bug + "PRIMETIME" tag
-    const _broadcastTod = s.settings?.timeOfDay ?? 'Day';
-    const _isNightGame = _broadcastTod === 'Night';
-    const _isAfternoon = _broadcastTod === 'Afternoon';
-    const _networkLabel = _isNightGame ? "● PRIMETIME BROADCAST"
-      : _isAfternoon ? "● SUNDAY AFTERNOON SHOWCASE"
-      : "● NETWORK BROADCAST";
-    const _bugColor = _isNightGame ? "rgba(204,34,0,0.95)"
-      : _isAfternoon ? "rgba(200,130,0,0.95)"
-      : "rgba(0,80,180,0.95)";
-    const drawNetworkBug = () => {
-      ctx.fillStyle = _bugColor;
-      ctx.fillRect(20, 20, 6, 28);
-      ctx.fillStyle = "#fff";
-      ctx.font = 'bold 11px "Courier New",monospace';
-      ctx.textAlign = "left";
-      ctx.fillText(_networkLabel, 34, 38);
-    };
+        // Letterbox: cinematic black bars top + bottom
+        ctx.fillStyle = "#000";
+        ctx.fillRect(0, 0, CW, CH);
 
-    if (s.broadcastScene === 0) {
-      // ── STADIUM EXTERIOR (responds to user-selected time of day + weather) ──
-      const tod = s.settings.timeOfDay;
-      const isNight = tod === "Night";
-      const isAfternoon = tod === "Afternoon";
-      // Sky gradient
-      const sky = ctx.createLinearGradient(0, 0, 0, CH * 0.7);
-      if (isNight) {
-        sky.addColorStop(0, "#020414"); sky.addColorStop(1, "#0a1430");
-      } else if (isAfternoon) {
-        sky.addColorStop(0, "#ff8a4a"); sky.addColorStop(1, "#ffd29a");
-      } else { // Day
-        sky.addColorStop(0, "#5fb3e8"); sky.addColorStop(1, "#bfe2f4");
-      }
-      ctx.fillStyle = sky;
-      ctx.fillRect(0, 0, CW, CH * 0.75);
-      // Stars only at night
-      if (isNight) {
-        for (let i = 0; i < 70; i++) {
-          const sx = (i * 137.31) % CW;
-          const sy = ((i * 73.7) % (CH * 0.65));
-          const tw = 0.5 + Math.sin(t * 3 + i) * 0.4;
-          ctx.fillStyle = `rgba(255,255,255,${0.4 + tw * 0.4})`;
-          ctx.fillRect(sx, sy, 1.5, 1.5);
-        }
-      } else if (isAfternoon) {
-        // Sun disc on the horizon
-        ctx.save();
-        ctx.globalCompositeOperation = "lighter";
-        const sg = ctx.createRadialGradient(CW * 0.78, CH * 0.42, 8, CW * 0.78, CH * 0.42, 90);
-        sg.addColorStop(0, "rgba(255,240,180,0.95)");
-        sg.addColorStop(1, "rgba(255,200,120,0)");
-        ctx.fillStyle = sg;
-        ctx.beginPath(); ctx.arc(CW * 0.78, CH * 0.42, 90, 0, Math.PI * 2); ctx.fill();
-        ctx.restore();
-      } else {
-        // Day: scattered cumulus clouds
-        ctx.fillStyle = "rgba(255,255,255,0.7)";
-        for (let i = 0; i < 6; i++) {
-          const cx = (i * 173 + (t * 6) % 200) % CW;
-          const cy = 60 + (i * 31) % 80;
+        // Common: red broadcast bug + "PRIMETIME" tag
+        const _broadcastTod = s.settings?.timeOfDay ?? 'Day';
+        const _isNightGame = _broadcastTod === 'Night';
+        const _isAfternoon = _broadcastTod === 'Afternoon';
+        const _networkLabel = _isNightGame ? "● PRIMETIME BROADCAST"
+          : _isAfternoon ? "● SUNDAY AFTERNOON SHOWCASE"
+          : "● NETWORK BROADCAST";
+        const _bugColor = _isNightGame ? "rgba(220,40,0,0.95)"
+          : _isAfternoon ? "rgba(230,140,0,0.95)"
+          : "rgba(0,100,200,0.95)";
+
+        const drawNetworkBug = () => {
+          ctx.fillStyle = _bugColor;
+          ctx.fillRect(20, 20, 6, 28);
+          ctx.fillStyle = "#fff";
+          ctx.font = 'bold 11px "Courier New",monospace';
+          ctx.textAlign = "left";
+          ctx.fillText(_networkLabel, 34, 38);
+        };
+
+        if (s.broadcastScene === 0) {
+          // ── SCENE 0: STADIUM EXTERIOR (Dynamic Time & Weather) ──
+          const tod = s.settings?.timeOfDay ?? 'Day';
+          const isNight = tod === "Night";
+          const isAfternoon = tod === "Afternoon";
+
+          // Sky gradient
+          const sky = ctx.createLinearGradient(0, 0, 0, CH * 0.7);
+          if (isNight) {
+            sky.addColorStop(0, "#01020a"); sky.addColorStop(1, "#070f24");
+          } else if (isAfternoon) {
+            sky.addColorStop(0.0, "#ff7538"); sky.addColorStop(0.5, "#ffb168"); sky.addColorStop(1, "#ffe2b8");
+          } else {
+            sky.addColorStop(0, "#3a9be8"); sky.addColorStop(1, "#a8d6f5");
+          }
+          ctx.fillStyle = sky;
+          ctx.fillRect(0, 0, CW, CH * 0.75);
+
+          // Stars at night
+          if (isNight) {
+            for (let i = 0; i < 75; i++) {
+              const sx = (i * 137.31) % CW;
+              const sy = ((i * 73.7) % (CH * 0.62));
+              const tw = 0.4 + Math.sin(t * 3.5 + i) * 0.5;
+              ctx.fillStyle = `rgba(255,255,255,${0.3 + tw * 0.6})`;
+              ctx.fillRect(sx, sy, 1.5, 1.5);
+            }
+          } else if (isAfternoon) {
+            // Sunset Glow Disc
+            ctx.save();
+            ctx.globalCompositeOperation = "lighter";
+            const sg = ctx.createRadialGradient(CW * 0.78, CH * 0.4, 10, CW * 0.78, CH * 0.4, 100);
+            sg.addColorStop(0, "rgba(255,245,200,0.95)");
+            sg.addColorStop(1, "rgba(255,180,90,0)");
+            ctx.fillStyle = sg;
+            ctx.beginPath(); ctx.arc(CW * 0.78, CH * 0.4, 100, 0, Math.PI * 2); ctx.fill();
+            ctx.restore();
+          } else {
+            // Day Clouds
+            ctx.fillStyle = "rgba(255,255,255,0.75)";
+            for (let i = 0; i < 5; i++) {
+              const cx = (i * 195 + (t * 8) % 240) % (CW + 80) - 40;
+              const cy = 55 + (i * 28) % 70;
+              ctx.beginPath();
+              ctx.ellipse(cx, cy, 40, 14, 0, 0, Math.PI * 2); ctx.fill();
+              ctx.beginPath();
+              ctx.ellipse(cx + 24, cy - 6, 26, 12, 0, 0, Math.PI * 2); ctx.fill();
+            }
+          }
+
+          // Distant Skyline
+          ctx.fillStyle = "#040612";
+          for (let i = 0; i < 22; i++) {
+            const bx = i * (CW / 22);
+            const bh = 35 + ((i * 53) % 65);
+            ctx.fillRect(bx, CH * 0.55 - bh, CW / 22 + 2, bh);
+          }
+
+          // Stadium Bowl Architecture
+          const bowlY = CH * 0.55;
+          ctx.fillStyle = "#141824";
           ctx.beginPath();
-          ctx.ellipse(cx, cy, 36, 14, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.ellipse(CW / 2, bowlY + 60, 390, 72, 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.fillStyle = "#1e2436";
           ctx.beginPath();
-          ctx.ellipse(cx + 22, cy - 6, 24, 12, 0, 0, Math.PI * 2); ctx.fill();
-        }
-      }
-      // Distant city silhouette
-      ctx.fillStyle = "#06091a";
-      for (let i = 0; i < 20; i++) {
-        const bx = i * (CW / 20);
-        const bh = 30 + ((i * 47) % 60);
-        ctx.fillRect(bx, CH * 0.55 - bh, CW / 20 + 2, bh);
-      }
-      // Stadium bowl
-      const bowlY = CH * 0.55;
-      ctx.fillStyle = "#1a1f2e";
-      ctx.beginPath();
-      ctx.ellipse(CW / 2, bowlY + 60, 380, 70, 0, 0, Math.PI * 2);
-      ctx.fill();
-      // Stadium upper deck
-      ctx.fillStyle = "#252b40";
-      ctx.beginPath();
-      ctx.ellipse(CW / 2, bowlY + 30, 360, 50, 0, Math.PI, 2 * Math.PI);
-      ctx.fill();
-      // Glowing field interior (visible top of bowl)
-      ctx.fillStyle = "rgba(255,250,200,0.18)";
-      ctx.beginPath();
-      ctx.ellipse(CW / 2, bowlY + 30, 320, 40, 0, Math.PI, 2 * Math.PI);
-      ctx.fill();
-      ctx.fillStyle = "#1a4a1a";
-      ctx.beginPath();
-      ctx.ellipse(CW / 2, bowlY + 35, 280, 28, 0, Math.PI, 2 * Math.PI);
-      ctx.fill();
-      // Light pylons (4) — strong glow at night, dim/off in day
-      const pylons = [CW / 2 - 350, CW / 2 - 120, CW / 2 + 120, CW / 2 + 350];
-      const pylonGlow = isNight ? 0.85 : isAfternoon ? 0.45 : 0.18;
-      pylons.forEach((px) => {
-        ctx.fillStyle = "#0a0c14";
-        ctx.fillRect(px - 3, bowlY - 80, 6, 80);
-        if (pylonGlow > 0.05) {
+          ctx.ellipse(CW / 2, bowlY + 30, 370, 52, 0, Math.PI, 2 * Math.PI);
+          ctx.fill();
+
+          // Glowing Stadium Field Turf
+          ctx.fillStyle = "rgba(220,255,200,0.22)";
+          ctx.beginPath();
+          ctx.ellipse(CW / 2, bowlY + 30, 330, 42, 0, Math.PI, 2 * Math.PI);
+          ctx.fill();
+          ctx.fillStyle = "#123b18";
+          ctx.beginPath();
+          ctx.ellipse(CW / 2, bowlY + 35, 290, 28, 0, Math.PI, 2 * Math.PI);
+          ctx.fill();
+
+          // Floodlight Pylons
+          const pylons = [CW / 2 - 360, CW / 2 - 130, CW / 2 + 130, CW / 2 + 360];
+          const pylonGlow = isNight ? 0.9 : isAfternoon ? 0.45 : 0.15;
+          pylons.forEach((px) => {
+            ctx.fillStyle = "#080a12";
+            ctx.fillRect(px - 3, bowlY - 85, 6, 85);
+            if (pylonGlow > 0.05) {
+              ctx.save();
+              ctx.globalCompositeOperation = "lighter";
+              const g = ctx.createRadialGradient(px, bowlY - 85, 4, px, bowlY - 85, 95);
+              g.addColorStop(0, `rgba(255,255,220,${pylonGlow})`);
+              g.addColorStop(1, "rgba(255,255,220,0)");
+              ctx.fillStyle = g;
+              ctx.beginPath(); ctx.arc(px, bowlY - 85, 95, 0, Math.PI * 2); ctx.fill();
+              ctx.restore();
+            }
+          });
+
+          // Weather effects (Rain/Snow)
+          const weather = s.settings?.weather ?? 'Clear';
+          if (weather === "Rain") {
+            ctx.strokeStyle = "rgba(170,200,240,0.6)";
+            ctx.lineWidth = 1;
+            for (let i = 0; i < 90; i++) {
+              const rx = (i * 113.7 + (t * 420) % CW) % CW;
+              const ry = (i * 47.3 + (t * 800) % CH) % CH;
+              ctx.beginPath(); ctx.moveTo(rx, ry); ctx.lineTo(rx - 3, ry + 12); ctx.stroke();
+            }
+          } else if (weather === "Snow") {
+            ctx.fillStyle = "rgba(255,255,255,0.9)";
+            for (let i = 0; i < 70; i++) {
+              const sx = (i * 91.7 + Math.sin(t + i) * 20 + (t * 30) % CW) % CW;
+              const sy = (i * 53.1 + (t * 90) % CH) % CH;
+              ctx.beginPath(); ctx.arc(sx, sy, 1.8, 0, Math.PI * 2); ctx.fill();
+            }
+          }
+
+          // Stadium & Location Info Text
+          const fade = clamp(t / 0.5, 0, 1) * clamp((3.5 - t) / 0.5, 0, 1);
+          ctx.globalAlpha = fade;
+          ctx.fillStyle = "#FFE500";
+          ctx.font = 'bold 36px "Courier New",monospace';
+          ctx.textAlign = "center";
+          ctx.fillText(this.getStadiumName(s.homeTeam).toUpperCase(), CW / 2, CH - 92);
+
+          ctx.fillStyle = "#fff";
+          ctx.font = 'bold 16px "Courier New",monospace';
+          ctx.fillText(`${s.homeTeam.city.toUpperCase()}  •  ${_isNightGame ? 'PRIMETIME SHOWDOWN' : _isAfternoon ? 'SUNDAY SHOWCASE' : 'GRIDIRON CLASSIC'}`, CW / 2, CH - 64);
+          ctx.globalAlpha = 1;
+          drawNetworkBug();
+
+        } else if (s.broadcastScene === 1) {
+          // ── SCENE 1: TITLE CARD ──
+          const sky = ctx.createLinearGradient(0, 0, 0, CH);
+          sky.addColorStop(0, "#020412");
+          sky.addColorStop(1, "#180622");
+          ctx.fillStyle = sky;
+          ctx.fillRect(0, 0, CW, CH);
+
+          // Animated diagonal broadcast hazard stripes
           ctx.save();
-          ctx.globalCompositeOperation = "lighter";
-          const g = ctx.createRadialGradient(px, bowlY - 80, 4, px, bowlY - 80, 90);
-          g.addColorStop(0, `rgba(255,255,210,${pylonGlow})`);
-          g.addColorStop(1, "rgba(255,255,210,0)");
-          ctx.fillStyle = g;
-          ctx.beginPath(); ctx.arc(px, bowlY - 80, 90, 0, Math.PI * 2); ctx.fill();
+          ctx.globalAlpha = 0.09;
+          ctx.fillStyle = "#FFE500";
+          for (let i = -12; i < 35; i++) {
+            const x = i * 55 + (t * 45) % 55;
+            ctx.beginPath();
+            ctx.moveTo(x, 0); ctx.lineTo(x + 22, 0);
+            ctx.lineTo(x - 35, CH); ctx.lineTo(x - 57, CH);
+            ctx.closePath(); ctx.fill();
+          }
           ctx.restore();
+
+          // Slide-in Title Card Box
+          const slideX = clamp(1 - t / 0.5, 0, 1) * 220;
+          ctx.save();
+          ctx.translate(slideX, 0);
+
+          ctx.fillStyle = "rgba(4,6,14,0.85)";
+          ctx.fillRect(50, CH / 2 - 95, CW - 100, 190);
+          ctx.strokeStyle = "#e62e00";
+          ctx.lineWidth = 4;
+          ctx.strokeRect(50, CH / 2 - 95, CW - 100, 190);
+
+          ctx.fillStyle = "#e62e00";
+          ctx.fillRect(50, CH / 2 - 95, CW - 100, 32);
+
+          ctx.fillStyle = "#fff";
+          ctx.font = 'bold 16px "Courier New",monospace';
+          ctx.textAlign = "center";
+          ctx.fillText(`${_networkLabel} · WEEK ${s.franchise?.week ?? 1}`, CW / 2, CH / 2 - 73);
+
+          ctx.fillStyle = "#FFE500";
+          ctx.font = 'bold 44px "Courier New",monospace';
+          ctx.fillText(_isNightGame ? "TONIGHT'S PRIMETIME" : _isAfternoon ? "SUNDAY AFTERNOON" : "GAME DAY", CW / 2, CH / 2 - 10);
+          ctx.fillText("MATCHUP", CW / 2, CH / 2 + 40);
+
+          ctx.fillStyle = "#cfd6e6";
+          ctx.font = 'bold 16px "Courier New",monospace';
+          ctx.fillText(this.getStadiumName(s.homeTeam).toUpperCase(), CW / 2, CH / 2 + 78);
+          ctx.restore();
+          drawNetworkBug();
+
+        } else if (s.broadcastScene === 2) {
+          // ── SCENE 2: MATCHUP CARD (AWAY vs HOME) ──
+          ctx.fillStyle = "#020412";
+          ctx.fillRect(0, 0, CW, CH);
+
+          const split = CW / 2;
+          // Away Team Half
+          ctx.fillStyle = s.awayTeam.primary;
+          ctx.beginPath();
+          ctx.moveTo(0, 0); ctx.lineTo(split + 70, 0);
+          ctx.lineTo(split - 70, CH); ctx.lineTo(0, CH); ctx.closePath();
+          ctx.fill();
+
+          // Home Team Half
+          ctx.fillStyle = s.homeTeam.primary;
+          ctx.beginPath();
+          ctx.moveTo(split + 70, 0); ctx.lineTo(CW, 0);
+          ctx.lineTo(CW, CH); ctx.lineTo(split - 70, CH); ctx.closePath();
+          ctx.fill();
+
+          // Center Accent Stripe
+          ctx.strokeStyle = "#FFE500";
+          ctx.lineWidth = 6;
+          ctx.beginPath();
+          ctx.moveTo(split + 70, 0); ctx.lineTo(split - 70, CH);
+          ctx.stroke();
+
+          // Away Team Details
+          ctx.fillStyle = s.awayTeam.textColor || "#fff";
+          ctx.font = 'bold 28px "Courier New",monospace';
+          ctx.textAlign = "center";
+          ctx.fillText(s.awayTeam.city.toUpperCase(), CW / 4, CH / 2 - 28);
+          ctx.font = 'bold 64px "Courier New",monospace';
+          ctx.fillText(s.awayTeam.abbr, CW / 4, CH / 2 + 32);
+          ctx.font = 'bold 18px "Courier New",monospace';
+          ctx.fillText(s.awayTeam.name.toUpperCase(), CW / 4, CH / 2 + 66);
+
+          // Home Team Details
+          ctx.fillStyle = s.homeTeam.textColor || "#fff";
+          ctx.font = 'bold 28px "Courier New",monospace';
+          ctx.fillText(s.homeTeam.city.toUpperCase(), 3 * CW / 4, CH / 2 - 28);
+          ctx.font = 'bold 64px "Courier New",monospace';
+          ctx.fillText(s.homeTeam.abbr, 3 * CW / 4, CH / 2 + 32);
+          ctx.font = 'bold 18px "Courier New",monospace';
+          ctx.fillText(s.homeTeam.name.toUpperCase(), 3 * CW / 4, CH / 2 + 66);
+
+          // Pulsing "VS" Badge
+          const pulse = 1 + Math.sin(t * 6) * 0.09;
+          ctx.save();
+          ctx.translate(CW / 2, CH / 2);
+          ctx.scale(pulse, pulse);
+          ctx.fillStyle = "rgba(4,6,14,0.92)";
+          ctx.beginPath(); ctx.arc(0, 0, 52, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = "#FFE500";
+          ctx.lineWidth = 4;
+          ctx.beginPath(); ctx.arc(0, 0, 52, 0, Math.PI * 2); ctx.stroke();
+          ctx.fillStyle = "#FFE500";
+          ctx.font = 'bold 28px "Courier New",monospace';
+          ctx.textAlign = "center";
+          ctx.fillText("VS", 0, 10);
+          ctx.restore();
+
+          // Visitor / Host Tags
+          ctx.fillStyle = "rgba(0,0,0,0.6)";
+          ctx.fillRect(CW / 4 - 45, 32, 90, 24);
+          ctx.fillRect(3 * CW / 4 - 45, 32, 90, 24);
+          ctx.fillStyle = "#fff";
+          ctx.font = 'bold 12px "Courier New",monospace';
+          ctx.fillText("AWAY", CW / 4, 48);
+          ctx.fillText("HOME", 3 * CW / 4, 48);
+          drawNetworkBug();
+
+        } else if (s.broadcastScene === 3) {
+          // ── SCENE 3: PLAYERS TO WATCH SPOTLIGHTS ──
+          ctx.fillStyle = "#03050f";
+          ctx.fillRect(0, 0, CW, CH);
+
+          // Header Bar
+          ctx.fillStyle = "#e62e00";
+          ctx.fillRect(0, 0, CW, 50);
+          ctx.fillStyle = "#fff";
+          ctx.font = 'bold 22px "Courier New",monospace';
+          ctx.textAlign = "center";
+          ctx.fillText("★ PLAYERS TO WATCH ★", CW / 2, 32);
+
+          // Fetch Top Players (QB, RB, WR)
+          const spots: Array<{ team: NFLTeam; pl: { num: number; name: string }; role: string }> = [];
+          const pickFrom = (team: NFLTeam, role: PlayerRole) => {
+            const r = team.roster?.[role]?.[0];
+            return r ? { num: r.num, name: r.name } : null;
+          };
+          [s.awayTeam, s.homeTeam].forEach((tm) => {
+            const qb = pickFrom(tm, "QB"); if (qb) spots.push({ team: tm, pl: qb, role: "QB" });
+            const rb = pickFrom(tm, "RB"); if (rb) spots.push({ team: tm, pl: rb, role: "RB" });
+            const wr = pickFrom(tm, "WR"); if (wr) spots.push({ team: tm, pl: wr, role: "WR" });
+          });
+
+          const cardW = 310, cardH = 180, gapX = 35, gapY = 24;
+          const startX = (CW - (3 * cardW + 2 * gapX)) / 2;
+          const startY = 82;
+
+          spots.slice(0, 6).forEach((sp, i) => {
+            const col = i % 3, row = Math.floor(i / 3);
+            const cx = startX + col * (cardW + gapX);
+            const cy = startY + row * (cardH + gapY);
+
+            const reveal = clamp((t - i * 0.12) / 0.4, 0, 1);
+            ctx.globalAlpha = reveal;
+            const offsetY = (1 - reveal) * 25;
+
+            // Card Background & Border
+            ctx.fillStyle = "rgba(14,18,30,0.96)";
+            ctx.fillRect(cx, cy + offsetY, cardW, cardH);
+            ctx.strokeStyle = sp.team.primary;
+            ctx.lineWidth = 3;
+            ctx.strokeRect(cx, cy + offsetY, cardW, cardH);
+
+            // Team Header Ribbon
+            ctx.fillStyle = sp.team.primary;
+            ctx.fillRect(cx, cy + offsetY, cardW, 36);
+            ctx.fillStyle = sp.team.textColor || "#fff";
+            ctx.font = 'bold 12px "Courier New",monospace';
+            ctx.textAlign = "left";
+            ctx.fillText(`${sp.team.city.toUpperCase()} ${sp.team.name.toUpperCase()}`, cx + 14, cy + offsetY + 23);
+
+            // Jersey Number Badge
+            ctx.fillStyle = "rgba(0,0,0,0.6)";
+            ctx.beginPath(); ctx.arc(cx + cardW - 32, cy + offsetY + 80, 28, 0, Math.PI * 2); ctx.fill();
+            ctx.strokeStyle = sp.team.primary;
+            ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.arc(cx + cardW - 32, cy + offsetY + 80, 28, 0, Math.PI * 2); ctx.stroke();
+            ctx.fillStyle = "#fff";
+            ctx.font = 'bold 24px "Courier New",monospace';
+            ctx.textAlign = "center";
+            ctx.fillText(`#${sp.pl.num}`, cx + cardW - 32, cy + offsetY + 88);
+
+            // Name & Position
+            ctx.fillStyle = "#FFE500";
+            ctx.font = 'bold 20px "Courier New",monospace';
+            ctx.textAlign = "left";
+            ctx.fillText(sp.pl.name, cx + 14, cy + offsetY + 68);
+
+            ctx.fillStyle = "#aab";
+            ctx.font = 'bold 12px "Courier New",monospace';
+            ctx.fillText(`${sp.role}  •  2026 SEASON`, cx + 14, cy + offsetY + 90);
+
+            // Deterministic Stats Line Generation
+            const seed = sp.pl.num * 19 + sp.role.charCodeAt(0);
+            const r = (mod: number) => Math.abs((seed * 9301 + 49297) % mod);
+            let stats: string[] = [];
+            if (sp.role === "QB") {
+              stats = [`PASS YDS: ${2500 + r(1600)}`, `PASS TD: ${16 + r(18)}`, `INT: ${5 + r(8)}`];
+            } else if (sp.role === "RB") {
+              stats = [`RUSH YDS: ${650 + r(850)}`, `RUSH TD: ${5 + r(10)}`, `Y/A: ${(4.0 + (r(18) / 10)).toFixed(1)}`];
+            } else {
+              stats = [`REC: ${35 + r(55)}`, `REC YDS: ${450 + r(750)}`, `REC TD: ${4 + r(8)}`];
+            }
+
+            ctx.fillStyle = "#cfd6e6";
+            ctx.font = '12px "Courier New",monospace';
+            stats.forEach((line, j) => {
+              ctx.fillText(line, cx + 14, cy + offsetY + 116 + j * 18);
+            });
+            ctx.globalAlpha = 1;
+          });
+          drawNetworkBug();
+
+        } else if (s.broadcastScene === 4) {
+          // ── SCENE 4: PRE-GAME SCOREBOARD POP & KICKOFF PULSE ──
+          ctx.fillStyle = "#02050e";
+          ctx.fillRect(0, 0, CW, CH);
+
+          // Faint stadium field background
+          ctx.fillStyle = "#0c2414";
+          ctx.fillRect(0, CH - 190, CW, 190);
+          ctx.strokeStyle = "rgba(255,255,255,0.06)";
+          ctx.lineWidth = 1;
+          for (let yy = CH - 180; yy < CH - 20; yy += 20) {
+            ctx.beginPath(); ctx.moveTo(0, yy); ctx.lineTo(CW, yy); ctx.stroke();
+          }
+
+          // CRT Scoreboard Slide-In with Bounce
+          const slideT = clamp(t / 0.45, 0, 1);
+          const ease = 1 - Math.pow(1 - slideT, 3);
+          const sbW = 640, sbH = 208;
+          const sbX = (CW - sbW) / 2;
+          const targetY = (CH - sbH) / 2;
+          const sbY = -sbH + (targetY + sbH) * ease;
+
+          const flicker = t < 0.5 ? 0.75 + Math.sin(t * 70) * 0.25 : 0.96 + Math.sin(t * 10) * 0.04;
+          ctx.save();
+          ctx.globalAlpha = flicker;
+
+          // Board Bezel & Body
+          ctx.fillStyle = "#000";
+          ctx.fillRect(sbX - 6, sbY - 6, sbW + 12, sbH + 12);
+          ctx.fillStyle = "#161b28";
+          ctx.fillRect(sbX, sbY, sbW, sbH);
+
+          // Top Header Bar
+          ctx.fillStyle = "#e62e00";
+          ctx.fillRect(sbX, sbY, sbW, 32);
+          ctx.fillStyle = "#fff";
+          ctx.font = 'bold 13px "Courier New",monospace';
+          ctx.textAlign = "left";
+          ctx.fillText(_networkLabel, sbX + 12, sbY + 21);
+          ctx.textAlign = "right";
+          ctx.fillText("KICKOFF PREVIEW", sbX + sbW - 12, sbY + 21);
+
+          // Team Color Blocks & Details
+          const blockW = 246, blockH = sbH - 32;
+
+          // Away Block
+          ctx.fillStyle = s.awayTeam.primary;
+          ctx.fillRect(sbX, sbY + 32, blockW, blockH);
+          ctx.fillStyle = s.awayTeam.textColor || "#fff";
+          ctx.font = 'bold 12px "Courier New",monospace';
+          ctx.textAlign = "left";
+          ctx.fillText("AWAY", sbX + 14, sbY + 58);
+          ctx.font = 'bold 64px "Courier New",monospace';
+          ctx.textAlign = "center";
+          ctx.fillText(s.awayTeam.abbr, sbX + blockW / 2, sbY + 124);
+          ctx.font = 'bold 14px "Courier New",monospace';
+          ctx.fillText(s.awayTeam.city.toUpperCase(), sbX + blockW / 2, sbY + 154);
+
+          // Home Block
+          const homeX = sbX + sbW - blockW;
+          ctx.fillStyle = s.homeTeam.primary;
+          ctx.fillRect(homeX, sbY + 32, blockW, blockH);
+          ctx.fillStyle = s.homeTeam.textColor || "#fff";
+          ctx.font = 'bold 12px "Courier New",monospace';
+          ctx.textAlign = "right";
+          ctx.fillText("HOME", homeX + blockW - 14, sbY + 58);
+          ctx.font = 'bold 64px "Courier New",monospace';
+          ctx.textAlign = "center";
+          ctx.fillText(s.homeTeam.abbr, homeX + blockW / 2, sbY + 124);
+          ctx.font = 'bold 14px "Courier New",monospace';
+          ctx.fillText(s.homeTeam.city.toUpperCase(), homeX + blockW / 2, sbY + 154);
+
+          // Center Score Box (0 - 0)
+          const centerX = sbX + blockW;
+          const centerW = sbW - blockW * 2;
+          ctx.fillStyle = "#03050f";
+          ctx.fillRect(centerX, sbY + 32, centerW, blockH);
+
+          ctx.fillStyle = "#FFE500";
+          ctx.font = 'bold 56px "Courier New",monospace';
+          ctx.textAlign = "center";
+          ctx.fillText("0", centerX + centerW / 2 - 36, sbY + 102);
+          ctx.fillText("0", centerX + centerW / 2 + 36, sbY + 102);
+          ctx.fillStyle = "#fff";
+          ctx.font = 'bold 28px "Courier New",monospace';
+          ctx.fillText("-", centerX + centerW / 2, sbY + 98);
+
+          // Quarter & Clock info
+          ctx.fillStyle = "#cfd6e6";
+          ctx.font = 'bold 15px "Courier New",monospace';
+          ctx.fillText("Q1   15:00", centerX + centerW / 2, sbY + 136);
+
+          // Weather + Time badge pill
+          ctx.fillStyle = "rgba(255,229,0,0.9)";
+          ctx.fillRect(centerX + 8, sbY + 154, centerW - 16, 22);
+          ctx.fillStyle = "#000";
+          ctx.font = 'bold 11px "Courier New",monospace';
+          ctx.fillText(`${(s.settings?.weather ?? 'Clear').toUpperCase()}  ·  ${(s.settings?.timeOfDay ?? 'Day').toUpperCase()}`, centerX + centerW / 2, sbY + 170);
+          ctx.restore();
+
+          // "GAME ON" Pulse Banner
+          if (t > 2.0) {
+            const pulse = 1 + Math.sin(t * 9) * 0.07;
+            ctx.save();
+            ctx.translate(CW / 2, CH - 82);
+            ctx.scale(pulse, pulse);
+            ctx.fillStyle = "rgba(0,0,0,0.8)";
+            ctx.fillRect(-120, -24, 240, 44);
+            ctx.strokeStyle = "#FFE500";
+            ctx.lineWidth = 3;
+            ctx.strokeRect(-120, -24, 240, 44);
+            ctx.fillStyle = "#FFE500";
+            ctx.font = 'bold 26px "Courier New",monospace';
+            ctx.textAlign = "center";
+            ctx.fillText("GAME ON", 0, 9);
+            ctx.restore();
+          }
+          drawNetworkBug();
         }
-      });
-      // Weather overlay particles
-      const w = s.settings.weather;
-      if (w === "Rain") {
-        ctx.strokeStyle = "rgba(180,200,230,0.55)";
-        ctx.lineWidth = 1;
-        for (let i = 0; i < 80; i++) {
-          const rx = (i * 113.7 + (t * 380) % CW) % CW;
-          const ry = (i * 47.3 + (t * 720) % CH) % CH;
-          ctx.beginPath(); ctx.moveTo(rx, ry); ctx.lineTo(rx - 3, ry + 10); ctx.stroke();
-        }
-      } else if (w === "Snow") {
-        ctx.fillStyle = "rgba(255,255,255,0.85)";
-        for (let i = 0; i < 60; i++) {
-          const sx = (i * 91.7 + Math.sin(t + i) * 18 + (t * 24) % CW) % CW;
-          const sy = (i * 53.1 + (t * 80) % CH) % CH;
-          ctx.beginPath(); ctx.arc(sx, sy, 1.5, 0, Math.PI * 2); ctx.fill();
+
+        // Letterbox bars (always on top)
+        ctx.fillStyle = "#000";
+        ctx.fillRect(0, 0, CW, 18);
+        ctx.fillRect(0, CH - 18, CW, 18);
+
+        // Skip Prompt & Navigation Indicators
+        const sk = 0.6 + Math.sin(t * 6) * 0.3;
+        ctx.fillStyle = `rgba(255,255,255,${sk})`;
+        ctx.font = '11px "Courier New",monospace';
+        ctx.textAlign = "center";
+        ctx.fillText("CLICK or SPACE to advance · ENTER to skip intro", CW / 2, CH - 4);
+
+        // Scene Dot Indicators Top-Right
+        for (let i = 0; i < 5; i++) {
+          ctx.fillStyle = i === (s.broadcastScene ?? 0) ? "#FFE500" : "rgba(255,255,255,0.3)";
+          ctx.beginPath();
+          ctx.arc(CW - 110 + i * 18, 34, 4, 0, Math.PI * 2);
+          ctx.fill();
         }
       }
-      // Stadium name text
-      const fade = clamp(t / 0.6, 0, 1) * clamp((3.5 - t) / 0.6, 0, 1);
-      ctx.globalAlpha = fade;
-      ctx.fillStyle = "#FFE500";
-      ctx.font = 'bold 36px "Courier New",monospace';
-      ctx.textAlign = "center";
-      ctx.fillText(this.getStadiumName(s.homeTeam).toUpperCase(), CW / 2, CH - 90);
+
+    // ─── PLAY CLOCK HUD ─────────────────────────────────────
+    // Positioned inside the Down & Distance bar at the right end so it never
+    // overlaps the centered "& 10 · OWN 25" text. Compact pill (54x20) sits
+    // between the down/distance line and the pause button.
+    private rPlayClock() {
+      const ctx = this.ctx, s = this.state;
+      if (!["pre_snap", "live", "pass_mode"].includes(s.phase)) return;
+      const pc = Math.ceil(s.playClock);
+      const hot = pc <= 5;
+      const w = 54, h = 20;
+      const x = CW - 138;            // left edge of pill (right of center group, left of pause)
+      const y = 52;                  // inside the down/distance bar (y=50..74)
+      ctx.fillStyle = hot ? "rgba(180,30,30,0.92)" : "rgba(8,10,20,0.88)";
+      ctx.fillRect(x, y, w, h);
+      ctx.strokeStyle = hot ? "#ff3030" : "rgba(255,255,255,0.30)";
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(x, y, w, h);
+      // Inline label + countdown — fits in the 54x20 pill
+      ctx.fillStyle = "#aab";
+      ctx.font = 'bold 7px "Courier New",monospace';
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillText("PLAY CLK", x + 4, y + h / 2);
+      ctx.fillStyle = hot ? "#fff" : "#FFE500";
+      ctx.font = 'bold 14px "Courier New",monospace';
+      ctx.textAlign = "right";
+      ctx.fillText(String(pc), x + w - 4, y + h / 2 + 1);
+      ctx.textBaseline = "alphabetic"; // restore default
+    }
+
+    // ─── PLAYER-OUT INJURY BANNER ───────────────────────────
+    private rPlayerOutBanner() {
+      const ctx = this.ctx, s = this.state;
+      if (s.playerOutTimer <= 0 || !s.playerOutText) return;
+      const a = clamp(s.playerOutTimer / 4.5, 0, 1);
+      ctx.globalAlpha = a;
+      const y = CH - 110;
+      ctx.fillStyle = "rgba(180,30,30,0.95)";
+      ctx.fillRect(0, y, CW, 36);
       ctx.fillStyle = "#fff";
       ctx.font = 'bold 16px "Courier New",monospace';
-      ctx.fillText(`${s.homeTeam.city.toUpperCase()}  •  ${_isNightGame ? 'PRIMETIME' : _isAfternoon ? 'SUNDAY SHOWCASE' : 'GAME DAY'}`, CW / 2, CH - 64);
+      ctx.textAlign = "center";
+      ctx.fillText(s.playerOutText, CW / 2, y + 24);
       ctx.globalAlpha = 1;
-      drawNetworkBug();
-    } else if (s.broadcastScene === 1) {
-      // ── TITLE CARD ──
-      const sky = ctx.createLinearGradient(0, 0, 0, CH);
-      sky.addColorStop(0, "#020414");
-      sky.addColorStop(1, "#1a0820");
-      ctx.fillStyle = sky;
-      ctx.fillRect(0, 0, CW, CH);
-      // Pulsing diagonal stripes
-      ctx.save();
-      ctx.globalAlpha = 0.08;
-      ctx.fillStyle = "#FFE500";
-      for (let i = -10; i < 30; i++) {
-        const x = i * 50 + (t * 40) % 50;
-        ctx.beginPath();
-        ctx.moveTo(x, 0); ctx.lineTo(x + 20, 0);
-        ctx.lineTo(x - 30, CH); ctx.lineTo(x - 50, CH);
-        ctx.closePath(); ctx.fill();
-      }
-      ctx.restore();
-      // Title slides in from right
-      const slideX = clamp(1 - t / 0.6, 0, 1) * 200;
-      ctx.save();
-      ctx.translate(slideX, 0);
-      ctx.fillStyle = "rgba(0,0,0,0.55)";
-      ctx.fillRect(40, CH / 2 - 90, CW - 80, 180);
-      ctx.strokeStyle = "#cc2200";
-      ctx.lineWidth = 4;
-      ctx.strokeRect(40, CH / 2 - 90, CW - 80, 180);
-      ctx.fillStyle = "#cc2200";
-      ctx.fillRect(40, CH / 2 - 90, CW - 80, 30);
-      ctx.fillStyle = "#fff";
-      ctx.font = 'bold 18px "Courier New",monospace';
-      ctx.textAlign = "center";
-      ctx.fillText(`${_networkLabel} · WEEK ${s.franchise?.week ?? 1}`, CW / 2, CH / 2 - 70);
-      ctx.fillStyle = "#FFE500";
-      ctx.font = 'bold 44px "Courier New",monospace';
-      ctx.fillText(_isNightGame ? "TONIGHT'S PRIMETIME" : _isAfternoon ? "SUNDAY AFTERNOON" : "GAME DAY", CW / 2, CH / 2 - 12);
-      ctx.fillText("MATCHUP", CW / 2, CH / 2 + 38);
-      ctx.fillStyle = "#fff";
-      ctx.font = 'bold 18px "Courier New",monospace';
-      ctx.fillText(this.getStadiumName(s.homeTeam).toUpperCase(), CW / 2, CH / 2 + 75);
-      ctx.restore();
-      drawNetworkBug();
-    } else if (s.broadcastScene === 2) {
-      // ── MATCHUP CARD: AWAY vs HOME ──
-      ctx.fillStyle = "#020414";
-      ctx.fillRect(0, 0, CW, CH);
-      // Diagonal split
-      const split = CW / 2;
-      ctx.fillStyle = s.awayTeam.primary;
-      ctx.beginPath();
-      ctx.moveTo(0, 0); ctx.lineTo(split + 60, 0);
-      ctx.lineTo(split - 60, CH); ctx.lineTo(0, CH); ctx.closePath();
-      ctx.fill();
-      ctx.fillStyle = s.homeTeam.primary;
-      ctx.beginPath();
-      ctx.moveTo(split + 60, 0); ctx.lineTo(CW, 0);
-      ctx.lineTo(CW, CH); ctx.lineTo(split - 60, CH); ctx.closePath();
-      ctx.fill();
-      // Diagonal line accent
-      ctx.strokeStyle = "#FFE500";
-      ctx.lineWidth = 6;
-      ctx.beginPath();
-      ctx.moveTo(split + 60, 0); ctx.lineTo(split - 60, CH);
-      ctx.stroke();
-      // Team names
-      ctx.fillStyle = s.awayTeam.textColor;
-      ctx.font = 'bold 30px "Courier New",monospace';
-      ctx.textAlign = "center";
-      ctx.fillText(s.awayTeam.city.toUpperCase(), CW / 4, CH / 2 - 24);
-      ctx.font = 'bold 56px "Courier New",monospace';
-      ctx.fillText(s.awayTeam.abbr, CW / 4, CH / 2 + 28);
-      ctx.font = 'bold 20px "Courier New",monospace';
-      ctx.fillText(s.awayTeam.name.toUpperCase(), CW / 4, CH / 2 + 60);
-      ctx.fillStyle = s.homeTeam.textColor;
-      ctx.font = 'bold 30px "Courier New",monospace';
-      ctx.fillText(s.homeTeam.city.toUpperCase(), 3 * CW / 4, CH / 2 - 24);
-      ctx.font = 'bold 56px "Courier New",monospace';
-      ctx.fillText(s.homeTeam.abbr, 3 * CW / 4, CH / 2 + 28);
-      ctx.font = 'bold 20px "Courier New",monospace';
-      ctx.fillText(s.homeTeam.name.toUpperCase(), 3 * CW / 4, CH / 2 + 60);
-      // VS center, pulsing
-      const pulse = 1 + Math.sin(t * 5) * 0.08;
-      ctx.save();
-      ctx.translate(CW / 2, CH / 2);
-      ctx.scale(pulse, pulse);
+    }
+
+    // ─── BROADCAST SCOREBOOK OVERLAY (B key) ────────────────
+    private rStatsOverlay() {
+      const ctx = this.ctx, s = this.state;
       ctx.fillStyle = "rgba(0,0,0,0.85)";
-      ctx.beginPath(); ctx.arc(0, 0, 50, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = "#FFE500";
-      ctx.lineWidth = 4;
-      ctx.beginPath(); ctx.arc(0, 0, 50, 0, Math.PI * 2); ctx.stroke();
-      ctx.fillStyle = "#FFE500";
-      ctx.font = 'bold 28px "Courier New",monospace';
-      ctx.textAlign = "center";
-      ctx.fillText("VS", 0, 10);
-      ctx.restore();
-      // AWAY / HOME tag
-      ctx.fillStyle = "rgba(0,0,0,0.5)";
-      ctx.fillRect(CW / 4 - 40, 30, 80, 22);
-      ctx.fillRect(3 * CW / 4 - 40, 30, 80, 22);
-      ctx.fillStyle = "#fff";
-      ctx.font = 'bold 12px "Courier New",monospace';
-      ctx.fillText("AWAY", CW / 4, 46);
-      ctx.fillText("HOME", 3 * CW / 4, 46);
-      drawNetworkBug();
-    } else if (s.broadcastScene === 3) {
-      // ── PLAYER SPOTLIGHTS (scene 3) ──
-      ctx.fillStyle = "#03050f";
       ctx.fillRect(0, 0, CW, CH);
       // Header
       ctx.fillStyle = "#cc2200";
-      ctx.fillRect(0, 0, CW, 50);
+      ctx.fillRect(0, 0, CW, 44);
       ctx.fillStyle = "#fff";
-      ctx.font = 'bold 22px "Courier New",monospace';
+      ctx.font = 'bold 18px "Courier New",monospace';
       ctx.textAlign = "center";
-      ctx.fillText("PLAYERS TO WATCH", CW / 2, 32);
-      // Build spotlight list — pull QB + RB + WR from each team's roster
-      const spots: Array<{ team: NFLTeam; pl: { num: number; name: string }; role: string }> = [];
-      const pickFrom = (team: NFLTeam, role: PlayerRole) => {
-        const r = team.roster?.[role]?.[0];
-        return r ? { num: r.num, name: r.name } : null;
-      };
-      [s.awayTeam, s.homeTeam].forEach((tm) => {
-        const qb = pickFrom(tm, "QB"); if (qb) spots.push({ team: tm, pl: qb, role: "QB" });
-        const rb = pickFrom(tm, "RB"); if (rb) spots.push({ team: tm, pl: rb, role: "RB" });
-        const wr = pickFrom(tm, "WR"); if (wr) spots.push({ team: tm, pl: wr, role: "WR" });
-      });
-      // Lay out cards in 2 rows × 3 cols
-      const cardW = 320, cardH = 180, gapX = 30, gapY = 25;
-      const startX = (CW - (3 * cardW + 2 * gapX)) / 2;
-      const startY = 80;
-      spots.slice(0, 6).forEach((sp, i) => {
-        const col = i % 3, row = Math.floor(i / 3);
-        const cx = startX + col * (cardW + gapX);
-        const cy = startY + row * (cardH + gapY);
-        // Card slide-in stagger
-        const reveal = clamp((t - i * 0.15) / 0.4, 0, 1);
-        ctx.globalAlpha = reveal;
-        const offsetY = (1 - reveal) * 30;
-        // Card bg
-        ctx.fillStyle = "rgba(20,24,40,0.95)";
-        ctx.fillRect(cx, cy + offsetY, cardW, cardH);
-        ctx.strokeStyle = sp.team.primary;
-        ctx.lineWidth = 3;
-        ctx.strokeRect(cx, cy + offsetY, cardW, cardH);
-        // Top color band
-        ctx.fillStyle = sp.team.primary;
-        ctx.fillRect(cx, cy + offsetY, cardW, 38);
-        ctx.fillStyle = sp.team.textColor;
-        ctx.font = 'bold 13px "Courier New",monospace';
-        ctx.textAlign = "left";
-        ctx.fillText(`${sp.team.city.toUpperCase()} ${sp.team.name.toUpperCase()}`, cx + 14, cy + offsetY + 24);
-        // Jersey number circle
-        ctx.fillStyle = "rgba(0,0,0,0.55)";
-        ctx.beginPath(); ctx.arc(cx + cardW - 32, cy + offsetY + 80, 30, 0, Math.PI * 2); ctx.fill();
-        ctx.strokeStyle = sp.team.primary;
-        ctx.lineWidth = 2;
-        ctx.beginPath(); ctx.arc(cx + cardW - 32, cy + offsetY + 80, 30, 0, Math.PI * 2); ctx.stroke();
-        ctx.fillStyle = "#fff";
-        ctx.font = 'bold 26px "Courier New",monospace';
-        ctx.textAlign = "center";
-        ctx.fillText(`#${sp.pl.num}`, cx + cardW - 32, cy + offsetY + 88);
-        // Player name + position
-        ctx.fillStyle = "#FFE500";
-        ctx.font = 'bold 22px "Courier New",monospace';
-        ctx.textAlign = "left";
-        ctx.fillText(sp.pl.name, cx + 14, cy + offsetY + 70);
-        ctx.fillStyle = "#aab";
-        ctx.font = 'bold 14px "Courier New",monospace';
-        ctx.fillText(`${sp.role}  •  2026 SEASON`, cx + 14, cy + offsetY + 92);
-        // Mock season stats (deterministic per jersey# so the same player
-        // shows the same line every game)
-        const seed = sp.pl.num * 17 + sp.role.charCodeAt(0);
-        const r = (mod: number) => Math.abs((seed * 9301 + 49297) % mod);
-        let stats: string[] = [];
-        if (sp.role === "QB") {
-          stats = [
-            `PASS YDS: ${2400 + r(1800)}`,
-            `PASS TD: ${14 + r(20)}`,
-            `INT: ${4 + r(10)}`,
-          ];
-        } else if (sp.role === "RB") {
-          stats = [
-            `RUSH YDS: ${600 + r(900)}`,
-            `RUSH TD: ${4 + r(12)}`,
-            `Y/A: ${(3.8 + (r(20) / 10)).toFixed(1)}`,
-          ];
-        } else {
-          stats = [
-            `REC: ${30 + r(60)}`,
-            `REC YDS: ${400 + r(800)}`,
-            `REC TD: ${3 + r(10)}`,
-          ];
-        }
-        ctx.fillStyle = "#cfd6e6";
-        ctx.font = '13px "Courier New",monospace';
-        ctx.textAlign = "left";
-        stats.forEach((line, j) => {
-          ctx.fillText(line, cx + 14, cy + offsetY + 118 + j * 18);
-        });
-        ctx.globalAlpha = 1;
-      });
-      drawNetworkBug();
-    } else if (s.broadcastScene === 4) {
-      // ── SCOREBOARD POP (retro CRT slide-in) ──
-      // Backdrop: dim stadium silhouette behind, so it feels like an overlay
-      ctx.fillStyle = "#020610";
-      ctx.fillRect(0, 0, CW, CH);
-      // Faint field hint
-      ctx.fillStyle = "#0e2818";
-      ctx.fillRect(0, CH - 180, CW, 180);
-      ctx.strokeStyle = "rgba(255,255,255,0.08)";
-      ctx.lineWidth = 1;
-      for (let yy = CH - 170; yy < CH - 20; yy += 18) {
-        ctx.beginPath(); ctx.moveTo(0, yy); ctx.lineTo(CW, yy); ctx.stroke();
-      }
-      // Slide-in animation (top → settle), with overshoot bounce
-      const slideT = clamp(t / 0.5, 0, 1);
-      const ease = 1 - Math.pow(1 - slideT, 3);
-      const sbW = 620, sbH = 200;
-      const sbX = (CW - sbW) / 2;
-      const targetY = (CH - sbH) / 2;
-      const sbY = -sbH + (targetY + sbH) * ease;
-      // CRT scanline flicker — stronger early, settles
-      const flicker = t < 0.6 ? 0.7 + Math.sin(t * 60) * 0.3 : 0.95 + Math.sin(t * 8) * 0.05;
-      ctx.save();
-      ctx.globalAlpha = flicker;
-      // Outer bezel
-      ctx.fillStyle = "#000";
-      ctx.fillRect(sbX - 6, sbY - 6, sbW + 12, sbH + 12);
-      ctx.fillStyle = "#1a1f2e";
-      ctx.fillRect(sbX, sbY, sbW, sbH);
-      // Top header bar
-      ctx.fillStyle = "#cc2200";
-      ctx.fillRect(sbX, sbY, sbW, 32);
-      ctx.fillStyle = "#fff";
-      ctx.font = 'bold 14px "Courier New",monospace';
-      ctx.textAlign = "left";
-      ctx.fillText(_networkLabel, sbX + 12, sbY + 21);
-      ctx.textAlign = "right";
-      ctx.fillText("PRE-GAME", sbX + sbW - 12, sbY + 21);
-      // Two team color blocks
-      const blockW = 240, blockH = sbH - 32;
-      // Away
+      ctx.fillText("● BROADCAST SCOREBOOK · PRESS B TO CLOSE", CW / 2, 28);
+
+      // Score header
       ctx.fillStyle = s.awayTeam.primary;
-      ctx.fillRect(sbX, sbY + 32, blockW, blockH);
+      ctx.fillRect(20, 56, 200, 50);
       ctx.fillStyle = s.awayTeam.textColor;
       ctx.font = 'bold 12px "Courier New",monospace';
-      ctx.textAlign = "left";
-      ctx.fillText("AWAY", sbX + 14, sbY + 56);
-      ctx.font = 'bold 64px "Courier New",monospace';
-      ctx.textAlign = "center";
-      ctx.fillText(s.awayTeam.abbr, sbX + blockW / 2, sbY + 122);
-      ctx.font = 'bold 14px "Courier New",monospace';
-      ctx.fillText(s.awayTeam.city.toUpperCase(), sbX + blockW / 2, sbY + 152);
-      // Home
-      const homeX = sbX + sbW - blockW;
+      ctx.fillText(s.awayTeam.abbr, 120, 74);
+      ctx.font = 'bold 26px "Courier New",monospace';
+      ctx.fillText(String(s.awayScore), 120, 100);
       ctx.fillStyle = s.homeTeam.primary;
-      ctx.fillRect(homeX, sbY + 32, blockW, blockH);
+      ctx.fillRect(CW - 220, 56, 200, 50);
       ctx.fillStyle = s.homeTeam.textColor;
       ctx.font = 'bold 12px "Courier New",monospace';
-      ctx.textAlign = "right";
-      ctx.fillText("HOME", homeX + blockW - 14, sbY + 56);
-      ctx.font = 'bold 64px "Courier New",monospace';
-      ctx.textAlign = "center";
-      ctx.fillText(s.homeTeam.abbr, homeX + blockW / 2, sbY + 122);
-      ctx.font = 'bold 14px "Courier New",monospace';
-      ctx.fillText(s.homeTeam.city.toUpperCase(), homeX + blockW / 2, sbY + 152);
-      // Center score panel
-      const centerX = sbX + blockW;
-      const centerW = sbW - blockW * 2;
-      ctx.fillStyle = "#03050f";
-      ctx.fillRect(centerX, sbY + 32, centerW, blockH);
-      // 0 - 0
-      ctx.fillStyle = "#FFE500";
-      ctx.font = 'bold 56px "Courier New",monospace';
-      ctx.textAlign = "center";
-      ctx.fillText("0", centerX + centerW / 2 - 36, sbY + 100);
-      ctx.fillText("0", centerX + centerW / 2 + 36, sbY + 100);
+      ctx.fillText(s.homeTeam.abbr, CW - 120, 74);
+      ctx.font = 'bold 26px "Courier New",monospace';
+      ctx.fillText(String(s.homeScore), CW - 120, 100);
+      // Quarter / time center
       ctx.fillStyle = "#fff";
-      ctx.font = 'bold 28px "Courier New",monospace';
-      ctx.fillText("-", centerX + centerW / 2, sbY + 96);
-      // Clock + quarter
-      ctx.fillStyle = "#cfd6e6";
-      ctx.font = 'bold 16px "Courier New",monospace';
-      ctx.fillText("Q1   15:00", centerX + centerW / 2, sbY + 134);
-      // Weather + time-of-day pill (so the overlay reflects user settings)
-      ctx.fillStyle = "rgba(255,229,0,0.85)";
-      ctx.fillRect(centerX + 8, sbY + 152, centerW - 16, 22);
-      ctx.fillStyle = "#000";
-      ctx.font = 'bold 11px "Courier New",monospace';
-      ctx.fillText(`${s.settings.weather.toUpperCase()}  ·  ${s.settings.timeOfDay.toUpperCase()}`, centerX + centerW / 2, sbY + 168);
-      ctx.restore();
-      // "GAME ON" pulse near the end
-      if (t > 2.0) {
-        const pulse = 1 + Math.sin(t * 8) * 0.06;
-        ctx.save();
-        ctx.translate(CW / 2, CH - 80);
-        ctx.scale(pulse, pulse);
-        ctx.fillStyle = "rgba(0,0,0,0.7)";
-        ctx.fillRect(-110, -22, 220, 40);
-        ctx.strokeStyle = "#FFE500";
-        ctx.lineWidth = 3;
-        ctx.strokeRect(-110, -22, 220, 40);
-        ctx.fillStyle = "#FFE500";
-        ctx.font = 'bold 24px "Courier New",monospace';
-        ctx.textAlign = "center";
-        ctx.fillText("GAME ON", 0, 8);
-        ctx.restore();
-      }
-      drawNetworkBug();
-    }
-    // Letterbox bars (always on top)
-    ctx.fillStyle = "#000";
-    ctx.fillRect(0, 0, CW, 18);
-    ctx.fillRect(0, CH - 18, CW, 18);
-    // Skip prompt + scene dot indicator
-    const sk = 0.6 + Math.sin(t * 6) * 0.3;
-    ctx.fillStyle = `rgba(255,255,255,${sk})`;
-    ctx.font = '11px "Courier New",monospace';
-    ctx.textAlign = "center";
-    ctx.fillText("CLICK or SPACE to advance · ENTER to skip intro", CW / 2, CH - 4);
-    // Scene dots top-right
-    for (let i = 0; i < 5; i++) {
-      ctx.fillStyle = i === s.broadcastScene ? "#FFE500" : "rgba(255,255,255,0.3)";
-      ctx.beginPath();
-      ctx.arc(CW - 110 + i * 18, 34, 4, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
+      ctx.font = 'bold 14px "Courier New",monospace';
+      ctx.fillText(`Q${s.quarter}  ·  ${Math.floor(s.timeRemaining / 60)}:${String(Math.floor(s.timeRemaining % 60)).padStart(2, "0")}`, CW / 2, 90);
 
-  // ─── PLAY CLOCK HUD ─────────────────────────────────────
-  // Positioned inside the Down & Distance bar at the right end so it never
-  // overlaps the centered "& 10 · OWN 25" text. Compact pill (54x20) sits
-  // between the down/distance line and the pause button.
-  private rPlayClock() {
-    const ctx = this.ctx, s = this.state;
-    if (!["pre_snap", "live", "pass_mode"].includes(s.phase)) return;
-    const pc = Math.ceil(s.playClock);
-    const hot = pc <= 5;
-    const w = 54, h = 20;
-    const x = CW - 138;            // left edge of pill (right of center group, left of pause)
-    const y = 52;                  // inside the down/distance bar (y=50..74)
-    ctx.fillStyle = hot ? "rgba(180,30,30,0.92)" : "rgba(8,10,20,0.88)";
-    ctx.fillRect(x, y, w, h);
-    ctx.strokeStyle = hot ? "#ff3030" : "rgba(255,255,255,0.30)";
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(x, y, w, h);
-    // Inline label + countdown — fits in the 54x20 pill
-    ctx.fillStyle = "#aab";
-    ctx.font = 'bold 7px "Courier New",monospace';
-    ctx.textAlign = "left";
-    ctx.textBaseline = "middle";
-    ctx.fillText("PLAY CLK", x + 4, y + h / 2);
-    ctx.fillStyle = hot ? "#fff" : "#FFE500";
-    ctx.font = 'bold 14px "Courier New",monospace';
-    ctx.textAlign = "right";
-    ctx.fillText(String(pc), x + w - 4, y + h / 2 + 1);
-    ctx.textBaseline = "alphabetic"; // restore default
-  }
+      // Helper to render a team column at x
+      const lines = Object.values(s.gameStats);
+      const renderTeam = (tx: number, side: 'home' | 'away', team: NFLTeam) => {
+        let y = 130;
+        ctx.fillStyle = team.primary;
+        ctx.fillRect(tx, y, 540, 22);
+        ctx.fillStyle = team.textColor;
+        ctx.font = 'bold 13px "Courier New",monospace';
+        ctx.textAlign = "left";
+        ctx.fillText(`${team.city.toUpperCase()} ${team.name.toUpperCase()}`, tx + 8, y + 16);
+        y += 30;
 
-  // ─── PLAYER-OUT INJURY BANNER ───────────────────────────
-  private rPlayerOutBanner() {
-    const ctx = this.ctx, s = this.state;
-    if (s.playerOutTimer <= 0 || !s.playerOutText) return;
-    const a = clamp(s.playerOutTimer / 4.5, 0, 1);
-    ctx.globalAlpha = a;
-    const y = CH - 110;
-    ctx.fillStyle = "rgba(180,30,30,0.95)";
-    ctx.fillRect(0, y, CW, 36);
-    ctx.fillStyle = "#fff";
-    ctx.font = 'bold 16px "Courier New",monospace';
-    ctx.textAlign = "center";
-    ctx.fillText(s.playerOutText, CW / 2, y + 24);
-    ctx.globalAlpha = 1;
-  }
+        const teamLines = lines.filter((l) => l.team === side);
 
-  // ─── BROADCAST SCOREBOOK OVERLAY (B key) ────────────────
-  private rStatsOverlay() {
-    const ctx = this.ctx, s = this.state;
-    ctx.fillStyle = "rgba(0,0,0,0.85)";
-    ctx.fillRect(0, 0, CW, CH);
-    // Header
-    ctx.fillStyle = "#cc2200";
-    ctx.fillRect(0, 0, CW, 44);
-    ctx.fillStyle = "#fff";
-    ctx.font = 'bold 18px "Courier New",monospace';
-    ctx.textAlign = "center";
-    ctx.fillText("● BROADCAST SCOREBOOK · PRESS B TO CLOSE", CW / 2, 28);
-
-    // Score header
-    ctx.fillStyle = s.awayTeam.primary;
-    ctx.fillRect(20, 56, 200, 50);
-    ctx.fillStyle = s.awayTeam.textColor;
-    ctx.font = 'bold 12px "Courier New",monospace';
-    ctx.fillText(s.awayTeam.abbr, 120, 74);
-    ctx.font = 'bold 26px "Courier New",monospace';
-    ctx.fillText(String(s.awayScore), 120, 100);
-    ctx.fillStyle = s.homeTeam.primary;
-    ctx.fillRect(CW - 220, 56, 200, 50);
-    ctx.fillStyle = s.homeTeam.textColor;
-    ctx.font = 'bold 12px "Courier New",monospace';
-    ctx.fillText(s.homeTeam.abbr, CW - 120, 74);
-    ctx.font = 'bold 26px "Courier New",monospace';
-    ctx.fillText(String(s.homeScore), CW - 120, 100);
-    // Quarter / time center
-    ctx.fillStyle = "#fff";
-    ctx.font = 'bold 14px "Courier New",monospace';
-    ctx.fillText(`Q${s.quarter}  ·  ${Math.floor(s.timeRemaining / 60)}:${String(Math.floor(s.timeRemaining % 60)).padStart(2, "0")}`, CW / 2, 90);
-
-    // Helper to render a team column at x
-    const lines = Object.values(s.gameStats);
-    const renderTeam = (tx: number, side: 'home' | 'away', team: NFLTeam) => {
-      let y = 130;
-      ctx.fillStyle = team.primary;
-      ctx.fillRect(tx, y, 540, 22);
-      ctx.fillStyle = team.textColor;
-      ctx.font = 'bold 13px "Courier New",monospace';
-      ctx.textAlign = "left";
-      ctx.fillText(`${team.city.toUpperCase()} ${team.name.toUpperCase()}`, tx + 8, y + 16);
-      y += 30;
-
-      const teamLines = lines.filter((l) => l.team === side);
-
-      const section = (title: string, filter: (l: PlayerStatLine) => boolean,
-                       cols: { label: string; get: (l: PlayerStatLine) => string }[]) => {
-        const rows = teamLines.filter(filter);
-        if (rows.length === 0) {
-          ctx.fillStyle = "#666";
+        const section = (title: string, filter: (l: PlayerStatLine) => boolean,
+                         cols: { label: string; get: (l: PlayerStatLine) => string }[]) => {
+          const rows = teamLines.filter(filter);
+          if (rows.length === 0) {
+            ctx.fillStyle = "#666";
+            ctx.font = 'bold 11px "Courier New",monospace';
+            ctx.textAlign = "left";
+            ctx.fillText(`${title} — no stats yet`, tx + 4, y + 12);
+            y += 22;
+            return;
+          }
+          ctx.fillStyle = "#FFE500";
           ctx.font = 'bold 11px "Courier New",monospace';
           ctx.textAlign = "left";
-          ctx.fillText(`${title} — no stats yet`, tx + 4, y + 12);
-          y += 22;
-          return;
-        }
-        ctx.fillStyle = "#FFE500";
-        ctx.font = 'bold 11px "Courier New",monospace';
-        ctx.textAlign = "left";
-        ctx.fillText(title, tx + 4, y + 10);
-        y += 14;
-        // Column headers
-        ctx.fillStyle = "#aab";
-        ctx.font = 'bold 9px "Courier New",monospace';
-        ctx.fillText("PLAYER", tx + 4, y + 10);
-        cols.forEach((c, i) => {
-          ctx.textAlign = "right";
-          ctx.fillText(c.label, tx + 240 + i * 60, y + 10);
-        });
-        ctx.textAlign = "left";
-        y += 14;
-        rows.forEach((l) => {
-          ctx.fillStyle = "#cfd6e6";
-          ctx.font = '10px "Courier New",monospace';
-          ctx.textAlign = "left";
-          ctx.fillText(`#${l.num} ${l.name} (${l.role})`, tx + 4, y + 10);
+          ctx.fillText(title, tx + 4, y + 10);
+          y += 14;
+          // Column headers
+          ctx.fillStyle = "#aab";
+          ctx.font = 'bold 9px "Courier New",monospace';
+          ctx.fillText("PLAYER", tx + 4, y + 10);
           cols.forEach((c, i) => {
             ctx.textAlign = "right";
-            ctx.fillText(c.get(l), tx + 240 + i * 60, y + 10);
+            ctx.fillText(c.label, tx + 240 + i * 60, y + 10);
           });
           ctx.textAlign = "left";
-          y += 13;
-        });
-        y += 6;
+          y += 14;
+          rows.forEach((l) => {
+            ctx.fillStyle = "#cfd6e6";
+            ctx.font = '10px "Courier New",monospace';
+            ctx.textAlign = "left";
+            ctx.fillText(`#${l.num} ${l.name} (${l.role})`, tx + 4, y + 10);
+            cols.forEach((c, i) => {
+              ctx.textAlign = "right";
+              ctx.fillText(c.get(l), tx + 240 + i * 60, y + 10);
+            });
+            ctx.textAlign = "left";
+            y += 13;
+          });
+          y += 6;
+        };
+
+        section("PASSING", (l) => l.passAtt > 0, [
+          { label: "C/A", get: (l) => `${l.passComp}/${l.passAtt}` },
+          { label: "YDS", get: (l) => String(l.passYds) },
+          { label: "TD", get: (l) => String(l.passTD) },
+          { label: "INT", get: (l) => String(l.passInt) },
+        ]);
+        section("RUSHING", (l) => l.rushAtt > 0, [
+          { label: "ATT", get: (l) => String(l.rushAtt) },
+          { label: "YDS", get: (l) => String(l.rushYds) },
+          { label: "TD", get: (l) => String(l.rushTD) },
+        ]);
+        section("RECEIVING", (l) => l.rec > 0, [
+          { label: "REC", get: (l) => String(l.rec) },
+          { label: "YDS", get: (l) => String(l.recYds) },
+          { label: "TD", get: (l) => String(l.recTD) },
+        ]);
+        section("DEFENSE", (l) => l.tackles > 0 || l.sacks > 0 || l.ints > 0, [
+          { label: "TKL", get: (l) => String(l.tackles) },
+          { label: "SCK", get: (l) => String(l.sacks) },
+          { label: "INT", get: (l) => String(l.ints) },
+        ]);
       };
+      renderTeam(20, "away", s.awayTeam);
+      renderTeam(CW / 2 + 10, "home", s.homeTeam);
+    }
 
-      section("PASSING", (l) => l.passAtt > 0, [
-        { label: "C/A", get: (l) => `${l.passComp}/${l.passAtt}` },
-        { label: "YDS", get: (l) => String(l.passYds) },
-        { label: "TD", get: (l) => String(l.passTD) },
-        { label: "INT", get: (l) => String(l.passInt) },
-      ]);
-      section("RUSHING", (l) => l.rushAtt > 0, [
-        { label: "ATT", get: (l) => String(l.rushAtt) },
-        { label: "YDS", get: (l) => String(l.rushYds) },
-        { label: "TD", get: (l) => String(l.rushTD) },
-      ]);
-      section("RECEIVING", (l) => l.rec > 0, [
-        { label: "REC", get: (l) => String(l.rec) },
-        { label: "YDS", get: (l) => String(l.recYds) },
-        { label: "TD", get: (l) => String(l.recTD) },
-      ]);
-      section("DEFENSE", (l) => l.tackles > 0 || l.sacks > 0 || l.ints > 0, [
-        { label: "TKL", get: (l) => String(l.tackles) },
-        { label: "SCK", get: (l) => String(l.sacks) },
-        { label: "INT", get: (l) => String(l.ints) },
-      ]);
-    };
-    renderTeam(20, "away", s.awayTeam);
-    renderTeam(CW / 2 + 10, "home", s.homeTeam);
-  }
-
-  // ─── INTRO PHASE ────────────────────────────────────────
-  private doIntro(dt: number) {
-    const s = this.state;
-    s.phaseTimer += dt;
-    this.introT += dt;
-    // Smoke particles billow out of each tunnel for the first ~2.5s
-    if (this.introT < 2.5 && Math.random() < 0.85) {
-      // Smoke is rendered in SCREEN space inside rIntro (after the field
-      // transform is restored), so spawn at the screen-space tunnel anchors:
-      // home tunnel at x=120, away tunnel at x=CW-120, both at y=CH/2.
-      [
-        { x: 120,      vx: rnd(20, 60) },
-        { x: CW - 120, vx: rnd(-60, -20) },
-      ].forEach((src) => {
-        this.introSmoke.push({
-          x: src.x + rnd(-15, 15),
-          y: CH / 2 + rnd(-30, 30),
-          vx: src.vx,
-          vy: rnd(-25, 5),
-          life: 1.0,
-          size: rnd(8, 18),
+    // ─── INTRO PHASE ────────────────────────────────────────
+    private doIntro(dt: number) {
+      const s = this.state;
+      s.phaseTimer += dt;
+      this.introT += dt;
+      // Smoke particles billow out of each tunnel for the first ~2.5s
+      if (this.introT < 2.5 && Math.random() < 0.85) {
+        // Smoke is rendered in SCREEN space inside rIntro (after the field
+        // transform is restored), so spawn at the screen-space tunnel anchors:
+        // home tunnel at x=120, away tunnel at x=CW-120, both at y=CH/2.
+        [
+          { x: 120,      vx: rnd(20, 60) },
+          { x: CW - 120, vx: rnd(-60, -20) },
+        ].forEach((src) => {
+          this.introSmoke.push({
+            x: src.x + rnd(-15, 15),
+            y: CH / 2 + rnd(-30, 30),
+            vx: src.vx,
+            vy: rnd(-25, 5),
+            life: 1.0,
+            size: rnd(8, 18),
+          });
         });
+      }
+      this.introSmoke = this.introSmoke.filter((p) => {
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.vy -= 8 * dt;
+        p.life -= dt * 0.6;
+        p.size += 12 * dt;
+        return p.life > 0;
       });
+      // Skip on ANY key or click
+      const skip =
+        this.keysJP.size > 0 ||
+        (this.mouse.down && !this._introMouseConsumed);
+      if (this.mouse.down && !this._introMouseConsumed)
+        this._introMouseConsumed = true;
+      if (!this.mouse.down) this._introMouseConsumed = false;
+      if (s.phaseTimer > 4.5 || skip) {
+        s.phase = "coin_toss";
+        AudioManager.play("coin_toss_crowd_murmur");
+        AudioManager.play("ref_coin_toss_dialogue");
+        s.phaseTimer = 0;
+        s.coinTossWinner = null;
+        s.coinTossUserPick = null;
+        s.coinTossElect = null;
+        this.introSmoke = [];
+      }
     }
-    this.introSmoke = this.introSmoke.filter((p) => {
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
-      p.vy -= 8 * dt;
-      p.life -= dt * 0.6;
-      p.size += 12 * dt;
-      return p.life > 0;
-    });
-    // Skip on ANY key or click
-    const skip =
-      this.keysJP.size > 0 ||
-      (this.mouse.down && !this._introMouseConsumed);
-    if (this.mouse.down && !this._introMouseConsumed)
-      this._introMouseConsumed = true;
-    if (!this.mouse.down) this._introMouseConsumed = false;
-    if (s.phaseTimer > 4.5 || skip) {
-      s.phase = "coin_toss";
-      AudioManager.play("coin_toss_crowd_murmur");
-      AudioManager.play("ref_coin_toss_dialogue");
-      s.phaseTimer = 0;
-      s.coinTossWinner = null;
-      s.coinTossUserPick = null;
-      s.coinTossElect = null;
-      this.introSmoke = [];
-    }
-  }
-  private _introMouseConsumed = false;
+    private _introMouseConsumed = false;
 
-  // ─── PHASE: TUNNEL ENTRANCE (cinematic pregame walkout) ─────────
-  private _startTunnelEntrance() {
-    const s = this.state;
-    s.phase = "tunnel_entrance";
-    s.phaseTimer = 0;
-    AudioManager.play("tunnel_entrance_crowd_roar");
-    AudioManager.play("pregame_hype_music");
-    AudioManager.play("announcer_team_intro");
-    // Pull starting QB from home roster for the star-player overlay card
-    const qb = s.homeTeam.roster?.["QB"]?.[0];
-    const star = qb ? { name: qb.name, num: qb.num, posLabel: "Quarterback" } : null;
-    this.tunnelScene = initTunnelScene(s.homeTeam, star);
-    // Single roar at the END of the cinematic (in _endTunnelEntrance) — keeps
-    // the moment punchy and avoids overlapping with the existing intro roar.
-  }
-  private _endTunnelEntrance() {
-    const s = this.state;
-    s.phase = "intro";
-    s.phaseTimer = 0;
-    this.introT = 0;
-    this.introSmoke = [];
-    this.tunnelScene = null;
-    this.playCrowdRoar(1.0);
-  }
-  private doTunnelEntrance(dt: number) {
-    const s = this.state;
-    s.phaseTimer += dt;
-    if (!this.tunnelScene) { this._startTunnelEntrance(); return; }
-    const done = updateTunnelScene(this.tunnelScene, dt, CW);
-    // Skip on key (mouse handled in onMouseDown router)
-    const skipKey = this.keysJP.has(" ") || this.keysJP.has("Enter") ||
-                    this.keysJP.has("Escape");
-    if (done || skipKey) {
-      this._endTunnelEntrance();
+    // ─── PHASE: TUNNEL ENTRANCE (cinematic pregame walkout) ─────────
+    private _startTunnelEntrance() {
+      const s = this.state;
+      s.phase = "tunnel_entrance";
+      s.phaseTimer = 0;
+      AudioManager.play("tunnel_entrance_crowd_roar");
+      AudioManager.play("pregame_hype_music");
+      AudioManager.play("announcer_team_intro");
+      // Pull starting QB from home roster for the star-player overlay card
+      const qb = s.homeTeam.roster?.["QB"]?.[0];
+      const star = qb ? { name: qb.name, num: qb.num, posLabel: "Quarterback" } : null;
+      this.tunnelScene = initTunnelScene(s.homeTeam, star);
+      // Single roar at the END of the cinematic (in _endTunnelEntrance) — keeps
+      // the moment punchy and avoids overlapping with the existing intro roar.
     }
-  }
-  private rTunnelEntrance() {
-    if (!this.tunnelScene) return;
-    renderTunnelScene(this.ctx, CW, CH, this.tunnelScene);
-  }
+    private _endTunnelEntrance() {
+      const s = this.state;
+      s.phase = "intro";
+      s.phaseTimer = 0;
+      this.introT = 0;
+      this.introSmoke = [];
+      this.tunnelScene = null;
+      this.playCrowdRoar(1.0);
+    }
+    private doTunnelEntrance(dt: number) {
+      const s = this.state;
+      s.phaseTimer += dt;
+      if (!this.tunnelScene) { this._startTunnelEntrance(); return; }
+      const done = updateTunnelScene(this.tunnelScene, dt, CW);
+      // Skip on key (mouse handled in onMouseDown router)
+      const skipKey = this.keysJP.has(" ") || this.keysJP.has("Enter") ||
+                      this.keysJP.has("Escape");
+      if (done || skipKey) {
+        this._endTunnelEntrance();
+      }
+    }
+    private rTunnelEntrance() {
+      if (!this.tunnelScene) return;
+      renderTunnelScene(this.ctx, CW, CH, this.tunnelScene);
+    }
 
   private rIntro() {
-    const ctx = this.ctx,
-      s = this.state;
-    const t = this.introT;
-    // Background field render (no camera transform — keep it centered + zoomed-out)
-    ctx.save();
-    ctx.translate(CW / 2, CH / 2);
-    const sc = 0.78;
-    ctx.scale(sc, sc);
-    ctx.translate(-FW / 2, -FH / 2);
-    this.rField();
-    ctx.restore();
-    // Tunnel doors at the EZ edges
-    const drawTunnel = (sx: number, label: string, col: string) => {
-      ctx.fillStyle = "rgba(0,0,0,0.85)";
-      ctx.fillRect(sx - 36, CH / 2 - 60, 72, 120);
-      ctx.strokeStyle = col;
-      ctx.lineWidth = 4;
-      ctx.strokeRect(sx - 36, CH / 2 - 60, 72, 120);
-      ctx.fillStyle = col;
-      ctx.font = 'bold 11px "Courier New",monospace';
-      ctx.textAlign = "center";
-      ctx.fillText(label, sx, CH / 2 + 80);
-    };
-    drawTunnel(120, s.homeTeam.abbr, s.homeTeam.primary);
-    drawTunnel(CW - 120, s.awayTeam.abbr, s.awayTeam.primary);
+      const ctx = this.ctx,
+        s = this.state;
+      const t = this.introT;
 
-    // Players running OUT of each tunnel toward midfield
-    const runT = clamp((t - 0.3) / 3.2, 0, 1);
-    const drawRunners = (startX: number, dir: 1 | -1, team: typeof s.homeTeam) => {
-      for (let i = 0; i < 11; i++) {
-        const stagger = i * 0.05;
-        const u = clamp(runT - stagger, 0, 1);
-        const px = startX + dir * u * (CW / 2 - 160 - i * 6);
-        const bob = Math.sin(t * 14 + i) * 3;
-        const py = CH / 2 + (i - 5) * 9 + bob;
+      // 1. Background field render (centered and scaled down for stadium TV broadcast perspective)
+      ctx.save();
+      ctx.translate(CW / 2, CH / 2);
+      const sc = 0.78;
+      ctx.scale(sc, sc);
+      ctx.translate(-FW / 2, -FH / 2);
+      this.rField();
+      ctx.restore();
+
+      // 2. Immersive Stadium Vignette & Lighting overlay
+      const vig = ctx.createRadialGradient(CW / 2, CH / 2, CW * 0.25, CW / 2, CH / 2, CW * 0.75);
+      vig.addColorStop(0, 'rgba(0,0,0,0)');
+      vig.addColorStop(1, 'rgba(0,0,0,0.65)');
+      ctx.fillStyle = vig;
+      ctx.fillRect(0, 0, CW, CH);
+
+      // 3. Detailed Stadium Tunnel Gates at Endzone Edges
+      const drawTunnelGate = (sx: number, label: string, team: typeof s.homeTeam) => {
+        // Tunnel opening box
+        ctx.fillStyle = "#07090f";
+        ctx.fillRect(sx - 42, CH / 2 - 70, 84, 140);
+
+        // Steel door frame with team primary color accent
+        ctx.strokeStyle = team.primary;
+        ctx.lineWidth = 5;
+        ctx.strokeRect(sx - 42, CH / 2 - 70, 84, 140);
+
+        // Exit Bloom light ray
+        const glow = ctx.createRadialGradient(sx, CH / 2, 10, sx, CH / 2, 90);
+        glow.addColorStop(0, `rgba(255, 245, 210, 0.45)`);
+        glow.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = glow;
+        ctx.fillRect(sx - 50, CH / 2 - 70, 100, 140);
+
+        // Team Abbr banner plate
         ctx.fillStyle = team.primary;
-        ctx.beginPath();
-        ctx.arc(px, py, 7, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = team.secondary;
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-        // Number on jersey
-        ctx.fillStyle = team.secondary;
-        ctx.font = "bold 8px sans-serif";
+        ctx.fillRect(sx - 34, CH / 2 + 54, 68, 22);
+        ctx.fillStyle = team.textColor || "#fff";
+        ctx.font = 'bold 12px "Courier New",monospace';
         ctx.textAlign = "center";
-        ctx.fillText(String(i + 10), px, py + 3);
+        ctx.fillText(label, sx, CH / 2 + 70);
+      };
+
+      drawTunnelGate(130, s.homeTeam.abbr, s.homeTeam.primary);
+      drawTunnelGate(CW - 130, s.awayTeam.abbr, s.awayTeam.primary);
+
+      // 4. Players Sprinting OUT of each tunnel toward midfield using actual player sprites
+      const runT = clamp((t - 0.3) / 3.2, 0, 1);
+      const drawTeamRunners = (startX: number, dir: 1 | -1, team: typeof s.homeTeam) => {
+        for (let i = 0; i < 11; i++) {
+          const stagger = i * 0.045;
+          const u = clamp(runT - stagger, 0, 1);
+          const px = startX + dir * u * (CW / 2 - 190 - i * 8);
+          const bob = Math.sin(t * 16 + i) * 3.5;
+          const py = CH / 2 + (i - 5) * 11 + bob;
+
+          // Use authentic team palette and player sprite runner animation if available
+          const palette = paletteForTeam(team, SKIN_TONES[i % SKIN_TONES.length]);
+          const animFrame = Math.floor(t * 12 + i) % 4;
+
+          drawPlayerSprite(ctx, px, py - 10, {
+            palette,
+            body: bodyKindForRole(i === 0 ? 'QB' : i < 4 ? 'WR' : 'OL'),
+            anim: 'run',
+            frame: animFrame,
+            facing: dir === 1 ? 'right' : 'left',
+            number: 10 + i,
+            scale: 0.9,
+          });
+        }
+      };
+
+      drawTeamRunners(130, 1, s.homeTeam);
+      drawTeamRunners(CW - 130, -1, s.awayTeam);
+
+      // 5. Atmospheric Smoke & Pyro Particles
+      this.introSmoke.forEach((p) => {
+        ctx.fillStyle = `rgba(230,235,245,${Math.max(0, p.life * 0.45)})`;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      // 6. Polished Broadcast Title Card Overlay
+      const titleAlpha = clamp(1 - Math.abs(t - 1.5) / 1.0, 0, 1);
+      if (titleAlpha > 0) {
+        ctx.save();
+        ctx.globalAlpha = titleAlpha;
+
+        // Card Frame with team color stripe
+        const boxW = 580, boxH = 110;
+        const boxX = (CW - boxW) / 2;
+        const boxY = 55;
+
+        ctx.fillStyle = "rgba(6, 10, 18, 0.88)";
+        ctx.fillRect(boxX - 4, boxY - 4, boxW + 8, boxH + 8);
+        ctx.fillStyle = "#0c1222";
+        ctx.fillRect(boxX, boxY, boxW, boxH);
+
+        // Left color accent bars for both teams
+        ctx.fillStyle = s.homeTeam.primary;
+        ctx.fillRect(boxX, boxY, 8, boxH);
+        ctx.fillStyle = s.awayTeam.primary;
+        ctx.fillRect(boxX + boxW - 8, boxY, 8, boxH);
+
+        // Title & Matchup text
+        ctx.fillStyle = "#FFE500";
+        ctx.font = 'bold 22px "Courier New",monospace';
+        ctx.textAlign = "center";
+        ctx.fillText("GRIDIRON GLORY  •  WEEKLY SHOWCASE", CW / 2, boxY + 32);
+
+        ctx.fillStyle = "#ffffff";
+        ctx.font = 'bold 18px "Courier New",monospace';
+        ctx.fillText(
+          `${s.homeTeam.city.toUpperCase()} ${s.homeTeam.name.toUpperCase()}  VS  ${s.awayTeam.city.toUpperCase()} ${s.awayTeam.name.toUpperCase()}`,
+          CW / 2,
+          boxY + 72,
+        );
+        ctx.restore();
       }
-    };
-    drawRunners(120, 1, s.homeTeam);
-    drawRunners(CW - 120, -1, s.awayTeam);
 
-    // Smoke particles
-    this.introSmoke.forEach((p) => {
-      ctx.fillStyle = `rgba(220,220,230,${Math.max(0, p.life * 0.55)})`;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
-      ctx.fill();
-    });
-
-    // Title card
-    const titleAlpha = clamp(1 - Math.abs(t - 1.5) / 1.0, 0, 1);
-    ctx.globalAlpha = titleAlpha;
-    ctx.fillStyle = "rgba(0,0,0,0.55)";
-    ctx.fillRect(0, 60, CW, 110);
-    ctx.fillStyle = "#FFE500";
-    ctx.font = 'bold 38px "Courier New",monospace';
-    ctx.textAlign = "center";
-    ctx.fillText("WELCOME TO THE GRIDIRON", CW / 2, 105);
-    ctx.fillStyle = "#fff";
-    ctx.font = 'bold 22px "Courier New",monospace';
-    ctx.fillText(
-      `${s.homeTeam.city.toUpperCase()} ${s.homeTeam.name.toUpperCase()}  vs  ${s.awayTeam.city.toUpperCase()} ${s.awayTeam.name.toUpperCase()}`,
-      CW / 2,
-      144,
-    );
-    ctx.globalAlpha = 1;
-
-    // Skip prompt (pulsing)
-    const sk = 0.6 + Math.sin(t * 6) * 0.3;
-    ctx.fillStyle = `rgba(255,255,255,${sk})`;
-    ctx.font = '14px "Courier New",monospace';
-    ctx.fillText("Press ANY KEY or CLICK to skip intro", CW / 2, CH - 28);
-  }
-
-  // ─── REPLAY SYSTEM ──────────────────────────────────────
-  private captureReplaySnapshot() {
-    const px: number[] = new Array(this.players.length);
-    const py: number[] = new Array(this.players.length);
-    let carrierIdx = -1;
-    for (let i = 0; i < this.players.length; i++) {
-      const p = this.players[i];
-      px[i] = p.x;
-      py[i] = p.y;
-      if (p.isCarrier) carrierIdx = i;
+      // 7. Pulsing Skip Prompt Footer
+      const sk = 0.6 + Math.sin(t * 6) * 0.3;
+      ctx.save();
+      ctx.globalAlpha = sk;
+      ctx.fillStyle = "#ffffff";
+      ctx.font = '12px "Courier New",monospace';
+      ctx.textAlign = "center";
+      ctx.fillText("[PRESS ANY KEY OR CLICK TO SKIP INTRO]", CW / 2, CH - 24);
+      ctx.restore();
     }
-    this.replayBuffer.push({
-      px,
-      py,
-      carrierIdx,
-      bx: this.ball.x,
-      by: this.ball.y,
-      bz: this.ball.z,
-      ballInFlight: this.ball.inFlight,
-    });
-    if (this.replayBuffer.length > GameEngine.REPLAY_BUFFER_MAX)
-      this.replayBuffer.shift();
-  }
 
-  private enterReplay(postPhase: GamePhase, label: 'TOUCHDOWN' | 'SACK') {
-    // Skip replay entirely if we never captured frames (very short play)
-    if (this.replayBuffer.length < 6) {
-      this.state.phase = postPhase;
+    // ─── REPLAY SYSTEM ──────────────────────────────────────
+    private captureReplaySnapshot() {
+      const px: number[] = new Array(this.players.length);
+      const py: number[] = new Array(this.players.length);
+      let carrierIdx = -1;
+      for (let i = 0; i < this.players.length; i++) {
+        const p = this.players[i];
+        px[i] = p.x;
+        py[i] = p.y;
+        if (p.isCarrier) carrierIdx = i;
+      }
+      this.replayBuffer.push({
+        px,
+        py,
+        carrierIdx,
+        bx: this.ball.x,
+        by: this.ball.y,
+        bz: this.ball.z,
+        ballInFlight: this.ball.inFlight,
+      });
+      if (this.replayBuffer.length > GameEngine.REPLAY_BUFFER_MAX)
+        this.replayBuffer.shift();
+    }
+
+    private enterReplay(postPhase: GamePhase, label: 'TOUCHDOWN' | 'SACK') {
+      // Skip replay entirely if we never captured frames (very short play)
+      if (this.replayBuffer.length < 6) {
+        this.state.phase = postPhase;
+        this.state.phaseTimer = 0;
+        this.replayBuffer = [];
+        return;
+      }
+      this.replayPostPhase = postPhase;
+      this.replayLabel = label;
+      this.replayElapsed = 0;
+      // Save current player positions so we can restore them when replay ends
+      this.replaySavedPx = this.players.map((p) => p.x);
+      this.replaySavedPy = this.players.map((p) => p.y);
+      this.state.phase = "replay";
+      this.state.phaseTimer = 0;
+      this.camera.targetZoom = 0.9;
+    }
+
+    private exitReplay() {
+      // Restore live player positions so the post-replay phase renders correctly
+      for (let i = 0; i < this.players.length; i++) {
+        if (this.replaySavedPx[i] !== undefined) {
+          this.players[i].x = this.replaySavedPx[i];
+          this.players[i].y = this.replaySavedPy[i];
+        }
+      }
+      this.state.phase = this.replayPostPhase;
       this.state.phaseTimer = 0;
       this.replayBuffer = [];
-      return;
+      this.replayElapsed = 0;
     }
-    this.replayPostPhase = postPhase;
-    this.replayLabel = label;
-    this.replayElapsed = 0;
-    // Save current player positions so we can restore them when replay ends
-    this.replaySavedPx = this.players.map((p) => p.x);
-    this.replaySavedPy = this.players.map((p) => p.y);
-    this.state.phase = "replay";
-    this.state.phaseTimer = 0;
-    this.camera.targetZoom = 0.9;
-  }
 
-  private exitReplay() {
-    // Restore live player positions so the post-replay phase renders correctly
-    for (let i = 0; i < this.players.length; i++) {
-      if (this.replaySavedPx[i] !== undefined) {
-        this.players[i].x = this.replaySavedPx[i];
-        this.players[i].y = this.replaySavedPy[i];
+    private doReplay(dt: number) {
+      const s = this.state;
+      s.phaseTimer += dt;
+      // Slow-mo: 0.7× playback speed
+      this.replayElapsed += dt * 0.7;
+      const idx = Math.floor(this.replayElapsed / GameEngine.REPLAY_CAPTURE_DT);
+      // Skip on Space, Enter, or click
+      const skip =
+        this.keysJP.has(" ") ||
+        this.keysJP.has("Enter") ||
+        (this.mouse.down && !this._replayMouseConsumed);
+      if (this.mouse.down && !this._replayMouseConsumed)
+        this._replayMouseConsumed = true;
+      if (!this.mouse.down) this._replayMouseConsumed = false;
+
+      if (skip || idx >= this.replayBuffer.length || s.phaseTimer > 5.5) {
+        this.exitReplay();
+        return;
       }
+      // Apply snapshot positions to live players for rendering
+      const f = this.replayBuffer[idx];
+      for (let i = 0; i < this.players.length && i < f.px.length; i++) {
+        this.players[i].x = f.px[i];
+        this.players[i].y = f.py[i];
+        this.players[i].isCarrier = i === f.carrierIdx;
+      }
+      this.ball.x = f.bx;
+      this.ball.y = f.by;
+      this.ball.z = f.bz;
+      this.ball.inFlight = f.ballInFlight;
+      // Camera follows the carrier (or ball if in flight)
+      const cam = this.camera;
+      let tx = FW / 2;
+      if (f.carrierIdx >= 0 && this.players[f.carrierIdx])
+        tx = this.players[f.carrierIdx].x;
+      else if (f.ballInFlight) tx = f.bx;
+      const hz = CW / 2 / cam.zoom;
+      tx = clamp(tx, hz + 30, FW - hz - 30);
+      cam.x = lerp(cam.x, tx, 6 * dt);
+      cam.y = lerp(cam.y, FH / 2, 6 * dt);
     }
-    this.state.phase = this.replayPostPhase;
-    this.state.phaseTimer = 0;
-    this.replayBuffer = [];
-    this.replayElapsed = 0;
-  }
-
-  private doReplay(dt: number) {
-    const s = this.state;
-    s.phaseTimer += dt;
-    // Slow-mo: 0.7× playback speed
-    this.replayElapsed += dt * 0.7;
-    const idx = Math.floor(this.replayElapsed / GameEngine.REPLAY_CAPTURE_DT);
-    // Skip on Space, Enter, or click
-    const skip =
-      this.keysJP.has(" ") ||
-      this.keysJP.has("Enter") ||
-      (this.mouse.down && !this._replayMouseConsumed);
-    if (this.mouse.down && !this._replayMouseConsumed)
-      this._replayMouseConsumed = true;
-    if (!this.mouse.down) this._replayMouseConsumed = false;
-
-    if (skip || idx >= this.replayBuffer.length || s.phaseTimer > 5.5) {
-      this.exitReplay();
-      return;
-    }
-    // Apply snapshot positions to live players for rendering
-    const f = this.replayBuffer[idx];
-    for (let i = 0; i < this.players.length && i < f.px.length; i++) {
-      this.players[i].x = f.px[i];
-      this.players[i].y = f.py[i];
-      this.players[i].isCarrier = i === f.carrierIdx;
-    }
-    this.ball.x = f.bx;
-    this.ball.y = f.by;
-    this.ball.z = f.bz;
-    this.ball.inFlight = f.ballInFlight;
-    // Camera follows the carrier (or ball if in flight)
-    const cam = this.camera;
-    let tx = FW / 2;
-    if (f.carrierIdx >= 0 && this.players[f.carrierIdx])
-      tx = this.players[f.carrierIdx].x;
-    else if (f.ballInFlight) tx = f.bx;
-    const hz = CW / 2 / cam.zoom;
-    tx = clamp(tx, hz + 30, FW - hz - 30);
-    cam.x = lerp(cam.x, tx, 6 * dt);
-    cam.y = lerp(cam.y, FH / 2, 6 * dt);
-  }
-  private _replayMouseConsumed = false;
+    private _replayMouseConsumed = false;
 
   // ─── HIGHLIGHT REEL ──────────────────────────────────────────────────────
 
@@ -20892,6 +21835,8 @@ private _rollNewDrivePersonality() {
     }
   }
 
+  private _hubTab: 'home' | 'team' | 'league' | 'frontoffice' = 'home';
+  
   // ── HUB CLICK HANDLER ──────────────────────────────────────────────────
   private checkFranchiseHubClick(mx: number, my: number) {
     const fr = this.state.franchise;
@@ -20938,71 +21883,195 @@ private _rollNewDrivePersonality() {
     }
   }
 
-  private getHubButtons(): { id: string; label: string }[] {
-    return this.getHubSections().flatMap(s => s.btns);
+private getHubSections(): {
+  title: string;
+  color: string;
+  btns: { id: string; label: string }[];
+}[] {
+
+  const fr = this.state.franchise!;
+  const matchup = this.getUserCurrentMatchup();
+  const role = fr.role ?? "coach";
+
+  //══════════════════════════════════════
+  // GAME DAY
+  //══════════════════════════════════════
+
+  const gameDayBtns: { id: string; label: string }[] = [];
+
+  if (matchup && fr.week <= 21) {
+    gameDayBtns.push({
+      id: "play",
+      label: "▶ PLAY GAME",
+    });
   }
 
-  private getHubSections(): { title: string; color: string; btns: { id: string; label: string }[] }[] {
-    const fr = this.state.franchise!;
-    const matchup = this.getUserCurrentMatchup();
-    const role = fr.role ?? 'coach';
-
-    // ── THIS WEEK ──────────────────────────────────────────────────────────────
-    const weekBtns: { id: string; label: string }[] = [];
-    if (matchup && fr.week <= 21) weekBtns.push({ id: 'play', label: '▶  PLAY GAME' });
-    weekBtns.push({ id: 'sim', label: matchup ? '⏩  SIM WEEK' : '⏩  ADVANCE' });
-
-    // ── TEAM OPS ───────────────────────────────────────────────────────────────
-    const teamBtns: { id: string; label: string }[] = [
-      { id: 'freeagency',    label: '✍  FREE AGENCY' },
-      { id: 'trades',        label: '🔄  TRADES' },
-      { id: 'roster',        label: '👥  ROSTER' },
-      { id: 'depthchart',    label: '📋  DEPTH CHART' },
-      { id: 'injured_list',  label: '🏥  INJURY REPORT' },
-      { id: 'coordinators',  label: '🎙  COORDINATORS' },
-      { id: 'facilities',    label: '🏋  FACILITIES' },
-      { id: 'practice',      label: '🏃  PRACTICE' },
-    ];
-    if (role !== 'march_to_october') {
-      teamBtns.push({ id: 'gameplan', label: `🎯  GAMEPLAN${fr.weeklyFocus && fr.weeklyFocus !== 'balanced' ? ' ✓' : ''}` });
+  gameDayBtns.push(
+    {
+      id: "sim",
+      label: matchup ? "⏩ SIM WEEK" : "⏩ ADVANCE",
+    },
+    {
+      id: "practice",
+      label: "🏃 PRACTICE",
     }
-    if (role === 'owner') teamBtns.push({ id: 'owner', label: '🏟  OWNER OFFICE' });
-    else if (role === 'gm') teamBtns.push({ id: 'gm', label: '📋  GM OFFICE' });
-    else if (role === 'coach' || role === 'march_to_october') teamBtns.push({ id: 'coach', label: '📣  COACH CENTER' });
+  );
 
-    // ── LEAGUE ─────────────────────────────────────────────────────────────────
-    const leagueBtns: { id: string; label: string }[] = [
-      { id: 'standings',    label: '📊  STANDINGS' },
-      { id: 'schedule',     label: '🗓  SCHEDULE' },
-      { id: 'stats',        label: '🏆  STATS / MVP' },
-      { id: 'boxscores',    label: '📊  BOX SCORES' },
-      { id: 'results',      label: '📰  RESULTS' },
-      { id: 'history',      label: '📜  HISTORY' },
-    ];
-    if (fr.week >= 18) leagueBtns.push({ id: 'playoffs', label: '🏈  PLAYOFFS' });
+  //══════════════════════════════════════
+  // QUICK TEAM
+  //══════════════════════════════════════
 
-    // ── MANAGE ─────────────────────────────────────────────────────────────────
-    const manageBtns: { id: string; label: string }[] = [];
-    if (fr.draftClass && !fr.draftClass.completed) {
-      const onClock = teamOnClock(fr.draftClass);
-      const draftLbl = fr.champion !== null
-        ? '🎓  ENTER DRAFT'
-        : (onClock !== null && fr.draftClass.pickIdx > 0 ? '🎓  RESUME DRAFT' : '🎓  SCOUT PROSPECTS');
-      manageBtns.push({ id: 'draft', label: draftLbl });
-    }
-    if (fr.champion !== null && fr.draftClass && !fr.draftClass.completed) {
-      manageBtns.push({ id: 'coaching', label: '🎙  COACHING CAROUSEL' });
-    }
-    manageBtns.push({ id: 'roster_file', label: `💾  ROSTER FILE` });
-    manageBtns.push({ id: 'reset', label: '🗑  CHANGE FRANCHISE' });
+  const quickBtns = [
+    { id: "roster", label: "👥 ROSTER" },
+    { id: "depthchart", label: "📋 DEPTH CHART" },
+    { id: "freeagency", label: "✍ FREE AGENTS" },
+    { id: "trades", label: "🔄 TRADE CENTER" },
+  ];
 
-    return [
-      { title: 'THIS WEEK',  color: '#3d2c0a', btns: weekBtns },
-      { title: 'TEAM OPS',   color: '#0d2540', btns: teamBtns },
-      { title: 'LEAGUE',     color: '#0d2a1e', btns: leagueBtns },
-      { title: 'MANAGE',     color: '#2a0d0d', btns: manageBtns },
-    ];
+  //══════════════════════════════════════
+  // TEAM MANAGEMENT
+  //══════════════════════════════════════
+
+  const teamBtns = [
+    { id: "injured_list", label: "🏥 INJURIES" },
+    { id: "coordinators", label: "🎙 COORDINATORS" },
+    { id: "facilities", label: "🏋 FACILITIES" },
+  ];
+
+  if (role !== "march_to_october") {
+    teamBtns.push({
+      id: "gameplan",
+      label:
+        "🎯 GAMEPLAN" +
+        (fr.weeklyFocus && fr.weeklyFocus !== "balanced" ? " ✓" : ""),
+    });
   }
+
+  if (role === "owner") {
+    teamBtns.push({
+      id: "owner",
+      label: "🏟 OWNER OFFICE",
+    });
+  }
+
+  if (role === "gm") {
+    teamBtns.push({
+      id: "gm",
+      label: "📋 GM OFFICE",
+    });
+  }
+
+  if (role === "coach" || role === "march_to_october") {
+    teamBtns.push({
+      id: "coach",
+      label: "📣 COACH CENTER",
+    });
+  }
+
+  //══════════════════════════════════════
+  // LEAGUE
+  //══════════════════════════════════════
+
+  const leagueBtns = [
+    { id: "standings", label: "📊 STANDINGS" },
+    { id: "schedule", label: "🗓 SCHEDULE" },
+    { id: "stats", label: "🏆 LEAGUE LEADERS" },
+    { id: "results", label: "📰 NEWS FEED" },
+    { id: "boxscores", label: "📈 BOX SCORES" },
+    { id: "history", label: "📜 HISTORY" },
+  ];
+
+  if (fr.week >= 18) {
+    leagueBtns.push({
+      id: "playoffs",
+      label: "🏈 PLAYOFF BRACKET",
+    });
+  }
+
+  //══════════════════════════════════════
+  // FRONT OFFICE
+  //══════════════════════════════════════
+
+  const frontOfficeBtns: { id: string; label: string }[] = [];
+
+  if (fr.draftClass && !fr.draftClass.completed) {
+
+    const onClock = teamOnClock(fr.draftClass);
+
+    frontOfficeBtns.push({
+
+      id: "draft",
+
+      label:
+        fr.champion !== null
+          ? "🎓 ENTER DRAFT"
+          : onClock !== null && fr.draftClass.pickIdx > 0
+          ? "🎓 RESUME DRAFT"
+          : "🎓 SCOUT PROSPECTS",
+
+    });
+
+  }
+
+  if (
+    fr.champion !== null &&
+    fr.draftClass &&
+    !fr.draftClass.completed
+  ) {
+    frontOfficeBtns.push({
+      id: "coaching",
+      label: "🎙 COACHING CAROUSEL",
+    });
+  }
+
+  frontOfficeBtns.push(
+    {
+      id: "roster_file",
+      label: "💾 ROSTER FILE",
+    },
+    {
+      id: "reset",
+      label: "🗑 CHANGE FRANCHISE",
+    }
+  );
+
+  //══════════════════════════════════════
+
+  return [
+
+    {
+      title: "GAME DAY",
+      color: "#6d5200",
+      btns: gameDayBtns,
+    },
+
+    {
+      title: "QUICK ACCESS",
+      color: "#123d68",
+      btns: quickBtns,
+    },
+
+    {
+      title: "TEAM",
+      color: "#0b3550",
+      btns: teamBtns,
+    },
+
+    {
+      title: "LEAGUE",
+      color: "#124227",
+      btns: leagueBtns,
+    },
+
+    {
+      title: "FRONT OFFICE",
+      color: "#3b1d1d",
+      btns: frontOfficeBtns,
+    },
+
+  ];
+
+}
 
   /** Compute all right-column button rects for click detection — must match rFranchiseHub geometry. */
   private _hubBtnRects(): { id: string; x: number; y: number; w: number; h: number }[] {
@@ -24386,169 +25455,209 @@ private _rollNewDrivePersonality() {
   }
 
   // ══════════════════════════════════════════════════════════════════════════
-  // FRANCHISE TRADE SCREEN
-  // Step 0: pick opponent team (32-team grid, user team greyed)
-  // Step 1: side-by-side roster panels — OFFERING (user) | WANTING (target)
-  //         PROPOSE → evaluates value delta → Accept/Reject
+  // FRANCHISE TRADE SCREEN (REWORKED FOR HIGH FOOTBALL IQ & CROSS-PLATFORM)
   // ══════════════════════════════════════════════════════════════════════════
 
   private rFranchiseTrade() {
     const ctx = this.ctx, fr = this.state.franchise;
     if (!fr) return;
-    this.applyCompletedTrades(fr); // ensure roster reflects all prior trades before display
+    this.applyCompletedTrades(fr); 
     const userIdx = fr.userTeamIdx;
     const userAbbr = TEAMS[userIdx]?.abbr ?? '';
 
-    ctx.fillStyle = '#07111f'; ctx.fillRect(0, 0, CW, CH);
+    // Dark Retro-Sim Palette Base
+    ctx.fillStyle = '#0a1424'; ctx.fillRect(0, 0, CW, CH);
     ctx.fillStyle = '#d4af37'; ctx.fillRect(0, 0, CW, 3);
 
-    // BACK button
-    ctx.fillStyle = '#1a2840'; ctx.beginPath(); ctx.roundRect(14, 12, 82, 26, 4); ctx.fill();
-    ctx.strokeStyle = 'rgba(212,175,55,0.4)'; ctx.lineWidth = 1; ctx.strokeRect(14.5, 12.5, 81, 25);
-    ctx.fillStyle = '#aac8ff'; ctx.font = 'bold 12px Arial'; ctx.textAlign = 'left';
-    ctx.fillText('◄ BACK', 26, 30);
+    // Responsive Platform Layout Scalars
+    const isMobile = CW < 768;
+    const paddingX = isMobile ? 8 : 16;
+
+    // Modernized Uniform Header Back Button
+    ctx.fillStyle = '#1e2d4a'; ctx.beginPath(); ctx.roundRect(paddingX, 12, 85, 26, 6); ctx.fill();
+    ctx.strokeStyle = '#d4af37'; ctx.lineWidth = 1; ctx.strokeRect(paddingX + 0.5, 12.5, 84, 25);
+    ctx.fillStyle = '#aac8ff'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('◄ BACK', paddingX + 42.5, 29);
 
     if (this._ftStep === 0) {
-      // ── Step 0: team picker grid
-      ctx.fillStyle = '#d4af37'; ctx.font = 'bold 17px Arial'; ctx.textAlign = 'center';
-      ctx.fillText('TRADES — PICK A TEAM', CW / 2, 30);
-      const cols = 8, rows = 4, tw = 108, th = 40, gapX = 6, gapY = 6;
-      const gridW = cols * tw + (cols - 1) * gapX;
-      const gx0 = (CW - gridW) / 2, gy0 = 58;
+      // ── STEP 0: 2K5-STYLE TEAM SELECTION MATRIX ──
+      ctx.fillStyle = '#fff'; ctx.font = 'bold 16px sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText('BIG LEAGUE TRADES — SELECT PARTNER', CW / 2, 30);
+
+      const cols = isMobile ? 4 : 8;
+      const rows = isMobile ? 8 : 4;
+      const gapX = 6, gapY = 6;
+      const tw = Math.floor((CW - (paddingX * 2) - (gapX * (cols - 1))) / cols);
+      const th = isMobile ? 32 : 38;
+      const gx0 = paddingX, gy0 = 56;
+
       TEAMS.forEach((team, i) => {
         const col = i % cols, row = Math.floor(i / cols);
         const bx = gx0 + col * (tw + gapX), by = gy0 + row * (th + gapY);
         const isUser = i === userIdx;
-        ctx.fillStyle = isUser ? 'rgba(255,255,255,0.05)' : 'rgba(255,255,255,0.10)';
+
+        ctx.fillStyle = isUser ? 'rgba(255,255,255,0.04)' : '#142035';
         ctx.beginPath(); ctx.roundRect(bx, by, tw, th, 4); ctx.fill();
-        ctx.strokeStyle = isUser ? 'rgba(255,255,255,0.08)' : (team.primary ?? '#555');
-        ctx.lineWidth = 1; ctx.strokeRect(bx + 0.5, by + 0.5, tw - 1, th - 1);
-        ctx.fillStyle = isUser ? 'rgba(255,255,255,0.25)' : '#fff';
-        ctx.font = 'bold 13px Arial'; ctx.textAlign = 'center';
-        ctx.fillText(team.abbr, bx + tw / 2, by + 16);
-        ctx.font = '9px Arial'; ctx.fillStyle = isUser ? 'rgba(255,255,255,0.3)' : 'rgba(255,255,255,0.6)';
-        ctx.fillText(isUser ? 'YOUR TEAM' : (team.city ?? ''), bx + tw / 2, by + 30);
+        ctx.strokeStyle = isUser ? 'rgba(255,255,255,0.1)' : (team.primary ?? '#d4af37');
+        ctx.lineWidth = 1.5; ctx.strokeRect(bx + 0.75, by + 0.75, tw - 1.5, th - 1.5);
+
+        ctx.fillStyle = isUser ? 'rgba(255,255,255,0.25)' : '#ffffff';
+        ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText(team.abbr, bx + tw / 2, by + (th / 2) + 4);
       });
 
     } else {
-      // ── Step 1: build offer
+      // ── STEP 1: MADDEN-INSPIRED SIDE-BY-SIDE PANELS ──
       const targetAbbr = TEAMS[this._ftTargetIdx]?.abbr ?? '';
       const targetTeam = TEAMS[this._ftTargetIdx];
       const userRoster = ROSTER_DB_2026[userAbbr]?.players ?? [];
       const targetRoster = ROSTER_DB_2026[targetAbbr]?.players ?? [];
-      const POS_O = ['QB','RB','WR','TE','OL','DL','LB','CB','S','K','P'];
-      const sortRoster = (r: typeof userRoster) => [...r].sort((a, b) => {
-        const ai = POS_O.indexOf(a.pos) === -1 ? 99 : POS_O.indexOf(a.pos);
-        const bi = POS_O.indexOf(b.pos) === -1 ? 99 : POS_O.indexOf(b.pos);
-        return ai !== bi ? ai - bi : b.ovr - a.ovr;
-      });
+
+      const POS_VALS: Record<string, number> = { QB: 1.4, RB: 1.1, WR: 1.2, TE: 1.05, OL: 1.1, DL: 1.15, LB: 1.1, CB: 1.2, S: 1.05, K: 0.8, P: 0.8 };
+      const sortRoster = (r: typeof userRoster) => [...r].sort((a, b) => b.ovr - a.ovr);
       const uSorted = sortRoster(userRoster);
       const tSorted = sortRoster(targetRoster);
 
-      ctx.fillStyle = '#d4af37'; ctx.font = 'bold 14px Arial'; ctx.textAlign = 'center';
-      ctx.fillText(`TRADE WITH  ${targetTeam?.city ?? ''} ${targetTeam?.name ?? ''} (${targetAbbr})`, CW / 2, 30);
+      ctx.fillStyle = '#fff'; ctx.font = 'bold 14px sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText(`NEGOTIATING WITH: ${targetTeam?.city?.toUpperCase()} (${targetAbbr})`, CW / 2, 30);
 
-      const midX = CW / 2, panelW = 440, rh = 19, hdrY = 50, rowsStart = 68;
-      const maxRows = Math.floor((CH - rowsStart - 78) / rh); // leave room for draft pick row
+      // Dynamic Responsive Panel Width Allocations
+      const midX = CW / 2;
+      const panelW = Math.floor((CW - (paddingX * 2) - 12) / 2);
+      const rh = isMobile ? 18 : 21;
+      const hdrY = 48, rowsStart = 68;
+      const maxRows = Math.floor((CH - rowsStart - 85) / rh);
 
-      // Panel headers
-      ctx.fillStyle = 'rgba(40,160,80,0.20)'; ctx.fillRect(midX - panelW - 4, hdrY, panelW, 18);
-      ctx.fillStyle = '#40e080'; ctx.font = 'bold 10px Arial'; ctx.textAlign = 'center';
-      ctx.fillText(`YOUR OFFER  (${TEAMS[userIdx]?.abbr})`, midX - panelW / 2 - 4, hdrY + 13);
+      // Panel Headers
+      ctx.fillStyle = 'rgba(24, 48, 36, 0.9)'; ctx.fillRect(midX - panelW - 4, hdrY, panelW, 18);
+      ctx.fillStyle = '#40e080'; ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText(`OFFERING (${userAbbr})`, midX - panelW / 2 - 4, hdrY + 13);
 
-      ctx.fillStyle = 'rgba(255,80,80,0.20)'; ctx.fillRect(midX + 4, hdrY, panelW, 18);
-      ctx.fillStyle = '#f08080'; ctx.font = 'bold 10px Arial';
-      ctx.fillText(`YOU WANT  (${targetAbbr})`, midX + panelW / 2 + 4, hdrY + 13);
+      ctx.fillStyle = 'rgba(54, 28, 28, 0.9)'; ctx.fillRect(midX + 4, hdrY, panelW, 18);
+      ctx.fillStyle = '#f08080'; ctx.font = 'bold 10px sans-serif';
+      ctx.fillText(`WANTING (${targetAbbr})`, midX + panelW / 2 + 4, hdrY + 13);
 
-      // Draw roster panel rows
-      const drawPanel = (roster: typeof userRoster, selected: number[], offsetX: number, dir: 'left'|'right') => {
+      // Unified Render Matrix for Roster Data Panels
+      const drawPanel = (roster: typeof userRoster, selected: number[], dir: 'left'|'right') => {
+        const rx = dir === 'left' ? midX - panelW - 4 : midX + 4;
         roster.slice(0, maxRows).forEach((p, i) => {
-          const rx = dir === 'left' ? midX - panelW - 4 : midX + 4;
           const ry = rowsStart + i * rh;
           const isSel = selected.includes(i);
-          ctx.fillStyle = isSel ? (dir === 'left' ? 'rgba(40,160,80,0.30)' : 'rgba(255,80,80,0.30)') :
-                          i % 2 === 0 ? 'rgba(255,255,255,0.04)' : 'transparent';
+
+          ctx.fillStyle = isSel ? (dir === 'left' ? 'rgba(40,160,80,0.25)' : 'rgba(255,80,80,0.25)') :
+                          i % 2 === 0 ? 'rgba(255,255,255,0.03)' : 'transparent';
           ctx.fillRect(rx, ry, panelW, rh);
-          const ovrColor = p.ovr >= 90 ? '#7ef0a0' : p.ovr >= 75 ? '#FFE500' : '#fff';
-          ctx.font = '9px Arial'; ctx.fillStyle = '#aac8ff'; ctx.textAlign = 'left';
-          ctx.fillText(p.pos, rx + 4, ry + 13);
-          ctx.fillStyle = isSel ? '#fff' : 'rgba(255,255,255,0.80)';
-          ctx.fillText(p.name, rx + 30, ry + 13);
+
+          const ovrColor = p.ovr >= 90 ? '#7ef0a0' : p.ovr >= 78 ? '#FFE500' : '#ffffff';
+          ctx.font = 'bold 10px sans-serif'; ctx.fillStyle = '#aac8ff'; ctx.textAlign = 'left';
+          ctx.fillText(p.pos, rx + 6, ry + (rh / 2) + 4);
+
+          ctx.fillStyle = isSel ? '#ffffff' : 'rgba(255,255,255,0.85)';
+          ctx.font = '11px sans-serif';
+          ctx.fillText(isMobile && p.name.length > 12 ? p.name.substring(0, 11) + '.' : p.name, rx + 32, ry + (rh / 2) + 4);
+
           ctx.fillStyle = ovrColor; ctx.textAlign = 'right';
-          ctx.fillText(String(p.ovr), rx + panelW - 6, ry + 13);
+          ctx.font = 'bold 11px sans-serif';
+          ctx.fillText(String(p.ovr), rx + panelW - 8, ry + (rh / 2) + 4);
+
           if (isSel) {
             ctx.fillStyle = dir === 'left' ? '#40e080' : '#f08080';
-            ctx.fillText('✓', rx + (dir === 'left' ? panelW - 20 : panelW - 20), ry + 13);
+            ctx.fillText('●', rx + panelW - 28, ry + (rh / 2) + 4);
           }
         });
-        void offsetX;
       };
-      drawPanel(uSorted, this._ftOffering, 0, 'left');
-      drawPanel(tSorted, this._ftWanting,  0, 'right');
 
-      // ── Draft pick toggle row ─────────────────────────────────────────────
-      const pickY = rowsStart + maxRows * rh + 4;
-      const pickRoundLabels = ['1st Rd', '2nd Rd', '3rd Rd'];
-      const pickRoundVals   = [75, 65, 58];
-      const pickW = 72, pickH = 16, pickGap = 4;
-      // Left side — picks user is offering
-      ctx.font = '8px Arial'; ctx.fillStyle = 'rgba(255,255,255,0.45)'; ctx.textAlign = 'left';
-      ctx.fillText('PICKS:', midX - panelW - 4 + 4, pickY + 11);
+      drawPanel(uSorted, this._ftOffering, 'left');
+      drawPanel(tSorted, this._ftWanting, 'right');
+
+      // ── DRAFT CAPITAL SELECTION COMPONENT ──
+      const pickY = rowsStart + maxRows * rh + 6;
+      const pickRoundLabels = ['1st', '2nd', '3rd'];
+      const pickRoundVals = [82, 45, 20]; // Exponential curve value scale
+      const pickW = Math.floor((panelW - 45) / 3);
+      const pickH = 20;
+
+      // Left Side Asset Logic (Picks User is Supplying)
+      ctx.font = 'bold 9px sans-serif'; ctx.fillStyle = 'rgba(255,255,255,0.4)'; ctx.textAlign = 'left';
+      ctx.fillText('PICKS:', midX - panelW - 4 + 4, pickY + 13);
       pickRoundLabels.forEach((label, i) => {
-        const px = midX - panelW - 4 + 48 + i * (pickW + pickGap);
+        const px = midX - panelW - 4 + 42 + i * (pickW + 3);
         const sel = this._ftOfferPicks.includes(i + 1);
-        ctx.fillStyle = sel ? 'rgba(40,160,80,0.40)' : 'rgba(255,255,255,0.07)';
-        ctx.beginPath(); ctx.roundRect(px, pickY, pickW, pickH, 3); ctx.fill();
-        ctx.strokeStyle = sel ? 'rgba(40,220,80,0.7)' : 'rgba(255,255,255,0.15)';
-        ctx.lineWidth = 1; ctx.stroke();
-        ctx.fillStyle = sel ? '#7ef0a0' : 'rgba(255,255,255,0.45)';
-        ctx.font = '8px Arial'; ctx.textAlign = 'center';
-        ctx.fillText(`${label} (~${pickRoundVals[i]})`, px + pickW / 2, pickY + 11);
+        ctx.fillStyle = sel ? 'rgba(40,160,80,0.35)' : '#162238';
+        ctx.beginPath(); ctx.roundRect(px, pickY, pickW, pickH, 4); ctx.fill();
+        ctx.strokeStyle = sel ? '#40e080' : 'rgba(255,255,255,0.1)';
+        ctx.stroke();
+        ctx.fillStyle = sel ? '#7ef0a0' : 'rgba(255,255,255,0.6)';
+        ctx.font = 'bold 9px sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText(label, px + pickW / 2, pickY + 13);
       });
-      // Right side — picks user wants
-      ctx.font = '8px Arial'; ctx.fillStyle = 'rgba(255,255,255,0.45)'; ctx.textAlign = 'left';
-      ctx.fillText('PICKS:', midX + 4 + 4, pickY + 11);
+
+      // Right Side Asset Logic (Picks User is Requesting)
+      ctx.font = 'bold 9px sans-serif'; ctx.fillStyle = 'rgba(255,255,255,0.4)'; ctx.textAlign = 'left';
+      ctx.fillText('PICKS:', midX + 4 + 4, pickY + 13);
       pickRoundLabels.forEach((label, i) => {
-        const px = midX + 4 + 48 + i * (pickW + pickGap);
+        const px = midX + 4 + 42 + i * (pickW + 3);
         const sel = this._ftWantPicks.includes(i + 1);
-        ctx.fillStyle = sel ? 'rgba(160,40,40,0.40)' : 'rgba(255,255,255,0.07)';
-        ctx.beginPath(); ctx.roundRect(px, pickY, pickW, pickH, 3); ctx.fill();
-        ctx.strokeStyle = sel ? 'rgba(220,80,80,0.7)' : 'rgba(255,255,255,0.15)';
-        ctx.lineWidth = 1; ctx.stroke();
-        ctx.fillStyle = sel ? '#f08080' : 'rgba(255,255,255,0.45)';
-        ctx.font = '8px Arial'; ctx.textAlign = 'center';
-        ctx.fillText(`${label} (~${pickRoundVals[i]})`, px + pickW / 2, pickY + 11);
+        ctx.fillStyle = sel ? 'rgba(215,75,75,0.35)' : '#162238';
+        ctx.beginPath(); ctx.roundRect(px, pickY, pickW, pickH, 4); ctx.fill();
+        ctx.strokeStyle = sel ? '#f08080' : 'rgba(255,255,255,0.1)';
+        ctx.stroke();
+        ctx.fillStyle = sel ? '#f08080' : 'rgba(255,255,255,0.6)';
+        ctx.font = 'bold 9px sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText(label, px + pickW / 2, pickY + 13);
       });
 
-      // Value summary (picks included)
-      const _pickVals = [0, 75, 65, 58];
-      const offerPickVal = this._ftOfferPicks.reduce((s, r) => s + (_pickVals[r] ?? 0), 0);
-      const wantPickVal  = this._ftWantPicks.reduce((s,  r) => s + (_pickVals[r] ?? 0), 0);
-      const offerVal  = this._ftOffering.reduce((s, i) => s + (uSorted[i]?.ovr ?? 0), 0) + offerPickVal;
-      const wantVal   = this._ftWanting.reduce((s,  i) => s + (tSorted[i]?.ovr ?? 0), 0) + wantPickVal;
+      // ── REALISTIC EXPONENTIAL EVALUATION ENGINE (ANTI-EXPLOIT) ──
+      const calcAssetValue = (players: typeof userRoster, selectedIndices: number[], pickRounds: number[]): number => {
+        let total = 0;
+        // Players evaluated exponentially so elite value scales dramatically higher than depth players
+        selectedIndices.forEach(idx => {
+          const p = players[idx];
+          if (!p) return;
+          const baseWeight = POS_VALS[p.pos] ?? 1.0;
+          const powerValue = Math.pow(p.ovr / 10, 3.8); // High dynamic ceiling to completely stop AI dump exploits
+          total += powerValue * baseWeight;
+        });
+        // Append value profile of draft assets
+        pickRounds.forEach(r => { total += (pickRoundVals[r - 1] ?? 0); });
+        return Math.round(total);
+      };
+
+      const offerVal = calcAssetValue(uSorted, this._ftOffering, this._ftOfferPicks);
+      const wantVal  = calcAssetValue(tSorted, this._ftWanting, this._ftWantPicks);
       const delta = offerVal - wantVal;
-      const sumY = CH - 36;
-      ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(0, sumY - 6, CW, 42);
-      ctx.fillStyle = delta >= 0 ? '#40e080' : '#f08080'; ctx.font = 'bold 11px Arial'; ctx.textAlign = 'center';
-      ctx.fillText(`VALUE: YOU OFFER ${offerVal}  |  YOU WANT ${wantVal}  →  ${delta >= 0 ? '+' + delta + ' (Favorable)' : delta + ' (Unfavorable)'}`, CW / 2, sumY + 8);
 
-      // PROPOSE button
+      const sumY = CH - 38;
+      ctx.fillStyle = '#060d18'; ctx.fillRect(0, sumY - 4, CW, 42);
+      ctx.fillStyle = delta >= -20 ? '#40e080' : '#f08080';
+      ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center';
+
+      // Dynamic simulated front office feedback message
+      let statusText = 'UNFAVORABLE (AI will reject)';
+      if (delta >= 15) statusText = 'EXCELLENT';
+      else if (delta >= -20) statusText = 'FAIR INTEREST';
+
+      ctx.fillText(`OFFER VALUE: ${offerVal} | DEMAND VALUE: ${wantVal} [${statusText}]`, CW / 2, sumY + 10);
+
+      // Submitting Actions Button Anchor
       const canPropose = this._ftOffering.length > 0 || this._ftWanting.length > 0 || this._ftOfferPicks.length > 0 || this._ftWantPicks.length > 0;
-      const propW = 120, propH = 24, propX = CW / 2 - propW / 2, propY = sumY + 14;
-      ctx.fillStyle = canPropose ? '#d4af37' : 'rgba(255,255,255,0.15)';
-      ctx.beginPath(); ctx.roundRect(propX, propY, propW, propH, 5); ctx.fill();
-      ctx.fillStyle = canPropose ? '#000' : 'rgba(255,255,255,0.3)'; ctx.font = 'bold 11px Arial'; ctx.textAlign = 'center';
-      ctx.fillText('PROPOSE TRADE', propX + propW / 2, propY + 16);
+      const propW = 140, propH = 22, propX = CW / 2 - propW / 2, propY = sumY + 16;
+      ctx.fillStyle = canPropose ? '#d4af37' : '#223048';
+      ctx.beginPath(); ctx.roundRect(propX, propY, propW, propH, 4); ctx.fill();
+      ctx.fillStyle = canPropose ? '#000000' : 'rgba(255,255,255,0.2)';
+      ctx.font = 'bold 10px sans-serif';
+      ctx.fillText('PROPOSE TRADE', propX + propW / 2, propY + 15);
 
-      // Result overlay
+      // Interactive Action Visual Overlays
       if (this._ftResult) {
-        ctx.fillStyle = 'rgba(0,0,0,0.72)'; ctx.fillRect(0, 0, CW, CH);
+        ctx.fillStyle = 'rgba(5,11,22,0.92)'; ctx.fillRect(0, 0, CW, CH);
         const accepted = this._ftResult === 'accepted';
         ctx.fillStyle = accepted ? '#40e080' : '#f06060';
-        ctx.font = 'bold 28px Arial'; ctx.textAlign = 'center';
-        ctx.fillText(accepted ? '✅ TRADE ACCEPTED!' : '❌ TRADE REJECTED', CW / 2, CH / 2 - 10);
-        ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.font = '13px Arial';
-        ctx.fillText(accepted ? 'Players have been swapped.' : 'The team declined your offer.', CW / 2, CH / 2 + 20);
+        ctx.font = 'bold 24px sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText(accepted ? '✅ TRADE APPROVED!' : '❌ TRADE DECLINED', CW / 2, CH / 2 - 8);
+
+        ctx.fillStyle = '#aac8ff'; ctx.font = '12px sans-serif';
+        ctx.fillText(accepted ? 'Rosters and draft allocations synchronized.' : 'AI Evaluation: "Value compensation does not balance roster changes."', CW / 2, CH / 2 + 18);
       }
     }
   }
@@ -24556,21 +25665,32 @@ private _rollNewDrivePersonality() {
   private checkFranchiseTradeClick(mx: number, my: number) {
     const fr = this.state.franchise; if (!fr) return;
     const userIdx = fr.userTeamIdx;
+    const isMobile = CW < 768;
+    const paddingX = isMobile ? 8 : 16;
 
-    // BACK
-    if (mx > 14 && mx < 96 && my > 12 && my < 38) {
-      if (this._ftStep === 1) { this._ftStep = 0; this._ftTargetIdx = -1; this._ftOffering = []; this._ftWanting = []; this._ftOfferPicks = []; this._ftWantPicks = []; this._ftResult = null; }
-      else { this.state.phase = 'franchise_hub'; }
+    // Responsive Safe Universal Back Button Box Trigger
+    if (mx > paddingX && mx < paddingX + 85 && my > 12 && my < 38) {
+      if (this._ftStep === 1) { 
+        this._ftStep = 0; this._ftTargetIdx = -1; 
+        this._ftOffering = []; this._ftWanting = []; 
+        this._ftOfferPicks = []; this._ftWantPicks = []; 
+        this._ftResult = null; 
+      } else { 
+        this.state.phase = 'franchise_hub'; 
+      }
       return;
     }
 
-    if (this._ftResult) return; // waiting for timer to dismiss
+    if (this._ftResult) return; 
 
     if (this._ftStep === 0) {
-      // Team picker grid
-      const cols = 8, tw = 108, th = 40, gapX = 6, gapY = 6;
-      const gridW = cols * tw + (cols - 1) * gapX;
-      const gx0 = (CW - gridW) / 2, gy0 = 58;
+      // Step 0 Grid Layout Selection Math Conversion
+      const cols = isMobile ? 4 : 8;
+      const gapX = 6, gapY = 6;
+      const tw = Math.floor((CW - (paddingX * 2) - (gapX * (cols - 1))) / cols);
+      const th = isMobile ? 32 : 38;
+      const gx0 = paddingX, gy0 = 56;
+
       for (let i = 0; i < TEAMS.length; i++) {
         if (i === userIdx) continue;
         const col = i % cols, row = Math.floor(i / cols);
@@ -24579,31 +25699,33 @@ private _rollNewDrivePersonality() {
           this._ftTargetIdx = i;
           this._ftStep = 1;
           this._ftOffering = []; this._ftWanting = [];
+          this._ftOfferPicks = []; this._ftWantPicks = [];
           return;
         }
       }
     } else {
-      // Step 1: toggle selections + propose
+      // Step 1: Active Interactive Asset Selection Mechanics
       const userAbbr = TEAMS[userIdx]?.abbr ?? '';
       const targetAbbr = TEAMS[this._ftTargetIdx]?.abbr ?? '';
       const uR = ROSTER_DB_2026[userAbbr]?.players ?? [];
       const tR = ROSTER_DB_2026[targetAbbr]?.players ?? [];
-      const POS_O = ['QB','RB','WR','TE','OL','DL','LB','CB','S','K','P'];
-      const sortRoster = (r: typeof uR) => [...r].sort((a, b) => {
-        const ai = POS_O.indexOf(a.pos) === -1 ? 99 : POS_O.indexOf(a.pos);
-        const bi = POS_O.indexOf(b.pos) === -1 ? 99 : POS_O.indexOf(b.pos);
-        return ai !== bi ? ai - bi : b.ovr - a.ovr;
-      });
-      const uSorted = sortRoster(uR), tSorted = sortRoster(tR);
-      const midX = CW / 2, panelW = 440, rh = 19, rowsStart = 68;
-      const maxRows = Math.floor((CH - rowsStart - 78) / rh);
-      const pickY = rowsStart + maxRows * rh + 4;
-      const pickW = 72, pickH = 16, pickGap = 4;
-      const sumY = CH - 36;
 
-      // Draft pick toggle clicks — left (offer) side
+      const sortRoster = (r: typeof uR) => [...r].sort((a, b) => b.ovr - a.ovr);
+      const uSorted = sortRoster(uR), tSorted = sortRoster(tR);
+
+      const midX = CW / 2;
+      const panelW = Math.floor((CW - (paddingX * 2) - 12) / 2);
+      const rh = isMobile ? 18 : 21;
+      const rowsStart = 68;
+      const maxRows = Math.floor((CH - rowsStart - 85) / rh);
+      const pickY = rowsStart + maxRows * rh + 6;
+      const pickW = Math.floor((panelW - 45) / 3);
+      const pickH = 20;
+      const sumY = CH - 38;
+
+      // Draft Click Capture Loops — Offer Assets
       for (let i = 0; i < 3; i++) {
-        const px = midX - panelW - 4 + 48 + i * (pickW + pickGap);
+        const px = midX - panelW - 4 + 42 + i * (pickW + 3);
         if (mx > px && mx < px + pickW && my > pickY && my < pickY + pickH) {
           const round = i + 1;
           const idx = this._ftOfferPicks.indexOf(round);
@@ -24611,9 +25733,10 @@ private _rollNewDrivePersonality() {
           return;
         }
       }
-      // Draft pick toggle clicks — right (want) side
+
+      // Draft Click Capture Loops — Demand Assets
       for (let i = 0; i < 3; i++) {
-        const px = midX + 4 + 48 + i * (pickW + pickGap);
+        const px = midX + 4 + 42 + i * (pickW + 3);
         if (mx > px && mx < px + pickW && my > pickY && my < pickY + pickH) {
           const round = i + 1;
           const idx = this._ftWantPicks.indexOf(round);
@@ -24622,21 +25745,36 @@ private _rollNewDrivePersonality() {
         }
       }
 
-      // PROPOSE button (propY = sumY + 14)
-      const propW = 120, propH = 24, propX = midX - propW / 2, propY = sumY + 14;
+      // Execution Engine Submission Handler Button
+      const propW = 140, propH = 22, propX = midX - propW / 2, propY = sumY + 16;
       if (mx > propX && mx < propX + propW && my > propY && my < propY + propH) {
         const hasOffer = this._ftOffering.length > 0 || this._ftOfferPicks.length > 0;
         const hasWant  = this._ftWanting.length > 0  || this._ftWantPicks.length > 0;
         if (!hasOffer || !hasWant) return;
-        const _pickVals = [0, 75, 65, 58];
-        const offerPickVal = this._ftOfferPicks.reduce((s, r) => s + (_pickVals[r] ?? 0), 0);
-        const wantPickVal  = this._ftWantPicks.reduce((s,  r) => s + (_pickVals[r] ?? 0), 0);
-        const offerVal = this._ftOffering.reduce((s, i) => s + (uSorted[i]?.ovr ?? 0), 0) + offerPickVal;
-        const wantVal  = this._ftWanting.reduce((s,  i) => s + (tSorted[i]?.ovr ?? 0), 0) + wantPickVal;
+
+        const POS_VALS: Record<string, number> = { QB: 1.4, RB: 1.1, WR: 1.2, TE: 1.05, OL: 1.1, DL: 1.15, LB: 1.1, CB: 1.2, S: 1.05, K: 0.8, P: 0.8 };
+        const pickRoundVals = [82, 45, 20];
+
+        const calcAssetValue = (players: typeof uR, selectedIndices: number[], pickRounds: number[]): number => {
+          let total = 0;
+          selectedIndices.forEach(idx => {
+            const p = players[idx];
+            if (!p) return;
+            const baseWeight = POS_VALS[p.pos] ?? 1.0;
+            total += Math.pow(p.ovr / 10, 3.8) * baseWeight;
+          });
+          pickRounds.forEach(r => { total += (pickRoundVals[r - 1] ?? 0); });
+          return Math.round(total);
+        };
+
+        const offerVal = calcAssetValue(uSorted, this._ftOffering, this._ftOfferPicks);
+        const wantVal  = calcAssetValue(tSorted, this._ftWanting, this._ftWantPicks);
         const delta = offerVal - wantVal;
-        const accepted = delta >= -5 && Math.random() < 0.75 + delta * 0.005;
+
+        // Football IQ Threshold Matrix Check: Requires slight overpay or premium assets for major swaps
+        const accepted = delta >= -20 && Math.random() < 0.80 + (delta * 0.004);
+
         if (accepted) {
-          // Apply trade — swap players in ROSTER_DB_2026
           const fromDB = ROSTER_DB_2026[userAbbr]!, toDB = ROSTER_DB_2026[targetAbbr]!;
           const offeredPlayers: typeof uR = [];
           for (const idx of [...this._ftOffering].sort((a,b) => b - a)) {
@@ -24650,28 +25788,29 @@ private _rollNewDrivePersonality() {
             const ri = toDB.players.findIndex(x => x.num === p.num && x.pos === p.pos && x.name === p.name);
             if (ri !== -1) { const [removed] = toDB.players.splice(ri, 1); if (removed) wantedPlayers.push(removed); }
           }
+
           for (const p of offeredPlayers) { toDB.players.push(p); if (!fr.completedTrades) fr.completedTrades = []; fr.completedTrades.push({ fromAbbr: userAbbr, toAbbr: targetAbbr, playerNum: p.num, playerPos: p.pos, playerName: p.name, playerOvr: p.ovr }); }
           for (const p of wantedPlayers) { fromDB.players.push(p); if (!fr.completedTrades) fr.completedTrades = []; fr.completedTrades.push({ fromAbbr: targetAbbr, toAbbr: userAbbr, playerNum: p.num, playerPos: p.pos, playerName: p.name, playerOvr: p.ovr }); }
-          // Apply draft pick obligations
+
           if (!fr.draftPicksOwed) fr.draftPicksOwed = [];
           for (const round of this._ftOfferPicks) {
-            if (round === 1 || round === 2 || round === 3) {
-              fr.draftPicksOwed.push({ fromAbbr: userAbbr, toAbbr: targetAbbr, round, season: fr.season + 1 });
-            }
+            fr.draftPicksOwed.push({ fromAbbr: userAbbr, toAbbr: targetAbbr, round: round as 1 | 2 | 3, season: fr.season});
           }
           for (const round of this._ftWantPicks) {
-            if (round === 1 || round === 2 || round === 3) {
-              fr.draftPicksOwed.push({ fromAbbr: targetAbbr, toAbbr: userAbbr, round, season: fr.season + 1 });
-            }
+            fr.draftPicksOwed.push({ fromAbbr: targetAbbr, toAbbr: userAbbr, round: round as 1 | 2 | 3, season: fr.season});
           }
+
+          // Force Depth Chart Re-sort and clear selections
+          fr.depthChartOrder = undefined; 
           saveFranchise(fr); void this.persistCurrentSlot();
         }
+
         this._ftResult = accepted ? 'accepted' : 'rejected';
         this._ftResultTimer = 2.5;
         return;
       }
 
-      // Left panel clicks (user offering)
+      // Left Player Panel Touch Boundaries
       if (mx > midX - panelW - 4 && mx < midX - 4 && my > rowsStart && my < rowsStart + maxRows * rh) {
         const i = Math.floor((my - rowsStart) / rh);
         if (i >= 0 && i < Math.min(uSorted.length, maxRows)) {
@@ -24680,7 +25819,8 @@ private _rollNewDrivePersonality() {
         }
         return;
       }
-      // Right panel clicks (user wanting)
+
+      // Right Player Panel Touch Boundaries
       if (mx > midX + 4 && mx < midX + panelW + 4 && my > rowsStart && my < rowsStart + maxRows * rh) {
         const i = Math.floor((my - rowsStart) / rh);
         if (i >= 0 && i < Math.min(tSorted.length, maxRows)) {
@@ -24796,7 +25936,7 @@ private _rollNewDrivePersonality() {
 
       // Appearance cycler rows (8 rows × 28px, starting y=204)
       const CY0 = 204, CY_GAP = 28, CLABX = 276, CBOXX = 280, CBOXW = 190, CBOXH = 24;
-      const HSN = ['Crew','Spikes','Side Part','Slick','Long','Buzz','Receding','Afro','Mohawk','Cornrows','Bold','Long Dreads','Dread Bun','Mid Dreads','Flat Top','Braided Rows','Braided Bun','Short Fade','Side Dread','Mullet','Modern Crop','Undercut','Two-Block','Man Bun','Curly Afro','Caesar Cut'];
+      const HSN = ['Crew','Spikes','Side Part','Slick','Long','Buzz','Receding','Afro','Mohawk','Cornrows','Bold','Long Dreads','Dread Bun','Mid Dreads','Flat Top','Braided Rows','Braided Bun','Short Fade','Side Dread','Mullet','Modern Crop','Undercut','Two-Block','Man Bun','Curly Afro','Caesar Cut','Edgar Cut','Velvet Wave','Heart Buzz','Wolf Cut','Modern Mullet'];
       const cyclerRows: [string, string][] = [
         ['Skin Tone',   `Tone ${ap.skinTone + 1}`],
         ['Hair Style',  HSN[ap.hairIdx] ?? `Style ${ap.hairIdx + 1}`],
@@ -24809,19 +25949,33 @@ private _rollNewDrivePersonality() {
       ];
       cyclerRows.forEach(([label, value], i) => {
         const ry = CY0 + i * CY_GAP;
-        ctx.fillStyle = 'rgba(255,255,255,0.40)'; ctx.font = '9px Arial'; ctx.textAlign = 'right';
+        ctx.fillStyle = 'rgba(255,255,255,0.40)';
+        ctx.font = '9px Arial';
+        ctx.textAlign = 'right';
         ctx.fillText(label.toUpperCase(), CLABX, ry + 16);
+
         ctx.fillStyle = 'rgba(255,255,255,0.08)';
-        ctx.beginPath(); ctx.roundRect(CBOXX, ry, CBOXW, CBOXH, 4); ctx.fill();
-        ctx.strokeStyle = 'rgba(255,255,255,0.18)'; ctx.lineWidth = 1; ctx.stroke();
-        ctx.fillStyle = '#aac8ff'; ctx.font = 'bold 12px Arial'; ctx.textAlign = 'center';
+        ctx.beginPath();
+        ctx.roundRect(CBOXX, ry, CBOXW, CBOXH, 4);
+        ctx.fill();
+
+        ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        ctx.fillStyle = '#aac8ff';
+        ctx.font = 'bold 12px Arial';
+        ctx.textAlign = 'center';
         ctx.fillText('◄', CBOXX + 12, ry + 16);
-        ctx.fillStyle = '#fff'; ctx.font = 'bold 9px Arial';
+
+        ctx.fillStyle = '#fff';
+        ctx.font = 'bold 9px Arial';
         ctx.fillText(value.toUpperCase().slice(0, 20), CBOXX + CBOXW / 2, ry + 16);
-        ctx.fillStyle = '#aac8ff'; ctx.font = 'bold 12px Arial';
+
+        ctx.fillStyle = '#aac8ff';
+        ctx.font = 'bold 12px Arial';
         ctx.fillText('▶', CBOXX + CBOXW - 12, ry + 16);
       });
-
       // ── Name / coordinator text fields ────────────────────────────────────
       // Layout: rows at y=424, y=454, y=484; two columns (left x=200, right x=522)
       // RESET/SAVE buttons at y=512.

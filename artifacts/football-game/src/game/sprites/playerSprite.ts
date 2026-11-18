@@ -77,14 +77,19 @@ interface BodyShape {
   legHalfW:      number;  // half-width of each leg
   legGap:        number;  // pixel gap between legs
   helmetHalfW:   number;
+  heightOffset:number;
+
+  legLength:number;
+
+  torsoHeight:number;
 }
 
 const BODY_SHAPES: Record<BodyKind, BodyShape> = {
-  lean:    { shoulderHalfW: 6, torsoHalfW: 4, legHalfW: 1, legGap: 2, helmetHalfW: 4 },
-  compact: { shoulderHalfW: 6, torsoHalfW: 5, legHalfW: 2, legGap: 1, helmetHalfW: 4 },
-  normal:  { shoulderHalfW: 7, torsoHalfW: 5, legHalfW: 2, legGap: 2, helmetHalfW: 5 },
-  wide:    { shoulderHalfW: 8, torsoHalfW: 6, legHalfW: 2, legGap: 2, helmetHalfW: 5 },
-  xwide:   { shoulderHalfW: 9, torsoHalfW: 7, legHalfW: 3, legGap: 1, helmetHalfW: 5 },
+  lean: {shoulderHalfW: 6, torsoHalfW: 4, legHalfW: 1, legGap: 2, helmetHalfW: 4, heightOffset: -1, legLength: 5, torsoHeight: 6 },
+  compact: {shoulderHalfW: 6, torsoHalfW: 5, legHalfW: 2, legGap: 1, helmetHalfW: 4, heightOffset:  0, legLength: 5, torsoHeight: 6},
+  normal: {shoulderHalfW: 7, torsoHalfW: 5, legHalfW: 2, legGap: 2, helmetHalfW: 5, heightOffset:  0, legLength: 5, torsoHeight: 6},
+  wide: {shoulderHalfW: 8, torsoHalfW: 6, legHalfW: 2, legGap: 2, helmetHalfW: 5, heightOffset:  1, legLength: 6, torsoHeight: 7 },
+  xwide: {shoulderHalfW: 9, torsoHalfW: 7, legHalfW: 3, legGap: 1, helmetHalfW: 5, heightOffset:  1, legLength: 6, torsoHeight: 7 },
 };
 
 // ── Palette derivation ──────────────────────────────────────────────────────

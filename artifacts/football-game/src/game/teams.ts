@@ -72,13 +72,13 @@ export const TEAMS: NFLTeam[] = [
   { name: 'Strikers',  tier:'Pro',  city: 'Los Angeles',   abbr: 'LAS', primary: '#002A5E', secondary: '#FFC20E', textColor: '#ffffff',
     roster: { QB:[{num:10,name:'Jonah Hilliard',style:'Cannon Arm'}], RB:[{num:30,name:'N. Harris'}] } },
   // NFC East
-  { name: 'Cowboys',    tier:'Pro',    city: 'Dallas',        abbr: 'DAL', primary: '#003594', secondary: '#869397', textColor: '#ffffff',
-    roster: { QB:[{num:4,name:'D. Prescott'}], WR:[{num:88,name:'C. Lamb'}], LB:[{num:14,name:'G. Pickens',style:'Tank'}] } },
+  { name: 'Longhorns',    tier:'Pro',    city: 'Dallas',        abbr: 'DAL', primary: '#003594', secondary: '#869397', textColor: '#ffffff',
+    roster: { QB:[{num:4,name:'Dane Presley'}], WR:[{num:88,name:'Christian Lane'}], LB:[{num:14,name:'Grant Pickens',style:'Tank'}] } },
   { name: 'Empire',   tier:'Pro',   city: 'New York',      abbr: 'NYE', primary: '#0B2265', secondary: '#A71930', textColor: '#ffffff',
     roster: {
       QB:[{num:6,name:'Jason Dart',style:'Scrambler'}],
-      RB:[{num:44,name:'C. Skattebo',style:'Tank'},{num:26,name:'T. Tracy'}],
-      WR:[{num:1,name:'M. Nabers'},{num:13,name:'D. Mooney'}],
+      RB:[{num:44,name:'Gage Henderson',style:'Tank'},{num:26,name:'T. Tracy'}],
+      WR:[{num:1,name:'Marcus Chase'},{num:13,name:'D. Mooney'}],
       LT:[{num:78,name:'A. Thomas',style:'Tank'}],
     } },
   { name: 'Eagles', tier:'Pro', city: 'Philadelphia',  abbr: 'PHI', primary: '#004C54', secondary: '#A5ACAF', textColor: '#ffffff',

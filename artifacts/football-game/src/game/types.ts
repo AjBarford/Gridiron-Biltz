@@ -45,6 +45,7 @@ export interface Player {
   style: PlayerStyle;
   age: number;
   stamina: number;
+  scrambleTime?: number;
   gapAssignment: 'A'|'B'|'C'|null;
   // Carrier moves (set on the ball carrier, ignored on other players)
   jukeCooldown: number;   // seconds remaining until next juke is allowed
@@ -87,9 +88,13 @@ export interface Player {
   spriteAnim?: 'idle'|'run'|'throw'|'catch'|'tackle'|'dive'|'celebrate'
               |'sprint'|'backpedal'|'cut'|'shotgun_set'|'handoff'|'pitch'
               |'slide'|'kneel'|'celebrate2'|'celebrate3'|'injured';
+  trajectoryPoints?: any[];
+  receiverPassingWindows?: any[];
+  touchJoystick?: { getX(): number; getY(): number };
 }
 
 export interface Ball {
+  trajectoryPoints: any[];
   x: number; y: number; z: number;
   vx: number; vy: number; vz: number;
   spin: number; spinDir: number;

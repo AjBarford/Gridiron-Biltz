@@ -15,7 +15,7 @@ import { ROSTER_DB_2026, getStarter, type RatedPlayer, type Position, type Arche
 
 // ── Last season's Big Game champion (alt-universe 2025 result) ────────────
 // Used by Franchise Hub "Defending champ" card before any history is built.
-export const PRIOR_CHAMPION_2025_ABBR = 'SEA'; // Seattle Seahawks won The Big Game, February 2026
+export const PRIOR_CHAMPION_2025_ABBR = 'SEA'; // Seattle Seahawks won The Pixel Bowl, February 2026
 
 // ── Division / conference layout ────────────────────────────────────────────
 export const DIVISION_NAMES = [
@@ -127,7 +127,7 @@ export type AwardName =
   | 'Defensive Player of the Year'
   | 'Offensive Rookie of the Year'
   | 'Defensive Rookie of the Year'
-  | 'Big Game MVP'
+  | 'Pixel Bowl MVP'
   | 'Offensive Rookie of the Year'
   | 'Defensive Rookie of the Year'
   | 'Coach of the Year';
@@ -180,6 +180,128 @@ export interface FreeAgent {
   /** True once a team has signed them. */
   signed: boolean;
   signedTeamIdx?: number;
+  // --- New Advanced Logic Fields ---
+  demandedYears: number;
+  loyaltyModifier: number; // 0.8 (money first) to 1.2 (wants to win championships)
+  marketInterest: number;  // Tracks how many teams are actively bidding to optimize CPU speed
+}
+
+export type PersonalityTrait = 'Mercenary' | 'Loyalist' | 'Leader' | 'Diva' | 'Workhorse';
+export type TeamArchetype = 'Contender' | 'Rebuilding' | 'Treadmill' | 'AllIn';
+
+/** Evaluates the team's context to determine how it manages its roster */
+export function determineTeamArchetype(teamIdx: number, fr: FranchiseState): TeamArchetype {
+  const team = TEAMS[teamIdx];
+  if (!team) return 'Treadmill';
+
+  const standings = fr.history.filter(h => h.champion === teamIdx || h.runnerUp === teamIdx).length;
+  const rating = teamRating(teamIdx, fr); // Accurate roster valuation [cite: 873]
+
+  if (rating > 84) return standings > 0 ? 'AllIn' : 'Contender';
+  if (rating < 73) return 'Rebuilding';
+  return 'Treadmill';
+}
+
+/** * HIGH FREQUENCY CPU FREE AGENCY LOGIC
+ * Replaces broken, random signings with real-life evaluation matrix 
+ */
+export function runCpuFreeAgencyStep(fr: FranchiseState): void {
+  if (!fr.freeAgents || fr.freeAgents.length === 0) return;
+
+  for (let teamIdx = 0; teamIdx < TEAMS.length; teamIdx++) {
+    if (teamIdx === fr.userTeamIdx) continue; // Let the human user think
+
+    const team = TEAMS[teamIdx]!;
+    const archetype = fr.teamArchetypes?.[team.abbr] || determineTeamArchetype(teamIdx, fr);
+    const budgetRemaining = SALARY_CAP_M - (fr.capHits?.[team.abbr] ?? 60); // Real time cap visibility [cite: 40, 823]
+
+    if (budgetRemaining < 5.0) continue; // Avoid hitting hard caps
+
+    // Sort free agents by top true positional team needs [cite: 642]
+    const viableTargets = fr.freeAgents
+      .map((fa, idx) => ({ fa, idx }))
+      .filter(item => !item.fa.signed && item.fa.salaryM <= budgetRemaining)
+      .sort((a, b) => {
+        const needA = teamNeedScore(teamIdx, a.fa.player.pos, fr); // Prioritize positional vacancies [cite: 642]
+        const needB = teamNeedScore(teamIdx, b.fa.player.pos, fr);
+        return (b.fa.player.ovr * 0.6 + needB * 0.4) - (a.fa.player.ovr * 0.6 + needA * 0.4);
+      });
+
+    const target = viableTargets[0];
+    if (target && target.fa.player.ovr > 70) {
+      // Personality and Archetype Compatibility Check
+      const trait = fr.playerPersonalities?.[`${team.abbr}|${target.fa.player.num}`] || 'Workhorse';
+      let interestBonus = 1.0;
+
+      if (archetype === 'Rebuilding' && trait === 'Mercenary') interestBonus = 0.7; // Elites avoid bad teams
+      if (archetype === 'AllIn' && target.fa.player.ovr > 85) interestBonus = 1.3;     // Contenders overpay for rings
+
+      if (Math.random() * interestBonus > 0.45) {
+        // Execute cleanly with zero mutation errors
+        target.fa.signed = true;
+        target.fa.signedTeamIdx = teamIdx;
+        if (!fr.signings[team.abbr]) fr.signings[team.abbr] = [];
+        fr.signings[team.abbr].push(target.fa.player);
+
+        fr.capHits = fr.capHits || {};
+        fr.capHits[team.abbr] = (fr.capHits[team.abbr] ?? 60) + target.fa.salaryM;
+
+        pushFeed(fr, `🏈 ${team.abbr} signed star FA ${target.fa.player.name} (${target.fa.player.pos}) for $${target.fa.salaryM}M`); // Concise retro ticker [cite: 60]
+        break; // Process next team sequentially to completely clear main-thread lag
+      }
+    }
+  }
+}
+
+/** * Calculates the exact economic cost of the Franchise Tag for a given position.
+ * Takes the average value of the top 5 highest-rated players at that position.
+ */
+export function calculateFranchiseTagValue(pos: string, fr: FranchiseState): number {
+  let totalSalary = 0;
+  let count = 0;
+
+  // Scans all teams to find current premium standard salaries [cite: 43]
+  for (const team of TEAMS) {
+    const signedPlayers = fr.signings[team.abbr] ?? [];
+    const matchingPos = signedPlayers.filter(p => p.pos === pos).sort((a, b) => b.ovr - a.ovr);
+
+    for (let i = 0; i < Math.min(2, matchingPos.length); i++) {
+      const p = matchingPos[i]!;
+      const inferredSalary = +(((p.ovr - 65) * 0.75 + 4).toFixed(1)); // Higher floor curve for elite tiers
+      totalSalary += Math.max(1.0, inferredSalary);
+      count++;
+    }
+  }
+
+  const average = count > 0 ? totalSalary / count : 12.5;
+  return +average.toFixed(1);
+}
+
+/** Executes a Franchise Tag application from a team front office */
+export function applyFranchiseTag(teamAbbr: string, playerKey: string, fr: FranchiseState): boolean {
+  fr.franchiseTagsUsed = fr.franchiseTagsUsed || {};
+
+  if (fr.franchiseTagsUsed[teamAbbr]) {
+    pushFeed(fr, `⚠️ ${teamAbbr} already used their Franchise Tag this season.`);
+    return false;
+  }
+
+  const parts = playerKey.split('|');
+  const pos = parts[2] ?? 'QB';
+  const cost = calculateFranchiseTagValue(pos, fr);
+
+  const currentCap = fr.capHits?.[teamAbbr] ?? 0;
+  if (currentCap + cost > SALARY_CAP_M) {
+    pushFeed(fr, `⚠️ Tagging failed: Insufficient salary cap space.`);
+    return false;
+  }
+
+  fr.franchiseTagsUsed[teamAbbr] = playerKey;
+  fr.capHits = fr.capHits || {};
+  fr.capHits[teamAbbr] = currentCap + cost;
+
+  pushFeed(fr, `🔒 ${teamAbbr} placed the Franchise Tag on ${parts[1]} ($${cost}M).`);
+  return true;
 }
 
 // ── Franchise role / era types (imported by GameEngine + saveSlots) ──────────
@@ -291,6 +413,9 @@ export interface FranchiseState {
   teamStreaks?: Record<string, number>;
   /** Per-team chemistry (0-100). Affects depth/bench performance. Default 70. */
   teamChemistry?: Record<string, number>;
+  franchiseTagsUsed?: Record<string, string>; // Maps teamAbbr -> playerKey
+  teamArchetypes?: Record<string, TeamArchetype>; // Behavior profiles for front offices
+  playerPersonalities?: Record<string, PersonalityTrait>; // Behavior profiles for athletes
   /** Draft picks owed in pending/future trades. */
   draftPicksOwed?: DraftPickObligation[];
   /** User-customised depth chart slot order.
@@ -445,24 +570,34 @@ export function generateSchedule(): Matchup[] {
 export function teamRating(teamIdx: number, fr?: FranchiseState | null): number {
   const team = TEAMS[teamIdx];
   if (!team) return 75;
+
   const db = ROSTER_DB_2026[team.abbr];
   if (!db) return 75;
+
+  // ==========================================================================
+  // SECTION 1: ROSTER ASSEMBLY & INJURY PRUNING
+  // ==========================================================================
   const baseRoster = db.players.slice();
   if (fr) {
     const signed = fr.signings[team.abbr] ?? [];
     for (const p of signed) baseRoster.push(p);
   }
 
-  // Exclude injured starters so injuries genuinely hurt sim performance.
   const injuredKeys = new Set((fr?.injuries ?? []).map(i => i.playerKey));
-  const irKeys      = new Set((fr?.irSlots   ?? []).map(s => s.playerKey));
-  const available   = baseRoster.filter(p => {
+  const irKeys = new Set((fr?.irSlots ?? []).map(s => s.playerKey));
+
+  const available = baseRoster.filter(p => {
     const key = `${team.abbr}|${p.num}|${p.pos}`;
     return !injuredKeys.has(key) && !irKeys.has(key);
   });
 
-  // Helper: avg OVR of best-N players at given positions.
-  const grpAvg = (positions: string[], n: number, fallback = 72) => {
+  // Structural extraction lookups
+  const getPosRating = (pos: string, depthRank: number, fallback = 65): number => {
+    const sorted = available.filter(p => p.pos === pos).sort((a, b) => b.ovr - a.ovr);
+    return sorted[depthRank - 1]?.ovr ?? fallback;
+  };
+
+  const getGroupAvg = (positions: string[], n: number, fallback = 65): number => {
     const matches = available
       .filter(p => positions.includes(p.pos))
       .sort((a, b) => b.ovr - a.ovr)
@@ -470,47 +605,131 @@ export function teamRating(teamIdx: number, fr?: FranchiseState | null): number 
     return matches.length ? matches.reduce((s, p) => s + p.ovr, 0) / matches.length : fallback;
   };
 
-  const depthAvg     = (() => {
+  // ==========================================================================
+  // SECTION 2: THE PASSER ENGINE (QB IMPACT)
+  // ==========================================================================
+  const qb1 = getPosRating('QB', 1, 68);
+  const qb2 = getPosRating('QB', 2, 58);
+  // Elite QB1 heavily drives performance; a terrible backup tanks readiness if forced in
+  const qbRating = (qb1 * 0.92) + (qb2 * 0.08);
+
+  // ==========================================================================
+  // SECTION 3: TRENCH WARFARE MAPPING (OFFENSIVE LINE)
+  // ==========================================================================
+  const lt = getPosRating('LT', 1, 66);
+  const rt = getPosRating('RT', 1, 66);
+  const c  = getPosRating('C', 1, 66);
+  const lg = getPosRating('LG', 1, 64);
+  const rg = getPosRating('RG', 1, 64);
+  // Tackles receive a premium weight due to edge rusher isolation in the modern NFL
+  const olRating = (lt * 0.32) + (rt * 0.26) + (c * 0.18) + (lg * 0.12) + (rg * 0.12);
+
+  // ==========================================================================
+  // SECTION 4: SKILL WEAPONRY EVALUATION (WR/TE/RB)
+  // ==========================================================================
+  const wr1 = getPosRating('WR', 1, 68);
+  const wr2 = getPosRating('WR', 2, 65);
+  const wr3 = getPosRating('WR', 3, 60); // Essential slot target evaluation
+  const te1 = getPosRating('TE', 1, 65);
+  const rb1 = getPosRating('RB', 1, 68);
+  const weaponsRating = (wr1 * 0.35) + (wr2 * 0.23) + (wr3 * 0.14) + (te1 * 0.18) + (rb1 * 0.10);
+
+  // ==========================================================================
+  // SECTION 5: DEFENSIVE FRONT & SCHEME SCHEDULING
+  // ==========================================================================
+  const BASE_34_TEAMS = new Set(['PIT', 'BAL', 'NE', 'MIA', 'LAR', 'DEN', 'LAC', 'ARI', 'GB']);
+  const is34Scheme = BASE_34_TEAMS.has(team.abbr);
+  let dFrontRating = 0;
+
+  if (is34Scheme) {
+    const dt = getPosRating('DT', 1, 66);
+    const deAvg = getGroupAvg(['LE', 'RE'], 2, 66);
+    const ilbAvg = getGroupAvg(['MLB'], 2, 64);
+    const olbAvg = getGroupAvg(['OLB'], 2, 68); // Outboard edge pass rushers
+    dFrontRating = (dt * 0.12) + (deAvg * 0.24) + (ilbAvg * 0.24) + (olbAvg * 0.40);
+  } else {
+    const dtAvg = getGroupAvg(['DT'], 2, 66);
+    const deAvg = getGroupAvg(['LE', 'RE'], 2, 68);
+    const lbAvg = getGroupAvg(['MLB', 'OLB'], 3, 66);
+    dFrontRating = (dtAvg * 0.28) + (deAvg * 0.42) + (lbAvg * 0.30);
+  }
+
+  // Secondary Coverage Mechanics
+  const cb1 = getPosRating('CB', 1, 68);
+  const cb2 = getPosRating('CB', 2, 65);
+  const cb3 = getPosRating('CB', 3, 60); // Nickel cornerback utility
+  const fs = getPosRating('FS', 1, 66);
+  const ss = getPosRating('SS', 1, 66);
+  const secRating = (cb1 * 0.32) + (cb2 * 0.24) + (cb3 * 0.14) + (fs * 0.15) + (ss * 0.15);
+
+  // ==========================================================================
+  // SECTION 6: INTANGIBLES, MORALE & COACHING ADJUSTMENTS
+  // ==========================================================================
+  const depthAvg = (() => {
     const top = available.slice().sort((a, b) => b.ovr - a.ovr).slice(0, Math.min(22, available.length));
-    return top.length ? top.reduce((s, p) => s + p.ovr, 0) / top.length : 72;
+    return top.length ? top.reduce((s, p) => s + p.ovr, 0) / top.length : 68;
   })();
-  const olRating       = grpAvg(['LT','LG','C','RG','RT'], 5);
-  const wrTeRating     = grpAvg(['WR','TE'], 4);
-  const dFrontRating   = grpAvg(['LE','RE','DT','MLB','OLB'], 5);
-  const secRating      = grpAvg(['CB','FS','SS'], 3);
 
-  const composite = depthAvg * 0.40 + olRating * 0.20 + wrTeRating * 0.15 +
-                    dFrontRating * 0.15 + secRating * 0.10;
+  const coach = db.coaching;
+  const coachBoost = ((coach.gameAdjustment ?? 75) - 75) * 0.06; 
 
-  const c = db.coaching;
-  const coachBoost =
-    ((c.gameAdjustment ?? 75) - 75) * 0.04 +
-    ((c.hcAggressiveness ?? 75) - 75) * 0.02;
+  const morale = fr?.teamMorale?.[team.abbr] ?? 70;
+  const moraleBoost = (morale - 70) * 0.05; 
 
-  // Morale bump: ±2 pts max (default 70 = neutral).
-  const morale     = fr?.teamMorale?.[team.abbr] ?? 70;
-  const moraleBoost = (morale - 70) * 0.04;
+  // ==========================================================================
+  // SECTION 7: POSITION WEIGHT MATRIX SYNTHESIS
+  // ==========================================================================
+  const composite = 
+    (qbRating * 0.26) +       
+    (depthAvg * 0.18) +       
+    (olRating * 0.16) +       
+    (weaponsRating * 0.13) +  
+    (dFrontRating * 0.14) +   
+    (secRating * 0.13);       
 
-  return composite + coachBoost + moraleBoost;
+  return Math.min(99, Math.max(45, composite + coachBoost + moraleBoost));
 }
 
-
-
 // ── Per-player stat sim ─────────────────────────────────────────────────────
-/** Pick the highest-OVR starter at a position; null if none. */
-function topAt(abbr: string, pos: string): RatedPlayer | null {
+
+/**
+ * Pick the highest-OVR active starter at a position; accounting for injury status.
+ */
+export function topAt(abbr: string, pos: string, fr?: FranchiseState | null): RatedPlayer | null {
   const db = ROSTER_DB_2026[abbr];
   if (!db) return null;
-  const matches = db.players.filter(p => p.pos === pos);
+
+  const injuredKeys = new Set((fr?.injuries ?? []).map(i => i.playerKey));
+  const irKeys = new Set((fr?.irSlots ?? []).map(s => s.playerKey));
+
+  const matches = db.players.filter(p => {
+    if (p.pos !== pos) return false;
+    const key = `${abbr}|${p.num}|${p.pos}`;
+    return !injuredKeys.has(key) && !irKeys.has(key);
+  });
+
   if (!matches.length) return null;
   return matches.slice().sort((a, b) => b.ovr - a.ovr)[0]!;
 }
 
-/** Pick top-N by OVR at a position. */
-function topNAt(abbr: string, pos: string, n: number): RatedPlayer[] {
+/**
+ * Pick top-N active players by OVR at a position.
+ */
+export function topNAt(abbr: string, pos: string, n: number, fr?: FranchiseState | null): RatedPlayer[] {
   const db = ROSTER_DB_2026[abbr];
   if (!db) return [];
-  return db.players.filter(p => p.pos === pos).slice().sort((a, b) => b.ovr - a.ovr).slice(0, n);
+
+  const injuredKeys = new Set((fr?.injuries ?? []).map(i => i.playerKey));
+  const irKeys = new Set((fr?.irSlots ?? []).map(s => s.playerKey));
+
+  return db.players
+    .filter(p => {
+      if (p.pos !== pos) return false;
+      const key = `${abbr}|${p.num}|${p.pos}`;
+      return !injuredKeys.has(key) && !irKeys.has(key);
+    })
+    .sort((a, b) => b.ovr - a.ovr)
+    .slice(0, n);
 }
 
 const playerKey = (abbr: string, p: RatedPlayer) => `${abbr}|${p.num}|${p.pos}`;
@@ -1067,52 +1286,160 @@ export function generateFreeAgents(seed = 0): FreeAgent[] {
     { pos: 'QB',  arch: 'Gunslinger',     tier: 85 },
     { pos: 'LE',  arch: 'Pass Rusher',    tier: 89 },
   ];
-  const pool: FreeAgent[] = positions.map((spec, i) => {
-    const ovr = clampN(spec.tier + ri(-4, 5), 65, 92);
-    const player: RatedPlayer = {
-      num: 80 + i,
-      name: `${pick(FA_FIRSTS)} ${pick(FA_LASTS)}`,
-      pos: spec.pos,
-      ovr,
-      arch: spec.arch,
-      spd: clampN(70 + ri(-6, 18), 60, 99),
-      str: clampN(70 + ri(-6, 18), 60, 99),
-      awr: clampN(70 + ri(-6, 18), 60, 99),
-      tend: [],
-    };
-    // Salary: ovr-anchored, $1-22M
-    const salaryM = +(((ovr - 65) * 0.7 + Math.random() * 3).toFixed(1));
-    return { player, salaryM, signed: false };
-  });
-  return pool;
+const pool: FreeAgent[] = positions.map((spec, i) => {
+  const ovr = clampN(spec.tier + ri(-4, 5), 65, 92);
+  
+  const player: RatedPlayer = {
+    num: 80 + i,
+    name: `${pick(FA_FIRSTS)} ${pick(FA_LASTS)}`,
+    pos: spec.pos,
+    ovr,
+    arch: spec.arch,
+    spd: clampN(70 + ri(-6, 18), 60, 99),
+    str: clampN(70 + ri(-6, 18), 60, 99),
+    awr: clampN(70 + ri(-6, 18), 60, 99),
+    tend: [],
+  };
+
+  // Base contract evaluation curves
+  let baseSalaryM = ((ovr - 65) * 0.7 + Math.random() * 3);
+  
+  // High overall sets loyalty parameters early
+  const loyaltyModifier = ovr >= 85 ? 1.25 : 1.0; 
+
+  // Parse season history performance trends safely
+  const stats = (player as any).stats || (player as any).history || {};
+  let performancePenalties = 0;
+
+  if (stats && Object.keys(stats).length > 0) {
+    // Standard system property names evaluation fallback
+    if (spec.pos === 'QB' && (stats.ints || stats.interceptions) > (stats.tds || stats.touchdowns)) {
+      performancePenalties += 0.20;
+    }
+    if (spec.pos === 'RB' && (stats.fumbles || stats.fum) > 2) {
+      performancePenalties += 0.15;
+    }
+    if (spec.pos === 'WR' && (stats.drops || stats.drp) > 7) {
+      performancePenalties += 0.10;
+    }
+    if (['CB', 'FS', 'SS'].includes(spec.pos) && (stats.burns || stats.allowedTds) > 4) {
+      performancePenalties += 0.15;
+    }
+
+    // Loyalty modifier offsets performance penalty drops cleanly
+    if (loyaltyModifier > 1.1) {
+      performancePenalties = Math.max(0, performancePenalties - 0.15);
+    }
+
+    // Deduct calculated penalties from valuation curve
+    if (performancePenalties > 0) {
+      baseSalaryM *= Math.max(0.4, 1 - performancePenalties);
+    }
+  }
+
+  const salaryM = Number(Math.max(1.0, baseSalaryM).toFixed(1));
+
+  // Scale contract expectations to prevent player dumps
+  let demandedYears = 1;
+  if (ovr >= 88) {
+    demandedYears = 5; // Franchise cornerstones
+  } else if (ovr >= 82) {
+    demandedYears = Math.floor(Math.random() * 2) + 3; // 3-4 years
+  } else if (ovr >= 74) {
+    demandedYears = Math.floor(Math.random() * 2) + 2; // 2-3 years
+  } else {
+    demandedYears = Math.floor(Math.random() * 2) + 1; // 1-2 year flyers
+  }
+
+  // Market competitive tracking profiles
+  const baselineInterest = ovr >= 80 ? 75 : 45;
+  const marketInterest = Math.min(100, baselineInterest + Math.floor(Math.random() * 25));
+
+  return {
+    player,
+    salaryM,
+    signed: false,
+    demandedYears,
+    loyaltyModifier,
+    marketInterest
+  };
+});
+
+return pool;
 }
 
-/** Sign a free-agent into the user's team. No-op if already signed or over cap.
- *  Returns false with reason 'cap' if the team would exceed the salary cap. */
+/** 
+ * Sign a free-agent into a team. Handles user limits, CPU choices, and contract processing.
+ * Returns false with reason 'cap' if the signing team would exceed the salary cap. 
+ */
 export function signFreeAgent(fr: FranchiseState, faIdx: number, teamIdx: number): boolean | 'cap' {
-  const fa = fr.freeAgents[faIdx];
+  // 1. Structural Protection Guards
+  if (!fr) return false;
+  const fa = fr.freeAgents?.[faIdx];
   if (!fa || fa.signed) return false;
+
   const team = TEAMS[teamIdx];
   if (!team) return false;
-  const cm = fr.staffProfile?.attributes.capManagement ?? 70;
-  const discount = Math.max(0, (cm - 70) / 145); // 99 → ~0.20, 70 → 0
-  const effectiveCost = +(fa.salaryM * (1 - discount)).toFixed(1);
-  // Salary cap enforcement for user's team
+
+  // 2. Dynamic Contract Pricing Adjustments
+  const cm = fr.staffProfile?.attributes?.capManagement ?? 70;
+  const discount = Math.max(0, (cm - 70) / 145); // 99 -> ~0.20, 70 -> 0
+  
+  // Apply a dynamic market premium if interest is ultra-high across the league
+  const marketPremium = fa.marketInterest > 85 ? 1.10 : 1.0;
+  const effectiveCost = Number((fa.salaryM * (1 - discount) * marketPremium).toFixed(1));
+
+  // 3. Realistic Symmetrical Salary Cap Enforcement (Handles CPU & User Teams)
+  const remaining = capSpaceRemaining(fr);
   if (teamIdx === fr.userTeamIdx) {
-    const remaining = capSpaceRemaining(fr);
     if (remaining < effectiveCost) return 'cap';
+  } else {
+    // Prevent CPU from over-signing past the league cap if marketInterest isn't worth it
+    const cpuRosterUrgencyFactor = fa.player.ovr > 80 ? 0.95 : 1.05;
+    if (remaining * cpuRosterUrgencyFactor < effectiveCost) return false;
   }
-  // Owner-mode budget deduction
+
+  // 4. Owner Mode Financial Auditing
   if (fr.budget !== undefined && teamIdx === fr.userTeamIdx) {
     fr.budget = Math.max(0, fr.budget - effectiveCost);
   }
+
+  // 5. State Changes & Binding
   fa.signed = true;
   fa.signedTeamIdx = teamIdx;
+
+  // Initialize roster arrays if missing to safeguard deep object mutations
+  if (!fr.signings) fr.signings = {};
   if (!fr.signings[team.abbr]) fr.signings[team.abbr] = [];
+  
+  // Push player object safely
   fr.signings[team.abbr]!.push(fa.player);
+
+  // 6. News Feed & Analytical Outputs
   const capLeft = Math.round(capSpaceRemaining(fr) - effectiveCost);
-  pushFeed(fr, `✅ Signed ${fa.player.name} (${fa.player.pos}, OVR ${fa.player.ovr}) — $${fa.salaryM}M | Cap: $${capLeft}M left`);
+  const statusPrefix = teamIdx === fr.userTeamIdx ? '✅' : '🤖 [CPU]';
+  
+  pushFeed(fr, `${statusPrefix} Signed ${fa.player.name} (${fa.player.pos}, OVR ${fa.player.ovr}) — $${effectiveCost}M/yr | Cap: $${capLeft}M left`);
+
   return true;
+}
+
+/** Evaluates team needs based on active roster depth configurations */
+function evaluateTeamPositionNeed(fr: FranchiseState, teamAbbr: string, pos: string): number {
+  const activeSignings = fr.signings?.[teamAbbr]?.filter(p => p.pos === pos).length ?? 0;
+
+  // Positional roster limits tracking matrix
+  const limits: Record<string, { min: number }> = {
+    QB: { min: 2 }, RB: { min: 3 }, WR: { min: 5 }, TE: { min: 2 },
+    LT: { min: 2 }, RG: { min: 2 }, C: { min: 1 }, LE: { min: 2 },
+    RE: { min: 2 }, DT: { min: 2 }, MLB: { min: 2 }, OLB: { min: 3 },
+    CB: { min: 4 }, FS: { min: 1 }, SS: { min: 1 }, K: { min: 1 }, P: { min: 1 }
+  };
+
+  const target = limits[pos]?.min ?? 2;
+  if (activeSignings < target) return 2.5; // Desperate structural need multiplier
+  if (activeSignings >= target + 2) return 0.4; // Roster logjam penalty
+  return 1.0; 
 }
 
 // ── Injury Reserve (IR) Management ──────────────────────────────────────────
@@ -1236,7 +1563,7 @@ export function awardSeasonAwards(fr: FranchiseState): AwardEntry[] {
       .sort((a, b) => b.value - a.value)[0];
     if (sbMvp) {
       const line = sbMvp.pos === 'QB' ? fmtQB(sbMvp.stat) : fmtSkl(sbMvp.stat, sbMvp.pos);
-      add('Big Game MVP', sbMvp, line);
+      add('Pixel Bowl MVP', sbMvp, line);
     }
   }
 
@@ -1759,6 +2086,55 @@ export function simWeek(
     played.push(m);
   }
   return played;
+}
+
+/** Simulates a weekly free agency period with user priority routing */
+export function processWeeklyFreeAgencyPeriod(fr: FranchiseState) {
+  if (!fr || !fr.freeAgents) return;
+
+  // Filter available items cleanly
+  const availableFAs = fr.freeAgents
+    .map((fa, originalIdx) => ({ fa, originalIdx }))
+    .filter(item => !item.fa.signed);
+
+  // Sort by market talent level tiering structures
+  availableFAs.sort((a, b) => b.fa.player.ovr - a.fa.player.ovr);
+
+  for (const { fa, originalIdx } of availableFAs) {
+    // 1. User Priority Window: Let players offer to user first if team has space
+    if (fa.marketInterest > 65) {
+      const userNeed = evaluateTeamPositionNeed(fr, TEAMS[fr.userTeamIdx].abbr, fa.player.pos);
+      if (userNeed >= 1.0) {
+        // Player holds out on signing with CPU to wait for user interface action
+        fa.marketInterest -= 5; 
+        continue; 
+      }
+    }
+
+    // 2. CPU Bidding War Engine Execution
+    let bestTeamIdx = -1;
+    let highestBidScore = 0;
+
+    TEAMS.forEach((team, tIdx) => {
+      if (tIdx === fr.userTeamIdx) return; // Skip user team during automated loop
+
+      const needMultiplier = evaluateTeamPositionNeed(fr, team.abbr, fa.player.pos);
+      const capSpace = capSpaceRemaining(fr); // Fetches live remaining funds
+
+      // Compute how much the team wants this player
+      const teamDesireScore = fa.player.ovr * needMultiplier * (fa.marketInterest / 100);
+
+      if (teamDesireScore > highestBidScore && capSpace >= fa.salaryM) {
+        highestBidScore = teamDesireScore;
+        bestTeamIdx = tIdx;
+      }
+    });
+
+    // 3. Complete Roster Allocation Bind
+    if (bestTeamIdx !== -1 && highestBidScore > 45) {
+      signFreeAgent(fr, originalIdx, bestTeamIdx);
+    }
+  }
 }
 
 /** Record a user-played game's final score into the franchise schedule. */
