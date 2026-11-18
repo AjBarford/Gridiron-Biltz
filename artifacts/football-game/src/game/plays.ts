@@ -1,6 +1,6 @@
 import type { Play, DefPlay } from './types';
 
-// ── Organized 7-category playbook (22 plays) ──
+// ── Organized 7-category playbook (25 plays) ──
 //   RUN     : run_inside + run_outside (combined under one "RUN" UI tab)
 //   SHORT   : short_pass — quick rhythm throws
 //   MEDIUM  : medium_pass — intermediate concepts
@@ -26,10 +26,13 @@ export const PLAYS: Play[] = [
   { id: 'hitch',             name: 'Hitch',           isRun: false, category: 'short_pass',  description: 'WR plants and turns back' },
   { id: 'short_out',         name: 'Quick Out',       isRun: false, category: 'short_pass',  description: '5-yd out cut to the sideline' },
   { id: 'checkdown_screen',  name: 'Checkdown',       isRun: false, category: 'short_pass',  description: 'Quick dump-off behind the line' },
+  { id: 'stick',             name: 'Stick',           isRun: false, category: 'short_pass',  description: 'Quick stick routes, take the open window' },
 
   // ── MEDIUM PASS ────────────────────────────────────────
   { id: 'crossing',  name: 'Crossing',  isRun: false, category: 'medium_pass', description: 'WR crosses the middle, finds soft spot' },
   { id: 'post',      name: 'Post',      isRun: false, category: 'medium_pass', description: 'Up then break to the post' },
+  { id: 'mesh',      name: 'Mesh',      isRun: false, category: 'medium_pass', description: 'Crossing routes create traffic underneath' },
+  { id: 'flood',     name: 'Flood',     isRun: false, category: 'medium_pass', description: 'Layered routes attack one sideline' },
 
   // ── DEEP PASS ──────────────────────────────────────────
   { id: 'corner',    name: 'Corner',    isRun: false, category: 'deep_pass', description: 'Up then break to the corner' },

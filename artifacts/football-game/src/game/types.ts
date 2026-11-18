@@ -313,7 +313,8 @@ export type PlayId =
   | 'inside_zone'|'power'|'draw'
   | 'outside_zone'|'toss_sweep'
   | 'hitch'|'checkdown_screen'
-  | 'corner'|'four_verts';
+  | 'corner'|'four_verts'
+  | 'mesh'|'flood'|'stick';
 
 export type PlayCategory =
   | 'run_inside' | 'run_outside'

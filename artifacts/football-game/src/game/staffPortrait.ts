@@ -8,6 +8,7 @@ import {
   type StaffAppearance,
   staffAppearanceWithDefaults,
 } from "./staffProfile";
+import { FACE_PRESETS } from "./appearanceCatalog";
 
 const _faceImgs: Record<number, HTMLImageElement> = {};
 function _loadFaceImg(idx: number, src: string): void {
@@ -19,7 +20,9 @@ function _loadFaceImg(idx: number, src: string): void {
 _loadFaceImg(8, '/portraits/bald-goatee.jpeg');
 
 export function isFaceImgPreset(faceIdx: number): boolean {
-  return faceIdx >= 8;
+  // Only preset 8 has a real image. Later catalog entries are procedural
+  // pixel faces and must never take the image-only path.
+  return faceIdx === 8;
 }
 
 const SKIN: readonly string[] = [
@@ -92,15 +95,29 @@ export function isBaldHairStyle(hairStyle: string | undefined, hairColor: string
 }
 
 export function resolveFaceShapeId(faceShape: string | undefined, faceIdx: number | undefined): number {
-  if (!faceShape) return faceIdx ?? 0;
-  const s = faceShape.trim().toLowerCase();
-  if (s === 'sharp' || s === 'narrow' || s === 'slim') return 1;
-  if (s === 'strong' || s === 'wide' || s === 'square' || s === 'strong jaw') return 2;
-  if (s === 'round' || s === 'soft') return 3;
-  if (s === 'veteran' || s === 'old') return 4;
-  if (s === 'athletic' || s === 'profile') return 5;
-  if (s === 'fierce' || s === 'intense') return 6;
-  return faceIdx ?? 0;
+  const shapeIds: Record<string, number> = {
+    default: 0, classic: 0, gentle: 0, southeast_asian: 0, nordic: 0,
+    sharp: 1, narrow: 1, slim: 1, defined: 1, tapered: 1, long_face: 1,
+    diamond: 1, latin: 1, lean_tall: 1,
+    strong: 2, wide: 2, square: 2, strong_jaw: 2, broad: 2, bulky: 2,
+    mixed: 2, heroic: 2, square_cheek: 2, broad_forehead: 2,
+    round: 3, soft: 3, east_asian: 3, short_chin: 3, soft_chin: 3,
+    round_jaw: 3,
+    veteran: 4, old: 4, grizzled: 4,
+    athletic: 5, profile: 5, young: 5, compact: 5, high_cheek: 5,
+    fierce: 6, intense: 6, angular: 6, latin_2: 6, flat_brow: 6, deep_set: 6,
+  };
+  if (faceShape) {
+    const key = faceShape.trim().toLowerCase().replace(/[ -]+/g, "_");
+    const direct = shapeIds[key];
+    if (direct !== undefined) return direct;
+  }
+
+  const catalogLength = FACE_PRESETS.length;
+  const rawIndex = Number.isFinite(faceIdx) ? Math.trunc(faceIdx ?? 0) : 0;
+  const safeIndex = ((rawIndex % catalogLength) + catalogLength) % catalogLength;
+  const presetId = FACE_PRESETS[safeIndex]?.id ?? "default";
+  return shapeIds[presetId] ?? 0;
 }
 
 export function drawStaffPortrait(
@@ -111,10 +128,7 @@ export function drawStaffPortrait(
 ): void {
   const a = staffAppearanceWithDefaults(appearance);
 
-  if (a.faceIdx >= 8) {
-    if (_drawImgPortrait(ctx, x, y, w, h, a.faceIdx, a, opts)) return;
-    return;
-  }
+  if (isFaceImgPreset(a.faceIdx) && _drawImgPortrait(ctx, x, y, w, h, a.faceIdx, a, opts)) return;
 
   const GW = 48, GH = 48;
   const px = w / GW, py = h / GH;

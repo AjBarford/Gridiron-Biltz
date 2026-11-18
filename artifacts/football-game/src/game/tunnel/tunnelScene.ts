@@ -6,8 +6,8 @@
  *   updateTunnelScene(ts, dt, CW);   // returns true when done
  *   renderTunnelScene(ctx, CW, CH, ts);
  *
- * No engine fields are mutated. Pure screen-space rendering — does NOT
- * depend on the field/world camera transform.
+ * Fully re-architected with premium 2D retro-pixel stadium aesthetics,
+ * grounded foot positioning, floor shadows, and crisp broadcast HUD elements.
  */
 
 import type { NFLTeam } from '../types';
@@ -46,11 +46,15 @@ interface TunnelPlayer {
   animFrame: number;
 }
 
-interface FogParticle {
-  x: number; y: number; vx: number; vy: number; life: number; size: number;
+interface SmokeParticle {
+  x: number; y: number; vx: number; vy: number; life: number; maxLife: number; size: number; alpha: number;
 }
 
-interface DustParticle {
+interface SparkParticle {
+  x: number; y: number; vx: number; vy: number; life: number; color: string;
+}
+
+interface TurfParticle {
   x: number; y: number; vx: number; vy: number; life: number; size: number;
 }
 
@@ -58,15 +62,14 @@ export interface TunnelSceneState {
   t: number;
   sub: TunnelSubPhase;
   players: TunnelPlayer[];
-  fog: FogParticle[];
-  dust: DustParticle[];
+  smoke: SmokeParticle[];
+  sparks: SparkParticle[];
+  turfDust: TurfParticle[];
   homeAbbr: string;
   homeName: string;
   homeCity: string;
   homeColors: { primary: string; secondary: string; text: string };
   starPlayer: { name: string; num: number; posLabel: string } | null;
-  cameraX: number;
-  cameraZoom: number;
   shakeT: number;
   shakeAmp: number;
   flickerT: number;
@@ -74,14 +77,12 @@ export interface TunnelSceneState {
 }
 
 // ── Layout constants (screen space, designed against 960×540) ──────────────
-const TUNNEL_TOTAL = 6.5;
-const TUNNEL_BACK_X = 0;
-const TUNNEL_MOUTH_X = 200;        // center of bright tunnel exit
-const HELMET_THRESHOLD_X = 140;    // before this, render helmet only
-const FULL_BODY_X = 200;           // after this, fully visible
-const FLOOR_Y = 380;               // baseline y for player feet
+const TUNNEL_TOTAL = 6.8;
+const TUNNEL_MOUTH_X = 280;        // architectural exit boundary
+const HELMET_THRESHOLD_X = 170;    // transition point into bright exit beam
+const FLOOR_Y = 405;               // solid baseline y for player feet
 
-// Position queue — QB leads, then skill players, then OL chunks at the back.
+// Ordered queue: Star QB leading, then skill players, then heavy linemen
 const HOME_ROLES: PlayerRole[] = ['QB','RB','WR','WR','TE','LT','LG','C','RG','RT','S'];
 const HOME_NUMBERS = [9, 22, 88, 81, 87, 76, 65, 55, 67, 78, 33];
 
@@ -98,10 +99,10 @@ export function initTunnelScene(
       number,
       palette,
       body: bodyKindForRole(role),
-      x: -50 - i * 26,                         // staggered queue inside tunnel
-      y: FLOOR_Y - 14 + ((i % 3) - 1) * 14,    // 3 lateral rows
+      x: -70 - i * 32,
+      y: FLOOR_Y + ((i % 3) - 1) * 10,
       speed: 0,
-      delay: 0.6 + i * 0.18,
+      delay: 0.4 + i * 0.14,
       bobPhase: Math.random() * Math.PI * 2,
       isLead: i === 0,
       animFrame: 0,
@@ -111,15 +112,14 @@ export function initTunnelScene(
     t: 0,
     sub: 'black',
     players,
-    fog: [],
-    dust: [],
+    smoke: [],
+    sparks: [],
+    turfDust: [],
     homeAbbr: home.abbr,
     homeName: home.name,
     homeCity: home.city,
     homeColors: { primary: home.primary, secondary: home.secondary, text: home.textColor },
     starPlayer,
-    cameraX: 480,
-    cameraZoom: 1.0,
     shakeT: 0,
     shakeAmp: 0,
     flickerT: 0,
@@ -128,96 +128,109 @@ export function initTunnelScene(
 }
 
 // ── Update ─────────────────────────────────────────────────────────────────
-/** Returns true when the scene is finished and the engine should advance phase. */
-export function updateTunnelScene(s: TunnelSceneState, dt: number, CW: number): boolean {
+export function updateTunnelScene(s: TunnelSceneState, dt: number, _CW: number): boolean {
   s.t += dt;
   s.flickerT += dt;
 
-  // Sub-phase ramp
+  // Cinematic Sub-phase transitions
   if      (s.t < 0.4)            s.sub = 'black';
-  else if (s.t < 1.2)            s.sub = 'light';
+  else if (s.t < 1.1)            s.sub = 'light';
   else if (s.t < 3.2)            s.sub = 'walk';
-  else if (s.t < 5.2)            s.sub = 'run';
+  else if (s.t < 5.4)            s.sub = 'run';
   else if (s.t < TUNNEL_TOTAL)   s.sub = 'field';
   else                           { s.sub = 'done'; return true; }
 
-  // Player walk/run physics
+  // Player movement physics & animations
   for (const p of s.players) {
     if (s.t < p.delay) continue;
     let target = 0;
-    if      (s.sub === 'light') target = 22;
-    else if (s.sub === 'walk')  target = 44;
-    else if (s.sub === 'run')   target = 160;
-    else if (s.sub === 'field') target = 100;
-    p.speed += (target - p.speed) * Math.min(1, dt * 3);
+    if      (s.sub === 'light') target = 24;
+    else if (s.sub === 'walk')  target = 48;
+    else if (s.sub === 'run')   target = 190;
+    else if (s.sub === 'field') target = 120;
+
+    p.speed += (target - p.speed) * Math.min(1, dt * 4.0);
     p.x += p.speed * dt;
-    p.bobPhase += dt * (4 + p.speed * 0.04);
-    // Cycle 4-frame run animation when actually moving
-    p.animFrame = (p.animFrame + dt * (p.speed > 60 ? 10 : p.speed > 20 ? 6 : 0)) % 4;
+    p.bobPhase += dt * (5.0 + p.speed * 0.035);
+    p.animFrame = (p.animFrame + dt * (p.speed > 60 ? 14 : p.speed > 20 ? 8 : 0)) % 4;
   }
 
-  // Fog particles drift out of tunnel mouth
-  if (s.t < 5.2 && Math.random() < 0.75) {
-    s.fog.push({
-      x: HELMET_THRESHOLD_X + (Math.random() - 0.5) * 80,
-      y: 280 + Math.random() * 120,
-      vx: 8 + Math.random() * 26,
-      vy: -3 - Math.random() * 8,
-      life: 1.0,
-      size: 14 + Math.random() * 22,
+  // Atmospheric stadium smoke billowing from tunnel mouth
+  if (s.t > 1.0 && s.t < 5.8 && Math.random() < 0.45) {
+    const lifeSpan = 1.4 + Math.random() * 0.8;
+    s.smoke.push({
+      x: TUNNEL_MOUTH_X - 20 + Math.random() * 40,
+      y: FLOOR_Y - 20 + Math.random() * 40,
+      vx: 20 + Math.random() * 22,
+      vy: -3 - Math.random() * 5,
+      life: lifeSpan,
+      maxLife: lifeSpan,
+      size: 24 + Math.random() * 28,
+      alpha: 0.10 + Math.random() * 0.10,
     });
   }
-  s.fog = s.fog.filter((f) => {
-    f.x += f.vx * dt;
-    f.y += f.vy * dt;
-    f.life -= dt * 0.55;
-    f.size += 16 * dt;
-    return f.life > 0;
+  s.smoke = s.smoke.filter((sm) => {
+    sm.x += sm.vx * dt;
+    sm.y += sm.vy * dt;
+    sm.life -= dt;
+    sm.size += 16 * dt;
+    return sm.life > 0;
   });
 
-  // Dust kicked up under running feet
+  // Pyro burst sparks when lead player bursts through exit
+  const lead = s.players.find((p) => p.isLead)!;
+  if (s.sub === 'run' && lead.x > TUNNEL_MOUTH_X - 20 && s.sparks.length === 0) {
+    for (let i = 0; i < 28; i++) {
+      const angle = -Math.PI * 0.75 - Math.random() * Math.PI * 0.5;
+      const spd = 80 + Math.random() * 180;
+      s.sparks.push({
+        x: TUNNEL_MOUTH_X,
+        y: FLOOR_Y - 24,
+        vx: Math.cos(angle) * spd,
+        vy: Math.sin(angle) * spd,
+        life: 0.5 + Math.random() * 0.4,
+        color: Math.random() > 0.3 ? '#ffe066' : '#ffffff',
+      });
+    }
+  }
+  s.sparks = s.sparks.filter((sp) => {
+    sp.x += sp.vx * dt;
+    sp.y += sp.vy * dt;
+    sp.vy += 250 * dt;
+    sp.life -= dt * 1.3;
+    return sp.life > 0;
+  });
+
+  // Turf debris kicked up by cleats during run
   if (s.sub === 'run' || s.sub === 'field') {
     for (const p of s.players) {
       if (p.speed < 80) continue;
-      if (Math.random() < 0.4) {
-        s.dust.push({
+      if (Math.random() < 0.3) {
+        s.turfDust.push({
           x: p.x - 6, y: FLOOR_Y + 4,
-          vx: -10 - Math.random() * 30,
-          vy: -8 - Math.random() * 14,
-          life: 0.9,
-          size: 4 + Math.random() * 4,
+          vx: -18 - Math.random() * 25,
+          vy: -10 - Math.random() * 12,
+          life: 0.7,
+          size: 3 + Math.random() * 3,
         });
       }
     }
   }
-  s.dust = s.dust.filter((d) => {
+  s.turfDust = s.turfDust.filter((d) => {
     d.x += d.vx * dt; d.y += d.vy * dt;
-    d.vy += 80 * dt;
-    d.life -= dt * 1.4;
+    d.vy += 120 * dt;
+    d.life -= dt * 1.6;
     return d.life > 0;
   });
 
-  // Camera follow (lerp) + zoom
-  const lead = s.players.find((p) => p.isLead)!;
-  const camTargetX = Math.max(CW / 2, Math.min(CW * 0.7, lead.x + 100));
-  s.cameraX += (camTargetX - s.cameraX) * Math.min(1, dt * 1.6);
-  let targetZoom = 1.0;
-  if      (s.sub === 'light') targetZoom = 1.2;
-  else if (s.sub === 'walk')  targetZoom = 1.18;
-  else if (s.sub === 'run')   targetZoom = 1.06;
-  else if (s.sub === 'field') targetZoom = 1.0;
-  s.cameraZoom += (targetZoom - s.cameraZoom) * Math.min(1, dt * 1.5);
-
-  // Trigger shake when lead crosses the tunnel exit during the run
-  if (s.sub === 'run' && s.shakeT === 0 && lead.x > FULL_BODY_X + 20) {
-    s.shakeT = 0.55;
+  // Camera shake on team burst
+  if (s.sub === 'run' && s.shakeT === 0 && lead.x > TUNNEL_MOUTH_X) {
+    s.shakeT = 0.5;
     s.shakeAmp = 6;
   }
   if (s.shakeT > 0) s.shakeT = Math.max(0, s.shakeT - dt);
 
-  // Skip prompt fades in after 1.0s
   s.skipPromptAlpha = clamp01((s.t - 1.0) / 0.6);
-
   return false;
 }
 
@@ -227,174 +240,220 @@ export function renderTunnelScene(
   CW: number, CH: number,
   s: TunnelSceneState,
 ): void {
-  // Layer 1: black canvas
-  ctx.fillStyle = '#000';
+  ctx.imageSmoothingEnabled = false;
+
+  // 1. Deep stadium background
+  ctx.fillStyle = '#020307';
   ctx.fillRect(0, 0, CW, CH);
 
-  // Layer 2: stadium silhouette appears as we approach the field
-  const stadiumAlpha = clamp01((s.t - 4.4) / 1.2);
-  if (stadiumAlpha > 0) drawStadiumSilhouette(ctx, CW, CH, stadiumAlpha, s);
+  const stadiumAlpha = clamp01((s.t - 3.6) / 1.0);
+  if (stadiumAlpha > 0) drawStadiumBowl(ctx, CW, CH, stadiumAlpha, s);
 
-  // Camera shake (whole field block)
-  const shakeFrac = s.shakeT > 0 ? s.shakeT / 0.55 : 0;
+  // Camera shake transformation
+  const shakeFrac = s.shakeT > 0 ? s.shakeT / 0.5 : 0;
   const shx = (Math.random() - 0.5) * s.shakeAmp * shakeFrac;
   const shy = (Math.random() - 0.5) * s.shakeAmp * shakeFrac;
   ctx.save();
   ctx.translate(shx, shy);
 
-  // Layer 3: tunnel mouth gradient (radial bloom at exit)
   const lightAlpha = clamp01((s.t - 0.3) / 0.8);
-  drawTunnelMouth(ctx, CW, CH, lightAlpha);
 
-  // Layer 4: tunnel floor (concrete inside, grass outside)
+  // 2. Industrial Brick & Concrete Tunnel Architecture
+  drawTunnelStructure(ctx, CW, CH, lightAlpha);
+
+  // 3. High-Intensity Stadium Exit Floodlight Bloom
+  drawTunnelExitGlow(ctx, CW, CH, lightAlpha);
+
+  // 4. Ground Surface (Concrete hallway transitioning to turf)
   drawTunnelFloor(ctx, CW, CH, lightAlpha, stadiumAlpha);
 
-  // Layer 5: spotlight glow at exit (animated flicker)
-  drawSpotlight(ctx, CW, CH, s, lightAlpha);
+  // 5. Overhead Stadium Floodlight Beams
+  if (stadiumAlpha > 0) drawStadiumFloodlights(ctx, CW, CH, stadiumAlpha);
 
-  // Layer 6: fog particles (under players)
-  drawFog(ctx, s, lightAlpha);
+  // 6. Players with Ground Shadows (Properly Grounded to FLOOR_Y)
+  drawPlayersGrounded(ctx, s);
 
-  // Layer 7+8: players — helmet-only when deep in tunnel, full body once past threshold
-  drawPlayers(ctx, s);
+  // 7. Volumetric Smoke & Fog
+  drawSmoke(ctx, s);
 
-  // Layer 9: stadium light cones fade in
-  if (stadiumAlpha > 0) drawLightCones(ctx, CW, CH, stadiumAlpha);
-
-  // Layer 10: dust kicked up by running feet
-  drawDust(ctx, s);
+  // 8. Pyro Sparks & Turf Dust
+  drawSparks(ctx, s);
+  drawTurfDust(ctx, s);
 
   ctx.restore();
 
-  // Layer 11 (screen space, no shake): dark vignette + team banner + skip prompt
-  drawVignette(ctx, CW, CH, s);
+  // 9. Polished Broadcast Overlays
+  drawBroadcastScorebug(ctx, CW, s);
+  drawCinematicVignette(ctx, CW, CH, s);
   drawStarPlayerCard(ctx, CW, CH, s);
   drawTeamBanner(ctx, CW, CH, s);
   drawSkipPrompt(ctx, CW, CH, s);
 }
 
-// ── Drawing helpers ────────────────────────────────────────────────────────
-function drawStadiumSilhouette(
+// ── Subsystem Drawing Functions ─────────────────────────────────────────────
+
+function drawStadiumBowl(
   ctx: CanvasRenderingContext2D, CW: number, CH: number, alpha: number, s: TunnelSceneState,
 ) {
   ctx.save();
-  ctx.globalAlpha = alpha * 0.55;
-  // Distant stands as horizontal bands
+  ctx.globalAlpha = alpha * 0.95;
   const grad = ctx.createLinearGradient(0, 0, 0, CH);
-  grad.addColorStop(0, '#0a1428');
-  grad.addColorStop(0.55, '#152a44');
-  grad.addColorStop(1, '#000');
+  grad.addColorStop(0, '#050914');
+  grad.addColorStop(0.5, '#0c1526');
+  grad.addColorStop(1, '#010204');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, CW, CH);
-  // Distant lit windows / scoreboard lights — random sparse dots seeded by city
-  ctx.globalAlpha = alpha * 0.7;
+
   ctx.fillStyle = s.homeColors.secondary;
-  for (let i = 0; i < 18; i++) {
-    const x = ((i * 53 + 91) % CW);
-    const y = 50 + ((i * 17) % 60);
-    ctx.fillRect(x, y, 2, 2);
+  for (let i = 0; i < 35; i++) {
+    const x = (i * 31 + 19) % CW;
+    const y = 30 + ((i * 19) % 85);
+    ctx.fillRect(x, y, 3, 2);
   }
   ctx.restore();
 }
 
-function drawTunnelMouth(ctx: CanvasRenderingContext2D, _CW: number, CH: number, lightAlpha: number) {
-  // Tunnel walls — dark trapezoid framing the bright mouth
-  ctx.fillStyle = '#0a0a0c';
+function drawTunnelStructure(ctx: CanvasRenderingContext2D, _CW: number, CH: number, lightAlpha: number) {
+  ctx.fillStyle = '#080b12';
   ctx.beginPath();
   ctx.moveTo(0, 0);
-  ctx.lineTo(TUNNEL_MOUTH_X - 80, 100);
-  ctx.lineTo(TUNNEL_MOUTH_X + 20, 110);
-  ctx.lineTo(TUNNEL_MOUTH_X + 20, FLOOR_Y);
-  ctx.lineTo(TUNNEL_MOUTH_X - 80, FLOOR_Y + 30);
+  ctx.lineTo(TUNNEL_MOUTH_X - 50, 75);
+  ctx.lineTo(TUNNEL_MOUTH_X + 25, 85);
+  ctx.lineTo(TUNNEL_MOUTH_X + 25, FLOOR_Y);
+  ctx.lineTo(TUNNEL_MOUTH_X - 50, FLOOR_Y + 45);
   ctx.lineTo(0, CH);
   ctx.closePath();
   ctx.fill();
-  // Mouth bloom — bright radial behind the doorway
+
+  ctx.strokeStyle = '#181f2d';
+  ctx.lineWidth = 6;
+  for (let rx = 35; rx < TUNNEL_MOUTH_X; rx += 48) {
+    ctx.beginPath();
+    ctx.moveTo(rx, 55 + rx * 0.38);
+    ctx.lineTo(rx, FLOOR_Y + 15 + rx * 0.2);
+    ctx.stroke();
+  }
+
+  ctx.fillStyle = `rgba(255, 210, 110, ${0.75 * (1 - lightAlpha * 0.4)})`;
+  for (let lx = 75; lx < TUNNEL_MOUTH_X; lx += 85) {
+    ctx.fillRect(lx, 70 + lx * 0.26, 16, 4);
+    const glow = ctx.createRadialGradient(lx + 8, 80 + lx * 0.26, 2, lx + 8, 80 + lx * 0.26, 40);
+    glow.addColorStop(0, 'rgba(255, 200, 90, 0.4)');
+    glow.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(lx - 25, 65 + lx * 0.26, 66, 50);
+  }
+}
+
+function drawTunnelExitGlow(ctx: CanvasRenderingContext2D, _CW: number, _CH: number, lightAlpha: number) {
   const grad = ctx.createRadialGradient(
-    TUNNEL_MOUTH_X - 40, 240, 10,
-    TUNNEL_MOUTH_X - 40, 240, 220,
+    TUNNEL_MOUTH_X, 240, 25,
+    TUNNEL_MOUTH_X, 240, 300,
   );
-  grad.addColorStop(0, `rgba(255, 240, 200, ${0.85 * lightAlpha})`);
-  grad.addColorStop(0.45, `rgba(180, 200, 255, ${0.35 * lightAlpha})`);
+  grad.addColorStop(0, `rgba(255, 255, 240, ${0.99 * lightAlpha})`);
+  grad.addColorStop(0.35, `rgba(170, 205, 255, ${0.55 * lightAlpha})`);
   grad.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = grad;
-  ctx.fillRect(0, 50, 460, FLOOR_Y - 10);
+  ctx.fillRect(40, 10, 500, FLOOR_Y);
 }
 
 function drawTunnelFloor(
   ctx: CanvasRenderingContext2D, CW: number, CH: number,
   lightAlpha: number, stadiumAlpha: number,
 ) {
-  // Concrete floor inside the tunnel
-  ctx.fillStyle = '#1c1c20';
-  ctx.fillRect(0, FLOOR_Y, TUNNEL_MOUTH_X + 20, CH - FLOOR_Y);
-  // Painted stripe down the middle of the tunnel floor
-  ctx.fillStyle = `rgba(220, 220, 90, ${0.3 + 0.4 * lightAlpha})`;
-  ctx.fillRect(20, FLOOR_Y + 28, TUNNEL_MOUTH_X - 30, 3);
-  // Field grass outside the tunnel — fades in with stadium
-  const grassAlpha = Math.max(0.15, stadiumAlpha);
-  ctx.fillStyle = `rgba(28, 92, 38, ${grassAlpha})`;
-  ctx.fillRect(TUNNEL_MOUTH_X + 20, FLOOR_Y, CW - TUNNEL_MOUTH_X - 20, CH - FLOOR_Y);
-  // Yard lines on the field (subtle, fade in with stadium)
-  ctx.strokeStyle = `rgba(255, 255, 255, ${0.18 * stadiumAlpha})`;
-  ctx.lineWidth = 1;
-  for (let x = TUNNEL_MOUTH_X + 60; x < CW; x += 50) {
+  ctx.fillStyle = '#11151e';
+  ctx.fillRect(0, FLOOR_Y, TUNNEL_MOUTH_X + 25, CH - FLOOR_Y);
+
+  ctx.fillStyle = `rgba(240, 200, 40, ${0.55 + 0.3 * lightAlpha})`;
+  ctx.fillRect(20, FLOOR_Y + 2, TUNNEL_MOUTH_X - 15, 4);
+
+  const turfAlpha = Math.max(0.3, stadiumAlpha);
+  ctx.fillStyle = `rgba(22, 92, 36, ${turfAlpha})`;
+  ctx.fillRect(TUNNEL_MOUTH_X + 25, FLOOR_Y, CW - TUNNEL_MOUTH_X - 25, CH - FLOOR_Y);
+
+  ctx.strokeStyle = `rgba(255, 255, 255, ${0.3 * stadiumAlpha})`;
+  ctx.lineWidth = 2;
+  for (let x = TUNNEL_MOUTH_X + 65; x < CW; x += 50) {
     ctx.beginPath();
-    ctx.moveTo(x, FLOOR_Y + 8);
+    ctx.moveTo(x, FLOOR_Y);
     ctx.lineTo(x, CH);
     ctx.stroke();
   }
 }
 
-function drawSpotlight(
-  ctx: CanvasRenderingContext2D, _CW: number, _CH: number,
-  s: TunnelSceneState, lightAlpha: number,
-) {
-  const flicker = 0.92 + 0.08 * Math.sin(s.flickerT * 18);
-  const grad = ctx.createRadialGradient(
-    TUNNEL_MOUTH_X, 220, 8,
-    TUNNEL_MOUTH_X, 220, 160,
-  );
-  grad.addColorStop(0, `rgba(255, 255, 230, ${0.45 * lightAlpha * flicker})`);
-  grad.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(40, 60, 360, 360);
+function drawStadiumFloodlights(ctx: CanvasRenderingContext2D, CW: number, CH: number, alpha: number) {
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (const cx of [CW * 0.42, CW * 0.78]) {
+    const grad = ctx.createLinearGradient(cx, 0, cx, CH);
+    grad.addColorStop(0, `rgba(255, 252, 240, ${0.25 * alpha})`);
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(cx - 28, 0);
+    ctx.lineTo(cx + 28, 0);
+    ctx.lineTo(cx + 130, CH);
+    ctx.lineTo(cx - 130, CH);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
 }
 
-function drawFog(ctx: CanvasRenderingContext2D, s: TunnelSceneState, lightAlpha: number) {
-  for (const f of s.fog) {
-    ctx.fillStyle = `rgba(220, 220, 235, ${0.18 * f.life * lightAlpha})`;
+function drawSmoke(ctx: CanvasRenderingContext2D, s: TunnelSceneState) {
+  for (const sm of s.smoke) {
+    const lifeRatio = sm.life / sm.maxLife;
+    const currentAlpha = sm.alpha * Math.sin(lifeRatio * Math.PI);
+    ctx.fillStyle = `rgba(225, 235, 250, ${currentAlpha})`;
     ctx.beginPath();
-    ctx.arc(f.x, f.y, f.size, 0, Math.PI * 2);
+    ctx.arc(sm.x, sm.y, sm.size, 0, Math.PI * 2);
     ctx.fill();
   }
 }
 
-function drawDust(ctx: CanvasRenderingContext2D, s: TunnelSceneState) {
-  for (const d of s.dust) {
-    ctx.fillStyle = `rgba(180, 165, 130, ${0.55 * d.life})`;
+function drawSparks(ctx: CanvasRenderingContext2D, s: TunnelSceneState) {
+  for (const sp of s.sparks) {
+    ctx.fillStyle = sp.color;
+    ctx.fillRect(sp.x, sp.y, 3, 3);
+  }
+}
+
+function drawTurfDust(ctx: CanvasRenderingContext2D, s: TunnelSceneState) {
+  for (const d of s.turfDust) {
+    ctx.fillStyle = `rgba(185, 170, 135, ${0.7 * d.life})`;
     ctx.fillRect(d.x, d.y, d.size, d.size);
   }
 }
 
-function drawPlayers(ctx: CanvasRenderingContext2D, s: TunnelSceneState) {
-  // Sort by x so back-of-queue players draw first (overlap correctness)
+function drawPlayersGrounded(ctx: CanvasRenderingContext2D, s: TunnelSceneState) {
   const order = [...s.players].sort((a, b) => a.x - b.x);
   for (const p of order) {
     if (s.t < p.delay) continue;
-    const bob = Math.sin(p.bobPhase) * (p.speed > 60 ? 1.2 : 0.5);
+    const bob = Math.sin(p.bobPhase) * (p.speed > 60 ? 1.2 : 0.4);
+    
+    // Pin player feet firmly to FLOOR_Y with proper vertical bounce offset
+    const spriteBaseY = FLOOR_Y + ((p.y - FLOOR_Y) * 0.2); 
+    const renderY = spriteBaseY - 24 + bob;
+
+    // 1. Draw floor shadow directly beneath cleats
+    ctx.save();
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+    ctx.beginPath();
+    const shadowWidth = p.x < HELMET_THRESHOLD_X ? 9 : 13;
+    ctx.ellipse(p.x, spriteBaseY, shadowWidth, 3.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // 2. Draw Helmet or Full Body Sprite
     if (p.x < HELMET_THRESHOLD_X) {
-      // Helmet-top only — minimal pixel art, with team stripe
-      drawHelmetOnly(ctx, p, p.x, p.y + bob, s.homeColors);
+      drawHelmetOnly(ctx, p, p.x, renderY + 8, s.homeColors);
     } else {
-      // Once past the helmet threshold, render the full body at FULL opacity.
-      // No alpha crossfade — the retro aesthetic calls for solid sprites,
-      // and the tunnel-mouth fog/spotlight already softens the visual handoff.
-      drawFullBody(ctx, p, p.x, p.y + bob);
+      drawFullBody(ctx, p, p.x, renderY);
     }
-    // Lead player gets a subtle spotlight cone
+
+    // 3. Lead player spotlight
     if (p.isLead && p.x > HELMET_THRESHOLD_X && s.sub !== 'done') {
-      drawLeadSpotlight(ctx, p.x, p.y);
+      drawLeadSpotlight(ctx, p.x, renderY);
     }
   }
 }
@@ -405,31 +464,23 @@ function drawHelmetOnly(
   x: number, y: number,
   colors: { primary: string; secondary: string },
 ) {
-  // 14×8 retro helmet shape — dome + facemask hint + center stripe
-  // Helmet body
   ctx.fillStyle = colors.primary;
   ctx.fillRect(x - 7, y - 4, 14, 8);
-  // Top cap (slight dome)
   ctx.fillRect(x - 5, y - 6, 10, 2);
-  // Center stripe
   ctx.fillStyle = colors.secondary;
   ctx.fillRect(x - 1, y - 6, 2, 10);
-  // Facemask — 3 short bars on the front (right side, since players face right)
-  ctx.fillStyle = '#2a2a2a';
+  ctx.fillStyle = '#1a1a1a';
   ctx.fillRect(x + 5, y - 1, 3, 1);
   ctx.fillRect(x + 5, y + 1, 3, 1);
   ctx.fillRect(x + 7, y - 2, 1, 5);
-  // Subtle highlight blip
-  ctx.fillStyle = 'rgba(255,255,255,0.25)';
+  ctx.fillStyle = 'rgba(255,255,255,0.38)';
   ctx.fillRect(x - 4, y - 3, 2, 1);
 }
 
 function drawFullBody(ctx: CanvasRenderingContext2D, p: TunnelPlayer, x: number, y: number) {
-  // Sprite is centered on (cx, cy) with feet ~6px below center → adjust so feet meet floor
-  const cy = y - 8;
   const anim = p.speed > 60 ? 'run' : p.speed > 12 ? 'run' : 'idle';
   const frame = anim === 'run' ? Math.floor(p.animFrame) % 4 : 0;
-  drawPlayerSprite(ctx, x, cy, {
+  drawPlayerSprite(ctx, x, y, {
     palette: p.palette,
     body: p.body,
     anim,
@@ -441,38 +492,61 @@ function drawFullBody(ctx: CanvasRenderingContext2D, p: TunnelPlayer, x: number,
 }
 
 function drawLeadSpotlight(ctx: CanvasRenderingContext2D, x: number, y: number) {
-  const grad = ctx.createRadialGradient(x, y - 30, 4, x, y - 30, 60);
-  grad.addColorStop(0, 'rgba(255, 240, 180, 0.35)');
+  const grad = ctx.createRadialGradient(x, y - 10, 4, x, y - 10, 70);
+  grad.addColorStop(0, 'rgba(255, 245, 190, 0.45)');
   grad.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = grad;
-  ctx.fillRect(x - 60, y - 90, 120, 120);
+  ctx.fillRect(x - 70, y - 80, 140, 140);
 }
 
-function drawLightCones(ctx: CanvasRenderingContext2D, CW: number, CH: number, alpha: number) {
-  // Two overhead stadium light banks beaming down on the field
+// ── Polished Broadcast HUD Overlays ──────────────────────────────────────
+
+function drawBroadcastScorebug(ctx: CanvasRenderingContext2D, CW: number, s: TunnelSceneState) {
+  const slideIn = clamp01((s.t - 0.5) / 0.4);
+  if (slideIn <= 0) return;
+
+  const bx = CW / 2 - 165;
+  const by = 16;
+
   ctx.save();
-  ctx.globalCompositeOperation = 'lighter';
-  for (const cx of [CW * 0.55, CW * 0.85]) {
-    const grad = ctx.createLinearGradient(cx, 0, cx, CH);
-    grad.addColorStop(0, `rgba(255, 250, 220, ${0.18 * alpha})`);
-    grad.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = grad;
+  ctx.globalAlpha = slideIn;
+
+  ctx.fillStyle = '#060911';
+  ctx.fillRect(bx, by, 330, 36);
+  ctx.strokeStyle = '#223048';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(bx, by, 330, 36);
+
+  ctx.fillStyle = s.homeColors.primary;
+  ctx.fillRect(bx, by, 8, 36);
+
+  ctx.fillStyle = '#0f1624';
+  ctx.fillRect(bx + 14, by + 6, 50, 24);
+  ctx.fillStyle = '#f39c12';
+  ctx.font = 'bold 11px "Courier New", monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('PIXEL', bx + 39, by + 22);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 12px "Courier New", monospace';
+  ctx.textAlign = 'left';
+  ctx.fillText(`${s.homeAbbr} TUNNEL WALKOUT`, bx + 76, by + 23);
+
+  const isLive = Math.floor(s.t * 3) % 2 === 0;
+  if (isLive) {
+    ctx.fillStyle = '#ff3333';
     ctx.beginPath();
-    ctx.moveTo(cx - 14, 0);
-    ctx.lineTo(cx + 14, 0);
-    ctx.lineTo(cx + 90, CH);
-    ctx.lineTo(cx - 90, CH);
-    ctx.closePath();
+    ctx.arc(bx + 305, by + 18, 4, 0, Math.PI * 2);
     ctx.fill();
   }
+
   ctx.restore();
 }
 
-function drawVignette(ctx: CanvasRenderingContext2D, CW: number, CH: number, s: TunnelSceneState) {
-  // Heavy black edges that recede as the scene brightens
-  const fade = s.sub === 'black' ? 1 : s.sub === 'light' ? 0.7
-            : s.sub === 'walk' ? 0.45 : s.sub === 'run' ? 0.25 : 0.1;
-  const grad = ctx.createRadialGradient(CW / 2, CH / 2, CW * 0.25, CW / 2, CH / 2, CW * 0.7);
+function drawCinematicVignette(ctx: CanvasRenderingContext2D, CW: number, CH: number, s: TunnelSceneState) {
+  const fade = s.sub === 'black' ? 1 : s.sub === 'light' ? 0.6
+            : s.sub === 'walk' ? 0.35 : s.sub === 'run' ? 0.16 : 0.06;
+  const grad = ctx.createRadialGradient(CW / 2, CH / 2, CW * 0.22, CW / 2, CH / 2, CW * 0.75);
   grad.addColorStop(0, 'rgba(0,0,0,0)');
   grad.addColorStop(1, `rgba(0,0,0,${fade})`);
   ctx.fillStyle = grad;
@@ -480,74 +554,77 @@ function drawVignette(ctx: CanvasRenderingContext2D, CW: number, CH: number, s: 
 }
 
 function drawTeamBanner(ctx: CanvasRenderingContext2D, CW: number, CH: number, s: TunnelSceneState) {
-  // Slides in from the right between t=1.0..2.0, holds, slides off after t=4.5
-  const slideIn = clamp01((s.t - 1.0) / 0.5);
+  const slideIn = clamp01((s.t - 0.9) / 0.5);
   const slideOut = clamp01((s.t - 4.8) / 0.6);
   const offset = (1 - slideIn) * 400 + slideOut * 400;
   if (slideIn === 0) return;
-  const bx = CW - 280 + offset;
+
+  const bx = CW - 285 + offset;
   const by = CH - 110;
-  // Banner background
-  ctx.fillStyle = 'rgba(0,0,0,0.65)';
-  ctx.fillRect(bx - 4, by - 4, 268, 60);
+
+  ctx.fillStyle = 'rgba(0,0,0,0.78)';
+  ctx.fillRect(bx - 4, by - 4, 274, 60);
   ctx.fillStyle = s.homeColors.primary;
-  ctx.fillRect(bx, by, 260, 52);
-  // Side stripe
+  ctx.fillRect(bx, by, 266, 52);
   ctx.fillStyle = s.homeColors.secondary;
   ctx.fillRect(bx, by, 6, 52);
-  // Big abbr
+
   ctx.fillStyle = s.homeColors.text || '#fff';
   ctx.font = 'bold 28px "Courier New", monospace';
   ctx.textAlign = 'left';
   ctx.fillText(s.homeAbbr, bx + 16, by + 32);
-  // City + name
+
   ctx.font = 'bold 11px "Courier New", monospace';
-  ctx.fillText(s.homeCity.toUpperCase(), bx + 80, by + 18);
+  ctx.fillText(s.homeCity.toUpperCase(), bx + 82, by + 18);
   ctx.font = '10px "Courier New", monospace';
-  ctx.fillText('TAKES THE FIELD', bx + 80, by + 36);
+  ctx.fillText('ENTERS THE GRIDIRON', bx + 82, by + 36);
 }
 
 function drawStarPlayerCard(ctx: CanvasRenderingContext2D, _CW: number, CH: number, s: TunnelSceneState) {
   if (!s.starPlayer) return;
-  // Show during walk + run + early field (1.5s..5.0s)
-  const slideIn = clamp01((s.t - 1.5) / 0.5);
+  const slideIn = clamp01((s.t - 1.4) / 0.5);
   const slideOut = clamp01((s.t - 4.6) / 0.5);
   if (slideIn === 0) return;
+
   const offset = (1 - slideIn) * -360 + slideOut * -360;
   const cx = 24 + offset;
   const cy = CH - 180;
   const cw = 320, ch = 96;
-  // Bezel + bg
-  ctx.fillStyle = 'rgba(0,0,0,0.78)';
+
+  ctx.fillStyle = 'rgba(0,0,0,0.85)';
   ctx.fillRect(cx - 4, cy - 4, cw + 8, ch + 8);
-  ctx.fillStyle = '#0e1220';
+  ctx.fillStyle = '#0b0f1a';
   ctx.fillRect(cx, cy, cw, ch);
-  // Team color stripe (left)
+
   ctx.fillStyle = s.homeColors.primary;
   ctx.fillRect(cx, cy, 8, ch);
-  // Header band
-  ctx.fillStyle = s.homeColors.primary;
   ctx.fillRect(cx + 8, cy, cw - 8, 22);
+
   ctx.fillStyle = s.homeColors.text || '#fff';
   ctx.font = 'bold 11px "Courier New", monospace';
   ctx.textAlign = 'left';
-  ctx.fillText(`STARTING ${s.starPlayer.posLabel.toUpperCase()}`, cx + 16, cy + 16);
-  // Big jersey number on right
-  ctx.fillStyle = 'rgba(0,0,0,0.55)';
-  ctx.beginPath(); ctx.arc(cx + cw - 38, cy + 60, 26, 0, Math.PI * 2); ctx.fill();
+  ctx.fillText(`FEATURED ${s.starPlayer.posLabel.toUpperCase()}`, cx + 16, cy + 16);
+
+  ctx.fillStyle = 'rgba(0,0,0,0.65)';
+  ctx.beginPath(); 
+  ctx.arc(cx + cw - 38, cy + 60, 26, 0, Math.PI * 2); 
+  ctx.fill();
   ctx.strokeStyle = s.homeColors.primary;
   ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.arc(cx + cw - 38, cy + 60, 26, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath(); 
+  ctx.arc(cx + cw - 38, cy + 60, 26, 0, Math.PI * 2); 
+  ctx.stroke();
+
   ctx.fillStyle = '#fff';
   ctx.font = 'bold 22px "Courier New", monospace';
   ctx.textAlign = 'center';
   ctx.fillText(`#${s.starPlayer.num}`, cx + cw - 38, cy + 67);
-  // Player name (large)
+
   ctx.fillStyle = '#FFE500';
   ctx.font = 'bold 22px "Courier New", monospace';
   ctx.textAlign = 'left';
   ctx.fillText(s.starPlayer.name.toUpperCase(), cx + 16, cy + 52);
-  // Team line
+
   ctx.fillStyle = '#cfd6e6';
   ctx.font = 'bold 11px "Courier New", monospace';
   ctx.fillText(`${s.homeCity.toUpperCase()} ${s.homeName.toUpperCase()}`, cx + 16, cy + 78);
@@ -556,13 +633,13 @@ function drawStarPlayerCard(ctx: CanvasRenderingContext2D, _CW: number, CH: numb
 function drawSkipPrompt(ctx: CanvasRenderingContext2D, CW: number, CH: number, s: TunnelSceneState) {
   if (s.skipPromptAlpha <= 0) return;
   ctx.save();
-  ctx.globalAlpha = s.skipPromptAlpha * 0.7;
-  ctx.fillStyle = '#fff';
+  ctx.globalAlpha = s.skipPromptAlpha * 0.8;
+  ctx.fillStyle = '#ffffff';
   ctx.font = '10px "Courier New", monospace';
   ctx.textAlign = 'right';
-  ctx.fillText('[SPACE / ENTER / CLICK] SKIP', CW - 12, CH - 10);
+  ctx.fillText('[SPACE / ENTER / CLICK] SKIP INTRO', CW - 12, CH - 10);
   ctx.restore();
 }
 
-// ── utils ──────────────────────────────────────────────────────────────────
+// ── Utils ──────────────────────────────────────────────────────────────────
 function clamp01(v: number): number { return v < 0 ? 0 : v > 1 ? 1 : v; }
