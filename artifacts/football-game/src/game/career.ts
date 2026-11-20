@@ -394,6 +394,20 @@ export interface CareerSaveSlot {
   depthChartRole?: DepthChartRole;
   /** Games completed in the current season (0 = none yet). Used for week/date display. */
   weekNumber?: number;
+  // ── Franchise integration fields (used when importing career into franchise) ──
+  stage?: 'hs' | 'college' | 'draft' | 'pro' | 'retired' | string;
+  draftStatus?: 'eligible' | 'declared' | 'undrafted' | string;
+  activeFranchiseTeamAbbr?: string;
+  rosterStatus?: 'active' | 'free_agent' | 'retired' | string;
+  life?: {
+    tradeRequest?: { status?: string };
+    [key: string]: any;
+  };
+  finances?: {
+    contractYears?: number;
+    salary?: number;
+    [key: string]: any;
+  };
 }
 
 // ── Base attributes by position ──────────────────────────────────────────────
@@ -1290,4 +1304,60 @@ export function cloneAppearance(a: AppearanceData): AppearanceData {
 }
 export function cloneBiography(b: BiographyData): BiographyData {
   return { ...b };
+}
+
+/**
+ * Build a shared player identity from a career save so franchise import
+ * can keep the same stableId, appearance, history, and role labels.
+ * Used by franchise.ts (ratedPlayerFromCareer / prospectFromCareer / importCareerPlayer).
+ */
+export function sharedIdentityFromCareer(career: CareerSaveSlot): {
+  stableId: string;
+  origin: 'career';
+  personality?: any;
+  roleLabel: string;
+  developmentOutlook: string;
+  appearance?: any;
+  history: any[];
+  leadership?: number;
+  mentorScore?: number;
+  morale?: number;
+  chemistry?: number;
+  rolePreference?: string;
+  contractMotivation?: string;
+  schemePreferences?: string[];
+  rivalries?: string[];
+  personalGoals?: string[];
+  health?: number;
+  careerLegacy?: string;
+  futureCoachEligible?: boolean;
+  [key: string]: any;
+} {
+  const name = (career.playerName || `${career.firstName ?? ''} ${career.lastName ?? ''}`).trim() || 'Career Player';
+  const stableId = `career-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${career.position}-${career.slotId ?? 1}`;
+  const age = Math.max(18, career.season ? 21 + Math.max(0, career.season - (career.teamHistory?.[0]?.season ?? career.season)) : 21);
+  const isPro = career.stage === 'pro' || career.level === 'Big League Football';
+  return {
+    stableId,
+    origin: 'career',
+    personality: career.biography?.personality ?? 'leader',
+    roleLabel: career.depthChartRole
+      ? `${career.depthChartRole} ${career.position}`
+      : (isPro ? 'Pro contributor' : 'Prospect'),
+    developmentOutlook: career.ovr >= 85 ? 'Established' : (career.ovr >= 75 ? 'Room to grow' : 'Developmental'),
+    appearance: career.appearance,
+    history: career.seasonStats ?? [],
+    leadership: career.coachTrust ?? 60,
+    mentorScore: (career.coachTrust ?? 50) >= 75 ? 70 : 40,
+    morale: 70,
+    chemistry: 70,
+    rolePreference: career.position,
+    contractMotivation: isPro ? 'Wants a fair role' : 'Looking for opportunity',
+    schemePreferences: [career.archetype].filter(Boolean),
+    rivalries: [],
+    personalGoals: ['Contribute and develop'],
+    health: career.attributes?.inj ?? 80,
+    careerLegacy: `${career.seasonStats?.length ?? 0} recorded seasons`,
+    futureCoachEligible: (career.attributes?.awr ?? 70) >= 82,
+  };
 }
