@@ -7669,46 +7669,215 @@ private doOffenseAI(dt: number): void {
   const safeRate = (c: any, stat: string, fallback: number): number => 
     typeof rate === 'function' ? (rate as any)(c, stat, fallback) : (c.ratings?.[stat] ?? fallback);
 
-  // ── SMFE Phase B — FORCED SCRAMBLE ──
+
+  // ── SMFE Phase B — SMART FORCED SCRAMBLE ──────────────────────
   if (this._qbForceScramble && carrier.role === "QB") {
-    carrier.scrambleTime = (carrier.scrambleTime ?? 0) + dt;
-    const flee = carrier.maxSpeed * 0.92;
+    const scrambleStep = Math.min(Math.max(dt, 0), 0.05);
 
-    // Bias forward + toward whichever sideline has more daylight (fewer defenders within 90px)
-    const upDefs = this.players.filter((p: any) => !p.isOffense && !p.isTackled && p.y < currentFH / 2 && Math.abs(p.x - carrier.x) < 110).length;
-    const dnDefs = this.players.filter((p: any) => !p.isOffense && !p.isTackled && p.y >= currentFH / 2 && Math.abs(p.x - carrier.x) < 110).length;
-    const lateralBias = upDefs <= dnDefs ? -36 : 36;
+    if (scrambleStep <= 0) return;
 
-    // Slight zig so QB doesn't run into a defender straight-line
-    const zig = Math.sin(s.phaseTimer * 4.5) * 18;
-    this.moveToward(carrier, carrier.x + 70, currentFH / 2 + lateralBias + zig, flee, dt);
+    // Track scramble duration.
+    carrier.scrambleTime =
+      (carrier.scrambleTime ?? 0) + scrambleStep;
 
-    // Inside your update loop method where doOffensePassAI is called:
-    const timeToThrow = (this.state as any).timeToThrow ?? 2.2; 
+    const scrambleTime = carrier.scrambleTime;
+    const maxScramble = 1.45;
 
-    if (s.phaseTimer > timeToThrow + safeRnd(0, 0.6)) {
-      this.doOffensePassAI();
+    const clampScramble = (
+      value: number,
+      min: number,
+      max: number
+    ) => Math.max(min, Math.min(max, value));
+
+    const distanceTo = (
+      x1: number,
+      y1: number,
+      x2: number,
+      y2: number
+    ) => Math.hypot(x1 - x2, y1 - y2);
+
+    // Find active defenders.
+    const defenders = this.players.filter(
+      (p: any) =>
+        !p.isOffense &&
+        !p.isTackled
+    );
+
+    // Evaluate the space around the QB.
+    const directions = [
+      { x: 1, y: -1 },
+      { x: 1, y: 0 },
+      { x: 1, y: 1 },
+      { x: 0, y: -1 },
+      { x: 0, y: 1 },
+      { x: -1, y: -1 },
+      { x: -1, y: 0 },
+      { x: -1, y: 1 }
+    ];
+
+    let bestDirection = directions[1];
+    let bestScore = -Infinity;
+
+    for (const direction of directions) {
+      const targetX = carrier.x + direction.x * 95;
+      const targetY = clampScramble(
+        carrier.y + direction.y * 85,
+        55,
+        currentFH - 55
+      );
+
+      let danger = 0;
+
+      for (const defender of defenders) {
+        const dist = distanceTo(
+          targetX,
+          targetY,
+          defender.x,
+          defender.y
+        );
+
+        // Nearby defenders make a route less attractive.
+        danger +=
+          dist < 35 ? 3.5 :
+          dist < 65 ? 2.0 :
+          dist < 100 ? 0.8 :
+          0;
+      }
+
+      // Reward forward progress and open space.
+      const forwardBonus = direction.x * 2.4;
+
+      // Avoid unnecessary backward movement.
+      const backwardPenalty =
+        direction.x < 0 ? 2.5 : 0;
+
+      // Reward moving toward the center when near a sideline.
+      const centerBonus =
+        Math.abs(targetY - currentFH / 2) <
+        Math.abs(carrier.y - currentFH / 2)
+          ? 0.8
+          : 0;
+
+      const score =
+        forwardBonus +
+        centerBonus -
+        danger -
+        backwardPenalty;
+
+      if (score > bestScore) {
+        bestScore = score;
+        bestDirection = direction;
+      }
     }
-    
-    const maxScramble = 1.35;
-    if (carrier.scrambleTime > maxScramble) {
+
+    // QB speed and mobility affect escape speed.
+    const qbSpeed = safeRate(carrier, "spd", 70);
+    const qbAwareness = safeRate(carrier, "awr", 70);
+
+    const mobilityBonus = clampScramble(
+      0.85 + (qbSpeed - 70) / 180,
+      0.65,
+      1.12
+    );
+
+    const pressureSpeedBonus = clampScramble(
+      0.90 + (qbAwareness - 70) / 250,
+      0.75,
+      1.08
+    );
+
+    const fleeSpeed =
+      (carrier.maxSpeed ?? 5) *
+      mobilityBonus *
+      pressureSpeedBonus;
+
+    // Slightly adjust the target as the QB escapes.
+    // This avoids a robotic straight-line sprint.
+    const zig =
+      Math.sin(scrambleTime * 5) *
+      (qbSpeed >= 85 ? 12 : 7);
+
+    const targetX = clampScramble(
+      carrier.x + bestDirection.x * 100,
+      currentPF_X0 + 12,
+      currentPF_X1 - 12
+    );
+
+    const targetY = clampScramble(
+      carrier.y +
+      bestDirection.y * 85 +
+      zig,
+      55,
+      currentFH - 55
+    );
+
+    this.moveToward(
+      carrier,
+      targetX,
+      targetY,
+      fleeSpeed,
+      scrambleStep
+    );
+
+    // Count this scramble only once per play.
+    if (!this._qbScramblingThisPlay) {
+      this._qbScramblingThisPlay = true;
+
+      const tendency =
+        s.qbTendency?.[s.possession];
+
+      if (tendency) {
+        tendency.scrambles =
+          (tendency.scrambles ?? 0) + 1;
+      }
+    }
+
+    // Determine whether the QB should throw again.
+    const timeToThrow =
+      (s as any).timeToThrow ?? 2.2;
+
+    const elapsed =
+      s.phaseTimer ?? 0;
+
+    const nearestDefender =
+      defenders.length > 0
+        ? Math.min(
+            ...defenders.map((p: any) =>
+              distanceTo(
+                carrier.x,
+                carrier.y,
+                p.x,
+                p.y
+              )
+            )
+          )
+        : Infinity;
+
+    const immediateDanger = nearestDefender < 28;
+
+    const scrambleExpired =
+      scrambleTime >= maxScramble ||
+      elapsed >= (this._qbScrambleEndAt ?? Infinity);
+
+    const shouldThrow =
+      immediateDanger ||
+      scrambleExpired ||
+      elapsed >= timeToThrow + 0.65;
+
+    // Return to the normal passing engine.
+    if (shouldThrow) {
       this._qbForceScramble = false;
       this._qbScramblingThisPlay = false;
       carrier.scrambleTime = 0;
 
-      if (typeof this.doOffensePassAI === 'function') this.doOffensePassAI(); // re-enter passing logic
+      if (typeof this.doOffensePassAI === "function") {
+        this.doOffensePassAI();
+      }
+
       return;
     }
 
-    if (!this._qbScramblingThisPlay) {
-      this._qbScramblingThisPlay = true;
-      if (s.qbTendency && s.possession && s.qbTendency[s.possession]) {
-        s.qbTendency[s.possession].scrambles = (s.qbTendency[s.possession].scrambles ?? 0) + 1;
-      }
-    }
-
-    // Re-evaluate after window: clear flag, let normal AI run
-    if (s.phaseTimer >= (this._qbScrambleEndAt ?? 0)) this._qbForceScramble = false;
+    // Keep scrambling until the decision window expires.
     return;
   }
 
@@ -24759,62 +24928,4 @@ private getHubSections(): {
     c.fillText('CONTINUE →',W/2,by+20); c.textAlign='left';
   }
 
-  private checkNewRoleClick(mx:number,my:number){
-    if(this._backHit(mx,my)){this.state.phase='franchise_new_team';return;}
-    if(mx>CW/2-100&&mx<CW/2+100&&my>442&&my<472){
-      // March mode: team already chosen, skip staff wizard, create immediately
-      if(this._pendingRole==='road_to_pixel_bowl'){this._createAndLaunchFranchise();return;}
-      this._staffDraft=null; this._staffWizStep=0;
-      this.state.phase='franchise_staff_choice'; return;
-    }
-    const roles:FranchiseRole[]=['owner','gm','coach','road_to_pixel_bowl'];
-    const cw=430; const gx=16; const ch=150; const gy=14;
-    const ox=(CW-2*(cw+gx))/2;
-    roles.forEach((r,i)=>{
-      const col=i%2; const row=Math.floor(i/2);
-      const sx=ox+col*(cw+gx*2); const sy=72+row*(ch+gy);
-      if(mx>sx&&mx<sx+cw&&my>sy&&my<sy+ch) this._pendingRole=r;
-    });
-  }
-
-  // ── TEAM PICKER (new franchise) ──────────────────────────────────────────
-
-  /** Team indices active in the pending era's year. */
-  private _newTeamActiveIndices(): number[] {
-    const era = getEra(this._pendingEraId);
-    const year = era?.startYear ?? 2026;
-    return activeTeamIndicesForYear(year);
-  }
-
-  /** Shared layout for the new-franchise team grid. */
-  private _newTeamLayout() {
-    const touch = (navigator.maxTouchPoints ?? 0) > 0;
-    const cols = 4;
-    const cw = touch ? 200 : 168;
-    const ch = touch ? 96 : 78;
-    const gap = 10;
-    const gridW = cols * cw + (cols - 1) * gap;
-    const ox = (CW - gridW) / 2 - 10;
-    const oy = 86;
-    const viewH = CH - oy - 58;
-    const count = this._newTeamActiveIndices().length;
-    const rows = Math.ceil(count / cols);
-    const gridH = rows * ch + Math.max(0, rows - 1) * gap;
-    const maxScroll = Math.max(0, gridH - viewH);
-    return { cols, cw, ch, gap, ox, oy, gridW, gridH, viewH, maxScroll, touch };
-  }
-
-  /** Card rect for a position in the era-filtered team list. */
-  private _newTeamCardRect(pos: number) {
-    const L = this._newTeamLayout();
-    const col = pos % L.cols;
-    const row = Math.floor(pos / L.cols);
-    return {
-      x: L.ox + col * (L.cw + L.gap),
-      y: L.oy + row * (L.ch + L.gap) - this._newTeamScroll,
-      w: L.cw,
-      h: L.ch,
-    };
-  }
-
-  /** Pixel shield badge for OVR / OFF / DEF on the team card. */
+  private
