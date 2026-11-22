@@ -848,7 +848,7 @@ export interface GameSliders {
    *   madden      — behind-offense vertical presentation, 1.15→0.95 dynamic zoom.
    *   allpro_zoom — cinematic low-angle locked at 1.3 zoom for tackle drama.
    */
-  cameraMode: 'broadcast' | 'madden' | 'allpro_zoom';
+  cameraMode: 'broadcast' | 'overhead' | 'madden' | 'allpro_zoom';
 }
 
 /** Data describing a pending flag call waiting for the accept/decline screen. */
@@ -1072,7 +1072,7 @@ export interface GameState {
   userName: string;
   /** Global unified Gridiron Coins wallet — earned in all modes, spent in the store. */
   gridironCoins: number;
-  tutorialActive: boolean
+  tutorialActive: boolean;
   tutorialStep: number;
   tutorialCategory: string;
   tutorialLessons: any[];
@@ -1091,6 +1091,10 @@ export interface GameState {
   prevMenuPhase: GamePhase;
   phaseTimer: number; resultText: string; firstDownMarker: number;
   selectedTeam1: number; selectedTeam2: number; selectedDifficulty: number;
+  /** League options chosen before a new franchise. */
+  ownerModeEnabled?: boolean;
+  salaryCapEnabled?: boolean;
+  fantasyDraftEnabled?: boolean;
   /** Quick Play historical context. Franchise eras remain owned by franchise state. */
   playNowEraId?: EraId;
   playNowYear?: number;
@@ -1132,8 +1136,6 @@ export interface GameState {
   // ── Franchise Mode ──
   /** Active franchise save, or null if not in Franchise Mode. */
   franchise: import('./franchise').FranchiseState | null;
-  /** Optional pre-start toggle that exposes the Owner office for any role. */
-  ownerModeEnabled?: boolean;
   /** True while a franchise game is being played (intercepts game_over). */
   franchiseActiveGame: boolean;
   /** Last set of simmed results — shown on the franchise_results screen. */

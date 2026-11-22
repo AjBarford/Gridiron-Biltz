@@ -1,0 +1,200 @@
+/* ══════════════════════════════════════════════════════════════════════════
+   DEPTH CHART UI STYLES — depthChart.css
+   ══════════════════════════════════════════════════════════════════════════ */
+
+.depth-chart {
+  --dc-primary: #3aa0ff;
+  --dc-secondary: #d4af37;
+  --dc-text: #ffffff;
+  --dc-bg: #0c1420;
+  --dc-panel: #141c28;
+  --dc-muted: #8a96a8;
+  font-family: "Courier New", monospace;
+  background: linear-gradient(180deg, #040814 0%, #0c1628 100%);
+  color: var(--dc-text);
+  min-height: 100%;
+  padding: 20px;
+  box-sizing: border-box;
+}
+
+.depth-chart__title {
+  text-align: center;
+  color: #ffe500;
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: 2px;
+  margin: 4px 0 16px;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+}
+
+/* Team Banner Chip */
+.depth-chart__team {
+  margin: 0 auto 16px;
+  width: 300px;
+  background: var(--dc-primary);
+  color: var(--dc-text);
+  text-align: center;
+  font-weight: 800;
+  font-size: 13px;
+  padding: 10px 14px 8px;
+  border-radius: 6px;
+  border-bottom: 4px solid var(--dc-secondary);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+}
+
+/* Category Tiers (Offense / Defense / Special Teams) */
+.depth-chart__categories {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.depth-chart__category-btn {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: #94a3b8;
+  padding: 6px 14px;
+  font-family: inherit;
+  font-weight: 700;
+  font-size: 11px;
+  border-radius: 5px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.depth-chart__category-btn.is-active {
+  background: var(--dc-secondary);
+  border-color: #ffe500;
+  color: #000;
+}
+
+/* Position Sub-Tabs */
+.depth-chart__tabs {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+
+.depth-chart__tab {
+  min-width: 54px;
+  height: 28px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: #141924;
+  color: #94a3b8;
+  font-family: inherit;
+  font-weight: 700;
+  font-size: 11px;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.depth-chart__tab:hover {
+  border-color: var(--dc-primary);
+  color: #fff;
+}
+
+.depth-chart__tab.is-active {
+  background: var(--dc-primary);
+  border-color: #fff;
+  color: #000;
+  box-shadow: 0 0 10px rgba(58, 160, 255, 0.4);
+}
+
+/* Main Content Panel Box */
+.depth-chart__panel {
+  max-width: 640px;
+  margin: 0 auto;
+  background: rgba(13, 19, 34, 0.95);
+  border: 1.5px solid var(--dc-primary);
+  border-radius: 10px;
+  padding: 16px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+
+/* Player Rows */
+.depth-chart__row {
+  display: grid;
+  grid-template-columns: 84px 72px 1fr 60px;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  margin-bottom: 8px;
+  background: rgba(255, 255, 255, 0.025);
+  border-radius: 6px;
+  transition: background 0.15s ease;
+}
+
+.depth-chart__row:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.depth-chart__row.is-starter {
+  background: rgba(212, 175, 55, 0.1);
+  box-shadow: inset 3px 0 0 var(--dc-secondary);
+  border: 1px solid rgba(212, 175, 55, 0.25);
+}
+
+/* Rank Badge */
+.depth-chart__rank {
+  text-align: center;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 6px 4px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #94a3b8;
+  border-radius: 4px;
+  letter-spacing: 0.5px;
+}
+
+.depth-chart__row.is-starter .depth-chart__rank {
+  background: var(--dc-secondary);
+  color: #000;
+}
+
+/* Player Number & Details */
+.depth-chart__num {
+  color: var(--dc-secondary);
+  font-weight: 800;
+  font-size: 16px;
+}
+
+.depth-chart__name {
+  font-weight: 800;
+  font-size: 14px;
+  color: #fff;
+}
+
+.depth-chart__pos {
+  color: var(--dc-muted);
+  font-size: 10px;
+  margin-top: 2px;
+}
+
+/* Overall Rating (OVR) */
+.depth-chart__ovr {
+  text-align: right;
+  font-weight: 800;
+  font-size: 16px;
+}
+
+.depth-chart__ovr.is-elite { 
+  color: #4ade80; 
+  text-shadow: 0 0 8px rgba(74, 222, 128, 0.3);
+}
+
+.depth-chart__ovr.is-good { 
+  color: #facc15; 
+}
+
+/* Footer Hint */
+.depth-chart__hint {
+  text-align: center;
+  color: #64748b;
+  font-size: 10px;
+  margin-top: 16px;
+  letter-spacing: 0.5px;
+}

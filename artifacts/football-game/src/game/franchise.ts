@@ -1634,6 +1634,8 @@ export interface FranchiseState {
   teamMorale?: Record<string, number>;
   /** Per-player morale (0-100). Key = playerKey. Affects performance and contract demands. */
   playerMorale?: Record<string, number>;
+  /** Current offseason step once the season ends. */
+  offseasonStep?: 'awards' | 'retirements' | 'free_agency' | 'draft' | 'roster_cuts' | 'training_camp' | 'done';
   /** Front-office consequences from controversial roster decisions. */
   ownerApproval?: number;
   jobSecurity?: number;
